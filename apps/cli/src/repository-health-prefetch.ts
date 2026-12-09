@@ -6,6 +6,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   inspectKnowledgeResidentHealth,
+  knowledgeStoreViewInspection,
   readConvergenceContinuityState,
   readConvergenceOwnerFence,
 } from "@lervo/repository-knowledge-runtime";
@@ -70,6 +71,13 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
   }
   const storage = await openReadOnlyProjectStorage(root);
   try {
+    // Under store authority the freshness cycle runs in the knowledge store view, so its report,
+    // cycle, and lifecycle are read there and judged against the view's HEAD, the revision the
+    // cycle evaluated; the checkout's own copies stop at the move to store and never age out.
+    const freshnessRoot = await knowledgeStoreViewInspection(root).then(
+      (inspection) => inspection.stateRoot,
+      () => root,
+    );
     const [
       head,
       resident,
@@ -88,7 +96,7 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       nodeHealth,
       lifecycle,
     ] = await Promise.all([
-      observeRepositoryHead(root, now),
+      observeRepositoryHead(freshnessRoot, now),
       inspectKnowledgeResidentHealth(root, now).catch(() => null),
       state<NonNullable<HealthProjectionSources["maintenance"]>>(
         root,
@@ -106,9 +114,9 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
               },
         )
         .catch(() => null),
-      readRecordedDocumentStalenessReport(root).catch(() => null),
+      readRecordedDocumentStalenessReport(freshnessRoot).catch(() => null),
       state<NonNullable<HealthProjectionSources["freshnessCycle"]>>(
-        root,
+        freshnessRoot,
         ".lervo/state/knowledge/freshness-cycle.json",
       ),
       state<{ lastCycleAt: string | null }>(
@@ -128,7 +136,7 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
         ".lervo/state/node-runtime-health.json",
       ),
       // ADR-0562: health reads the recorded shadow lifecycle and never evaluates it.
-      readRecordedDocumentLifecycleSummary(root).catch(() => null),
+      readRecordedDocumentLifecycleSummary(freshnessRoot).catch(() => null),
     ]);
     let history: HealthProjectionSources["history"] = null;
     try {

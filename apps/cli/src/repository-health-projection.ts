@@ -31,6 +31,7 @@ const EVENTS = ".lervo/data/events.sqlite";
 export interface HealthProjectionSources {
   now: Date;
   repositoryRevision: string;
+  /** HEAD of the root the freshness sources are read from: the knowledge store view's under store. */
   headRevision: string | null;
   resident: Awaited<ReturnType<typeof inspectKnowledgeResidentHealth>> | null;
   maintenance: { observedAt: string; status: KnowledgeConvergenceStatus } | null;
