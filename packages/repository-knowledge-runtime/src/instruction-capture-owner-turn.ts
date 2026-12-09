@@ -5,12 +5,9 @@ import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { listAgents } from "@lervo/agent-workforce";
-import {
-  MAXIMUM_CAPTURED_AGENT_TURN_BYTES,
-  MAXIMUM_CAPTURED_OWNER_TURN_BYTES,
-  ownerSaid,
-  sha256,
-} from "@lervo/repository-knowledge";
+import { MAXIMUM_CAPTURED_AGENT_TURN_BYTES, ownerSaid, sha256 } from "@lervo/repository-knowledge";
+
+import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 
 import {
   boundedUtf8Tail,
@@ -22,6 +19,11 @@ import {
 const OWNER_TURN_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/owner-turns`;
 export const MAXIMUM_OWNER_TURNS = 256;
 export const OWNER_TURN_RETENTION_MILLISECONDS = 7 * 24 * 3_600_000;
+/**
+ * One kept turn's record, text and all. It is apart from the bound of one assessment request, so a
+ * turn too long for Lervo to assess is still kept for an agent to quote.
+ */
+export const MAXIMUM_OWNER_TURN_RECORD_BYTES = 192 * 1024;
 /** The time and digest name the file, so the oldest are found without reading any. */
 const NAME = /^(\d{15})-[a-f0-9]{24}\.json$/u;
 
@@ -46,7 +48,10 @@ async function names(root: string): Promise<string[]> {
 const expired = (name: string, now: Date): boolean =>
   now.getTime() - Number(NAME.exec(name)![1]) > OWNER_TURN_RETENTION_MILLISECONDS;
 
-/** Keeps one turn the owner wrote. The newest 256 stay, each at most seven days. */
+/**
+ * Keeps one turn the owner wrote. The newest 256 stay, each at most seven days. A turn whose record
+ * would be over the bound is not kept; it is counted with its size, so the owner sees it was lost.
+ */
 export async function recordOwnerTurn(
   root: string,
   input: {
@@ -58,16 +63,9 @@ export async function recordOwnerTurn(
     /** When it is kept; the seven days run from here. */
     now: Date;
   },
-): Promise<void> {
-  if (input.turn.trim() === "" || Buffer.byteLength(input.turn) > MAXIMUM_CAPTURED_OWNER_TURN_BYTES)
-    return;
-  const kept = await names(root);
-  for (const [index, name] of kept.entries())
-    if (index <= kept.length - MAXIMUM_OWNER_TURNS || expired(name, input.now))
-      await rm(resolve(root, OWNER_TURN_ROOT, name), { force: true });
-  const digest = sha256(input.turn).slice("sha256:".length, "sha256:".length + 24);
-  const time = String(input.now.getTime()).padStart(15, "0");
-  await writePrivate(root, OWNER_TURN_ROOT, `${time}-${digest}.json`, {
+): Promise<"kept" | "empty" | "too_long"> {
+  if (input.turn.trim() === "") return "empty";
+  const record = {
     schemaVersion: 1,
     turn: input.turn,
     ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
@@ -76,8 +74,25 @@ export async function recordOwnerTurn(
         ? null
         : boundedUtf8Tail(input.precedingAgentTurn, MAXIMUM_CAPTURED_AGENT_TURN_BYTES),
     recordedAt: (input.saidAt ?? input.now).toISOString(),
-  });
+  };
+  if (Buffer.byteLength(`${JSON.stringify(record)}\n`) > MAXIMUM_OWNER_TURN_RECORD_BYTES) {
+    await countLongOwnerTurn(root, "unkept", Buffer.byteLength(input.turn), input.now);
+    return "too_long";
+  }
+  const kept = await names(root);
+  for (const [index, name] of kept.entries())
+    if (index <= kept.length - MAXIMUM_OWNER_TURNS || expired(name, input.now))
+      await rm(resolve(root, OWNER_TURN_ROOT, name), { force: true });
+  const digest = sha256(input.turn).slice("sha256:".length, "sha256:".length + 24);
+  const time = String(input.now.getTime()).padStart(15, "0");
+  await writePrivate(root, OWNER_TURN_ROOT, `${time}-${digest}.json`, record);
+  return "kept";
 }
+
+const readOwnerTurn = async (root: string, name: string) =>
+  ownerTurn(
+    await readPrivate(resolve(root, OWNER_TURN_ROOT, name), MAXIMUM_OWNER_TURN_RECORD_BYTES),
+  );
 
 function ownerTurn(value: unknown): OwnerTurn | null {
   const record = value as Partial<OwnerTurn> | null;
@@ -116,7 +131,7 @@ export async function findOwnerTurns(
   const found: OwnerTurn[] = [];
   for (const name of (await names(root)).reverse()) {
     if (expired(name, now)) break;
-    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    const turn = await readOwnerTurn(root, name);
     if (turn === null) continue;
     const here = [...wanted].filter((quote) => ownerSaid(turn.turn, quote, addressees));
     if (here.length === 0) continue;
@@ -140,7 +155,7 @@ export async function findOwnerTurnByDigest(
   for (const name of (await names(root)).reverse()) {
     if (expired(name, now)) break;
     if (!name.endsWith(`-${short}.json`)) continue;
-    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    const turn = await readOwnerTurn(root, name);
     if (turn !== null && sha256(turn.turn) === digest) return turn;
   }
   return null;
@@ -154,7 +169,7 @@ export async function findOwnerTurnByMessageId(
 ): Promise<OwnerTurn | null> {
   for (const name of (await names(root)).reverse()) {
     if (expired(name, now)) break;
-    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    const turn = await readOwnerTurn(root, name);
     if (turn?.messageId === messageId) return turn;
   }
   return null;

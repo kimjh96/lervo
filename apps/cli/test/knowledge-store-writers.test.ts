@@ -64,8 +64,8 @@ import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
 import {
   instructionCaptureAttentionItems,
   instructionCaptureCompactLines,
-  readInstructionCaptureAttention,
 } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import { runCli } from "../src/main.js";
 import { readOwnerRuleUnenforcedAttention } from "../src/owner-rule-enforcement-attention.js";
 import type { CliIo } from "../src/types.js";

@@ -1,6 +1,7 @@
 // The independent check that a rule an agent submitted says what the owner said (ADR-0561).
 import {
   replacedRuleTexts,
+  type CitedSectionText,
   type GroundedDurableInstruction,
   type ReplacedRuleText,
 } from "@lervo/repository-knowledge";
@@ -30,6 +31,8 @@ export async function checkFidelity(input: {
   replaces: readonly ReplacedRuleText[];
   /** Rules the owner stated after these words; the rule must not contradict them. */
   laterRules: readonly ReplacedRuleText[];
+  /** ADR-0809: sections the owner's words adopt; the rule must state what both say together. */
+  citedSections?: readonly CitedSectionText[];
   services: Pick<CliServices, "crossCheckDurableInstruction">;
 }): Promise<
   | { fidelity: "cross_checked" }
@@ -46,6 +49,9 @@ export async function checkFidelity(input: {
       instruction: input.instruction,
       replaces: input.replaces,
       laterRules: input.laterRules,
+      ...(input.citedSections === undefined || input.citedSections.length === 0
+        ? {}
+        : { citedSections: input.citedSections }),
     });
   try {
     let verdict = await ask(owner.excerpt ?? owner.text, owner.excerpt !== null);

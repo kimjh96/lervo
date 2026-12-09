@@ -1,35 +1,36 @@
 import type {
   CapturedDecisionAttentionItemV1,
+  CitedSectionDivergedAttentionItemV1,
   DurableInstructionCandidateAttentionItemV1,
   InstructionCaptureBlockedAttentionItemV1,
   OperatingAttentionItemV1,
   OwnerWordsDroppedAttentionItemV1,
   TerminalTextsUnreadAttentionItemV1,
+  OwnerTurnsTooLongAttentionItemV1,
 } from "@lervo/application-contract";
-import {
-  listDurableInstructionCandidates,
-  listGeneratedDurableInstructions,
-  type DurableInstructionCandidateInspection,
-  type GeneratedDurableInstruction,
+import type {
+  DurableInstructionCandidateInspection,
+  GeneratedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import {
-  generatedInstructionCapacity,
   INSTRUCTION_FOLDER_FULL_CODE,
-  instructionCandidateApplyAuthority,
   instructionHeldSentence,
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
-  readInstructionApplyFailures,
-  readHeldCaptures,
-  readInstructionCaptureState,
-  readUnreadTerminalTexts,
   type GeneratedInstructionCapacity,
   type HeldCapture,
   type InstructionApplyFailure,
   type UnreadTerminalTexts,
+  type LongOwnerTurns,
 } from "@lervo/repository-knowledge-runtime";
 
-import { readDroppedOwnerWords, type DroppedOwnerWords } from "./owner-words-held.js";
-import { storeAppliedRules } from "./store-owner-rules.js";
+import { boundedAttentionLine } from "./attention-line.js";
+import { ownerTurnsTooLongItem } from "./long-owner-turns-attention.js";
+import {
+  citedSectionDivergedItems,
+  citedSectionDivergedStep,
+  type DivergedCitedRule,
+} from "./cited-section-attention.js";
+import type { DroppedOwnerWords } from "./owner-words-held.js";
 
 /** Rebuildable capture state the attention projection and compact prompt read (ADR-0467). */
 export interface InstructionCaptureAttentionInput {
@@ -52,12 +53,16 @@ export interface InstructionCaptureAttentionInput {
   authorityBlocked?: { since: string; queuedCount: number } | null;
   /** Texts in terminals that are read for no rule (ADR-0700). */
   terminalTexts?: UnreadTerminalTexts | null;
+  /** The owner's turns too long to keep or to assess, by count and size. */
+  longTurns?: LongOwnerTurns | null;
   /** The owner's words given up before the app said their agent got them (ADR-0700). */
   droppedWords?: DroppedOwnerWords | null;
   /** This host's last apply failure per candidate; recorded only where candidates are applied. */
   applyFailures?: ReadonlyMap<string, InstructionApplyFailure>;
   /** The owner-rule folder's limit and count, read only when a candidate was refused as full. */
   capacity?: GeneratedInstructionCapacity;
+  /** Rules the check found no longer state what a section they cite says (ADR-0809). */
+  citedDiverged?: DivergedCitedRule[];
 }
 
 /** #834: a candidate the full rule folder refused is held, not merely waiting. */
@@ -78,15 +83,6 @@ function heldForUpgrade(candidateId: string, input: InstructionCaptureAttentionI
 
 const UPGRADE_HELD_SENTENCE =
   "Held, not in force: this project's owner rules are in the Lervo store, and this checkout's event writer cannot write it yet. It applies after this checkout upgrades (lervo upgrade); nothing is lost.";
-
-const MAXIMUM_LINE_BYTES = 600;
-
-function boundedLine(value: string): string {
-  if (Buffer.byteLength(value) <= MAXIMUM_LINE_BYTES) return value;
-  let end = value.length;
-  while (Buffer.byteLength(`${value.slice(0, end)}…`) > MAXIMUM_LINE_BYTES) end -= 1;
-  return `${value.slice(0, end)}…`;
-}
 
 function ownerHost(input: InstructionCaptureAttentionInput): string {
   return input.applyElsewhere?.holderLabel === null || input.applyElsewhere === undefined
@@ -124,7 +120,7 @@ function candidateItem(
     actionOwner: "host resident",
     requiresUserAction: false,
     blocking: false,
-    instruction: boundedLine(
+    instruction: boundedAttentionLine(
       held !== ""
         ? `${held}Inspect it with lervo knowledge instruction status ${candidate.candidateId}.`
         : input.applyElsewhere === undefined
@@ -222,8 +218,10 @@ export function instructionCaptureStep(
   item:
     | DurableInstructionCandidateAttentionItemV1
     | CapturedDecisionAttentionItemV1
+    | CitedSectionDivergedAttentionItemV1
     | InstructionCaptureBlockedAttentionItemV1
     | TerminalTextsUnreadAttentionItemV1
+    | OwnerTurnsTooLongAttentionItemV1
     | OwnerWordsDroppedAttentionItemV1,
 ) {
   const actor = "knowledge resident";
@@ -245,6 +243,8 @@ export function instructionCaptureStep(
             : "Keep the rejected rule as debt until the owner states it again",
         inspectCommand: "lervo knowledge instruction capture",
       };
+    case "cited_section_diverged":
+      return citedSectionDivergedStep(item);
     case "instruction_capture_blocked":
       return {
         actor,
@@ -259,7 +259,9 @@ export function instructionCaptureStep(
         recommendation:
           item.kind === "terminal_texts_unread"
             ? "None: rules come from what the owner writes in the app"
-            : "None: the owner writes a rule again in the app if it still holds",
+            : item.kind === "owner_turns_too_long"
+              ? "None: an agent quotes a kept turn through intake; the owner repeats an unkept rule shorter"
+              : "None: the owner writes a rule again in the app if it still holds",
         inspectCommand: "lervo application attention --json",
       };
   }
@@ -272,11 +274,13 @@ export function instructionCaptureAttentionItems(
   return [
     ...input.candidates.map((candidate) => candidateItem(candidate, input)),
     ...input.held.map(heldItem),
+    ...citedSectionDivergedItems(input.citedDiverged, input.applied.rules),
     ...(input.authorityBlocked === undefined || input.authorityBlocked === null
       ? []
       : [blockedItem(input.authorityBlocked)]),
     ...(input.terminalTexts == null ? [] : [terminalTextsItem(input.terminalTexts)]),
     ...(input.droppedWords == null ? [] : [droppedWordsItem(input.droppedWords)]),
+    ...(input.longTurns == null ? [] : [ownerTurnsTooLongItem(input.longTurns)]),
   ];
 }
 
@@ -322,7 +326,7 @@ export function instructionCaptureCompactLines(
           ]),
     ];
     lines.push(
-      boundedLine(
+      boundedAttentionLine(
         `Instruction capture: ${parts.join("; ")}. Details: lervo knowledge instruction status and lervo knowledge instruction capture.`,
       ),
     );
@@ -334,7 +338,7 @@ export function instructionCaptureCompactLines(
   if (includeAppliedRules && input.applied.rules.length > 0) {
     const more = input.applied.totalCount - input.applied.rules.length;
     lines.push(
-      boundedLine(
+      boundedAttentionLine(
         `Applied owner rules (follow them; full text ${input.applied.inStore === true ? "with `lervo knowledge rules show <rule-id>`" : "in docs/instructions/generated/"}): ${input.applied.rules
           .map((rule) => rule.title)
           .join("; ")}${more > 0 ? `; +${more} more` : ""}.`,
@@ -342,57 +346,4 @@ export function instructionCaptureCompactLines(
     );
   }
   return lines;
-}
-
-/** The applied rules: the store's under store authority, else the rule folder's. */
-async function appliedRules(root: string) {
-  const stored = await storeAppliedRules(root);
-  if (stored !== null) return { ...stored, inStore: true };
-  // A folder that cannot be read lists none, as before; only the store's failure is said.
-  return {
-    ...(await listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 }))),
-    inStore: false,
-  };
-}
-
-/** Reads the capture surfaces; an unreadable source contributes nothing rather than failing. */
-export async function readInstructionCaptureAttention(
-  root: string,
-): Promise<InstructionCaptureAttentionInput> {
-  const now = new Date();
-  const [candidates, state, held, applied, authority, applyFailures, terminalTexts, droppedWords] =
-    await Promise.all([
-      listDurableInstructionCandidates(root).catch(() => []),
-      readInstructionCaptureState(root).catch(() => null),
-      readHeldCaptures(root).catch(() => []),
-      appliedRules(root).catch(() => ({
-        rules: [],
-        totalCount: 0,
-        inStore: true,
-        unreadable: true,
-      })),
-      instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
-      readInstructionApplyFailures(root),
-      readUnreadTerminalTexts(root, now).catch(() => null),
-      readDroppedOwnerWords(root, now).catch(() => null),
-    ]);
-  const full = [...applyFailures.values()].some(
-    (failure) => failure.code === INSTRUCTION_FOLDER_FULL_CODE,
-  );
-  const capacity = full
-    ? await generatedInstructionCapacity(root).catch(() => undefined)
-    : undefined;
-  return {
-    candidates,
-    held,
-    applied,
-    ...(authority.status === "owner_elsewhere"
-      ? { applyElsewhere: { holderLabel: authority.holderLabel } }
-      : {}),
-    authorityBlocked: state?.authorityBlocked ?? null,
-    terminalTexts,
-    droppedWords,
-    ...(applyFailures.size === 0 ? {} : { applyFailures }),
-    ...(capacity === undefined ? {} : { capacity }),
-  };
 }

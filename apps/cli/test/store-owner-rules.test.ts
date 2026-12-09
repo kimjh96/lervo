@@ -13,10 +13,8 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  instructionCaptureCompactLines,
-  readInstructionCaptureAttention,
-} from "../src/instruction-capture-attention.js";
+import { instructionCaptureCompactLines } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import { storeAppliedRules, storeOwnerRules } from "../src/store-owner-rules.js";
 import { FakeForge, git, ruleId, rulePath, storeRepository } from "./knowledge-store-fixture.js";
 

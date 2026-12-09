@@ -30,7 +30,7 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
-import { heldCaptureReviewDue, reviewHeldWithinBudget } from "./instruction-capture-held-review.js";
+import { keptRuleWorkDue, reviewKeptRules } from "./instruction-capture-kept-rules.js";
 import {
   authorityBlocked,
   captureBudgetAvailable,
@@ -239,7 +239,7 @@ export async function runInstructionCaptureCycle(
   await pruneKeptCaptureAssessments(root);
   const { state, base } = await readCycleState(root);
   const idle = queue.length === 0 && counts.expiredCount === 0;
-  if (idle && !(await heldCaptureReviewDue(root, state, now))) return { status: "idle" };
+  if (idle && !(await keptRuleWorkDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
   const assessed = new Set(state.assessed.map((entry) => entry.captureId));
   const catalog = cycleInstructionCatalog(root);
@@ -328,10 +328,12 @@ export async function runInstructionCaptureCycle(
   if (stoppedAt !== null)
     for (const capture of queue.slice(stoppedAt))
       await renewQueuedInstructionCapture(root, capture, now);
-  // ADR-0710: held items are reviewed after the owner's words, with what the budget leaves.
   const review =
-    deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE
-      ? await reviewHeldWithinBudget(context, state, now, catalog.current())
+    deferred === null
+      ? await reviewKeptRules(context, state, now, {
+          readCatalog: () => catalog.read(),
+          heldRoom: attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE,
+        })
       : { deferred: null, closedCount: 0 };
   deferred ??= review.deferred;
   state.lastCycleAt = now.toISOString();

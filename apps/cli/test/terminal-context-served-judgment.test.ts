@@ -1,0 +1,144 @@
+// ADR-0799 through a served Stop: its turn judgment holds the slot only while it reads. The hook
+// ends with its answer handed on, the drain waits for the judgment's reads, and the provider calls
+// run parked while the process serves the next hook.
+import { beforeEach, expect, it, vi } from "vitest";
+
+/** What the judgment did, in order. */
+const steps: string[] = [];
+let call: { promise: Promise<void>; resolve: () => void };
+let reentered = false;
+
+/** A judgment as turn-judgment-stop.ts runs it: reads, then its provider calls, then a reason. */
+async function judge(_input: unknown, ports: { openAsk: (...args: never[]) => Promise<unknown> }) {
+  await new Promise((done) => setTimeout(done, 30));
+  steps.push("read");
+  await ports.openAsk(...(["claude", performance.now() + 22_000] as never[]));
+  await call.promise;
+  steps.push("judged");
+  return "Lervo holds this turn: it broke a rule.";
+}
+
+vi.mock("../src/turn-judgment-stop.js", () => ({ turnJudgmentAtStop: judge }));
+vi.mock("../src/turn-judgment-after-hold.js", () => ({ turnJudgmentAtReenteredStop: judge }));
+vi.mock("../src/turn-judgment-ask.js", () => ({
+  openTurnJudgmentAsk: async () => {
+    steps.push("opened");
+    return async () => null;
+  },
+}));
+vi.mock("../src/conversation-turn-reconciliation.js", () => ({
+  reconcileAtStop: async () => null,
+}));
+vi.mock("../src/terminal-cached-base-turn-record.js", () => ({
+  recordCachedBaseTurnAtStop: async () => undefined,
+}));
+vi.mock("../src/terminal-turn-rules-record.js", () => ({
+  endTurnRuleChecksAtStop: async () => undefined,
+}));
+vi.mock("../src/terminal-turn-observation.js", () => ({
+  preparedTerminalTurnExpectation: async () => null,
+}));
+vi.mock("../src/terminal-freshness-turn-end.js", async (original) => ({
+  ...(await original<typeof import("../src/terminal-freshness-turn-end.js")>()),
+  settleFreshnessAtReenteredStop: async () => undefined,
+}));
+vi.mock("../src/terminal-roots.js", async (original) => ({
+  ...(await original<typeof import("../src/terminal-roots.js")>()),
+  resolveTerminalRoots: async () => ({ evidenceRoot: "/repository", executionRoot: "/repository" }),
+}));
+vi.mock("../src/terminal-stop-decision.js", async (original) => ({
+  ...(await original<typeof import("../src/terminal-stop-decision.js")>()),
+  stopBlockReason: async () => null,
+}));
+// The hook command's own dispatch: a first Stop, or one that follows a block in the same turn.
+vi.mock("../src/terminal-hook-command.js", () => ({
+  runTerminalHookCommand: async (
+    _args: string[],
+    io: import("../src/types.js").CliIo,
+    services: import("../src/terminal-hook-command.js").TerminalHookServices,
+  ) => {
+    const { answerFirstStop } = await import("../src/terminal-first-stop.js");
+    const { answerReenteredStop } = await import("../src/terminal-stop-decision.js");
+    const startedAt = performance.now();
+    const input = { event: "Stop", providerSessionId: "judged-session" } as never;
+    if (reentered)
+      return answerReenteredStop(input, "claude", io, startedAt, services.openTurnJudgmentAsk);
+    const timing = {
+      measure: (_stage: string, operation: () => Promise<unknown>) => operation(),
+      observe: (_stage: string, operation: () => Promise<unknown>) => operation(),
+      observeChild: (_stage: string, _parent: string, operation: () => Promise<unknown>) =>
+        operation(),
+    } as never;
+    return answerFirstStop({
+      io,
+      services: { ...services, createTerminalStageObservation: () => timing },
+      timing,
+      input,
+      provider: "claude",
+      contractId: "lervo_terminal_hooks_v2",
+      root: "/repository",
+      executionRoot: "/repository",
+      coordinates: { runId: "run_judged_stop1", sessionId: "ses_judged_stop1" } as never,
+      occurredAt: "2026-12-09T00:00:00.000Z",
+      startedAt,
+      stageContext: { observationId: "tobs_judgedstop01" },
+      served: { answered: false },
+    });
+  },
+}));
+
+const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
+const { parkedTerminalWork } = await import("../src/terminal-parked-work.js");
+// Loaded before the timed calls: a first import transforms the whole Stop path.
+await import("../src/terminal-first-stop.js");
+
+beforeEach(() => {
+  steps.length = 0;
+  let resolve!: () => void;
+  call = { promise: new Promise<void>((done) => (resolve = done)), resolve };
+});
+
+/** `promise`'s value, or "pending" when it has not settled within `milliseconds`. */
+function within<T>(promise: Promise<T>, milliseconds = 1_000): Promise<T | "pending"> {
+  return Promise.race([
+    promise,
+    new Promise<"pending">((done) => setTimeout(() => done("pending"), milliseconds)),
+  ]);
+}
+
+const stopRequest = {
+  version: 1 as const,
+  kind: "stop" as const,
+  runtime: `sha256:${"a".repeat(64)}`,
+  cwd: "/repository",
+  args: ["--provider", "claude", "--contract", "2"],
+  environment: {} as never,
+  elapsed: 5,
+  input: '{"hook_event_name":"Stop","session_id":"judged-session"}',
+};
+
+it.each([
+  ["a first Stop", false, { decision: "block", reason: expect.stringContaining("broke a rule") }],
+  ["a Stop after a block in the same turn", true, {}],
+] as const)(
+  "frees %s's slot while its judgment calls the provider, and answers once it is in",
+  async (_name, again, expected) => {
+    // On 2026-12-08 a judgment's 11.5 to 26 s provider calls held the slot through the drain.
+    reentered = again;
+    const answer = await within(runServedTerminalHook(stopRequest));
+    if (answer === "pending") throw new Error("the hook waited for its judgment's provider calls");
+    expect(answer.later).toBeDefined();
+    // The drain waits for the judgment's reads, which ran with the session's values applied, and
+    // not for its provider calls.
+    expect(await within(answer.drain!())).toBe(true);
+    expect(steps).toEqual(["read", "opened"]);
+    expect(answer.running?.()).toEqual([]);
+    expect(parkedTerminalWork()).toEqual(["turn_judgment"]);
+    expect(await within(answer.later!, 50)).toBe("pending");
+    call.resolve();
+    expect(JSON.parse(await answer.later!)).toEqual(expected);
+    expect(steps).toEqual(["read", "opened", "judged"]);
+    await Promise.resolve();
+    expect(parkedTerminalWork()).toEqual([]);
+  },
+);

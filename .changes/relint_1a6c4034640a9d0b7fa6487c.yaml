@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1a6c4034640a9d0b7fa6487c"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Let rule intake take a rule's content from cited canonical document sections, record each section's hash, and judge the rule again when a cited section changes."

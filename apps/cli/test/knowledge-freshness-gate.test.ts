@@ -205,6 +205,18 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(listed).toBe(false);
   });
 
+  it("lists the staged paths when less than a second is left", async () => {
+    const root = await stagedCodeChange();
+    // A gate whose acknowledgement took more than half a second leaves less than the listing's
+    // second, and almost never a whole number of milliseconds.
+    const notice = await freshnessNoticeAtCommit({
+      workingDirectory: root,
+      now: new Date(),
+      until: performance.now() + 999.5,
+    });
+    expect(notice).toContain("docs/architecture/system.md:3");
+  });
+
   it("bounds `lervo knowledge gate` by its process's time, as the hook's watchdog counts", async () => {
     const root = await stagedCodeChange();
     // A process older than the bound stands for a gate whose start and acknowledgement were slow.

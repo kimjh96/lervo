@@ -24,6 +24,11 @@ import {
   type ForegroundShareClass,
 } from "./foreground-share-fairness.js";
 import {
+  foregroundShareBeforeGrant,
+  type ForegroundShareGrant,
+} from "./foreground-share-return.js";
+import { admissionRelease } from "./provider-admission-release.js";
+import {
   admissionDirectory,
   openAdmissionDatabase as database,
 } from "./provider-admission-database.js";
@@ -108,6 +113,16 @@ function withdrawWaitingRequest(db: DatabaseSync, repositoryHash: string): false
   return false;
 }
 
+/** A call the host admitted. */
+export interface KnowledgeProviderAdmission {
+  observationHash: string;
+  /**
+   * Ends the call. `unused`: it made no provider call, so a foreground share grant it took goes
+   * back, and the share's spacing counts calls rather than admissions.
+   */
+  release(options?: { unused?: boolean }): Promise<void>;
+}
+
 /**
  * One shared host authority admits at most two background calls, with oldest-waiter fairness.
  * While a foreground turn runs, it admits only the foreground share: one background call at a
@@ -143,7 +158,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
   liveWorkPending: () => Promise<boolean>;
   directory?: string;
   now?: () => Date;
-}): Promise<null | { release(): Promise<void>; observationHash: string }> {
+}): Promise<null | KnowledgeProviderAdmission> {
   const liveWorkPending = await input.liveWorkPending();
   const directory = admissionDirectory(input.directory);
   const shareClass = input.shareClass ?? "maintenance";
@@ -222,7 +237,11 @@ export async function acquireKnowledgeProviderAdmission(input: {
     db.prepare(
       "UPDATE requests SET nonce=?, acquired_at=?, expires_at=? WHERE repository_hash=? AND nonce IS NULL",
     ).run(nonce, now, now + 10 * 60_000, repositoryHash);
-    if (mode === "foreground_share") recordForegroundShareClassGrant(db, shareClass, now);
+    let grant: ForegroundShareGrant | null = null;
+    if (mode === "foreground_share") {
+      grant = foregroundShareBeforeGrant(db, { shareClass, grantedAt: now });
+      recordForegroundShareClassGrant(db, shareClass, now);
+    }
     if (input.purpose === "pause_reprobe" && pause?.reset_at === null)
       db.prepare(
         "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
@@ -239,23 +258,9 @@ export async function acquireKnowledgeProviderAdmission(input: {
     );
     db.exec("COMMIT");
     transactionOpen = false;
-    let released = false;
     return {
       observationHash,
-      release: async () => {
-        if (released) return;
-        const fresh = await database(directory);
-        try {
-          fresh
-            .prepare(
-              "DELETE FROM requests WHERE repository_hash = ? AND nonce = ? AND owner_pid = ?",
-            )
-            .run(repositoryHash, nonce, process.pid);
-          released = true;
-        } finally {
-          fresh.close();
-        }
-      },
+      release: admissionRelease({ directory, repositoryHash, nonce, grant }),
     };
   } catch (error) {
     if (transactionOpen) db.exec("ROLLBACK");

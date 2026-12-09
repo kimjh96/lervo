@@ -26,10 +26,10 @@ While a foreground turn runs, host admission admits one background call at a tim
 
 ### New and removed state
 
-- **`foreground_share` is dropped.** The table held the latest share grant for the spacing. Opening the admission database now runs `DROP TABLE IF EXISTS foreground_share`. No field replaces it, and no other reader used it.
+- **`foreground_share` is dropped.** The table held the latest share grant for the spacing. Opening the admission database now runs `DROP TABLE IF EXISTS foreground_share`. No field replaces it. The give-back of a grant whose call made no provider call (`foreground-share-return.ts`) restored this row together with the class row; it now restores only the class row.
   - Failure meaning: an older binary on the same host that opens the database recreates the table and spaces only its own share calls. The current binary never reads it, so a mixed host during an upgrade admits no fewer calls than before. An older process that created the table just before a current one dropped it fails that one admission attempt and asks again at its next cycle; the window lasts only until the upgrade restarts the old processes.
 - **`foregroundShareNextAt` is removed** from the provider admission state. A share is open whenever no background call is in flight, so there is no time to report.
-- **`foreground_share_classes` is unchanged.** It keeps one row per class with `granted_at` and `refused_at`; only the wait it is read with changes.
+- **`foreground_share_classes` is unchanged.** It keeps one row per class with `granted_at` and `refused_at`; only the wait it is read with changes. A grant given back still returns its class's row to what it was before, unless a later grant has replaced it, so the class order counts calls rather than admissions.
 - No event, status field, or reason code is added.
 
 ## Failure meaning

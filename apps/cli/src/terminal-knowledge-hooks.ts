@@ -102,10 +102,8 @@ export async function answerKnowledgeHook(
 
 /**
  * What the provider's reading tells of one tool call: its actions, or none and `classified`
- * false when the reading fails; for owner-rule denials (ADR-0743), every path it reaches, null
- * when that reading fails, and the code it runs that the reading cannot read and that names
- * GitHub. A failed read of that code leaves the call unclassified for the denials alone
- * (`readForDenials`), so a GitHub denial refuses it rather than let it pass unchecked.
+ * false when the reading fails; for owner-rule denials (ADR-0743, ADR-0808), every path its
+ * structured fields name, null when that reading fails.
  */
 function readToolCall(
   reading: KnowledgeDeliveryReading,
@@ -116,18 +114,10 @@ function readToolCall(
   calls: TerminalKnowledgeCall[];
   classified: boolean;
   namedPaths: readonly string[] | null;
-  githubUnread: string | null;
-  readForDenials: boolean;
 } {
   // The after-the-fact audit of denied effects reads each call that ran the same way (ADR-0761).
   const read = readCallForDenials(reading, input.toolName, input.toolInput, workingDirectory, home);
-  return {
-    calls: read.calls,
-    classified: read.classified,
-    namedPaths: read.facts.namedPaths,
-    githubUnread: read.facts.githubUnread,
-    readForDenials: read.facts.actions !== null,
-  };
+  return { calls: read.calls, classified: read.classified, namedPaths: read.facts.namedPaths };
 }
 
 async function knowledgeHookAnswer(
@@ -150,12 +140,7 @@ async function knowledgeHookAnswer(
   const rewrite = heavyCheckHookRewrite(reading, input, environment);
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
   const home = environment.HOME ?? homedir();
-  const { calls, classified, namedPaths, githubUnread, readForDenials } = readToolCall(
-    reading,
-    input,
-    workingDirectory,
-    home,
-  );
+  const { calls, classified, namedPaths } = readToolCall(reading, input, workingDirectory, home);
   // ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks
   // is refused before anything else, whatever the session's rules say, since nothing would check it.
   if (skipsPushHooks(calls) && (await repositoryHooksOptedIn(workingDirectory)))
@@ -214,7 +199,7 @@ async function knowledgeHookAnswer(
         agent: lookup,
         versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
         answering: () => answering,
-        call: { namedPaths, classified: readForDenials, githubUnread, home },
+        call: { namedPaths, home },
       },
       environment,
     });
