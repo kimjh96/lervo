@@ -22,6 +22,7 @@ import {
   holdText,
   mainMovedHolds,
   newestPullRequestRun,
+  openedByCancel,
   runPredatesSettle,
   settleDecision,
   sharedInput,
@@ -297,10 +298,71 @@ describe("what a verification does with the holds", () => {
       conclusion: "failure",
       holds: [held[0]],
     });
+  });
+
+  // Run 48164090332 attempt 3 on f748c3684 (#1583): a person cancelled it to free runners after its
+  // plan passed, and the settle step failed both holds of the approved head (pli_1517b970).
+  it("keeps the holds open and names the run again when it was cancelled before a verdict", () => {
+    const open = (id, text) => ({
+      id,
+      status: "in_progress",
+      started_at: `2026-12-09T00:0${id}:00Z`,
+      external_id: "e".repeat(40),
+      output: { title: MAIN_MOVED_HOLD_TITLE, text },
+    });
+    const holds = [open(1, holdText(48164090332)), open(2, holdText(48164090332)), held[1]];
+    const covered = new Map(holds.map(({ id }) => [id, true]));
+    // Whatever the base covered or could not read, a cancelled run fails nothing.
+    for (const value of [true, false, null])
+      for (const untested of [false, true])
+        assert.deepEqual(
+          settleDecision({
+            holds,
+            covered: new Map(holds.map(({ id }) => [id, value])),
+            verification: "cancelled",
+            untested,
+          }),
+          { action: "cancelled", reopen: holds[1], rerun: true },
+          `${value} ${untested}`,
+        );
+    // A run cancelled again after such a hold reruns nothing, since a job past its time limit also
+    // ends cancelled and would rerun forever.
+    const again = [...holds, open(3, holdText(48164090332, { cancelled: true }))];
+    assert.deepEqual(settleDecision({ holds: again, covered, verification: "cancelled" }), {
+      action: "cancelled",
+      reopen: again[3],
+      rerun: false,
+    });
+    // A verdict after it settles that hold like any other.
     assert.equal(
-      settleDecision({ holds: held, covered: all(true), verification: "cancelled" }).conclusion,
-      "failure",
+      settleDecision({
+        holds: again,
+        covered: new Map(again.map(({ id }) => [id, true])),
+        verification: "success",
+      }).action,
+      "settle",
     );
+    // With every hold already completed there is nothing to keep open.
+    assert.deepEqual(settleDecision({ holds: [held[1]], covered, verification: "cancelled" }), {
+      action: "none",
+    });
+    // A run that gave way to a base change still settles nothing.
+    assert.equal(
+      settleDecision({ holds, covered, verification: "cancelled", superseded: "base_change" })
+        .action,
+      "superseded",
+    );
+  });
+
+  it("marks a hold a cancelled run opened, and still names the run to rerun", () => {
+    const text = holdText(77, { cancelled: true });
+    assert.deepEqual(holdRequest({ output: { text } }), { runId: 77 });
+    assert.equal(openedByCancel({ output: { text } }), true);
+    assert.equal(openedByCancel({ output: { text: holdText(77) } }), false);
+    assert.equal(openedByCancel({ output: {} }), false);
+    assert.deepEqual(holdRequest({ output: { text: holdText(null, { cancelled: true }) } }), {
+      stays: true,
+    });
   });
 
   it("asks for a rerun when the tested base lacks a hold's main, and leaves unreadable ones open", () => {
@@ -330,13 +392,18 @@ describe("what a verification does with the holds", () => {
       settleDecision({ holds: held, covered: unread, verification: "failure", untested: true }),
       { action: "untested", conclusion: "failure", holds: [held[0]] },
     );
-    // A cancelled or passing run without a base gave no verdict on any main, so the holds stay open.
-    for (const verification of ["cancelled", "success"])
-      assert.equal(
-        settleDecision({ holds: held, covered: unread, verification, untested: true }).action,
-        "unknown",
-        verification,
-      );
+    // A passing run without a base gave no verdict on any main, so the holds stay open; a cancelled
+    // one keeps them open too, and names this run for the sweep.
+    assert.equal(
+      settleDecision({ holds: held, covered: unread, verification: "success", untested: true })
+        .action,
+      "unknown",
+    );
+    assert.equal(
+      settleDecision({ holds: held, covered: unread, verification: "cancelled", untested: true })
+        .action,
+      "cancelled",
+    );
     // A run that had a base but could not read a hold's main still leaves it open.
     assert.equal(
       settleDecision({ holds: held, covered: unread, verification: "failure" }).action,
@@ -1015,12 +1082,53 @@ describe("settling in the verification job", () => {
     assert.match(body.output.summary, new RegExp(`for \`main\` at ${mainSha} fails`, "u"));
     assert.match(body.output.summary, /does not merge cleanly into `main`/u);
     assert.match(logs.at(-1), /^Failed 1 of 1 holds/u);
-    // A cancelled one reopens the hold and names that it tested no main, not an empty base.
-    const cancelled = await settleWith({}, { testedBase: "", verification: "cancelled" });
-    assert.equal(cancelled.action, "unknown");
-    const summary = cancelled.calls.find(({ method }) => method === "POST").body.output.summary;
-    assert.match(summary, /^This run \(cancelled\) tested this head on no `main`/u);
+    // A passing one reopens the hold and names that it tested no main, not an empty base.
+    const passed = await settleWith({}, { testedBase: "" });
+    assert.equal(passed.action, "unknown");
+    const summary = passed.calls.find(({ method }) => method === "POST").body.output.summary;
+    assert.match(summary, /^This run \(success\) tested this head on no `main`/u);
     assert.doesNotMatch(summary, /at {2}/u);
+  });
+
+  it("keeps the holds of a run cancelled before its verdict open, and names this run", async () => {
+    for (const testedBase of ["d".repeat(40), ""]) {
+      const { action, calls, logs } = await settleWith(
+        { [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "ahead" } },
+        { testedBase, verification: "cancelled" },
+      );
+      assert.equal(action, "cancelled", testedBase);
+      // Nothing fails, and no sweep is asked for: whoever cancelled may want the runners free.
+      assert.deepEqual(
+        calls
+          .filter(({ method }) => method !== "GET")
+          .map(({ method, path }) => `${method} ${path}`),
+        [`POST repos/${repository}/check-runs`],
+      );
+      const { body } = calls.at(-1);
+      assert.deepEqual(
+        [body.status, body.external_id, body.details_url, body.output.text],
+        ["in_progress", mainSha, runUrl, holdText(77, { cancelled: true })],
+      );
+      assert.match(body.output.summary, /cancelled before it gave a verdict/u);
+      assert.match(body.output.summary, /the sweep runs this run again/u);
+      assert.match(logs.at(-1), /the sweep reruns this run$/u);
+    }
+    // Cancelled again after such a hold: it stays open and names no run.
+    const reopened = {
+      ...holdRun,
+      output: { title: MAIN_MOVED_HOLD_TITLE, text: holdText(77, { cancelled: true }) },
+    };
+    const { action, calls } = await settleWith(
+      {
+        [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: [reopened] },
+        [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "ahead" },
+      },
+      { verification: "cancelled" },
+    );
+    assert.equal(action, "cancelled");
+    const { body } = calls.at(-1);
+    assert.equal(body.output.text, holdText(null, { cancelled: true }));
+    assert.match(body.output.summary, /nothing reruns this hold on its own/u);
   });
 
   it("settles nothing for a run that gave way to a base change", async () => {
@@ -1478,6 +1586,15 @@ describe("GitHub calls", () => {
     assert.equal(cancelled.code, 0, cancelled.stdout);
     assert.deepEqual(cancelled.seen, [holdsPath, openHoldPath]);
     assert.equal(cancelled.output, "hold-open=true\n");
+    // So does one cancelled with a base that covers the hold (run 48164090332, pli_1517b970): the
+    // hold is never failed, and the base-change caller hears it held.
+    const cancelledOnBase = await settleProcess(200, {
+      holds: [hold(mainSha)],
+      verification: "cancelled",
+    });
+    assert.equal(cancelledOnBase.code, 0, cancelledOnBase.stdout);
+    assert.deepEqual(cancelledOnBase.seen, [holdsPath, comparePath, openHoldPath]);
+    assert.equal(cancelledOnBase.output, "hold-open=true\n");
   });
 });
 
@@ -1541,7 +1658,8 @@ describe("workflow wiring", () => {
       [
         "${{ github.event.pull_request.head.sha }}",
         "${{ needs.plan.outputs.testedBase }}",
-        "${{ steps.outcome.outputs.result }}",
+        // A run cancelled before any job failed fails its job, but settles as no verdict.
+        "${{ steps.disposition.outputs.cancelled == 'true' && 'cancelled' || steps.outcome.outputs.result }}",
         "${{ steps.disposition.outputs.superseded-by }}",
       ],
     );
