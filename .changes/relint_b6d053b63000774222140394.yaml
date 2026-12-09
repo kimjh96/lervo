@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b6d053b63000774222140394"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The pre-commit knowledge gate ends its freshness check 1.5 s into its process, inside the hook's 2 s watchdog, and records a miss as deadline_exceeded; a gate the watchdog stops shows only in the failed-open marker, not as a shell Terminated line."
