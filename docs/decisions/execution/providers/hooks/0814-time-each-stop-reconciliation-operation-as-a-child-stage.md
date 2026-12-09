@@ -23,11 +23,13 @@ The deadline bounded only the Git calls and the wait before the scheduler lock. 
 7. **A claim log that cannot settle never settles the turn.** When settlement fails, it is unknown which conflicts are new. The first `Stop` therefore names every conflict. If there is a conflict, the final `Stop` records the turn as unchecked for the resident and does not let it pass as settled.
 8. **The branch check keeps its own deadline.** Its entries stay unchecked until a check finishes, and a later `Stop` checks them again, so it is timed as `reconciliation_branch_findings` but does not depend on the reconciliation's steps.
 9. **The writer target becomes 27.** Under ADR-0759, the release that ships these readers raises the target. Activation still waits until every configured reader reads 27, and the backup goes to `schema-27/`.
+10. **A stage's observation never outlives its parent's.** When the stage recorder closes a stage, it closes every stage still open beneath it at the same instant with the outcome `cancelled`. A later finish of such a stage changes nothing. This covers a write that a hook deadline left running inside `stop_reconciliation`, which decision 5 lets run to its end, and a stage that began after its own parent closed. The recorder owns this rule, so the hook budget and the observation finalizer add no case of their own. The parent keeps its own outcome, so a `stop_reconciliation` cut by the hook deadline still records `failed` with `hook_deadline_exceeded`. Without the rule, the open child made the stage tree invalid, the observation was dropped as `event_persistence_failed`, and the slowest `Stop` lost its record. `cancelled` describes only the observation; as decision 4 states, the operation itself is not cancelled.
 
 ## Consequences
 
 - After activation, a slow `stop_reconciliation` names its slow operation. A day of `Stop` hooks on the installed build gives the slow step for `pli_3c352860`.
 - A reconciliation no longer runs more than one step past its 6 s deadline. A write that started before the deadline can still finish after it, within its store and lock bounds.
 - A turn whose lookup or settlement could not finish is reported as unchecked and is recorded for the resident, never reported as checked.
+- A `Stop` that the hook deadline cut during reconciliation still records its observation. Its open operation appears as `cancelled`, timed up to the parent's end, and the time the write took after that is not recorded.
 - Reports that sum the child stages must not add them to `stop_reconciliation`, because it already includes their time.
 - The rollback floor becomes the first release that reads 27. Follow ADR-0759's rollback procedure with `schema-27/` in place of `schema-26/`.

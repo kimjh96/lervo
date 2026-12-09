@@ -114,4 +114,58 @@ describe("execution stage timing", () => {
     await recorder.measure("search", null, async () => undefined);
     expect(recorder.snapshot()[0]?.coldState).toBe("cold");
   });
+
+  it("closes the stages still open inside a finished parent as cancelled at the parent's end", () => {
+    const recorder = new ExecutionStageRecorder({
+      clock: clock([0n, 1_000_000n, 2_000_000n, 10_000_000n, 12_000_000n]),
+      coldState: "warm",
+    });
+    const total = recorder.begin("total", null);
+    const reconciliation = recorder.begin("stop_reconciliation", "total");
+    const lease = recorder.begin("reconciliation_lease", "stop_reconciliation");
+    // A hook deadline ends the parent while its write still runs.
+    recorder.finish(reconciliation, "failed");
+    // The write ends later; its observation already ended with its parent's.
+    recorder.finish(lease, "completed");
+    recorder.finish(total, "completed");
+
+    const stages = Object.fromEntries(recorder.snapshot().map((item) => [item.stageId, item]));
+    expect(stages.stop_reconciliation).toMatchObject({ outcome: "failed", durationMs: 9 });
+    expect(stages.reconciliation_lease).toMatchObject({
+      parentStageId: "stop_reconciliation",
+      outcome: "cancelled",
+      durationMs: 8,
+    });
+    expect(stages.total).toMatchObject({ outcome: "completed", durationMs: 12 });
+  });
+
+  it("closes a stage that began after its parent ended when an earlier ancestor finishes", async () => {
+    const recorder = new ExecutionStageRecorder({
+      clock: clock([0n, 1_000_000n, 3_000_000n, 4_000_000n, 9_000_000n]),
+      coldState: "warm",
+    });
+    const total = recorder.begin("total", null);
+    await recorder.measure("stop_reconciliation", "total", async () => undefined);
+    let failLateWrite: (error: Error) => void = () => undefined;
+    const lateWrite = recorder.measure(
+      "reconciliation_record",
+      "stop_reconciliation",
+      () => new Promise<never>((_, reject) => (failLateWrite = reject)),
+    );
+    recorder.finish(total, "completed");
+    failLateWrite(new Error("late write failed"));
+    await expect(lateWrite).rejects.toThrow("late write failed");
+
+    expect(
+      recorder.snapshot().find((item) => item.stageId === "reconciliation_record"),
+    ).toMatchObject({ parentStageId: "stop_reconciliation", outcome: "cancelled", durationMs: 5 });
+  });
+
+  it("still refuses a token it never issued", () => {
+    const recorder = new ExecutionStageRecorder({ clock: clock([0n, 1n]), coldState: "warm" });
+    recorder.finish(recorder.begin("total", null), "completed");
+    expect(() => recorder.finish({ tokenId: 1, stageId: "total" }, "completed")).toThrowError(
+      expect.objectContaining<Partial<ExecutionStageTimingError>>({ code: "stage_token_invalid" }),
+    );
+  });
 });

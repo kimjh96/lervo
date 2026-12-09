@@ -50,6 +50,13 @@ const outcomeSeverity: Record<ExecutionStageOutcome, number> = {
   failed: 4,
 };
 
+/**
+ * The outcome of a stage its parent's end cut short: the parent finished, by a deadline or a
+ * failure, while the stage's work still ran or had not yet begun. The work may go on; its
+ * observation ends with its parent's.
+ */
+const CUT_BY_PARENT_OUTCOME: ExecutionStageOutcome = "cancelled";
+
 function durationMilliseconds(start: bigint, end: bigint): number {
   const nanoseconds = end - start;
   return Number(nanoseconds / 1_000n) / 1_000;
@@ -68,6 +75,8 @@ function joinedColdState(
 export class ExecutionStageRecorder {
   private readonly active = new Map<number, ActiveStage>();
   private readonly activeStageIds = new Set<ExecutionStageId>();
+  /** Tokens closed when their parent finished; their own later finish changes nothing. */
+  private readonly closedWithParent = new Set<number>();
   private readonly observations = new Map<ExecutionStageId, StageObservation>();
   private readonly observedColdStates = new Map<ExecutionStageId, ExecutionColdState>();
   private lastClockValue: bigint | null = null;
@@ -99,7 +108,14 @@ export class ExecutionStageRecorder {
     return { tokenId, stageId };
   }
 
+  /**
+   * Closes the token's stage with `outcome`, and every stage still open beneath it with
+   * {@link CUT_BY_PARENT_OUTCOME} at the same instant, such as a write a hook deadline left
+   * running or one that began after its own parent ended. A token closed that way finishes as a
+   * no-op.
+   */
   finish(token: ExecutionStageToken, outcome: ExecutionStageOutcome): void {
+    if (this.closedWithParent.delete(token.tokenId)) return;
     const active = this.active.get(token.tokenId);
     if (active === undefined || active.stageId !== token.stageId) {
       throw new ExecutionStageTimingError(
@@ -107,27 +123,9 @@ export class ExecutionStageRecorder {
         "The execution stage token is absent or does not match its stage.",
       );
     }
-    const durationMs = durationMilliseconds(active.startedNanoseconds, this.readClock());
-    this.active.delete(active.tokenId);
-    this.activeStageIds.delete(active.stageId);
-    const previous = this.observations.get(active.stageId);
-    if (previous !== undefined && previous.parentStageId !== active.parentStageId) {
-      throw new ExecutionStageTimingError(
-        "stage_parent_conflict",
-        `Execution stage ${active.stageId} changed parent.`,
-      );
-    }
-    this.observations.set(active.stageId, {
-      stageId: active.stageId,
-      parentStageId: active.parentStageId,
-      durationMs: (previous?.durationMs ?? 0) + durationMs,
-      budgetMs: this.options.budgets?.[active.stageId] ?? null,
-      outcome:
-        previous === undefined || outcomeSeverity[outcome] > outcomeSeverity[previous.outcome]
-          ? outcome
-          : previous.outcome,
-      coldState: this.observedColdStates.get(active.stageId) ?? this.options.coldState,
-    });
+    const finishedNanoseconds = this.readClock();
+    this.closeDescendants(active.stageId, finishedNanoseconds);
+    this.close(active, outcome, finishedNanoseconds);
   }
 
   /**
@@ -184,6 +182,69 @@ export class ExecutionStageRecorder {
     const observations = [...this.observations.values()];
     assertExecutionStageSet(observations);
     return observations.map((item) => structuredClone(item));
+  }
+
+  private closeDescendants(stageId: ExecutionStageId, finishedNanoseconds: bigint): void {
+    for (const stage of [...this.active.values()]) {
+      if (stage.stageId === stageId || !this.descendsFrom(stage, stageId)) continue;
+      this.close(stage, CUT_BY_PARENT_OUTCOME, finishedNanoseconds);
+      this.closedWithParent.add(stage.tokenId);
+    }
+  }
+
+  /** Follows `stage`'s parents through open stages and finished observations alike. */
+  private descendsFrom(stage: ActiveStage, ancestorId: ExecutionStageId): boolean {
+    const visited = new Set<ExecutionStageId>([stage.stageId]);
+    let parentId = stage.parentStageId;
+    while (parentId !== null && !visited.has(parentId)) {
+      if (parentId === ancestorId) return true;
+      visited.add(parentId);
+      parentId = this.parentOf(parentId);
+    }
+    return false;
+  }
+
+  private parentOf(stageId: ExecutionStageId): ExecutionStageId | null {
+    for (const stage of this.active.values()) {
+      if (stage.stageId === stageId) return stage.parentStageId;
+    }
+    return this.observations.get(stageId)?.parentStageId ?? null;
+  }
+
+  private close(
+    active: ActiveStage,
+    outcome: ExecutionStageOutcome,
+    finishedNanoseconds: bigint,
+  ): void {
+    this.active.delete(active.tokenId);
+    this.activeStageIds.delete(active.stageId);
+    this.record(active, outcome, finishedNanoseconds);
+  }
+
+  private record(
+    stage: ActiveStage,
+    outcome: ExecutionStageOutcome,
+    finishedNanoseconds: bigint,
+  ): void {
+    const durationMs = durationMilliseconds(stage.startedNanoseconds, finishedNanoseconds);
+    const previous = this.observations.get(stage.stageId);
+    if (previous !== undefined && previous.parentStageId !== stage.parentStageId) {
+      throw new ExecutionStageTimingError(
+        "stage_parent_conflict",
+        `Execution stage ${stage.stageId} changed parent.`,
+      );
+    }
+    this.observations.set(stage.stageId, {
+      stageId: stage.stageId,
+      parentStageId: stage.parentStageId,
+      durationMs: (previous?.durationMs ?? 0) + durationMs,
+      budgetMs: this.options.budgets?.[stage.stageId] ?? null,
+      outcome:
+        previous === undefined || outcomeSeverity[outcome] > outcomeSeverity[previous.outcome]
+          ? outcome
+          : previous.outcome,
+      coldState: this.observedColdStates.get(stage.stageId) ?? this.options.coldState,
+    });
   }
 
   private readClock(): bigint {
