@@ -14,7 +14,10 @@ import {
 } from "@lervo/repository-knowledge";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
-import { queueCitedRestatement } from "./instruction-capture-restatement.js";
+import {
+  queueCitedRestatement,
+  RESTATEMENT_REASON_PREFIX,
+} from "./instruction-capture-restatement.js";
 import {
   citingRuleSources,
   writeRuleSourceCitations,
@@ -40,6 +43,21 @@ export type CitedRuleOutcome = "reanchored" | "diverged" | "failed";
 
 /** A cited section's reason when it is no longer in the repository. */
 export const CITED_SECTION_MISSING = "cited_section_missing";
+
+/**
+ * Whether the knowledge resident restates a diverged rule itself. It does not when a section the rule
+ * cites is gone, so there is nothing to restate from, nor when its restatement could not be queued or
+ * was held without being stored (`restatement_` reasons): an agent restates or retires the rule.
+ */
+export function residentRestatesDivergedRule(
+  sections: readonly { reasonIds: readonly string[] }[],
+): boolean {
+  return !sections.some((section) =>
+    section.reasonIds.some(
+      (id) => id === CITED_SECTION_MISSING || id.startsWith(RESTATEMENT_REASON_PREFIX),
+    ),
+  );
+}
 
 /** At most this many rules are judged in one cycle; each is one provider call. */
 export const MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE = 2;
@@ -257,7 +275,7 @@ export async function rejudgeCitedRules(input: {
               // A restatement that cannot be queued says why beside the check's reasons.
               reasonIds:
                 restatement?.status === "skipped"
-                  ? [...reasonIds, `restatement_${restatement.reason}`]
+                  ? [...reasonIds, `${RESTATEMENT_REASON_PREFIX}${restatement.reason}`]
                   : reasonIds,
               at,
             },

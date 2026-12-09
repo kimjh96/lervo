@@ -80,7 +80,7 @@ A closed item carries `closed: {at, reasonId}`. It is no Lervo debt, attention d
 | Failed or invalid answer | No mark changes; the source records `citedJudgmentFailedAt`, and the rule waits an hour, as a failed held review does |
 | Deferred call            | The pass stops and the cycle reports `deferred`, as for an assessment                                                 |
 
-A diverged section that returns to the agreed text loses its mark without a call, and the other sections keep theirs. Without the hour after a failure, rules whose check always fails would take both slots of every cycle in rule ID order, and the rules after them would never be judged; any judgment clears the field. A rule out of force (dormant or retired) is not judged, and its marks clear. Attention shows each diverged rule as `cited_section_diverged` Lervo debt (`actionOwner: agent`) with `ruleId`, `title`, `sections` (`path`, `heading`, `reasonIds`), and `divergedAt`, never section text. Its actor is the knowledge resident, which restates the rule. When the restatement could not be queued, the actor is an agent, who restates the rule through intake or retires it. No event records a judgment.
+A diverged section that returns to the agreed text loses its mark without a call, and the other sections keep theirs. Without the hour after a failure, rules whose check always fails would take both slots of every cycle in rule ID order, and the rules after them would never be judged; any judgment clears the field. A rule out of force (dormant or retired) is not judged, and its marks clear. Attention shows each diverged rule as `cited_section_diverged` Lervo debt (`actionOwner: agent`) with `ruleId`, `title`, `sections` (`path`, `heading`, `reasonIds`), and `divergedAt`, never section text. Its actor is the knowledge resident, which restates the rule. The actor is an agent, who restates the rule through intake or retires it, when a section the rule cites is gone (`cited_section_missing`), or when a reason starts with `restatement_`: the restatement could not be queued or was held without being stored. `residentRestatesDivergedRule` in `instruction-capture-cited-rejudge.ts` makes that decision. No event records a judgment.
 
 ### Restating a diverged rule
 
@@ -103,7 +103,7 @@ The record settles in the ordinary capture cycle:
 | Second disagreement                                  | Held: `cross_check_disagreed`                                                      |
 | Restated rule already out of force                   | Settled as covered                                                                 |
 
-Each hold is an `owner_words_unmatched` item with the old rule's text. No outcome retires the old rule; it stays in force until the new candidate is applied. The record keeps no section text.
+Each hold is an `owner_words_unmatched` item with the old rule's text and `restates` (the restated rule's ID). Attention says the rule stays in force and names the commands to read and restate or retire it. The hold also adds `restatement_held_<reason>` to the `reasonIds` of each section of the restated rule shown as diverged, so the divergence names an agent as its actor. No outcome retires the old rule; it stays in force until the new candidate is applied. The record keeps no section text.
 
 ## Events
 

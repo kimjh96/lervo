@@ -746,6 +746,19 @@ describe("attention authority at consequential effects", () => {
         "Restate the rule through intake from the owner's words and the changed sections, or retire it",
       inspectCommand: "lervo knowledge rules show rule_0123456789abcdef01234567",
     });
+    // A restatement held without being stored, or a section that is gone, is an agent's too.
+    for (const reasonIds of [
+      ["fixture_cross_check", "restatement_held_cross_check_disagreed"],
+      ["cited_section_missing"],
+    ])
+      expect(
+        attribution({
+          ...items.cited_section_diverged,
+          sections: [
+            { path: "docs/foundation/code-convention.md", heading: "Module split", reasonIds },
+          ],
+        }),
+      ).toMatchObject({ actor: "agent" });
     expect(attribution(items.instruction_capture_blocked)).toMatchObject({
       waitingSince: healthNow.toISOString(),
       recommendation: "Assess queued owner turns once a convergence delegation is active",

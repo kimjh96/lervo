@@ -371,6 +371,7 @@ export {
   divergedCitedRules,
   MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE,
   rejudgeCitedRules,
+  residentRestatesDivergedRule,
   type CitedRuleJudgment,
   type CitedRuleOutcome,
 } from "./instruction-capture-cited-rejudge.js";

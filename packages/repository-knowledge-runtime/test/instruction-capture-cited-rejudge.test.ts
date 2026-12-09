@@ -12,9 +12,14 @@ import {
   divergedCitedRules,
   FAILED_CITED_JUDGMENT_RETRY_MILLISECONDS,
   rejudgeCitedRules,
+  residentRestatesDivergedRule,
   type CitedRuleJudgment,
 } from "../src/instruction-capture-cited-rejudge.js";
-import { listQueuedInstructionCaptures } from "../src/instruction-capture-queue.js";
+import {
+  enqueueInstructionCapture,
+  listQueuedInstructionCaptures,
+  MAXIMUM_RETAINED_CAPTURES,
+} from "../src/instruction-capture-queue.js";
 import {
   readRuleSource,
   recordRuleSource,
@@ -202,6 +207,35 @@ describe("rules that cite canonical sections are judged again when one changes (
     await pass();
     expect(await listQueuedInstructionCaptures(root)).toHaveLength(2);
     expect(disagree.asked).toHaveLength(2);
+  });
+
+  it("says why a restatement could not be queued, so the divergence is an agent's to restate", async () => {
+    const root = await citingRule("Split a module when it holds two responsibilities.");
+    for (let index = 0; index < MAXIMUM_RETAINED_CAPTURES; index += 1) {
+      await enqueueInstructionCapture({
+        repositoryRoot: root,
+        source: "conversation",
+        provider: null,
+        ownerTurn: `Owner rule ${index}.`,
+        precedingAgentTurn: null,
+        retained: true,
+        now,
+      });
+    }
+    await writeFile(resolve(root, DOCUMENT), convention("Split a module and test each part."));
+    const disagree = judge({
+      status: "judged",
+      verdict: "disagree",
+      reasonIds: ["cited_section_obligation_dropped"],
+    });
+    await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask: disagree.ask, now });
+    const queued = await listQueuedInstructionCaptures(root);
+    expect(queued.filter((capture) => capture.restates === ruleId)).toEqual([]);
+    const [diverged] = await divergedCitedRules(root);
+    expect(diverged?.sections.map((section) => section.reasonIds)).toEqual([
+      ["cited_section_obligation_dropped", "restatement_retained_queue_full"],
+    ]);
+    expect(residentRestatesDivergedRule(diverged!.sections)).toBe(false);
   });
 
   it("marks a removed section diverged without a provider call", async () => {

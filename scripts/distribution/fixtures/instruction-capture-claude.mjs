@@ -131,6 +131,7 @@ appendFileSync(
     pendingOwnerRuleCount: request.semanticCatalog?.pendingOwnerRules?.length ?? null,
     priorCrossCheckDisagreementPresent: request.priorCrossCheckDisagreement !== undefined,
     laterRuleCount: request.laterRules?.length ?? 0,
+    replacedRuleCount: request.replaces?.length ?? 0,
     citedSectionCount: request.untrustedCitedSections?.length ?? 0,
     restates: request.restates?.path ?? null,
     restatedRuleTitle: request.restatedRule?.title ?? null,

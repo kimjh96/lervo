@@ -16,6 +16,7 @@ import {
 } from "./instruction-capture-queue.js";
 import {
   readRuleSource,
+  writeRuleSourceCitations,
   type RuleSource,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
@@ -73,6 +74,50 @@ export async function queueCitedRestatement(
     restates: input.source.ruleId,
     now: input.now,
   });
+}
+
+/**
+ * The prefix of the reason a diverged section carries when the resident will not restate the rule
+ * itself: `restatement_<reason>` when the restatement could not be queued, and
+ * `restatement_held_<reason>` when it settled without being stored. An agent restates or retires it.
+ */
+export const RESTATEMENT_REASON_PREFIX = "restatement_";
+
+/** The outcomes after which the restated rule is no longer the one in force, or none is. */
+const RESTATEMENT_SETTLED_OUTCOMES: readonly string[] = ["instruction_candidate", "covered"];
+
+/**
+ * Leaves on the rule a restatement restates why it settled without being stored, so its divergence
+ * no longer reads as the resident's to restate. Nothing is written for a stored restatement or when
+ * no section of the rule is shown as diverged now.
+ */
+export async function markRestatementHeld(
+  root: string,
+  capture: QueuedInstructionCapture,
+  input: { outcome: string; reasonId: string | null },
+): Promise<void> {
+  if (capture.restates === undefined || RESTATEMENT_SETTLED_OUTCOMES.includes(input.outcome))
+    return;
+  const source = await readRuleSource(root, capture.restates);
+  const sections = source?.citedSections ?? [];
+  if (source === null || !sections.some((section) => section.diverged !== undefined)) return;
+  const marker = `${RESTATEMENT_REASON_PREFIX}held_${input.reasonId ?? input.outcome}`;
+  await writeRuleSourceCitations(
+    root,
+    source,
+    sections.map((section) =>
+      section.diverged === undefined
+        ? section
+        : {
+            ...section,
+            diverged: {
+              ...section.diverged,
+              reasonIds: [...new Set([...section.diverged.reasonIds, marker])],
+            },
+          },
+    ),
+    source.citedJudgmentFailedAt,
+  );
 }
 
 /** The rule a restatement replaces, with the source its words came from. */

@@ -117,7 +117,13 @@ function heldText(proposed: ProposedOwnerRule): ProposedOwnerRule & { captureId:
  */
 export async function holdOwnerRule(
   root: string,
-  input: { proposed: ProposedOwnerRule; reasonIds: readonly string[]; now: Date },
+  input: {
+    proposed: ProposedOwnerRule;
+    reasonIds: readonly string[];
+    now: Date;
+    /** ADR-0809: the rule in force this held restatement would replace. */
+    restates?: string;
+  },
 ): Promise<string | null> {
   const { title, statement, captureId } = heldText(input.proposed);
   const files = await heldRuleFiles(root);
@@ -138,6 +144,7 @@ export async function holdOwnerRule(
     capturedAt: input.now.toISOString(),
     // The classification's reasons and the check's own (up to 8, `cross_check.`) both fit.
     reasonIds: [...new Set(input.reasonIds)].sort().slice(0, MAXIMUM_HELD_REASONS),
+    ...(input.restates === undefined ? {} : { restates: input.restates }),
   };
   await writePrivate(root, HELD_ROOT, `${captureId}.json`, entry);
   return captureId;
@@ -158,6 +165,7 @@ export async function holdSettledRule(
       proposed: capture.proposedRule,
       reasonIds: [reasonId],
       now,
+      ...(capture.restates === undefined ? {} : { restates: capture.restates }),
     });
     if (held === null) return waitForRoomToHold(root, capture, reasonId);
   }
@@ -319,6 +327,7 @@ export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
         capture.waitsForRoom === undefined
           ? ["submitted_before_owner_words_check"]
           : [capture.waitsForRoom, "held_rules_full"],
+      ...(capture.restates === undefined ? {} : { restates: capture.restates }),
     })),
   ].sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
 }

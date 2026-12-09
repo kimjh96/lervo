@@ -150,6 +150,7 @@ async function materializeInstruction(input: {
       proposed: { title: title ?? "", statement: statement ?? "" },
       reasonIds: ["later_owner_words_kept"],
       now: input.now,
+      ...(restates === null ? {} : { restates: restates.ruleId }),
     });
     return kept === null ? "retry" : "later_words";
   };

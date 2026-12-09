@@ -37,7 +37,7 @@ import {
   currentCaptureBudget,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
 } from "./instruction-capture-state.js";
-import { restatementHoldReason } from "./instruction-capture-restatement.js";
+import { markRestatementHeld, restatementHoldReason } from "./instruction-capture-restatement.js";
 import { readCycleState, writeCycleState } from "./instruction-capture-state-edits.js";
 
 const MAXIMUM_ATTEMPTS = 3;
@@ -109,6 +109,8 @@ async function removeSettledCapture(
       : outcome === "ignored" || outcome === "personal_preference"
         ? "owner_words_state_no_rule"
         : restatementHoldReason(outcome);
+  // ADR-0809: a restatement that was not stored leaves its reason on the rule it restates.
+  if (outcome !== null) await markRestatementHeld(root, capture, { outcome, reasonId });
   if (reasonId !== null && capture.retained === true)
     return holdSettledRule(root, capture, reasonId, now);
   await removeQueuedInstructionCapture(root, capture.captureId);
