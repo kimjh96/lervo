@@ -77,7 +77,6 @@ export function ConversationPane(props: {
   /** Answers an agent's question with choices; without it, the choices show as text. */
   onAnswer?: AnswerQuestion | undefined;
 }) {
-  const intl = useIntl();
   const { source } = props;
   const error = useConversationStore((store) => store.error);
   const errorProcess = useConversationStore((store) => store.errorProcess);
@@ -108,15 +107,7 @@ export function ConversationPane(props: {
   const working = line.some((agent) => !agent.needsYou);
   return (
     <div className={styles.pane}>
-      {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
-          of their own place, so the centering stays outside it. */}
-      <div className={styles.opening}>
-        <Presence>
-          {opening ? (
-            <Waiting label={intl.formatMessage({ id: "conversation.opening" })} justify="center" />
-          ) : null}
-        </Presence>
-      </div>
+      <OpeningWait opening={opening} />
       <Presence dwell={false} className={styles.error}>
         {error === null ? null : (
           <InlineAlert size="meta">
@@ -169,6 +160,27 @@ export function ConversationPane(props: {
           </ToolLinesProvider>
         </TurnSummariesProvider>
       </QuestionAnswers>
+    </div>
+  );
+}
+
+/**
+ * "Opening the conversation", over the place where the conversation will appear, while it has
+ * nothing to show. The wait covers the pane and centers itself; Presence keeps its layers at the
+ * start of their own place, so the centering stays outside it. The wait is no content a person
+ * reads, so it never dwells (ADE motion, rule 2): it starts leaving in the frame the first page
+ * shows, as a dwell had it stand over the list for 800 ms and its words first appear after it
+ * (pli_1b46098c).
+ */
+export function OpeningWait(props: { opening: boolean }) {
+  const intl = useIntl();
+  return (
+    <div className={styles.opening}>
+      <Presence dwell={false}>
+        {props.opening ? (
+          <Waiting label={intl.formatMessage({ id: "conversation.opening" })} justify="center" />
+        ) : null}
+      </Presence>
     </div>
   );
 }

@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { motion } from "@lervo/design-tokens";
 
+import { LayerLeaves } from "../motion";
 import { Presence } from "../Presence";
 import styles from "./Waiting.module.css";
 import { SweepingWords } from "../WorkingLine";
@@ -25,10 +26,14 @@ export function Waiting(props: {
   className?: string | undefined;
 }) {
   const [shown, setShown] = useState(false);
+  // A wait whose place leaves has ended: its words, not shown yet, never show after what it waited
+  // for (pli_1b46098c).
+  const leaves = useContext(LayerLeaves);
   useEffect(() => {
+    if (leaves) return;
     const timer = setTimeout(() => setShown(true), motion.waitMs);
     return () => clearTimeout(timer);
-  }, []);
+  }, [leaves]);
   return (
     <span className={[styles.waiting, props.className].filter(Boolean).join(" ")} role="status">
       <Presence as="span" contentKey={props.label} justify={props.justify}>

@@ -9,7 +9,7 @@ import {
 } from "react";
 import { motion } from "@lervo/design-tokens";
 
-import { Arriving } from "../motion";
+import { Arriving, LayerLeaves } from "../motion";
 
 import { useLayerMotion } from "./layer-motion";
 import { usePlaceSpace } from "./place-space";
@@ -87,6 +87,7 @@ export function Presence(props: {
     : null;
   // Content that mounts or comes with an arriving holder fades in with it, not again inside it.
   const holderArrives = useContext(Arriving);
+  const holderLeaves = useContext(LayerLeaves);
   const [state, setState] = useState(() =>
     initialPresence(wanted, props.enterOnMount !== false && !holderArrives),
   );
@@ -142,7 +143,9 @@ export function Presence(props: {
           inert={layer.leaving !== false}
         >
           <Arriving.Provider value={holderArrives || (layer.leaving === false && !layer.still)}>
-            <Fragment key={layer.key}>{layer.node}</Fragment>
+            <LayerLeaves.Provider value={holderLeaves || layer.leaving !== false}>
+              <Fragment key={layer.key}>{layer.node}</Fragment>
+            </LayerLeaves.Provider>
           </Arriving.Provider>
         </Element>
       ))}
