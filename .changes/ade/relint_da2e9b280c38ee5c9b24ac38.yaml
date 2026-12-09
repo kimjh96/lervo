@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_da2e9b280c38ee5c9b24ac38"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A wait in a sheet or any other place now ends with its work and never shows its words after the work ended"

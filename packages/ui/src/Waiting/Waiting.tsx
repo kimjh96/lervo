@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { motion } from "@lervo/design-tokens";
 
-import { LayerLeaves } from "../motion";
+import { HoldsWait, LayerLeaves } from "../motion";
 import { Presence } from "../Presence";
 import styles from "./Waiting.module.css";
 import { SweepingWords } from "../WorkingLine";
@@ -29,6 +29,10 @@ export function Waiting(props: {
   // A wait whose place leaves has ended: its words, not shown yet, never show after what it waited
   // for (pli_1b46098c).
   const leaves = useContext(LayerLeaves);
+  // The layer the wait stands in ends with the work, never after a dwell, whoever renders it
+  // (pli_7a148077).
+  const hold = useContext(HoldsWait);
+  useEffect(() => hold?.(), [hold]);
   useEffect(() => {
     if (leaves) return;
     const timer = setTimeout(() => setShown(true), motion.waitMs);

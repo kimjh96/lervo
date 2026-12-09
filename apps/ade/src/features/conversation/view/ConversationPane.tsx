@@ -167,16 +167,14 @@ export function ConversationPane(props: {
 /**
  * "Opening the conversation", over the place where the conversation will appear, while it has
  * nothing to show. The wait covers the pane and centers itself; Presence keeps its layers at the
- * start of their own place, so the centering stays outside it. The wait is no content a person
- * reads, so it never dwells (ADE motion, rule 2): it starts leaving in the frame the first page
- * shows, as a dwell had it stand over the list for 800 ms and its words first appear after it
- * (pli_1b46098c).
+ * start of their own place, so the centering stays outside it. Like every wait, it never dwells
+ * (ADE motion, rule 2): it starts leaving in the frame the first page shows (pli_1b46098c).
  */
 export function OpeningWait(props: { opening: boolean }) {
   const intl = useIntl();
   return (
     <div className={styles.opening}>
-      <Presence dwell={false}>
+      <Presence>
         {props.opening ? (
           <Waiting label={intl.formatMessage({ id: "conversation.opening" })} justify="center" />
         ) : null}

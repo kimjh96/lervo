@@ -12,9 +12,10 @@ import { motion } from "@lervo/design-tokens";
 import { Arriving, LayerLeaves } from "../motion";
 
 import { useLayerMotion } from "./layer-motion";
+import { LayerWaits, useLayerWaits } from "./layer-waits";
 import { usePlaceSpace } from "./place-space";
 import styles from "./Presence.module.css";
-import { differs, dwelt, initialPresence, want, type Wanted } from "./presence-layers";
+import { differs, dwelt, initialPresence, shownLayer, want, type Wanted } from "./presence-layers";
 
 const shownOf = (children: ReactNode) =>
   children !== null && children !== undefined && children !== false;
@@ -79,6 +80,7 @@ export function Presence(props: {
    * Whether a change waits for the shown content's dwell (rule 2). It is false for a change the
    * person made, such as closing what they opened, and for a failure, which shows at once. A
    * floating surface opens and closes as the person asks, so it waits only when this is true.
+   * Content that holds a `Waiting` never waits, whatever this says: the wait ends with its work.
    */
   dwell?: boolean;
 }) {
@@ -91,8 +93,14 @@ export function Presence(props: {
   const [state, setState] = useState(() =>
     initialPresence(wanted, props.enterOnMount !== false && !holderArrives),
   );
-  // The layers follow the children during render, so the leaving content is still at hand.
-  const urgent = !(props.dwell ?? (props.arrival ?? "fade") === "fade");
+  // The layers follow the children during render, so the leaving content is still at hand. A layer
+  // that holds a wait ends without a dwell, whoever renders it: a wait is no content a person reads,
+  // and it ends when what it waits for ends (rule 2).
+  const waits = useLayerWaits();
+  const shown = shownLayer(state);
+  const urgent =
+    !(props.dwell ?? (props.arrival ?? "fade") === "fade") ||
+    (shown !== undefined && waits.holdsWait(shown.id));
   if (differs(state, wanted))
     setState(want(state, wanted, urgent, holderArrives ? "arrives" : "shows"));
   const dwelling = state.dwelling;
@@ -144,7 +152,9 @@ export function Presence(props: {
         >
           <Arriving.Provider value={holderArrives || (layer.leaving === false && !layer.still)}>
             <LayerLeaves.Provider value={holderLeaves || layer.leaving !== false}>
-              <Fragment key={layer.key}>{layer.node}</Fragment>
+              <LayerWaits id={layer.id} hold={waits.hold}>
+                <Fragment key={layer.key}>{layer.node}</Fragment>
+              </LayerWaits>
             </LayerLeaves.Provider>
           </Arriving.Provider>
         </Element>

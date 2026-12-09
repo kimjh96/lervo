@@ -1,6 +1,6 @@
 // The layout harness's opening conversation (ADE design patterns, "Waiting"). It mounts the
 // conversation pane's real wait over an empty place and shows the first page after `firstPageMs`,
-// as the session host's first page arrives, so `scripts/layout-opening.mjs` reads in every frame
+// as the session host's first page arrives, so `scripts/layout-waits.mjs` reads in every frame
 // whether the wait's words show and whether the wait still stands over the list (pli_1b46098c).
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
@@ -16,8 +16,8 @@ function Opening(props: { firstPageMs: number }) {
     return () => clearTimeout(timer);
   }, [props.firstPageMs]);
   return (
-    <div data-opening-scene="" style={{ position: "relative", width: "480px", height: "240px" }}>
-      {opening ? null : <div data-first-page="" style={{ height: "120px" }} />}
+    <div data-wait-scene="" style={{ position: "relative", width: "480px", height: "240px" }}>
+      {opening ? null : <div data-ended="" style={{ height: "120px" }} />}
       <OpeningWait opening={opening} />
     </div>
   );

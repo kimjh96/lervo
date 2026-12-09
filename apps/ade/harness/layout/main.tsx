@@ -2,7 +2,8 @@
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
 // sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), a finished
-// conversation to open lines in (`following.tsx`), and a conversation that opens (`opening.tsx`).
+// conversation to open lines in (`following.tsx`), a conversation that opens (`opening.tsx`),
+// and a sheet whose work ends (`sheet-wait.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -27,6 +28,7 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { arrivals } from "./arrivals";
 import { following, followingAppend } from "./following";
 import { opening } from "./opening";
+import { sheetWait } from "./sheet-wait";
 import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -247,6 +249,7 @@ function notice(): void {
       followingAppend: () => void;
       arrivals: ReturnType<typeof arrivals>;
       opening: (firstPageMs: number) => void;
+      sheetWait: (endsMs: number) => void;
     };
   }
 ).__layout = {
@@ -259,4 +262,5 @@ function notice(): void {
   followingAppend,
   arrivals: arrivals(root, intl),
   opening: (firstPageMs) => opening(root, intl, firstPageMs),
+  sheetWait: (endsMs) => sheetWait(root, intl, endsMs),
 };

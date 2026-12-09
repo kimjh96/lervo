@@ -7,7 +7,7 @@
 // (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
 // keeps a line the person opens or closes where it stands (`layout-following.mjs`), and plays a
 // sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`), and
-// ends a conversation's opening wait in the frame its first page shows (`layout-opening.mjs`).
+// ends a wait, a conversation's opening or a sheet's, in the frame its work ends (`layout-waits.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -25,7 +25,7 @@ import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
-import { openingChecks } from "./layout-opening.mjs";
+import { waitChecks } from "./layout-waits.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
@@ -352,7 +352,7 @@ Object.assign(
   footerNoticeChecks,
   followingChecks,
   arrivalChecks,
-  openingChecks,
+  waitChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));

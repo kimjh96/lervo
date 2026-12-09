@@ -1,5 +1,6 @@
 export { Arriving, useArrivesOnMount } from "./arriving";
 export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
+export { HoldsWait } from "./holds-wait";
 export { useItemFade } from "./item-fade";
 export { LayerLeaves } from "./layer-leaves";
 export {
