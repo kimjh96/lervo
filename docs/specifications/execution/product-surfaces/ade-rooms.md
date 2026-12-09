@@ -46,7 +46,7 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
 
 - At its start and at each turn, Lervo's hook context gives the session a room block:
   - who it is;
-  - the judgments its role holds its work to: the requirement of each `separate_semantic` check of its resolved role, inherited ones included, whatever instructions the owner gave it; Lervo runs the role's other checks itself, so they are left out ([ADR-0807](../../../decisions/coordination/conversations/agent-organization/team-staffing/0807-give-each-session-the-judgments-its-role-holds-it-to.md));
+  - the judgments its role holds its work to: the requirement of each `separate_semantic` check of its resolved role, inherited ones included, whatever instructions the owner gave it; Lervo runs the role's other checks itself, so they are left out ([ADR-0808](../../../decisions/coordination/conversations/agent-organization/team-staffing/0808-give-each-session-the-judgments-its-role-holds-it-to.md));
   - the conversation's participants;
   - the project's team agents with their roles and IDs;
   - how work is given (`lervo work assign`), that its result comes back as a turn, that an agent names the agent it assigns, asks, or returns work to with `@Name` in that message so the hand-over shows (rule_5a63f6742d2f8d6e96164197), and that a name in text calls nobody;

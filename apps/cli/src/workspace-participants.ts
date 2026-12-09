@@ -77,7 +77,7 @@ export interface TeamAgent {
     readonly byDefault: boolean;
   }[];
   /**
-   * The judgments its role holds its work to, inherited ones included (ADR-0807). They reach the
+   * The judgments its role holds its work to, inherited ones included (ADR-0808). They reach the
    * agent whether or not the owner gave it instructions, since they are the role's, not a default.
    */
   readonly roleJudgments?: readonly string[];
