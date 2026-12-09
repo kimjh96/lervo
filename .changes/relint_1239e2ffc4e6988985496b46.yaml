@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1239e2ffc4e6988985496b46"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A commit's document freshness check no longer records the commit as staged_paths_unavailable whenever less than a second of the gate's time was left; the time left given to git is now a whole number of milliseconds."

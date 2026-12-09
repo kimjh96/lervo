@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1282d0b6b9656c4256ea9944"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge collection extends the carried execution-event window from the event its header names, so a collection that wrote only the anchor no longer makes the next Stop, terminal status, or attention read the whole window again."
