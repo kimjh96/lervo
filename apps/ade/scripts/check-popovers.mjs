@@ -137,7 +137,8 @@ async function play(page, site, { surface, act, byKey, closes }) {
 /**
  * What happened over a case's `record`, in ms from its start: the frames painted and the longest
  * wait between two, what the sidebar and the conversation did, which wheels reached the page and
- * where, how far the document's animation clock moved while a timer ran, and how the surface
+ * where, how far the document's animation clock moved while a timer ran, when the surface left, was
+ * taken away, and gave the focus back, and how the surface and the focus
  * stood at the stop. A surface that never closed in its frames says by this whether nothing moved
  * its opener, no wheel landed where the case aimed, or the page stopped rendering after the close
  * (pli_03a3a405).
@@ -166,7 +167,15 @@ function logOf({ frames, startedAt, stoppedAt, wheels, ticks, end }) {
     end === null || !end.shows
       ? "gone"
       : `${end.leaving ? "leaving" : "open"}, its opener ${end.inert ? "inert" : "live"}, the sidebar at ${end.scrolled} px`;
-  return `${painted}; ${sidebar}; ${conversation}; ${heard}; ${clock}; at the stop the surface stood ${stood}`;
+  const when = (found) => (found === undefined ? "in no painted frame" : `at ${at(found.t)} ms`);
+  const leftAt = frames.findIndex((frame) => !frame.shows || frame.leaving);
+  const after = leftAt === -1 ? [] : frames.slice(leftAt);
+  const course =
+    leftAt === -1
+      ? "it never left in a painted frame"
+      : `it left at ${at(frames[leftAt].t)} ms, was taken away ${when(after.find((frame) => !frame.shows))}, and the focus came back to its opener ${when(after.find((frame) => frame.focused))}`;
+  const holder = end?.holder ?? "unread";
+  return `${painted}; ${sidebar}; ${conversation}; ${heard}; ${clock}; ${course}; at the stop the surface stood ${stood}, and the focus was on ${holder}`;
 }
 
 /** Whether the page stopped rendering before the stop, so the last frames do not show the end. */
@@ -202,7 +211,8 @@ function judge(record, { closes, byKey }) {
       return `at ${frame.t} ms the sidebar scrolled back ${furthest - frame.scrolled} px`;
     furthest = Math.max(furthest, frame.scrolled);
   }
-  if (byKey === true && !end.focused) return "closing gave the focus back to nothing";
+  if (byKey === true && !end.focused)
+    return `closing gave the focus back to nothing; ${logOf(record)}`;
   return null;
 }
 

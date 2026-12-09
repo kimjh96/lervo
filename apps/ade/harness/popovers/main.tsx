@@ -258,6 +258,22 @@ function frameOf(name: Surface) {
   };
 }
 
+/**
+ * What holds the focus: nothing, the opener, the surface, or another element by its tag and role,
+ * so a focus that never came back says whether the closing surface still held it or it went
+ * elsewhere.
+ */
+function holderOf(name: Surface): string {
+  const focused = document.activeElement;
+  if (focused === null || focused === document.body) return "nothing";
+  const control = document.querySelector(SURFACES[name].opener);
+  if (control?.contains(focused) === true) return "the opener";
+  const shown = control === null ? null : SURFACES[name].surface(control);
+  if (shown?.contains(focused) === true) return "the surface";
+  const role = focused.getAttribute("role");
+  return `a ${focused.tagName.toLowerCase()}${role === null ? "" : ` with role ${role}`}`;
+}
+
 let recording: { name: Surface; frames: unknown[]; handle: number } | null = null;
 /** When the record started, and each wheel event that reached the page while it ran, and where. */
 let startedAt = 0;
@@ -302,7 +318,8 @@ const onWheel = (event: Event) => {
   },
   /**
    * Ends the record: its frames, when it started and stopped, the wheels it heard, the timer's
-   * readings of the animation clock, and the surface as it stands at the stop, which a frame that never painted would not show.
+   * readings of the animation clock, and the surface as it stands at the stop, which a frame that
+   * never painted would not show, with what holds the focus then.
    */
   stop() {
     const done = recording;
@@ -311,7 +328,7 @@ const onWheel = (event: Event) => {
     window.clearInterval(ticker);
     if (done !== null) cancelAnimationFrame(done.handle);
     const stoppedAt = Math.round(performance.now());
-    const end = done === null ? null : frameOf(done.name);
+    const end = done === null ? null : { ...frameOf(done.name), holder: holderOf(done.name) };
     return { frames: done?.frames ?? [], startedAt, stoppedAt, wheels, ticks, end };
   },
   read: frameOf,
