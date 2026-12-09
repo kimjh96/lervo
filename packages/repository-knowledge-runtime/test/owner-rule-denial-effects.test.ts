@@ -397,9 +397,14 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761, as ADR-0808 amends it)", () =
     const record = await readDenialEffects(root, new Date(written));
     const turn = (key: string) =>
       record.status === "read" ? record.turns.find((t) => t.turnKey === key)! : null;
-    expect(turn("named")!.misses.map((m) => m.effect)).toEqual([
-      `changed 2 entries while the call ran, under ~/orca, first ${home}/orca/x`,
-    ]);
+    // The two tied changes are orca and x. Which is first depends on their change times, and a
+    // file system that keeps coarse times, such as the CI runner's, gives x and orca the same one,
+    // where the path decides; so either may be named first.
+    const tiedFirst = new RegExp(
+      `^changed 2 entries while the call ran, under ~/orca, first ${home.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}/orca(?:/x)?$`,
+      "u",
+    );
+    expect(turn("named")!.misses.map((m) => m.effect)).toEqual([expect.stringMatching(tiedFirst)]);
     expect(turn("named")!.unattributed!.map((m) => m.effect)).toEqual([
       `changed ${home}/orca/y while the call ran, under ~/orca`,
     ]);
