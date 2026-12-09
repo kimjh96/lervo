@@ -51,3 +51,5 @@ No event or state is added. `event_history_unavailable_or_bounded` still means t
 - The same file, "keeps stage history whole past the old 10,000 bound and judges each part alone". With 12,001 stage records, the ledger is complete and keeps the open stop. With more window activity than the scan bound, only the activity is partial.
 - The same file, "folds a stage record dated after the read once the clock reaches it".
 - `apps/cli/test/repository-health-projection.test.ts`, "measures Find and the longest stop past more stage records than the old 10,000 bound". With 12,002 stage records and recent turns, both measures have values.
+- The same file, "keeps the stop measures when only the activity part is bounded". With complete stages and partial activity, Find is unknown while the convergence stop start and the longest stop keep their values. Reading activity completeness in either stop measure fails it.
+- The same file, "keeps the earlier of two closed stops of equal length". Two closed one-day stops yield the earlier one as the longest stop.

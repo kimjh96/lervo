@@ -329,6 +329,46 @@ describe("health projection from recorded sources", () => {
     expect(stopped).toHaveLength(1);
   });
 
+  it("keeps the stop measures when only the activity part is bounded (ADR-0804)", () => {
+    const input = sources();
+    const stopped = {
+      obligationId: "one",
+      state: "attention_required",
+      failureCode: "document_directory_file_capacity_exceeded",
+    };
+    const full = folded([
+      event("repository.knowledge.stage.recorded", 1, "2026-10-18T04:46:00Z", stopped),
+      event("repository.knowledge.stage.recorded", 2, "2026-10-20T04:46:00Z", stopped),
+    ]);
+    input.history = { ...full, stagesComplete: true, activityComplete: false };
+    input.maintenance!.status.state = "attention_required";
+    input.maintenance!.status.reason = "document_directory_file_capacity_exceeded";
+    const result = projectRepositoryHealth(input);
+    expect(result.measures.find.value).toBeNull();
+    expect(result.measures.convergence.value).toMatchObject({ since: "2026-10-18T04:46:00Z" });
+    expect(result.measures.longestStop.value).toMatchObject({ since: "2026-10-18T04:46:00Z" });
+  });
+
+  it("keeps the earlier of two closed stops of equal length (ADR-0804)", () => {
+    const input = sources();
+    const stage = (seq: number, occurredAt: string, obligationId: string, state: string) =>
+      event("repository.knowledge.stage.recorded", seq, occurredAt, {
+        obligationId,
+        state,
+        failureCode: state === "current" ? null : "document_directory_file_capacity_exceeded",
+      });
+    input.history = folded([
+      stage(1, "2026-10-01T00:00:00Z", "one", "attention_required"),
+      stage(2, "2026-10-02T00:00:00Z", "one", "current"),
+      stage(3, "2026-10-05T00:00:00Z", "two", "attention_required"),
+      stage(4, "2026-10-06T00:00:00Z", "two", "current"),
+    ]);
+    expect(projectRepositoryHealth(input).measures.longestStop.value).toMatchObject({
+      since: "2026-10-01T00:00:00Z",
+      ageMilliseconds: 86_400_000,
+    });
+  });
+
   it("reports a recorded stop's first owner-turn appearance and a never-shown stop", () => {
     const input = sources();
     input.history = folded([
