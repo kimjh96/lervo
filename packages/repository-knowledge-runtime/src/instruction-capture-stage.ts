@@ -331,7 +331,7 @@ export async function runInstructionCaptureCycle(
   // ADR-0710: held items are reviewed after the owner's words, with what the budget leaves.
   const review =
     deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE
-      ? await reviewHeldWithinBudget(context, state, now, catalog.current())
+      ? await reviewHeldWithinBudget(context, state, now, () => catalog.read())
       : { deferred: null, closedCount: 0 };
   deferred ??= review.deferred;
   state.lastCycleAt = now.toISOString();

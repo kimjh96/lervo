@@ -50,16 +50,25 @@ describe("code-quality workflow", () => {
       await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
     );
     const suites = workflow.jobs.layout.strategy.matrix.suite;
-    const run = suites.map((suite) => scripts[`test:${suite}`]).join(" && ");
+    // Each suite runs its checks through `run-checks.mjs`, which keeps going after one fails: a
+    // `&&` chain hid check-image-viewer's failure behind check-layout's on main (pli_d5510744).
+    const checks = suites.flatMap((suite) => {
+      const [node, runner, ...names] = scripts[`test:${suite}`].split(" ");
+      assert.deepEqual([node, runner], ["node", "scripts/run-checks.mjs"], `test:${suite}`);
+      for (const name of names) assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
+      return names;
+    });
     for (const check of [
       "check-layout",
       "check-views",
+      "check-image-viewer",
       "check-main-area",
       "check-questions",
+      "check-popovers",
       "check-status-line",
       "check-motion-rules",
     ]) {
-      assert.match(run, new RegExp(`node scripts/${check}\\.mjs`, "u"), check);
+      assert.ok(checks.includes(`${check}.mjs`), check);
     }
   });
 
@@ -1159,7 +1168,7 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
 it("records a superseded run's receipt as superseded, and a failed cancel as failed", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-result-"));
   try {
-    const record = async (supersede, quality = "success") => {
+    const record = async (supersede, quality = "success", overrides = {}) => {
       const output = resolve(root, "output");
       const summary = resolve(root, "summary");
       await writeFile(output, "");
@@ -1175,6 +1184,7 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
         supersede: { result: supersede },
         test: { result: "skipped" },
         distribution: { result: "skipped" },
+        ...overrides,
       };
       const result = spawnSync("node", [resolve(repositoryRoot, "scripts/quality/ci-result.mjs")], {
         encoding: "utf8",
@@ -1184,6 +1194,9 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
           GITHUB_OUTPUT: output,
           GITHUB_STEP_SUMMARY: summary,
           GITHUB_RUN_ID: "42",
+          // A pull request run cancelled before a verdict also reads the base-change hold, which
+          // its own tests cover; these cases read nothing from GitHub.
+          GITHUB_EVENT_NAME: "push",
         },
       });
       return {
@@ -1197,20 +1210,40 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
       assert.deepEqual(await record(cancelled), {
         status: 0,
         receipt: "superseded",
-        output: "status=superseded\nsuperseded-by=main_head\n",
+        output: "status=superseded\nsuperseded-by=main_head\ncancelled=false\n",
       });
     // A cancel request that failed leaves a run whose tests never ran: it fails, never passes.
     assert.deepEqual(await record("failure"), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\nsuperseded-by=\n",
+      output: "status=failed\nsuperseded-by=\ncancelled=false\n",
     });
     // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
     assert.deepEqual(await record("skipped", "failure"), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\nsuperseded-by=\n",
+      output: "status=failed\nsuperseded-by=\ncancelled=false\n",
     });
+    // A person cancelled it after its plan passed, as in run 48164090332 attempt 3 (pli_1517b970).
+    // It still fails. Only a pull request run settles holds, so this push run reads none of its
+    // jobs and names no cancel; `ci-base-change-takeover.test.mjs` covers the pull request run.
+    const cancelledByPerson = {
+      quality: { result: "cancelled" },
+      "release-artifacts": { result: "cancelled" },
+      gate: { result: "skipped", outputs: {} },
+      test: { result: "cancelled" },
+      distribution: { result: "cancelled" },
+    };
+    assert.deepEqual(await record("skipped", "cancelled", cancelledByPerson), {
+      status: 1,
+      receipt: "failed",
+      output: "status=failed\nsuperseded-by=\ncancelled=false\n",
+    });
+    // A job that failed before the cancel is a verdict: the holds take that failure.
+    assert.deepEqual(
+      await record("skipped", "cancelled", { ...cancelledByPerson, test: { result: "failure" } }),
+      { status: 1, receipt: "failed", output: "status=failed\nsuperseded-by=\ncancelled=false\n" },
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

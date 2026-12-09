@@ -40,8 +40,11 @@ export interface TurnWatch {
 export type WatchTurns = (
   push: (turns: readonly RoomDelivery[]) => void,
   sessions: WatchedSessions,
-  /** Writes another message to the app, such as lines for a conversation. */
-  write: (line: string) => void,
+  /**
+   * Writes another message to the app, such as lines for a conversation; false once the link stopped
+   * and wrote nothing, so what could not go out can be kept for the next core.
+   */
+  write: (line: string) => boolean,
 ) => TurnWatch;
 
 export class TurnPushLink {
@@ -75,7 +78,9 @@ export class TurnPushLink {
       (turns) => this.push(turns),
       { running, unknown, messageIds, notices, nextSteps },
       (line) => {
-        if (!this.stopped) this.write(line);
+        if (this.stopped) return false;
+        this.write(line);
+        return true;
       },
     );
     return {};

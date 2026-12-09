@@ -10,11 +10,13 @@ import { promisify } from "node:util";
 import {
   defaultRepositoryKnowledgePolicy,
   inspectDurableInstructionCatalog,
+  measureProcessCost,
   type RepositoryKnowledgeScan,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { coveringRules } from "../src/instruction-capture-held-review.js";
+import { admittedBackgroundContext } from "../src/background-provider.js";
+import { coveringRules, reviewHeldCaptures } from "../src/instruction-capture-held-review.js";
 
 import {
   holdOwnerRule,
@@ -25,6 +27,7 @@ import {
   reopenClosedHeldCapture,
 } from "../src/instruction-capture-held-rule.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
+import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import {
   emptyInstructionCaptureState,
   readInstructionCaptureState,
@@ -79,17 +82,33 @@ async function reviewFixture(plan: Record<string, unknown>) {
       .split("\n")
       .filter(Boolean)
       .map((line) => JSON.parse(line) as { task: string; heldCount?: number });
-  const cycle = (now: Date) =>
-    runInstructionCaptureCycle({
+  const context = (now: Date, live = false) => ({
+    storage: base.storage,
+    provider: "claude" as const,
+    executable,
+    admissionDirectory: base.admissionDirectory,
+    signal: new AbortController().signal,
+    liveWorkPending: async () => live,
+    now: () => now,
+  });
+  const cycle = (now: Date, live = false) => runInstructionCaptureCycle(context(now, live));
+  // The provider CLI is admitted as before any foreground turn, so a later call may take a share.
+  const admitProvider = () =>
+    admittedBackgroundContext({
       storage: base.storage,
       provider: "claude",
       executable,
       admissionDirectory: base.admissionDirectory,
-      signal: new AbortController().signal,
       liveWorkPending: async () => false,
-      now: () => now,
     });
-  return { root: base.root, calls, cycle };
+  return {
+    root: base.root,
+    admissionDirectory: base.admissionDirectory,
+    calls,
+    context,
+    cycle,
+    admitProvider,
+  };
 }
 
 /** Three rephrasings and one open rule held as files, and the pill color held by a cycle. */
@@ -170,6 +189,7 @@ describe("held-capture review (ADR-0710)", () => {
       const nextDay = new Date("2026-12-05T02:00:00.000Z");
       await f.cycle(nextDay);
       expect(await f.calls()).toHaveLength(1);
+      expect((await readInstructionCaptureState(f.root)).budget.assessmentsToday).toBe(0);
       expect((await readHeldCaptures(f.root))[0]!.reviewed).toMatchObject({
         verdict: "open",
         at: nextDay.toISOString(),
@@ -197,6 +217,113 @@ describe("held-capture review (ADR-0710)", () => {
       );
     },
   );
+
+  // pli_d7c085ae: axli's resident read the whole catalog each busy cycle for a review the foreground
+  // then deferred, 39 of 40 cycles and 101 s of CPU, with nothing recorded to stop the next read.
+  it(
+    "reads no catalog for a review the foreground defers, and reads it once admitted",
+    { timeout: 60_000 },
+    async () => {
+      const f = await reviewFixture({ [PILL]: { verdict: "work_decision" } });
+      await holdLervosItems(f.root);
+      await f.admitProvider();
+      // While a turn runs, another repository's call is in flight, so the review yields.
+      const other = await acquireKnowledgeProviderAdmission({
+        repositoryRoot: "/repo/other",
+        provider: "claude",
+        liveWorkPending: async () => false,
+        directory: f.admissionDirectory,
+      });
+      expect(other).not.toBeNull();
+      let yielded;
+      try {
+        yielded = await measureProcessCost(() => f.cycle(at("01:00"), true));
+      } finally {
+        await other?.release();
+      }
+      expect(yielded.value).toMatchObject({
+        status: "completed",
+        heldClosedCount: 0,
+        deferred: "knowledge_foreground_yield",
+      });
+      expect(yielded.cost.scopes.scan).toBeUndefined();
+      expect(await f.calls()).toEqual([]);
+      // Nothing is marked reviewed, so the deferred review is asked for again, not a day later.
+      expect((await readHeldCaptures(f.root)).every((entry) => entry.reviewed === undefined)).toBe(
+        true,
+      );
+      // Once that call ends, the review takes the foreground share and reads the catalog.
+      const admitted = await measureProcessCost(() => f.cycle(at("01:01"), true));
+      expect(admitted.value).toMatchObject({ heldClosedCount: 1, deferred: null });
+      expect(admitted.cost.scopes.scan?.calls).toBeGreaterThan(0);
+      expect(await f.calls()).toEqual([
+        expect.objectContaining({ task: "held_capture_review", heldCount: 5 }),
+      ]);
+    },
+  );
+
+  // pli_d7c085ae: a cycle that has owner turns queued still reviews held items after them, and must
+  // not read the catalog, nor take a provider call, for items none of which can be due.
+  it("reads no catalog while no held item is due", { timeout: 60_000 }, async () => {
+    const f = await reviewFixture({ [PILL]: { verdict: "work_decision" } });
+    await holdLervosItems(f.root);
+    await f.cycle(at("01:00"));
+    expect((await readHeldCaptures(f.root)).map((entry) => entry.reviewed?.verdict)).toEqual(
+      Array.from({ length: 4 }, () => "open"),
+    );
+    let reads = 0;
+    const review = await reviewHeldCaptures({
+      context: f.context(at("02:00")),
+      readCatalog: () => {
+        reads += 1;
+        return Promise.reject(new Error("the catalog is not read"));
+      },
+      state: await readInstructionCaptureState(f.root),
+      now: at("02:00"),
+    });
+    expect(review).toEqual({ status: "idle" });
+    expect(reads).toBe(0);
+  });
+
+  it("spends no foreground share on a review that needs no call", { timeout: 60_000 }, async () => {
+    const f = await reviewFixture({ [PILL]: { verdict: "work_decision" } });
+    await holdLervosItems(f.root);
+    await f.cycle(at("01:00"));
+    expect(await f.calls()).toHaveLength(1);
+    await f.admitProvider();
+    // A day later the open items are due by date, but the rules did not change: no call is needed.
+    await f.cycle(new Date("2026-12-05T02:00:00.000Z"), true);
+    expect(await f.calls()).toHaveLength(1);
+    // Another repository's turn-time call right after still finds the share unspent. Admission
+    // reads the host clock, as the review's own admission did.
+    const other = await acquireKnowledgeProviderAdmission({
+      repositoryRoot: "/repo/other",
+      provider: "claude",
+      liveWorkPending: async () => true,
+      directory: f.admissionDirectory,
+    });
+    expect(other).not.toBeNull();
+    await other?.release();
+  });
+
+  it("spends the foreground share on a review that calls", { timeout: 60_000 }, async () => {
+    const f = await reviewFixture({ [PILL]: { verdict: "work_decision" } });
+    await holdLervosItems(f.root);
+    await f.admitProvider();
+    await f.cycle(at("01:00"), true);
+    expect(await f.calls()).toEqual([
+      expect.objectContaining({ task: "held_capture_review", heldCount: 5 }),
+    ]);
+    // The call took the share, so another repository's turn-time call right after waits its spacing.
+    await expect(
+      acquireKnowledgeProviderAdmission({
+        repositoryRoot: "/repo/other",
+        provider: "claude",
+        liveWorkPending: async () => true,
+        directory: f.admissionDirectory,
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
+  });
 
   it("keeps the record of a closed rule for 30 days, then removes it", async () => {
     const f = await reviewFixture({

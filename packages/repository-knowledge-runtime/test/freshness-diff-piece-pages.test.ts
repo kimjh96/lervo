@@ -86,7 +86,7 @@ describe("freshness pages of diff pieces", () => {
 });
 
 describe("freshness recovery key", () => {
-  it("admits once more a finding whose recovery was exhausted before diff pieces", () => {
+  it("admits once more a finding whose recovery was exhausted before diff pieces or pages across days", () => {
     const entry = {
       finding: {
         documentPath: "docs/specs/small.md",
@@ -111,22 +111,16 @@ describe("freshness recovery key", () => {
         ]),
       );
     const key = freshnessRecoveryKey(entry, policy);
-    // ADR-0754, ADR-0780, and ADR-0790 each change the key, so a recovery recorded under an earlier
-    // one is not found, and the finding is asked again.
-    expect(key).not.toBe(keyBefore());
-    expect(key).not.toBe(keyBefore("lervo.document-freshness.request-pages.v1"));
-    expect(key).not.toBe(
-      keyBefore(
-        "lervo.document-freshness.request-pages.v1",
-        "lervo.document-freshness.document-pages.v1",
-      ),
-    );
-    expect(key).toBe(
-      keyBefore(
-        "lervo.document-freshness.request-pages.v1",
-        "lervo.document-freshness.document-pages.v1",
-        "lervo.document-freshness.diff-pieces.v1",
-      ),
-    );
+    // ADR-0754, ADR-0780, ADR-0790, and ADR-0791 each change the key, so a recovery recorded under
+    // an earlier one is not found, and the finding is asked again.
+    const decisions = [
+      "lervo.document-freshness.request-pages.v1",
+      "lervo.document-freshness.document-pages.v1",
+      "lervo.document-freshness.diff-pieces.v1",
+      "lervo.document-freshness.pages-across-days.v1",
+    ];
+    for (let count = 0; count < decisions.length; count += 1)
+      expect(key).not.toBe(keyBefore(...decisions.slice(0, count)));
+    expect(key).toBe(keyBefore(...decisions));
   });
 });

@@ -248,15 +248,16 @@ describe("freshness request pages", () => {
     expect(freshnessPagedExplanation(["a", long, long])).toBe(`a\n${long}`);
   });
 
-  it("reviews a no-change only while today's budget pays one budget per page", () => {
+  it("reviews a no-change while today's budget pays one page, whatever its pages", () => {
     const policy = { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 150_000 };
     const pending = {
       state: "generated",
       operation: "no_change_needed",
-      requestPages: 4,
+      requestPages: 8,
     } as DocumentFreshnessCandidateV1;
-    expect(freshnessReviewDue(pending, 30_000, policy)).toBe(true);
-    expect(freshnessReviewDue(pending, 30_001, policy)).toBe(false);
+    // ADR-0791: the pages today cannot pay are reviewed on a later day.
+    expect(freshnessReviewDue(pending, 120_000, policy)).toBe(true);
+    expect(freshnessReviewDue(pending, 120_001, policy)).toBe(false);
     const { requestPages: _, ...single } = pending;
     expect(freshnessReviewDue(single as DocumentFreshnessCandidateV1, 120_000, policy)).toBe(true);
     expect(freshnessReviewDue({ ...pending, state: "verified" }, 0, policy)).toBe(false);
@@ -634,37 +635,104 @@ describe("freshness request bound", () => {
   );
 
   it(
-    "defers pages that cost more than a day's budget, without a call",
-    { timeout: 120_000 },
+    "asks and reviews pages that cost more than a day's budget over several days",
+    { timeout: 180_000 },
     async () => {
+      // Schema 5 records the independent assessment.
       const f = await freshnessFixture(5);
       fixtures.push(f);
-      // Four pages cost 120,000 tokens; a day holds 100,000.
-      await setBudget(f, { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 100_000 });
+      // Four pages cost 120,000 tokens; a day holds 45,000, which pays two pages of 9,300 tokens
+      // before a third page's 30,000 budget is over what is left.
+      await setBudget(f, { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 45_000 });
+      await f.plan({
+        "docs/specs/paged.md": { operation: "no_change_needed", hunks: [], inputTokens: 9_000 },
+      });
       await pagedChanges(f);
-      await f.cycle();
+      let at = testNow();
+      // A new day's budget, written in place: the fixture's authority lease ends within a day.
+      const nextDay = async () => {
+        const state = await readFreshnessCycleState(f.root);
+        await writeFreshnessCycleState(f.root, {
+          ...state,
+          observationKey: null,
+          budget: { ...state.budget, tokensUsed: 0, attempts: 0, verified: 0 },
+        });
+        at += 60_000;
+        await f.cycle(new Date(at));
+      };
+      const pages = (calls: Array<{ page?: unknown }>) => calls.map((call) => call.page);
+      const reviewCalls = async () =>
+        (await f.providerCalls()).filter(
+          (call) => call.task === "document_freshness_assessment_review",
+        );
 
-      expect(await candidateCalls(f)).toEqual([]);
-      expect(await listFreshnessCandidates(f.root)).toEqual([]);
-      expect(await recoveries(f)).toEqual([
-        expect.objectContaining({ attempts: 1, reason: "freshness_request_over_budget" }),
+      // Day one asks two pages and keeps their answers for the finding.
+      await f.cycle(new Date(at));
+      expect(pages(await candidateCalls(f))).toEqual([
+        { number: 1, count: 4 },
+        { number: 2, count: 4 },
       ]);
+      expect(await listFreshnessCandidates(f.root)).toEqual([]);
+      expect(await recoveries(f)).toEqual([]);
+      const first = await readFreshnessCycleState(f.root);
+      expect(first.budget.tokensUsed).toBe(2 * 9_300);
+      const [carried] = Object.values(first.pageAnswers ?? {});
+      expect(carried).toMatchObject({ tokensObserved: 2 * 9_300 });
+      expect(carried!.answers).toHaveLength(2);
+
+      // Day two asks only the other two pages, and the candidate is charged for all four.
+      await nextDay();
+      expect(pages(await candidateCalls(f))).toEqual(
+        [1, 2, 3, 4].map((number) => ({ number, count: 4 })),
+      );
+      const [generated] = await listFreshnessCandidates(f.root);
+      expect(generated).toMatchObject({
+        operation: "no_change_needed",
+        state: "generated",
+        requestPages: 4,
+        tokensObserved: 4 * 9_300,
+      });
+      expect((await readFreshnessCycleState(f.root)).pageAnswers).toBeUndefined();
+      // Day two's 18,600 tokens leave less than one review page.
+      await f.cycle(new Date((at += 60_000)));
+      expect(await reviewCalls()).toEqual([]);
+
+      // Day three reviews two pages and keeps them on the candidate; day four reviews the rest.
+      await nextDay();
+      expect(pages(await reviewCalls())).toEqual([
+        { number: 1, count: 4 },
+        { number: 2, count: 4 },
+      ]);
+      const [halfReviewed] = await listFreshnessCandidates(f.root);
+      expect(halfReviewed).toMatchObject({ state: "generated", tokensObserved: 6 * 9_300 });
+      expect(halfReviewed!.reviewedPages).toHaveLength(2);
+      await nextDay();
+      expect(pages(await reviewCalls())).toEqual(
+        [1, 2, 3, 4].map((number) => ({ number, count: 4 })),
+      );
+      const [candidate] = await listFreshnessCandidates(f.root);
+      expect(candidate).toMatchObject({
+        operation: "no_change_needed",
+        state: "verified",
+        tokensObserved: 8 * 9_300,
+      });
+      expect(await candidateCalls(f)).toHaveLength(4);
     },
   );
 
   it(
-    "skips pages today's budget cannot pay, and asks them once a budget can",
+    "skips a finding today's budget cannot pay one page for, and asks it once a budget can",
     { timeout: 120_000 },
     async () => {
       const f = await freshnessFixture(5);
       fixtures.push(f);
       await pagedChanges(f);
-      // 40,000 of the day's 150,000 are spent: one candidate is admitted, but not four pages.
+      // 125,000 of the day's 150,000 are spent: not one page's 30,000 is left.
       const state = await readFreshnessCycleState(f.root);
       const day = new Date(testNow()).toISOString().slice(0, 10);
       await writeFreshnessCycleState(f.root, {
         ...state,
-        budget: { day, tokensUsed: 40_000, attempts: 0, verified: 0 },
+        budget: { day, tokensUsed: 125_000, attempts: 0, verified: 0 },
       });
       await f.cycle();
 

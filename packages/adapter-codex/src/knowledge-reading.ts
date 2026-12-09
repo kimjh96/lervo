@@ -21,6 +21,8 @@ import {
   writtenFile,
 } from "@lervo/adapter-contract/shell";
 
+import { codexTurnToolResults } from "./transcript-tool-results.js";
+
 /**
  * Lervo's bound on what it asks Codex to take into the model's context. Codex's own limit is a
  * per-hook setting Lervo does not read, so this stays well under any default.
@@ -156,6 +158,7 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   toolCalls: codexKnowledgeToolCalls,
   namedPaths: codexNamedPaths,
   writtenFiles: codexWrittenFiles,
+  turnToolResults: codexTurnToolResults,
   githubUnread: (toolName, input, written = []) => {
     const command = toolName === "Bash" ? shellCommand(input) : null;
     return command === null ? null : shellGitHubUnread(command, written);
