@@ -70,10 +70,16 @@ function causeChain(error: unknown): unknown[] {
   return chain;
 }
 
-/** Whether the failure or a cause under it names the repository document that could not be read. */
-function namesFailedDocument(error: unknown): boolean {
-  return causeChain(error).some(
-    (item) => typeof (item as { documentPath?: unknown }).documentPath === "string",
+/**
+ * Whether the review context failed while loading: it wraps the failure that stopped the load,
+ * and neither it nor a cause under it names a repository document. A failure that wraps nothing,
+ * such as an empty instruction set, comes from the repository's state and stays content-bound.
+ */
+function reviewContextLoadFailed(error: unknown): boolean {
+  const chain = causeChain(error);
+  return (
+    chain.length > 1 &&
+    !chain.some((item) => typeof (item as { documentPath?: unknown }).documentPath === "string")
   );
 }
 
@@ -105,7 +111,7 @@ export function normalizedConvergenceFailure(error: unknown): string {
   if (code === "cancelled") return "knowledge_cancelled";
   // ADR-0485: `lervo upgrade` briefly rewrites the project manifest under a running resident.
   if (code === "not_initialized") return "knowledge_project_unavailable";
-  if (code === "review_context_unavailable" && !namesFailedDocument(error))
+  if (code === "review_context_unavailable" && reviewContextLoadFailed(error))
     return REVIEW_CONTEXT_LOAD_FAILED;
   if (
     code === "knowledge_compile_failed" &&

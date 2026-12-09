@@ -16,7 +16,7 @@ Keep at most 1,024 acknowledged scheduling rows for seven days; prune only rows 
 
 ## Failure and cancellation
 
-Add provider-neutral codes for `knowledge_continuation_missing`, `canonicalization_candidate_missing`, `review_context_stale`, `review_context_unavailable`, `review_context_load_failed` (ADR-0818: the required context could not load and no document is named; it retries, then reevaluates), `knowledge_authority_unavailable`, `knowledge_source_kind_unsupported`, `knowledge_provider_paused`, and `knowledge_effect_uncertain`.
+Add provider-neutral codes for `knowledge_continuation_missing`, `canonicalization_candidate_missing`, `review_context_stale`, `review_context_unavailable`, `review_context_load_failed` (ADR-0818: loading the required context failed on a wrapped error and no document is named; it retries, then reevaluates), `knowledge_authority_unavailable`, `knowledge_source_kind_unsupported`, `knowledge_provider_paused`, and `knowledge_effect_uncertain`.
 
 Every local failure includes obligation/stage identity, attempt, observation digest, owner, and retry/dependency coordinates. Existing source/usage/budget codes retain their meanings.
 

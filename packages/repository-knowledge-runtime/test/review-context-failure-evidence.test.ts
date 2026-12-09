@@ -90,16 +90,20 @@ it("binds a failing instruction path in private stage evidence without putting i
 });
 
 it("keeps the original cause in private evidence when the instruction set fails without naming a document", async () => {
-  // The registry read fails as an ambiguous layout does, naming no document.
+  // The registry read fails on an I/O error it wraps, naming no document; the I/O error is the
+  // original cause.
   const { failure, proof } = await failedAssessment(
     async () => {},
-    () => new LervoProjectError("document_layout_conflict", "The registry storage is ambiguous."),
+    () =>
+      new LervoProjectError("document_layout_conflict", "The registry storage is ambiguous.", {
+        cause: Object.assign(new Error("The registry could not be read."), { code: "EIO" }),
+      }),
   );
   expect(failure).toMatchObject({ code: "review_context_unavailable" });
   expect(proof).toMatchObject({
     kind: "private_stage_failure",
     code: "review_context_unavailable",
     documentPath: null,
-    originalCause: { code: "document_layout_conflict", name: expect.any(String) },
+    originalCause: { code: "EIO", name: "Error", message: "The registry could not be read." },
   });
 });

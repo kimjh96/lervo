@@ -184,9 +184,13 @@ it("makes a lint stop one of its own, which names the finding and no clock retri
 
 it("retries a review context that could not load and names no document, keeping a named document content-bound", () => {
   // The Mac's 12-09 assessment: the instruction set failed to load and no document was named.
+  // The registry error wraps the I/O error under it, which is the original cause.
   const wrapped = Object.assign(new Error("The review context could not be loaded."), {
     code: "review_context_unavailable",
-    cause: Object.assign(new Error("private /path detail"), { code: "document_layout_conflict" }),
+    cause: Object.assign(new Error("registry"), {
+      code: "document_layout_conflict",
+      cause: Object.assign(new Error("private /path detail"), { code: "EIO" }),
+    }),
   });
   const code = normalizedConvergenceFailure(wrapped);
   expect(code).toBe("review_context_load_failed");
@@ -208,10 +212,12 @@ it("retries a review context that could not load and names no document, keeping 
   expect(record).toMatchObject({
     code: "review_context_load_failed",
     reevaluateAt: "2026-12-09T21:17:47.000Z",
-    cause: { code: "document_layout_conflict", name: "Error" },
+    cause: { code: "EIO", name: "Error" },
   });
-  // A document read failure names its document, in the error or a cause under it.
+  // A failure that wraps nothing comes from the repository's state, such as an empty instruction
+  // set; a document read failure names its document, in the error or a cause under it.
   for (const named of [
+    Object.assign(new Error("No instruction applies."), { code: "review_context_unavailable" }),
     { code: "review_context_unavailable", documentPath: "AGENTS.md" },
     {
       code: "review_context_unavailable",
