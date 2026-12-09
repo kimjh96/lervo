@@ -54,9 +54,14 @@ function loopWord(word: string): string {
   return word.replace(/^\(+/u, "").replace(/\)+$/u, "");
 }
 
-/** Takes out the innermost block `closer` closes, if one is open. */
+/**
+ * Takes out the innermost block `closer` closes, if one is open. zsh closes a `case` with `}` as
+ * well as `esac`, whether `in` or `{` opened it, and finds a `}` anywhere else in one an error.
+ */
 function close(blocks: Block[], closer: Closer): Block | undefined {
-  const at = blocks.map((block) => block.closer).lastIndexOf(closer);
+  const at = blocks.findLastIndex(
+    (block) => block.closer === closer || (closer === "}" && block.closer === "esac"),
+  );
   return at < 0 ? undefined : blocks.splice(at, 1)[0];
 }
 
@@ -116,7 +121,9 @@ function readWord(open: Open, reading: Reading, word: string, bare: string): boo
 
 /** Closes the innermost block `closer` closes, and records whether it was a short form's body. */
 function closeBlock(blocks: Block[], reading: Reading, closer: Closer): void {
-  reading.closedShort ||= close(blocks, closer)?.short === true;
+  // Close first: `||=` would skip it once an earlier word of the statement closed a short body.
+  const closed = close(blocks, closer);
+  reading.closedShort ||= closed?.short === true;
 }
 
 /**

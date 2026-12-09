@@ -129,16 +129,27 @@ function commandPosition(words: readonly string[], word: string | null): boolean
   return true;
 }
 
-/** Whether `words` end with a `case` in a command's place, its word, and `in`: patterns follow. */
+/**
+ * Whether `words` end with a `case` in a command's place, its word, and `in` or the `{` zsh also
+ * takes: patterns follow. A subshell's `(` may stand in the word of the `case`, as in `(case`.
+ */
 function opensCase(words: readonly string[], quoted: readonly boolean[], from: number): boolean {
   const last = words.length - 1;
   return (
     last - 2 >= from &&
-    words[last] === "in" &&
-    words[last - 2] === "case" &&
+    (words[last] === "in" || words[last] === "{") &&
+    words[last - 2]!.replace(/^\(+/u, "") === "case" &&
     !quoted[last - 2] &&
     commandPosition(words.slice(from, last - 2), null)
   );
+}
+
+/**
+ * Whether a word where a pattern would start closes the `case`: zsh closes either form with `esac`
+ * or `}`, and a subshell's `)` may follow it in the word.
+ */
+function closesCase(word: string, quoted: boolean): boolean {
+  return !quoted && /^(?:esac|\})\)*$/u.test(word);
 }
 
 /**
@@ -146,6 +157,19 @@ function opensCase(words: readonly string[], quoted: readonly boolean[], from: n
  * item's `;;`, `;&`, or `;|`; or in its words, up to the `)` that ends it.
  */
 type Pattern = "none" | "next" | "open";
+
+/**
+ * Whether `char` is a `case` pattern's own: `|` parts its choices and `)` ends it; a `(` may open
+ * it, as in `(x)`, and anywhere else is a glob's group. The `)` after a word that closes the
+ * `case` closes a subshell, as in `(case … esac)`.
+ */
+function inPattern(char: string, pattern: Pattern, word: string, quoted: boolean): boolean {
+  return (
+    pattern !== "none" &&
+    (char === "(" || char === ")" || char === "|") &&
+    !(char === ")" && pattern === "next" && closesCase(word, quoted))
+  );
+}
 
 /**
  * Splits a command into statements at `;`, `&&`, `||`, `|`, `&`, and line ends, outside quotes,
@@ -179,8 +203,8 @@ export function shellStatements(command: string): Words[] {
   let commandFrom = 0;
   const endWord = () => {
     if (started) {
-      // An item may close the `case` with `esac` where a pattern would start.
-      if (pattern === "next" && word === "esac" && !quotes) pattern = "none";
+      // An item may close the `case` where a pattern would start.
+      if (pattern === "next" && closesCase(word, quotes)) pattern = "none";
       else if (pattern !== "none") {
         pattern = "open";
         patterns.push(words.length);
@@ -251,9 +275,7 @@ export function shellStatements(command: string): Words[] {
       expands = true;
       started = true;
       at = end;
-    } else if (pattern !== "none" && (char === "(" || char === ")" || char === "|")) {
-      // In a pattern, `|` parts its choices and `)` ends it; a `(` may open it, as in `(x)`, and
-      // anywhere else is a glob's group.
+    } else if (inPattern(char, pattern, word, quotes)) {
       if (char === "(" && pattern === "next" && !started) continue;
       const end = char === "(" ? pairEnd(command, at) : at;
       word += command.slice(at, end + 1);

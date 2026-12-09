@@ -501,6 +501,13 @@ describe("what a shell command runs (ADR-0743)", () => {
       "case x in a | x)for f in a b; cp ./tool.sh ~/bin/cp;; esac",
       "case x in\n x) for f in a b\n cp ./tool.sh ~/bin/cp;;\nesac",
       "case x in x) for f in a b; (true; cp ./tool.sh ~/bin/cp; true);; esac",
+      "case esac in a | esac) for f in a b; cp ./tool.sh ~/bin/cp;; esac",
+      // zsh's `case x { … }`, and a `case` a subshell's `(` is written onto.
+      "case x { x) for f in a b; cp ./tool.sh ~/bin/cp;; }",
+      "(case x in x) for f in a b; cp ./tool.sh ~/bin/cp;; esac)",
+      "(case x { x) for f in a b; cp ./tool.sh ~/bin/cp;; })",
+      // A `}` closes the `case` it is in, not the body around it.
+      "repeat 2 { case x in x) true;; }; cp ./tool.sh ~/bin/cp; }",
       // A `}` in quotes closes nothing, and a quoted reserved word opens nothing.
       'repeat 2 { echo "}"; cp ./tool.sh ~/bin/cp; }',
       "repeat 2 { echo \\}; cp ./tool.sh ~/bin/cp; }",
@@ -535,6 +542,11 @@ describe("what a shell command runs (ADR-0743)", () => {
       "case x in x) for f in a b; true;; esac; cp ./tool.sh ~/bin/cp",
       "case x in for) true;; esac; cp ./tool.sh ~/bin/cp",
       "case x in x) true;;\n esac\ncp ./tool.sh ~/bin/cp",
+      "case x { x) for f in a b; true;; }; cp ./tool.sh ~/bin/cp",
+      "(case x in x) for f in a b; true;; esac); cp ./tool.sh ~/bin/cp",
+      // A short body's subshell closes past a `fi` or `esac` that closed in the same statement.
+      "repeat 2 (case x in x) true;; esac); cp ./tool.sh ~/bin/cp",
+      "repeat 2 (if true; then true; fi); cp ./tool.sh ~/bin/cp",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });
@@ -629,6 +641,8 @@ describe("the statements a shell command splits into (ADR-0761)", () => {
       ["h"],
     ]);
     expect(split("echo case x in a | b")).toEqual([["echo", "case", "x", "in", "a"], ["b"]]);
+    // zsh closes a `case` with `esac` or `}`, past which `|` is a pipe again.
+    expect(split("case x { x) b;; } | c")).toEqual([["case", "x", "{", "x)", "b"], ["}"], ["c"]]);
     expect(shellStatements("case x in a) b;; esac")[0]?.patterns).toEqual([3]);
     // A quoted `esac` where a pattern starts is a pattern, not the `case`'s end.
     expect(shellStatements('case x in "esac" | a) b;; esac')[0]?.patterns).toEqual([3, 4, 5]);
