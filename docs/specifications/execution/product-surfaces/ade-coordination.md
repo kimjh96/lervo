@@ -271,7 +271,7 @@ The message is one paragraph: what stopped, the path, the holder, why, what to d
 
 When the holder's paths overlap the requested ones without being them, the message names what the holder holds, at most three paths and a count of the rest, with the requested paths after them: "`docs/scratch/canary-a.md` (inside `docs/scratch`) is claimed by Arin (Developer)." A held directory around a requested file reads "`docs/scratch` (which contains `docs/scratch/new.md`)", and a mix reads "overlapping". The claim log's entry keeps the requested `paths` and at most three `heldPaths`; the `assignment.claim.refused` event keeps only the requested path's digest.
 
-The holder's conversation is the one the writing session takes part in, decided the same way as for a branch (under "Branch claims"): a member's seat in a room names the room, so the title is the room's and the claim log's holder, which the room line opens, is a conversation the ADE lists. The workforce knows the seat only as its own workspace, so the `assignment.claim.refused` event keeps that workspace as `holderWorkspaceId`, and the changed path's worktree is still the seat's.
+The holder's conversation is the one the writing session takes part in, decided the same way as for a branch (under "Branch claims"): a member's seat in a room names the room, so the title is the room's, and every holder the claim log keeps for the refusal, named in the message or not, is a conversation the ADE lists, which the room line opens. The workforce knows the seat only as its own workspace, so the `assignment.claim.refused` event keeps that workspace as `holderWorkspaceId`, and the changed path's worktree is still the seat's.
 
 ### What the agent does next
 

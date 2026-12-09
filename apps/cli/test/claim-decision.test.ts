@@ -191,6 +191,34 @@ describe("claims at first write in a conversation's worktree", () => {
     ]);
   });
 
+  it("logs the room for a holder the message does not name, when that holder is a room seat", async () => {
+    const { first, second } = app;
+    const third = await app.startConversation("Cache layer", "Noa");
+    const room = `wsp_${"b".repeat(24)}`;
+    const path = hostedLaunchRecordsPath();
+    await recordHostedLaunch(path, {
+      ...(await latestHostedLaunch(path, third.workspaceId))!,
+      room,
+    });
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+    await write(third.sessionId, third.worktree, `${third.worktree}/src/c.ts`);
+
+    const answer = await answerClaimHook(
+      preToolUse(second.sessionId, second.worktree, "Bash", { command: "touch src/a.ts src/c.ts" }),
+      "claude",
+      second.worktree,
+    );
+    expect(denial(answer)).toContain("`src/a.ts` is claimed by Arin");
+    expect(claimLogEntries(second.sessionId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          paths: ["src/c.ts"],
+          holder: { agentId: third.leadAgentId, workspaceId: room },
+        }),
+      ]),
+    );
+  });
+
   it("names the held file when a claimed directory contains it", async () => {
     const { first, second } = app;
     await write(first.sessionId, first.worktree, `${first.worktree}/docs/scratch/canary-a.md`);

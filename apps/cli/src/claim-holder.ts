@@ -77,6 +77,16 @@ export async function workspaceWriter(workspaceId: string): Promise<WorkspaceWri
 }
 
 /**
+ * The conversation a refusal's holder works in, as every holder a path refusal records names it,
+ * whether the message names that holder or not; null for a refusal without a holder workspace.
+ */
+export async function holderConversationId(refusal: AssignmentPathRefusal): Promise<string | null> {
+  return refusal.holderWorkspaceId === null
+    ? null
+    : (await workspaceWriter(refusal.holderWorkspaceId)).conversationId;
+}
+
+/**
  * The holder a refusal names, or null for a refusal without one, such as a path outside the
  * lead's responsibility. A holder whose agent record is gone keeps its agent ID as its name. The
  * holder's conversation is the one its workspace's writer takes part in; its worktree stays the
@@ -91,15 +101,11 @@ export async function resolveClaimHolder(input: {
   const kind = HOLDER_KINDS[refusal.code];
   if (kind === undefined || refusal.holderAgentId === null) return null;
   const changed = kind === "changed" ? changedAt(refusal, input.workspaces) : {};
-  const workspaceId =
-    refusal.holderWorkspaceId === null
-      ? null
-      : (await workspaceWriter(refusal.holderWorkspaceId)).conversationId;
   return {
     ...(await describeHolder({
       repositoryRoot: input.repositoryRoot,
       agentId: refusal.holderAgentId,
-      workspaceId,
+      workspaceId: await holderConversationId(refusal),
       workspaces: input.workspaces,
     })),
     kind,
