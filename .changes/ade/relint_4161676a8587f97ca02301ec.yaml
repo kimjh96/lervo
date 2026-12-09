@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4161676a8587f97ca02301ec"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A held image, question option, or first run choice keeps its hover look instead of darkening a step, so a press no longer flickers"
