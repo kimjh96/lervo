@@ -7,7 +7,8 @@
 // (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
 // keeps a line the person opens or closes where it stands (`layout-following.mjs`), and plays a
 // sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`), and
-// ends a wait, a conversation's opening or a sheet's, in the frame its work ends (`layout-waits.mjs`).
+// ends a wait, a conversation's opening, a sheet's, or a step's, in the frame its work ends
+// (`layout-waits.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes

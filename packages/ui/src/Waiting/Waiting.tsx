@@ -12,7 +12,8 @@ import { SweepingWords } from "../WorkingLine";
  * as "Opening the conversation". It names the activity without an ellipsis and carries the working
  * line's highlight, so every wait looks alike. It shows nothing until `motion.duration.wait`
  * passes, because most waits end sooner and a line that flashes for a few frames reads as a fault.
- * A new label crossfades with the old one in place, so the steps of one action read as one line.
+ * A new label crossfades with the old one in place, so the steps of one action read as one line,
+ * and it starts in the frame the step changes: the words of a step that ended never dwell.
  * The sidebar footer's waits are footer notices instead.
  */
 export function Waiting(props: {
@@ -40,7 +41,7 @@ export function Waiting(props: {
   }, [leaves]);
   return (
     <span className={[styles.waiting, props.className].filter(Boolean).join(" ")} role="status">
-      <Presence as="span" contentKey={props.label} justify={props.justify}>
+      <Presence as="span" contentKey={props.label} justify={props.justify} dwell={false}>
         {shown ? <SweepingWords>{props.label}</SweepingWords> : null}
       </Presence>
     </span>

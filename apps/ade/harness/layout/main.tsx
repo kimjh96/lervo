@@ -3,7 +3,8 @@
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
 // sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), a finished
 // conversation to open lines in (`following.tsx`), a conversation that opens (`opening.tsx`),
-// and a sheet whose work ends (`sheet-wait.tsx`).
+// a sheet whose work ends (`sheet-wait.tsx`), and a wait that moves to its next step
+// (`wait-steps.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -30,6 +31,7 @@ import { following, followingAppend } from "./following";
 import { opening } from "./opening";
 import { sheetWait } from "./sheet-wait";
 import { speakers } from "./speakers";
+import { waitSteps } from "./wait-steps";
 
 /** What each agent does, in the order their turns started; the first leads. */
 const DOING: readonly (readonly [name: string, activity: string])[] = [
@@ -250,6 +252,7 @@ function notice(): void {
       arrivals: ReturnType<typeof arrivals>;
       opening: (firstPageMs: number) => void;
       sheetWait: (endsMs: number) => void;
+      waitSteps: (stepMs: number) => void;
     };
   }
 ).__layout = {
@@ -263,4 +266,5 @@ function notice(): void {
   arrivals: arrivals(root, intl),
   opening: (firstPageMs) => opening(root, intl, firstPageMs),
   sheetWait: (endsMs) => sheetWait(root, intl, endsMs),
+  waitSteps: (stepMs) => waitSteps(root, intl, stepMs),
 };
