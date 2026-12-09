@@ -3,8 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Supersedes: [ADR-0761](0761-read-a-denied-calls-own-files-and-bound-what-text-can-see.md) (reading a denied call's shell text and the programs it runs)
-Amends: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (the `tool_call` denials and the table of points), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Refusing a denied call), [auditing what a denied call did](../../../specifications/knowledge/knowledge-store/denial-effect-audit.md)
-Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (the turn judge), owner rule `rule_aef224f32b419f422573acf9`, pli_606177e3
+Amends: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (the `tool_call` denials and the table of points), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Refusing a denied call), [auditing what a denied call did](../../../specifications/knowledge/knowledge-store/denial-effect-audit.md), [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (what a judgment reads, and the rules a turn selected)
+Related: owner rule `rule_aef224f32b419f422573acf9`, pli_606177e3
 
 ## Context
 
@@ -18,7 +18,7 @@ The owner then stated `rule_aef224f3`: "Do not build cages. A cage is a guard th
 
 ### No owner-rule denial reads command or program text
 
-`deny github_review` and `deny pull_request_title` are retired. A profile that names either still reads, and its `tool_call` point only delivers the rule, as any other `tool_call` check that is not a denial does; it refuses no call, and a profile write may leave it out without `--drop-denial`. The shell modules of the adapter contract that read words, programs, wrappers, substitutions, written files, and GitHub reads are deleted, with their tests. What remains of the shell reading classifies the statements a command writes out itself, so the turn judge can show them, and reads no other program's code.
+`deny github_review` and `deny pull_request_title` are retired. A profile that names either still reads, and its `tool_call` point only delivers the rule, as any other `tool_call` check that is not a denial does; it refuses no call, and a profile write may leave it out without `--drop-denial`. The shell modules of the adapter contract that read words, programs, wrappers, substitutions, written files, and GitHub reads are deleted, with their tests. What remains of the shell reading classifies the statements a command writes out itself only to choose which rules are delivered before the call; it decides no denial and no judgment, and reads no other program's code. Of `gh api`, it reads only a merge, for ADR-0725.
 
 ### `deny path` reads only the paths a call names in its structured fields
 
@@ -27,7 +27,13 @@ A call names a path in its own fields: `file_path`, `path`, and `notebook_path`,
 ### The two retired rules hold through checks that do not read command text
 
 - `045d`: the pull request title job in `.github/workflows/commit-convention.yml` checks every title GitHub holds, however it was set.
-- `3b62`: the turn judge reads the turn. Its evidence shows each classified action with what it did: `review, posted to GitHub`, `pull_request, title "<title>"`, or `pull_request, title unknown`. A review that a statement the judge cannot classify posts is outside this evidence, as any rule's breach through code is outside a turn's words.
+- `3b62` and `045d`: the turn judge reads each tool call of the turn as written and judges it by the rule's own words, as below. A review posted with `gh pr review`, with `curl` to `/pulls/<n>/reviews`, or through any other program is the same evidence, and no code names GitHub to find it.
+
+### The turn judge reads each tool call as written
+
+Each provider reading gives a tool call as the judge reads it (`turnCall`): the tool's name and its input as the agent wrote it, a shell command whole. A file tool's call leaves out the content it writes and keeps the paths it names; no call's output is read. Each call is one line of evidence, cut to 300 characters, all of them to 8,000 (ADR-0738).
+
+A turn's tool calls select the rules it is judged against without classifying what a command does. A turn with any call that is not a file tool's, such as a shell command or a tool Lervo does not know, selects the rules for every action once, since such a call may run any of them; the judge reads from the call whether it did. File tools select by the paths they write. Classifying the command would reintroduce the cage: a review that no classifier recognizes would never reach the judge.
 
 ### A Codex argument vector is read as Codex records it
 
@@ -43,6 +49,8 @@ The after-the-fact audit stays. A call that ran is a miss when the call-time che
 - `cat ~/orca/x` from a working directory outside `~/orca` runs. `Read ~/orca/x` and a `Bash` call whose working directory is under `~/orca` are refused. The audit records the first as a change only when its call's output or input names a changed entry whole.
 - A daily report shows a retired denial as a point that delivers the rule: `delivers the rule at the call; no call is refused`.
 - A review posted to GitHub by an agent is caught after its turn, by the turn judge, not before the call. `rule_aef224f3` rules out the guard that would catch it before the call; this decision chose the turn judge over it.
+- A turn that ran any command is judged against every action's rules, so the judge reads more rules than a classifier would have chosen and answers `not_judgeable` or `kept` for those the turn's calls do not touch. That cost buys a judgment that never depends on recognizing a program.
+- A call as written is longer than its classification was, so more turns pass the 8,000-character bound; the calls past it are counted, not shown, and a rule whose answer needs them is `not_judgeable` (ADR-0738). How many more was not measured when this was decided; the `not_judgeable` count per rule in `lervo knowledge rules violations` shows it.
 - The adapter contract loses 13 shell modules and 4 test files. Each future way to run `gh` costs no code.
 
 ## Alternatives considered

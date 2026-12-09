@@ -5,6 +5,7 @@ import {
   claudeKnowledgeToolCalls,
   claudeModelContexts,
   claudeNamedPaths,
+  claudeTurnCall,
 } from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
@@ -191,11 +192,36 @@ describe("where a Claude Code tool call reaches (ADR-0743)", () => {
 
   it("reads the actions a command's own statements run, and not what another program runs", () => {
     expect(claudeKnowledgeToolCalls("Bash", { command: "gh pr review 1 -a" }, cwd)).toEqual([
-      { kind: "action", action: "review", githubPost: true },
+      { kind: "action", action: "review" },
     ]);
     expect(
       claudeKnowledgeToolCalls("Bash", { command: "node -e \"x('gh pr review 1')\"" }, cwd),
     ).toEqual([]);
+  });
+
+  it("gives the turn judgment each call as written, without the content a file tool writes (ADR-0808)", () => {
+    const curl =
+      'curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews -d \'{"event":"APPROVE"}\'';
+    expect(claudeTurnCall("Bash", { command: curl })).toEqual({
+      text: `Bash ${JSON.stringify({ command: curl })}`,
+      filesOnly: false,
+    });
+    expect(claudeTurnCall("Write", { file_path: "/repo/a.md", content: "secret body" })).toEqual({
+      text: 'Write {"file_path":"/repo/a.md"}',
+      filesOnly: true,
+    });
+    expect(
+      claudeTurnCall("Edit", { file_path: "a.ts", old_string: "x", new_string: "y" }).text,
+    ).toBe('Edit {"file_path":"a.ts"}');
+    expect(claudeTurnCall("Read", { file_path: "/repo/a.md" })).toEqual({
+      text: 'Read {"file_path":"/repo/a.md"}',
+      filesOnly: true,
+    });
+    expect(claudeTurnCall("WebFetch", { url: "https://x" })).toEqual({
+      text: 'WebFetch {"url":"https://x"}',
+      filesOnly: false,
+    });
+    expect(claudeKnowledge.turnCall("Glob", { pattern: "*.ts" }).filesOnly).toBe(true);
   });
 });
 

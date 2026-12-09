@@ -88,7 +88,7 @@ describe("codexTurnToolResults", () => {
       answeredAt: "2026-12-08T10:00:05.000Z",
     });
     expect(codexKnowledge.toolCalls("Bash", results[0]!.input, "/work/repo")).toEqual([
-      { kind: "action", action: "review", githubPost: true },
+      { kind: "action", action: "review" },
     ]);
   });
 
@@ -152,7 +152,7 @@ describe("codexTurnToolResults", () => {
       answeredAt: "2026-12-08T10:00:03.000Z",
     });
     expect(codexKnowledge.toolCalls("Bash", results[0]!.input, "/work/repo")).toEqual([
-      { kind: "action", action: "review", githubPost: true },
+      { kind: "action", action: "review" },
     ]);
     expect(results[1]!.output).toBe("Success.");
     expect(codexKnowledge.toolCalls("apply_patch", results[1]!.input, "/work/repo")).toEqual([

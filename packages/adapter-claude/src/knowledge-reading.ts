@@ -4,7 +4,11 @@
 // without loading the adapter.
 import { isAbsolute, resolve } from "node:path";
 
-import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
+import type {
+  KnowledgeDeliveryReading,
+  KnowledgeToolCall,
+  KnowledgeTurnCall,
+} from "@lervo/adapter-contract";
 import {
   braceWords,
   namedPath,
@@ -23,8 +27,9 @@ import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages
  * longer output is saved to a file and the model sees a 2,000-character preview.
  */
 export const CLAUDE_CONTEXT_CHARACTER_LIMIT = 9000;
+const READ_TOOLS = ["Read", "Grep", "Glob"] as const;
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"] as const;
-export const CLAUDE_KNOWLEDGE_TOOLS = ["Read", "Grep", "Glob", "Bash", ...WRITE_TOOLS].join("|");
+export const CLAUDE_KNOWLEDGE_TOOLS = [...READ_TOOLS, "Bash", ...WRITE_TOOLS].join("|");
 const MAXIMUM_REASON_CHARACTERS = CLAUDE_CONTEXT_CHARACTER_LIMIT;
 
 /** Shell commands that read every operand. */
@@ -148,6 +153,27 @@ export function claudeNamedPaths(
 }
 
 /**
+ * A Claude Code tool call as the turn judgment reads it (ADR-0808): its name and its input as
+ * written, a shell command whole. A file edit keeps only its path fields, so the content it writes
+ * is never read; it and the read tools run no action.
+ */
+export function claudeTurnCall(toolName: string, input: unknown): KnowledgeTurnCall {
+  const writes = (WRITE_TOOLS as readonly string[]).includes(toolName);
+  const shown = writes
+    ? Object.fromEntries(
+        PATH_FIELDS.flatMap((field) => {
+          const value = stringField(input, field);
+          return value === null ? [] : [[field, value]];
+        }),
+      )
+    : (input ?? {});
+  return {
+    text: `${toolName} ${JSON.stringify(shown)}`,
+    filesOnly: writes || (READ_TOOLS as readonly string[]).includes(toolName),
+  };
+}
+
+/**
  * Claude Code records each hook's added context as an `attachment` of type
  * `hook_additional_context`, whose `content` is what the model received. A line that is not JSON,
  * or any other record, contributes nothing.
@@ -179,6 +205,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
+  turnCall: claudeTurnCall,
   namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,

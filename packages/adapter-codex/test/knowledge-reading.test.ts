@@ -4,6 +4,7 @@ import {
   codexKnowledge,
   codexKnowledgeToolCalls,
   codexNamedPaths,
+  codexTurnCall,
 } from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
@@ -100,7 +101,7 @@ describe("where a Codex tool call reaches (ADR-0743)", () => {
   });
 
   it("reads Codex's own `<shell> -lc <script>` vector as the script, and other words as written", () => {
-    const review = [{ kind: "action", action: "review", githubPost: true }];
+    const review = [{ kind: "action", action: "review" }];
     expect(
       codexKnowledgeToolCalls("Bash", { command: ["bash", "-lc", "gh pr review 1"] }, cwd),
     ).toEqual(review);
@@ -122,5 +123,26 @@ describe("where a Codex tool call reaches (ADR-0743)", () => {
     expect(
       codexKnowledgeToolCalls("Bash", { command: ["python3", "-c", "x('gh pr review 1')"] }, cwd),
     ).toEqual([]);
+  });
+
+  it("gives the turn judgment each call as written, and a patch as its file headers (ADR-0808)", () => {
+    const command = [
+      "bash",
+      "-lc",
+      "curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews",
+    ];
+    expect(codexTurnCall("Bash", { command })).toEqual({
+      text: `Bash ${JSON.stringify({ command })}`,
+      filesOnly: false,
+    });
+    const patch = "*** Begin Patch\n*** Add File: a.md\n+secret body\n*** End Patch";
+    expect(codexTurnCall("apply_patch", { input: patch })).toEqual({
+      text: 'apply_patch ["*** Add File: a.md"]',
+      filesOnly: true,
+    });
+    expect(codexKnowledge.turnCall("web_search", undefined)).toEqual({
+      text: "web_search {}",
+      filesOnly: false,
+    });
   });
 });

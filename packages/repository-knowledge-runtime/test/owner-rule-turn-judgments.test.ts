@@ -12,6 +12,7 @@ import {
   readTurnTranscript,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
+  turnJudgmentTriggers,
 } from "../src/owner-rule-turn-evidence.js";
 import {
   MAXIMUM_TURN_JUDGMENTS,
@@ -518,29 +519,48 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     expect(evidence.actionsNotShown).toBeGreaterThan(0);
   });
 
-  it("shows a review a call posts to GitHub and the title it sets, which no denial refuses (ADR-0808)", () => {
-    const bash = (id: string, command: string) =>
-      assistant(id, { type: "tool_use", name: "Bash", input: { command } });
+  it("shows the judge each call as written, so a review no program names is still seen (ADR-0808)", () => {
+    const curl =
+      'curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews -d \'{"event":"APPROVE"}\'';
+    const transcript = {
+      lines: [
+        assistant("b1", { type: "tool_use", name: "Bash", input: { command: curl } }),
+        assistant("w1", {
+          type: "tool_use",
+          name: "Write",
+          input: { file_path: "/repo/a.md", content: "never shown" },
+        }),
+      ],
+      end: 0,
+      earlierNotRead: false,
+    };
     const evidence = turnJudgmentEvidence({
       reading: claudeKnowledge,
-      transcript: {
-        lines: [
-          bash("b1", "gh pr review 7 --approve"),
-          bash("b2", 'gh pr create --title "Fix the thing" --body x'),
-          bash("b3", "gh pr create --fill"),
-        ],
-        end: 0,
-        earlierNotRead: false,
-      },
+      transcript,
       lastMessage: "Done.",
       executionRoot: "/repo",
       openWork: [],
     });
     expect(evidence.actions).toEqual([
-      "review, posted to GitHub",
-      'pull_request, title "Fix the thing"',
-      "pull_request, title unknown",
+      `Bash ${JSON.stringify({ command: curl })}`,
+      'Write {"file_path":"/repo/a.md"}',
     ]);
+    // No classifier names this call a review, yet the review rule reaches the judge.
+    const triggers = turnJudgmentTriggers({
+      reading: claudeKnowledge,
+      transcript,
+      executionRoot: "/repo",
+    });
+    expect(triggers).toContainEqual({ kind: "action", action: "review" });
+    expect(triggers).toContainEqual({ kind: "action", action: "pull_request" });
+    expect(triggers).toContainEqual({ kind: "write", paths: ["a.md"] });
+    expect(
+      turnJudgmentTriggers({
+        reading: claudeKnowledge,
+        transcript: { ...transcript, lines: transcript.lines.slice(1) },
+        executionRoot: "/repo",
+      }),
+    ).toEqual([{ kind: "write", paths: ["a.md"] }]);
   });
 
   it("judges a provider without a transcript reading on its last message alone", () => {

@@ -1,7 +1,7 @@
-// What a `gh` command sends to GitHub, read from its words alone: the pull request a `gh api` call
-// merges (ADR-0725), whether it posts a review or a comment, and the title a `gh pr create`,
-// `gh pr edit`, or `gh api` call sets, which the turn judgment reads (ADR-0808). Only the
-// statement's own words are read. Nothing here runs `gh` or reads the network.
+// What a `gh api` command sends to GitHub, read from its words alone: the pull request it merges
+// (ADR-0725). Only the statement's own words are read. Nothing here runs `gh` or reads the
+// network. Whether a call posts a review or sets a title is not read here: the turn judgment reads
+// the call itself (ADR-0808).
 /** `gh api`'s options whose value is the next word. */
 const API_TAKES_VALUE = new Set([
   "-X",
@@ -28,30 +28,6 @@ const PULL_MERGE = new RegExp(
   String.raw`^${API_HOST}(?:repos\/([^/]+\/[^/]+)\/)?pulls\/(\d{1,9})\/merge\/?(?:[?#].*)?$`,
   "u",
 );
-/**
- * The REST endpoints that hold a pull request's reviews and comments: a review and its comments,
- * a review comment and its replies, and a conversation comment, which GitHub keeps as an issue
- * comment whether the number is an issue or a pull request.
- */
-const REVIEW_OR_COMMENT = new RegExp(
-  String.raw`^${API_HOST}(?:repos\/[^/]+\/[^/]+\/)?(?:pulls\/(?:\d{1,9}\/(?:reviews|comments)|comments)|issues\/(?:\d{1,9}\/)?comments)(?:[/?#].*)?$`,
-  "u",
-);
-/** The GraphQL mutations that add or submit a review, a review comment, or a comment. */
-const REVIEW_OR_COMMENT_MUTATION =
-  /\b(?:addPullRequestReview|addPullRequestReviewComment|addPullRequestReviewThread|addPullRequestReviewThreadReply|submitPullRequestReview|updatePullRequestReview|updatePullRequestReviewComment|addComment|updateIssueComment)\b/u;
-
-/**
- * The REST endpoints that create or edit a pull request, and an issue, whose title GitHub also
- * keeps as the title of the pull request with the same number.
- */
-const PULL_OR_ISSUE = new RegExp(
-  String.raw`^${API_HOST}(?:repos\/[^/]+\/[^/]+\/)?(pulls|issues)(?:\/(\d{1,9}))?\/?(?:[?#].*)?$`,
-  "u",
-);
-/** The GraphQL mutations that set a pull request's title, or an issue's. */
-const TITLE_MUTATION = /\b(?:createPullRequest|updatePullRequest|updateIssue)\b/u;
-
 /** A `gh api` request: its endpoint and method. `gh api` sends `GET` unless a method is named or a field is given. */
 function apiRequest(words: readonly string[]): { endpoint: string | undefined; method: string } {
   let method: string | undefined;
@@ -91,84 +67,4 @@ export function apiMerge(
     pullRequest: Number(target[2]),
     ...(target[1] === undefined || target[1].includes("{") ? {} : { repository: target[1] }),
   };
-}
-
-/**
- * Whether a `gh api` call posts a review or a comment to GitHub (ADR-0743, `3b62`): a request
- * other than `GET` or `DELETE` to a review or comment endpoint, or a GraphQL mutation that adds,
- * submits, or edits one.
- */
-export function apiPostsReview(words: readonly string[]): boolean {
-  const { endpoint, method } = apiRequest(words);
-  if (endpoint === "graphql") return words.some((word) => REVIEW_OR_COMMENT_MUTATION.test(word));
-  return method !== "GET" && method !== "DELETE" && REVIEW_OR_COMMENT.test(endpoint ?? "");
-}
-
-/**
- * The `title` field a `gh api` call sends, and whether it is read from a file (`-F title=@file`);
- * `input` when the body comes from `--input`, whose fields Lervo does not read.
- */
-function apiTitleField(
-  words: readonly string[],
-): { value: string; fromFile: boolean } | "input" | undefined {
-  let title: { value: string; fromFile: boolean } | undefined;
-  for (let at = 2; at < words.length; at += 1) {
-    const word = words[at]!;
-    if (word === "--input" || word.startsWith("--input=")) return "input";
-    const typed = /^(?:-F|--field)(?:=|$)|^-F./u.test(word);
-    let field: string | undefined;
-    if (["-f", "--raw-field", "-F", "--field"].includes(word)) field = words[(at += 1)];
-    else if (/^--(?:raw-)?field=/u.test(word)) field = word.slice(word.indexOf("=") + 1);
-    else if (/^-[fF]./u.test(word)) field = word.slice(2);
-    else if (API_TAKES_VALUE.has(word)) at += 1;
-    if (field?.startsWith("title=") === true) {
-      const value = field.slice("title=".length);
-      title = { value, fromFile: typed && value.startsWith("@") };
-    }
-  }
-  return title;
-}
-
-/**
- * The title a `gh api` call sets on a pull request (ADR-0743, `045d`): the `title` field of a
- * request other than `GET` or `DELETE` that creates or edits a pull request, or edits an issue,
- * which may be one. Unknown when Lervo cannot read it: a body from `--input` or a file, a value
- * with an expansion, a GraphQL mutation that sets one, or a pull request created without the
- * field, which takes its title from elsewhere. Null when the call sets no title.
- */
-export function apiPullRequestTitle(
-  words: readonly string[],
-): { title: string } | { titleUnknown: true } | null {
-  const { endpoint, method } = apiRequest(words);
-  if (endpoint === "graphql")
-    return words.some((word) => TITLE_MUTATION.test(word)) ? { titleUnknown: true } : null;
-  const target = PULL_OR_ISSUE.exec(endpoint ?? "");
-  if (target === null || method === "GET" || method === "DELETE") return null;
-  const creates = target[2] === undefined;
-  if (target[1] === "issues" && creates) return null;
-  const field = apiTitleField(words);
-  if (field === "input") return { titleUnknown: true };
-  if (field === undefined) return target[1] === "pulls" && creates ? { titleUnknown: true } : null;
-  return field.fromFile || /[$`]/u.test(field.value)
-    ? { titleUnknown: true }
-    : { title: field.value };
-}
-
-/**
- * The title a `gh pr create` or `gh pr edit` sets with `--title`, `-t`, `-t<title>`, or
- * `--title=`, the last one when it is given twice, or null when it sets none. Words after `--`
- * are not read.
- */
-export function pullRequestTitle(words: readonly string[]): string | null {
-  let title: string | null = null;
-  for (let at = 3; at < words.length; at += 1) {
-    const word = words[at]!;
-    if (word === "--") break;
-    if ((word === "--title" || word === "-t") && words[at + 1] !== undefined) {
-      title = words[at + 1]!;
-      at += 1;
-    } else if (word.startsWith("--title=")) title = word.slice("--title=".length);
-    else if (/^-t./u.test(word)) title = word.slice(2);
-  }
-  return title;
 }

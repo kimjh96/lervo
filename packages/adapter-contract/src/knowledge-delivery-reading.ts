@@ -45,20 +45,24 @@ export type KnowledgeToolCall =
       readonly targetUnknown?: true;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written, such as `owner/name`. */
       readonly repository?: string;
-      /**
-       * A review that posts to GitHub: `gh pr review`, `gh pr comment`, `gh issue comment`, or a
-       * `gh api` post to a review or comment endpoint, never a verdict in a Lervo work record
-       * (ADR-0743).
-       */
-      readonly githubPost?: true;
-      /** The title a `gh pr create`, `gh pr edit`, or `gh api` call sets, as written (ADR-0743). */
-      readonly title?: string;
-      /**
-       * A pull request whose title the call sets where Lervo cannot read it, such as a
-       * `gh pr create --fill` or a `gh api --input` (ADR-0743).
-       */
-      readonly titleUnknown?: true;
     };
+
+/**
+ * One tool call as the turn judgment reads it (ADR-0808). The judge reads the call itself, not a
+ * classification of it, so what the call did is judged against each rule's words.
+ */
+export interface KnowledgeTurnCall {
+  /**
+   * The tool's name and its input as the agent wrote it, such as a shell command whole. Only the
+   * file content a file tool writes is left out; its path fields stay.
+   */
+  readonly text: string;
+  /**
+   * The call only reads or writes the files its path fields name, so it runs no action. Any
+   * other call, a shell command or a tool Lervo does not know, may run any action.
+   */
+  readonly filesOnly: boolean;
+}
 
 /**
  * One entry of a turn as the provider's transcript records it (ADR-0738): a text message the agent
@@ -113,6 +117,8 @@ export interface KnowledgeDeliveryReading {
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */
   toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /** One tool call of a turn as the turn judgment reads it (ADR-0808). */
+  turnCall(toolName: string, input: unknown): KnowledgeTurnCall;
   /**
    * Every absolute path one tool call reaches by its structured fields: the directory it runs in,
    * and the paths a file tool's path fields, a search's pattern, or a patch's file headers name,

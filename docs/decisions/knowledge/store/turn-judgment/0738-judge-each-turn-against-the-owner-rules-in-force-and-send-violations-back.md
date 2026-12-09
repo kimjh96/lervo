@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amended by: ADR-0744, ADR-0745, ADR-0747, ADR-0753, ADR-0757, ADR-0764, ADR-0770
+Amended by: ADR-0744, ADR-0745, ADR-0747, ADR-0753, ADR-0757, ADR-0764, ADR-0770, ADR-0808
 Amends: [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what follows delivery), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (hooks read the turn's own messages)
 Related: [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0608](../../semantics/0608-build-every-provider-output-schema-through-one-checked-helper.md)
 
@@ -33,12 +33,12 @@ At a turn's first `Stop`, Lervo judges what the turn said and did against the ow
 
 - **What is judged.** The turn's own words and actions.
   - Words: every text message the agent wrote in the turn, its progress lines and its last message.
-  - Actions: the tool calls as the adapter classifies them, which are the paths read and written and the consequential actions. File contents and tool output are never sent.
+  - Actions: each tool call as written (ADR-0808), never the content a file tool writes or tool output.
   - Open work: the agent's open work records at the turn's end, by ID, title, and state, as `lervo work list` shows them. Whether related work was left untouched shows only against them.
   - Bounds: the rules and the agent's words are never cut. Each action is cut to 300 characters, and the actions together to 8,000; past that the judgment is told how many calls it does not see, and a rule whose answer needs them is `not_judgeable`. On 2026-12-06 a turn made a median of 3 tool calls and at most 300, and 90% of turns fit in 5,214 characters of actions.
 - **Against which rules.** Each rule the turn selected:
   - every rule placed in `every_reply`;
-  - the rules that the turn's writes and actions selected, as `knowledge.turn.rules_checked` records them (#1238);
+  - the rules the turn's writes selected, and every action's rules after a call that is not a file tool's (ADR-0808), as `knowledge.turn.rules_checked` records them (#1238);
   - every rule with no narrower scope that is not yet placed.
 - **Reading the turn.** The open-turn marker records where the turn's transcript began. The `Stop` hook reads the transcript from there, at most 1 MiB. The adapter turns those lines into messages through a new optional `turnMessages(transcriptLines)` on the knowledge reading, beside `modelContexts`. Core never parses a provider's transcript format (invariant 2). A provider without `turnMessages` is judged on its last message alone, and the judgment says so.
 

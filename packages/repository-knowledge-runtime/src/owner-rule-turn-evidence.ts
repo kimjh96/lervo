@@ -1,14 +1,13 @@
-// ADR-0738, "What is judged": the turn's words and classified actions, read from the provider's
-// transcript through its adapter. Core never parses a transcript: the adapter's `turnMessages`
-// returns the agent's messages and tool calls, and its `toolCalls` classifies each call into the
-// paths it read and wrote and the consequential actions it ran. File contents and tool output are
-// never read into the evidence. The first and second `Stop` and the resident's idle pass read a
-// turn this way.
+// ADR-0738, "What is judged": the turn's words and tool calls, read from the provider's transcript
+// through its adapter. Core never parses a transcript: the adapter's `turnMessages` returns the
+// agent's messages and tool calls, and its `turnCall` gives each call as the agent wrote it, a
+// shell command whole (ADR-0808). File contents and tool output are never read into the evidence.
+// The first and second `Stop` and the resident's idle pass read a turn this way.
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
 
-import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
+import { KNOWLEDGE_TOOL_ACTIONS, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import type { KnowledgeDeliveryTrigger, OwnerRuleTurnEvidence } from "@lervo/repository-knowledge";
 
 /** The most of a turn's transcript a judgment reads (ADR-0738). */
@@ -117,32 +116,13 @@ export async function findTurnPrompt(
   }
 }
 
-function shown(path: string, executionRoot: string): string {
-  const inside = relative(executionRoot, path);
-  return inside === "" ? "." : inside.startsWith("..") || isAbsolute(inside) ? path : inside;
-}
-
 /**
- * One classified call as the judgment reads it, with a review it posts to GitHub and the pull
- * request title it sets, which the review and title rules are judged on (ADR-0808).
+ * One tool call as the judgment reads it (ADR-0808): the call as the agent wrote it, which the
+ * adapter gives with the file content a file tool writes left out. Nothing classifies what the
+ * call did; the judge reads that from the call against each rule's words.
  */
-export function turnActionText(call: KnowledgeToolCall, executionRoot: string): string {
-  const text =
-    call.kind === "action"
-      ? [
-          call.action,
-          call.githubPost === true ? "posted to GitHub" : null,
-          call.title === undefined ? null : `title ${JSON.stringify(call.title)}`,
-          call.titleUnknown === true ? "title unknown" : null,
-          call.hooksSkipped === true ? "without Git hooks" : null,
-          call.pullRequest === undefined ? null : `pull request #${call.pullRequest}`,
-          call.branch === undefined ? null : `branch ${call.branch}`,
-          call.repository === undefined ? null : `repository ${call.repository}`,
-          call.targetUnknown === true ? "target unknown" : null,
-        ]
-          .filter((part) => part !== null)
-          .join(", ")
-      : `${call.kind} ${call.paths.map((path) => shown(path, executionRoot)).join(", ")}`;
+export function turnCallText(reading: KnowledgeDeliveryReading, toolName: string, input: unknown) {
+  const { text } = reading.turnCall(toolName, input);
   return text.length <= TURN_ACTION_CHARACTERS
     ? text
     : `${text.slice(0, TURN_ACTION_CHARACTERS - 1)}…`;
@@ -180,16 +160,13 @@ export function turnJudgmentEvidence(input: {
       messages.push(entry.text);
       continue;
     }
-    const calls = input.reading!.toolCalls(entry.toolName, entry.input, input.executionRoot);
-    for (const call of calls) {
-      const text = turnActionText(call, input.executionRoot);
-      if (actionsNotShown > 0 || characters + text.length > TURN_ACTIONS_CHARACTERS) {
-        actionsNotShown += 1;
-        continue;
-      }
-      characters += text.length;
-      actions.push(text);
+    const text = turnCallText(input.reading!, entry.toolName, entry.input);
+    if (actionsNotShown > 0 || characters + text.length > TURN_ACTIONS_CHARACTERS) {
+      actionsNotShown += 1;
+      continue;
     }
+    characters += text.length;
+    actions.push(text);
   }
   if (last !== null && messages.at(-1)?.trim() !== last.trim()) messages.push(last);
   return {
@@ -203,8 +180,10 @@ export function turnJudgmentEvidence(input: {
 }
 
 /**
- * What the turn's tool calls select rules by (ADR-0738, "Against which rules"): each consequential
- * action it ran, and each write, by repository-relative path. Reads select no rule here.
+ * What the turn's tool calls select rules by (ADR-0738, "Against which rules"; ADR-0808): every
+ * action, once the turn made a call that is not a file tool's, since any such call may run any
+ * action and the judge, not a classifier, reads whether it did; and each write, by
+ * repository-relative path. Reads select no rule here.
  */
 export function turnJudgmentTriggers(input: {
   reading: KnowledgeDeliveryReading | null;
@@ -214,11 +193,15 @@ export function turnJudgmentTriggers(input: {
   const turnMessages = input.reading?.turnMessages;
   if (turnMessages === undefined || input.transcript === null) return [];
   const triggers: KnowledgeDeliveryTrigger[] = [];
+  let actions = false;
   for (const entry of turnMessages.call(input.reading, input.transcript.lines)) {
     if (entry.kind !== "tool") continue;
+    if (!actions && !input.reading!.turnCall(entry.toolName, entry.input).filesOnly) {
+      actions = true;
+      for (const action of KNOWLEDGE_TOOL_ACTIONS) triggers.push({ kind: "action", action });
+    }
     for (const call of input.reading!.toolCalls(entry.toolName, entry.input, input.executionRoot)) {
-      if (call.kind === "action") triggers.push({ kind: "action", action: call.action });
-      else if (call.kind === "write")
+      if (call.kind === "write")
         triggers.push({
           kind: "write",
           paths: call.paths

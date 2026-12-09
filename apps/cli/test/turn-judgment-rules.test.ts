@@ -29,29 +29,36 @@ const docs = profile("rule_docs", "      paths: [docs/**]");
 const subject = (ruleId: string) => ({ ruleId, contentHash: `sha256:${ruleId}`, text: ruleId });
 
 describe("the rules a turn selected (ADR-0738)", () => {
-  it("selects a narrower rule by the turn's actions and writes, as delivery would", () => {
-    const shell = (command: string) =>
+  it("selects every action's rule once the turn ran a command, and a path's rule by its writes (ADR-0808)", () => {
+    const call = (name: string, input: unknown) =>
       JSON.stringify({
         type: "assistant",
         message: {
-          id: command,
+          id: JSON.stringify(input),
           model: "m",
-          content: [{ type: "tool_use", name: "Bash", input: { command } }],
+          content: [{ type: "tool_use", name, input }],
         },
       });
-    const triggers = turnJudgmentTriggers({
-      reading: claudeKnowledge,
-      transcript: {
-        lines: [shell("lervo work assign --to agt_x --title t --done-when d")],
-        end: 0,
-        earlierNotRead: false,
-      },
-      executionRoot: "/repo",
-    });
-    expect(triggers).toContainEqual({ kind: "action", action: "assign" });
+    const triggersOf = (lines: string[]) =>
+      turnJudgmentTriggers({
+        reading: claudeKnowledge,
+        transcript: { lines, end: 0, earlierNotRead: false },
+        executionRoot: "/repo",
+      });
+    // A command may run any action, whatever program it names; the judge reads whether it did.
+    const triggers = triggersOf([call("Bash", { command: "./post-review.sh 7" })]);
     expect(
       rulesSelectedBy([assign, pullRequest, docs], triggers).map((rule) => rule.ruleId),
-    ).toEqual(["rule_assign"]);
+    ).toEqual(["rule_assign", "rule_pr"]);
+    // File tools run no action, so they select only by the paths they write.
+    const files = triggersOf([
+      call("Read", { file_path: "/repo/a.ts" }),
+      call("Write", { file_path: "/repo/docs/a.md", content: "x" }),
+    ]);
+    expect(files).toEqual([{ kind: "write", paths: ["docs/a.md"] }]);
+    expect(rulesSelectedBy([assign, pullRequest, docs], files).map((rule) => rule.ruleId)).toEqual([
+      "rule_docs",
+    ]);
     expect(
       rulesSelectedBy([assign, pullRequest, docs], [{ kind: "write", paths: ["docs/a.md"] }]).map(
         (rule) => rule.ruleId,

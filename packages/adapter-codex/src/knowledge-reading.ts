@@ -7,7 +7,11 @@
 // `consequential_action_only` (Orin's condition 2).
 import { isAbsolute, resolve } from "node:path";
 
-import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
+import type {
+  KnowledgeDeliveryReading,
+  KnowledgeToolCall,
+  KnowledgeTurnCall,
+} from "@lervo/adapter-contract";
 import {
   shellCommandWords,
   shellConsequentialActions,
@@ -102,6 +106,20 @@ export function codexNamedPaths(
   return [resolve(workingDirectory)];
 }
 
+/**
+ * A Codex tool call as the turn judgment reads it (ADR-0808): its name and its input as written, a
+ * shell command whole. A patch keeps only its file headers, so the content it writes is never
+ * read; it runs no action.
+ */
+export function codexTurnCall(toolName: string, input: unknown): KnowledgeTurnCall {
+  if (toolName !== "apply_patch")
+    return { text: `${toolName} ${JSON.stringify(input ?? {})}`, filesOnly: false };
+  const headers = strings(input).flatMap((text) =>
+    [...text.matchAll(PATCH_FILE)].map((match) => match[0]),
+  );
+  return { text: `apply_patch ${JSON.stringify(headers)}`, filesOnly: true };
+}
+
 const answer = (hookSpecificOutput: Record<string, string>) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", ...hookSpecificOutput } })}\n`;
 
@@ -116,6 +134,7 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   // Lervo observes no Codex compaction, so each prompt carries its most relevant rules again.
   contextResetSources: "each_prompt",
   toolCalls: codexKnowledgeToolCalls,
+  turnCall: codexTurnCall,
   namedPaths: codexNamedPaths,
   turnToolResults: codexTurnToolResults,
   contextAnswer: (context) => answer({ additionalContext: context }),
