@@ -344,6 +344,69 @@ describe("what a shell command runs (ADR-0743)", () => {
     expect(shellExecution('cp "$(which gh)" -- ./hh && ./hh pr review 1').hidden).not.toEqual([]);
   });
 
+  it("reads no file a gh read writes, nor the repository or host a gh option names", () => {
+    // A check watch handed to Lervo was refused as hidden code: `--repo kimjh96/lervo` was read as
+    // a file `lervo` the call wrote, and the `lervo` statement as one running it.
+    for (const command of [
+      "lervo work wait --run -- gh pr checks 1539 --repo kimjh96/lervo --watch",
+      "lervo work wait pli_x --run --within 90m -- gh pr checks 1539 --repo kimjh96/lervo --watch --fail-fast 2>&1 | tail -3",
+      "gh -R kimjh96/lervo pr view 1 && lervo work list",
+      "gh pr view 1 --json title kimjh96/lervo && ./lervo",
+      "lervo work wait --run -- gh pr create --repo kimjh96/lervo --title x",
+      "gh pr edit 1 -R o/lervo --title x; gh --hostname h/lervo pr merge 1; lervo work list",
+      // A repository or endpoint named as an operand is a name too, whatever the command sends.
+      "gh repo set-default kimjh96/lervo && lervo work list",
+      "gh repo edit kimjh96/lervo --enable-auto-merge && lervo work list",
+      "gh repo sync kimjh96/lervo && lervo work list",
+      "gh api -X PATCH repos/kimjh96/lervo -f delete_branch_on_merge=true && lervo work list",
+      "gh issue close 1 -c lervo && lervo work list",
+      // A fork or a new repository that is not cloned writes no file, and a checkout writes the
+      // repository's own files under the branch it names, by its command or gh's alias `co`.
+      "gh repo fork kimjh96/lervo --clone=false && lervo work list",
+      "gh repo fork kimjh96/lervo --clone --clone=false && lervo work list",
+      "gh repo fork kimjh96/lervo -- --clone && lervo work list",
+      "gh repo create kimjh96/lervo --private && lervo work list",
+      "gh repo create kimjh96/lervo -c=false --private && lervo work list",
+      "gh pr checkout 1568 -b orin/lervo && lervo work list",
+      "gh co 1568 -b orin/lervo && lervo work list",
+      "gh pr checkout 1 -b lervo && ./lervo",
+      "gh issue develop 1 -n lervo --checkout && ./lervo",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
+    // A gh command that may write a file still writes each other operand, and `--repo` is gh's alone:
+    // a clone, a download, a codespace copy, a checkout, an alias or extension, and a subcommand
+    // Lervo does not know of a command that has one.
+    for (const command of [
+      "gh release download v1 -O ./lervo && ./lervo",
+      "gh release download v1 -p lervo && ./lervo",
+      "gh repo clone o/x lervo && ./lervo",
+      "gh repo clone o/lervo && lervo work list",
+      "gh repo fork o/lervo --clone && lervo work list",
+      "gh repo fork o/lervo --clone=false --clone=true && lervo work list",
+      "gh gist clone 1 lervo && ./lervo",
+      "gh run download 1 -R o/x -n lervo && ./lervo",
+      "gh codespace cp remote:x ./lervo && ./lervo",
+      "gh repo create o/lervo --clone && lervo work list",
+      "gh repo create o/lervo -c --private && lervo work list",
+      "gh repo create o/lervo -cd x && lervo work list",
+      "gh attestation download ./lervo -R o/x && ./lervo",
+      "gh extension create lervo && ./lervo",
+      "gh ext install o/lervo && lervo work list",
+      "gh extensions upgrade lervo && ./lervo",
+      "gh copilot -p lervo && ./lervo",
+      "gh repo grab o/lervo && lervo work list",
+      "gh lervo-ext o/lervo && lervo work list",
+      "tool --repo o/lervo && ./lervo",
+      // Only `gh`'s words are read as gh's: another program handed them writes its operands.
+      "cp pr view ./lervo && ./lervo",
+      "cp repo fork ./lervo && ./lervo",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+  });
+
   it("reads what a queue, xargs, or ssh runs from its input, and refuses what it cannot see", () => {
     for (const command of [
       "at now <<< 'gh pr review 1'",

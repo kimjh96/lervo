@@ -42,8 +42,8 @@ export interface TurnJudgmentStopPorts {
   ): Promise<{ agentId: string; conversationId: string | null } | null>;
   /**
    * The agent's open work records, each with its done-when (ADR-0747), and with `since` the records
-   * that closed after it, each with when it closed, for an earlier turn judged against the records
-   * open when it ended; null when the repository keeps no work records yet. A store that cannot be
+   * that closed after it, each with when it closed, for a held turn judged whole again against the
+   * records open when it ended (ADR-0796); null when the repository keeps no work records yet. A store that cannot be
    * read rejects.
    */
   openWork(
