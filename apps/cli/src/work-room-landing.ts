@@ -4,6 +4,7 @@
 // are given a review of what landed (pli_78809554). The rules decide; this reads and writes.
 import { landingCommits, resultsLanded, type WorkLedger } from "@lervo/repository-knowledge";
 
+import { approvedCommitsOf } from "./work-landed.js";
 import type { WorkRoomPorts } from "./work-room-deliveries.js";
 
 /**
@@ -20,7 +21,12 @@ export async function closeLanded(
   if (ports.onMain === undefined || commits.length === 0) return ledger;
   const onMain = await ports.onMain(root, commits);
   if (onMain.size === 0) return ledger;
-  const landed = (await ports.landed(root, [...onMain])).landed;
+  // The approvals of these results, so one of a rebased copy or of a later commit that carries a
+  // result counts at the look as it does when `lervo work done` takes it (pli_7b9dc1e7).
+  const judged = [...ledger.records.values()]
+    .filter(({ state, result }) => state === "open" && onMain.has(result?.commit ?? ""))
+    .map(({ itemId }) => itemId);
+  const landed = (await ports.landed(root, [...onMain], approvedCommitsOf(ledger, judged))).landed;
   const moved = await ports
     .move(root, (latest) => resultsLanded(latest, onMain, { landed, now: ports.now() }))
     .catch(() => null);

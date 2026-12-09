@@ -18,7 +18,7 @@ import {
   type WorkRecord,
   withProcessCostScope as step,
 } from "@lervo/repository-knowledge";
-import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import { readWorkLedgerWithin } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchOfSession, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
@@ -153,6 +153,11 @@ export async function workChangeBeforeTool(input: {
   providerSessionId: string;
   agent: SessionAgent | null;
   toldPath?: string;
+  /**
+   * When the ledger read stops, on `performance.now()`'s clock: past it the hook tells nothing,
+   * and the next one goes on from where this read stopped. None reads to the end.
+   */
+  deadlineMs?: number;
 }): Promise<string | null> {
   const { agent } = input;
   if (agent === null || agent.conversationId === null) return null;
@@ -164,14 +169,16 @@ export async function workChangeBeforeTool(input: {
   const digest = providerSessionDigest(input.provider, input.providerSessionId);
   try {
     // Named scopes, so a context server that exits while one runs can say which.
-    const ledger = await step("ledger", async (): Promise<WorkLedger> => {
+    const ledger = await step("ledger", async (): Promise<WorkLedger | null> => {
       const storage = await openReadOnlyProjectStorage(input.evidenceRoot);
       try {
-        return readWorkLedger(storage);
+        return await readWorkLedgerWithin(storage, input.deadlineMs ?? Number.POSITIVE_INFINITY);
       } finally {
         await storage.close();
       }
     });
+    // A cold process reads the history over several calls; until it is read, nothing is told.
+    if (ledger === null) return null;
     const launch = await step("launch", () =>
       hostedLaunchOfSession(hostedLaunchRecordsPath(), input.provider, input.providerSessionId),
     );

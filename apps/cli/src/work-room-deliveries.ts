@@ -15,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { JoinFailure } from "./room-join-failures.js";
+import type { ClaimedPushes } from "./work-pushed-marker.js";
 import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 import { lastWorked, readable, resultCommits } from "./work-room-records.js";
 
@@ -77,8 +78,10 @@ export interface WorkRoomPorts {
   runs(sessionId: string, at?: string): boolean;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
-  /** Of each merge commit among these, the commits it lands, as the repository's Git says. */
-  /** What `commits` land, rebased copies of the `approved` commits included. */
+  /**
+   * Of each of `commits`, the commits whose approval covers it, as the repository's Git says: what
+   * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it.
+   */
   landed(
     root: string,
     commits: readonly (string | null)[],
@@ -89,6 +92,11 @@ export interface WorkRoomPorts {
    * has the landing wait and none closes by landing.
    */
   onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
+   * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
+   * absent, or null, where no hook names them, so no record lands by a push.
+   */
+  pushed?(sessionId: string): Promise<ClaimedPushes | null>;
   /**
    * The last message of the session's agent, from its transcript: the words of the turn that ran at
    * `since`, with the earlier messages `named` accepts, or of its last turn when `since` is null.
