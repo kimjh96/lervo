@@ -33,3 +33,17 @@ export function largestOfAll(steps: readonly (number | null)[]): number | null {
   if (steps.length === 0 || measured.length < steps.length) return null;
   return Math.max(...measured);
 }
+
+/**
+ * The largest step over every motion an opening played, each counted from its own start, so a
+ * short motion that ended first cannot stand for one a late frame skipped; `null` when no motion
+ * showed, which leaves nothing to judge.
+ */
+export function largestOfMotions(motions: readonly (readonly OpeningFrame[])[]): number | null {
+  let largest: number | null = null;
+  for (const frames of motions) {
+    const step = largestStep(frames);
+    if (step !== null) largest = Math.max(largest ?? 0, step);
+  }
+  return largest;
+}

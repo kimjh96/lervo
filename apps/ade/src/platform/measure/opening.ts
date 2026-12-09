@@ -1,10 +1,10 @@
 // How an opening's motion plays in the real window (ADE motion, "Coming and going" and "Overlays";
-// pli_ca7c1d62). An opening's clock is the animation's: each frame shows the animation at its
+// pli_ca7c1d62). An opening plays motions on their own clocks: each frame shows each motion at its
 // current time, so the steps between frames say whether the window showed the whole motion or
 // skipped part of it while a slow frame was drawn. The scenario opens the project list and the Add
 // Project menu, which is the shared popover, cold and again, and reports each opening's steps.
 
-import { largestOfAll, largestStep, type OpeningFrame } from "./opening-steps";
+import { largestOfAll, largestOfMotions, largestStep, type OpeningFrame } from "./opening-steps";
 import { nextPaint, type Report, rounded, startScreen, waitFor } from "./page";
 
 /** How long an opening is watched after its first frame: longer than `motion.duration.enter`. */
@@ -15,16 +15,28 @@ const ADD_PROJECT = "Add Project";
 const OPENINGS = ["listCold", "menuCold", "menuWarm", "listWarm"];
 
 /**
- * The motion an added element opens with: the first animation in its subtree that ends, whatever
- * plays it (a CSS keyframe or the Web Animations API) and whatever its name, so a renamed keyframe
- * is still watched; a loop such as a spinner never ends and is not an opening.
+ * The motions an added element plays: every animation in its subtree that ends, whatever plays it
+ * (a CSS keyframe, a transition, or the Web Animations API) and whatever its name; a loop such as
+ * a spinner never ends and is not an opening.
  */
-function openingOf(element: Element): Animation | null {
-  for (const animation of element.getAnimations({ subtree: true })) {
+function motionsOf(element: Element): Animation[] {
+  return element.getAnimations({ subtree: true }).filter((animation) => {
     const end = Number(animation.effect?.getComputedTiming().endTime ?? 0);
-    if (Number.isFinite(end) && end > 0) return animation;
-  }
-  return null;
+    return Number.isFinite(end) && end > 0;
+  });
+}
+
+/** Whether `motions` already follows the CSS animation an `animationend` event names. */
+function follows(motions: Iterable<Animation>, event: AnimationEvent): boolean {
+  for (const animation of motions)
+    if (
+      animation instanceof CSSAnimation &&
+      animation.animationName === event.animationName &&
+      animation.effect instanceof KeyframeEffect &&
+      animation.effect.target === event.target
+    )
+      return true;
+  return false;
 }
 
 async function settle(): Promise<void> {
@@ -32,11 +44,12 @@ async function settle(): Promise<void> {
 }
 
 /**
- * Runs `open` and records, frame by frame, the first opening among the elements it adds, in the
- * order they were added: a live region or another still element added first does not stand for
- * the surface. The largest step between two frames' opening times is how much of the motion one
- * frame skipped; at 60 Hz a whole motion steps by about 17 ms. An opening that showed no motion is
- * reported as not measured, never as a step of nothing.
+ * Runs `open` and records, frame by frame, every motion among the elements it adds, each against
+ * its own clock: a short motion added first, such as a live region's fade, ends and stops its
+ * clock, so it never stands for the surface. The largest step between two frames of one motion is
+ * how much of it a frame skipped; at 60 Hz a whole motion steps by about 17 ms. A CSS animation
+ * that ended before any frame showed it skipped its whole length. An opening that showed no motion
+ * is reported as not measured, never as a step of nothing.
  */
 async function opening(name: string, open: () => void): Promise<Report> {
   await settle();
@@ -46,35 +59,52 @@ async function opening(name: string, open: () => void): Promise<Report> {
       for (const node of record.addedNodes) if (node instanceof Element) added.push(node);
   });
   observer.observe(document.body, { childList: true, subtree: true });
+  const motions = new Map<Animation, OpeningFrame[]>();
+  const unseen: OpeningFrame[][] = [];
+  const ended = (event: AnimationEvent) => {
+    const target = event.target;
+    if (!(target instanceof Node) || !added.some((element) => element.contains(target))) return;
+    if (!follows(motions.keys(), event))
+      unseen.push([{ at: performance.now(), time: event.elapsedTime * 1000 }]);
+  };
+  document.addEventListener("animationend", ended, true);
   const openedAt = performance.now();
   open();
-  const frames: OpeningFrame[] = [];
-  let motion: Animation | null = null;
+  const drawn: number[] = [];
   const deadline = openedAt + 5000;
   while (performance.now() < deadline) {
     const at = await nextPaint();
     if (added.length === 0) continue;
-    for (const element of added) motion ??= openingOf(element);
-    const time = motion?.currentTime ?? null;
-    frames.push({ at, time: time === null ? null : Number(time) });
-    const first = frames[0];
-    if (first !== undefined && at - first.at > WATCH_MS) break;
+    drawn.push(at);
+    for (const element of added)
+      for (const animation of motionsOf(element))
+        if (!motions.has(animation)) motions.set(animation, []);
+    for (const [animation, frames] of motions) {
+      const time = animation.currentTime;
+      frames.push({ at, time: time === null ? null : Number(time) });
+    }
+    if (at - (drawn[0] ?? at) > WATCH_MS) break;
   }
   observer.disconnect();
-  const first = frames[0];
+  document.removeEventListener("animationend", ended, true);
+  const first = drawn[0];
   if (first === undefined) return { [`${name}Error`]: "nothing_added" };
-  const step = largestStep(frames);
+  const tracks = [...motions.values(), ...unseen];
+  const step = largestOfMotions(tracks);
+  // The frames of the motion that stepped furthest, which is the one the verdict judges.
+  const shown = tracks.find((frames) => step !== null && largestStep(frames) === step) ?? [];
   return {
     ...(step === null
       ? { [`${name}Error`]: "no_opening" }
       : { [`${name}LargestStepMs`]: rounded(step) }),
+    [`${name}Motions`]: tracks.length,
     // From the press to the first frame that showed what it added.
-    [`${name}FirstFrameMs`]: rounded(first.at - openedAt),
-    [`${name}Frames`]: frames
+    [`${name}FirstFrameMs`]: rounded(first - openedAt),
+    [`${name}Frames`]: shown
       .slice(0, 12)
       .map(
         (frame) =>
-          `${rounded(frame.at - first.at)}:${frame.time === null ? "-" : rounded(frame.time)}`,
+          `${rounded(frame.at - first)}:${frame.time === null ? "-" : rounded(frame.time)}`,
       )
       .join(" "),
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { largestOfAll, largestStep } from "../src/platform/measure/opening-steps";
+import { largestOfAll, largestOfMotions, largestStep } from "../src/platform/measure/opening-steps";
 
 describe("an opening's largest step", () => {
   it("is not measured when no frame showed the opening", () => {
@@ -48,5 +48,29 @@ describe("the largest step over every opening", () => {
 
   it("is the largest when every opening was measured", () => {
     expect(largestOfAll([12, 17, 16, 14])).toBe(17);
+  });
+});
+
+describe("the largest step over an opening's motions", () => {
+  it("is the surface's skip, not a short fade that ended first and stopped its clock", () => {
+    // Orin's scene E: a 60 ms live-region fade plays, then the surface's 200 ms opening is added
+    // and a 260 ms frame shows it already finished.
+    const fade = [16, 32, 48, 60, 60, 60].map((time, index) => ({ at: index * 16, time }));
+    const surface = [
+      { at: 80, time: null },
+      { at: 340, time: 200 },
+      { at: 356, time: 200 },
+    ];
+    expect(largestStep(fade)).toBe(16);
+    expect(largestOfMotions([fade, surface])).toBe(200);
+  });
+
+  it("counts a motion that ended before any frame showed it as its whole length", () => {
+    expect(largestOfMotions([[{ at: 0, time: 16 }], [{ at: 260, time: 200 }]])).toBe(200);
+  });
+
+  it("is not measured when no motion showed", () => {
+    expect(largestOfMotions([])).toBeNull();
+    expect(largestOfMotions([[{ at: 0, time: null }]])).toBeNull();
   });
 });

@@ -8,6 +8,7 @@
 //   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-ade --features tauri/custom-protocol
 //
 // Usage: node scripts/measure-webview.mjs [scenario...] > results.json
+// It exits 1 when a scenario it ran left a figure over its budget or unmeasured.
 // It opens a window on the screen for each scenario, so run it while nobody is using the Mac.
 // With LERVO_MEASURE_VMMAP=1 it writes `vmmap --summary` of the WebContent process to stderr as it
 // samples, which separates the JavaScript heap from graphics memory.
@@ -17,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { failedVerdicts } from "./measure-verdicts.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
 
@@ -215,52 +217,103 @@ function idleResult(by, scenario, focused) {
   return result?.windowFocused === true && result.focused === focused ? result : undefined;
 }
 
+/**
+ * Each budget's verdict, with the scenario that measures it: `within` is null when its figure is
+ * missing, which fails the run only when that scenario ran, since an unmeasured figure is no pass.
+ */
 function verdicts(results) {
   const by = Object.fromEntries(results.map((result) => [result.scenario, result]));
   const focusedIdle = idleResult(by, "idle-visible", "textarea");
   const checks = [
-    ["Cold start to the start screen", by["cold-start"]?.coldStartMs, budgets.coldStartMs],
     [
+      "cold-start",
+      "Cold start to the start screen",
+      by["cold-start"]?.coldStartMs,
+      budgets.coldStartMs,
+    ],
+    [
+      "idle-unfocused",
       "UI CPU, idle, window visible, no field focused (%)",
       idleResult(by, "idle-unfocused", "body")?.cpuPercent,
       budgets.idleVisibleCpuPercent,
     ],
     [
+      "idle-visible",
       "Idle with the input card focused: DOM changes and running animations",
       focusedIdle && focusedIdle.domChangesIn10s + focusedIdle.runningAnimations,
       budgets.idleFocusedChanges,
     ],
     [
+      "idle-hidden",
       "UI CPU, idle, window hidden (%)",
       by["idle-hidden"]?.cpuPercent,
       budgets.idleHiddenCpuPercent,
     ],
-    ["First paint of 100,000 items", by.conversation?.firstPaintMs, budgets.firstPaintMs],
-    ["Longest frame while scrolling", by.conversation?.frameMaxMs, budgets.frameMaxMs],
+    [
+      "conversation",
+      "First paint of 100,000 items",
+      by.conversation?.firstPaintMs,
+      budgets.firstPaintMs,
+    ],
+    [
+      "conversation",
+      "Longest frame while scrolling",
+      by.conversation?.frameMaxMs,
+      budgets.frameMaxMs,
+    ],
     // The header, the log, and the reply card stand in the window, the log scrolls, and the card
     // takes typing; each miss counts once (`src/platform/measure/layout.ts`).
     [
+      "long-conversation-light",
       "Long conversation out of place, light (misses)",
       by["long-conversation-light"]?.problemCount,
       0,
     ],
     [
+      "long-conversation-dark",
       "Long conversation out of place, dark (misses)",
       by["long-conversation-dark"]?.problemCount,
       0,
     ],
-    ["Streamed delta to the page, p95", by.streaming?.deltaToPageP95Ms, budgets.deltaToPageP95Ms],
-    ["Streamed delta to screen, p95", by.streaming?.deltaToScreenP95Ms, budgets.deltaToScreenP95Ms],
-    ["Streamed text trailing its arrival, max", by.streaming?.trailMaxMs, budgets.trailMaxMs],
-    ["Keystroke to echo, p95 (page events)", by.keystroke?.echoP95Ms, budgets.echoP95Ms],
     [
+      "streaming",
+      "Streamed delta to the page, p95",
+      by.streaming?.deltaToPageP95Ms,
+      budgets.deltaToPageP95Ms,
+    ],
+    [
+      "streaming",
+      "Streamed delta to screen, p95",
+      by.streaming?.deltaToScreenP95Ms,
+      budgets.deltaToScreenP95Ms,
+    ],
+    [
+      "streaming",
+      "Streamed text trailing its arrival, max",
+      by.streaming?.trailMaxMs,
+      budgets.trailMaxMs,
+    ],
+    [
+      "keystroke",
+      "Keystroke to echo, p95 (page events)",
+      by.keystroke?.echoP95Ms,
+      budgets.echoP95Ms,
+    ],
+    [
+      "openings-light",
       "Largest step of an opening, light",
       by["openings-light"]?.largestStepMs,
       budgets.openingStepMs,
     ],
-    ["Largest step of an opening, dark", by["openings-dark"]?.largestStepMs, budgets.openingStepMs],
+    [
+      "openings-dark",
+      "Largest step of an opening, dark",
+      by["openings-dark"]?.largestStepMs,
+      budgets.openingStepMs,
+    ],
   ];
-  return checks.map(([measure, value, budget]) => ({
+  return checks.map(([scenario, measure, value, budget]) => ({
+    scenario,
     measure,
     value: value ?? null,
     budget,
@@ -301,6 +354,14 @@ for (const scenario of chosen) {
   process.stderr.write(`measuring ${scenario}\n`);
   results.push(await measure(scenario));
 }
+const judged = verdicts(results);
 process.stdout.write(
-  `${JSON.stringify({ results, verdicts: verdicts(results), comparisons: comparisons(results) }, null, 2)}\n`,
+  `${JSON.stringify({ results, verdicts: judged, comparisons: comparisons(results) }, null, 2)}\n`,
 );
+// The report is written whole, and the run fails on a figure over budget or one not measured.
+const failed = failedVerdicts(judged, new Set(chosen));
+for (const verdict of failed)
+  process.stderr.write(
+    `${verdict.within === null ? "not measured" : "over budget"}: ${verdict.measure}\n`,
+  );
+if (failed.length > 0) process.exitCode = 1;
