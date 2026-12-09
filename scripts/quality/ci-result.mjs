@@ -102,10 +102,13 @@ await appendFile(
   `\`\`\`json\n${JSON.stringify(receipt, null, 2)}\n\`\`\`\n`,
 );
 process.stdout.write(`${JSON.stringify(receipt)}\n`);
+// A run that failed only because it was cancelled before any job failed gave no verdict; the
+// settle step keeps the holds a newer main opened rather than failing them (ADR-0786).
+const cancelled = status === "failed" && cancelledBeforeVerdict(jobs);
 // The next steps name a superseded run, so release admission reads it from the run's jobs.
 await appendFile(
   process.env.GITHUB_OUTPUT,
-  `status=${status}\nsuperseded-by=${supersededBy ?? ""}\n`,
+  `status=${status}\nsuperseded-by=${supersededBy ?? ""}\ncancelled=${cancelled}\n`,
 );
 // A superseded run is no verdict, not a failure; the gate's or the base change's cancellation ends
 // the run.
