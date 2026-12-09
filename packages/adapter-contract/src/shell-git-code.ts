@@ -1,7 +1,7 @@
 // The code git runs besides its operands (ADR-0761): what its options and subcommands hand a
 // shell, the configured values it may run as commands, the command an `ext::` remote runs, the
-// program `git-<command>` it runs for a command it does not ship, and the hooks and configuration
-// it reads by a fixed name.
+// program `git-<command>` it runs for a command it does not ship, the configuration it reads, and
+// the hooks githooks(5) says the command runs.
 import { gitConfigValues, optionValues } from "./shell-code-sources.js";
 import type { ProgramCode } from "./shell-program-code.js";
 

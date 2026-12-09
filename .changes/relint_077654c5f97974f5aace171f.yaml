@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_077654c5f97974f5aace171f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read only the hooks a git command runs, and no removed file as one a call wrote, so a local ref update is not refused as hidden code"
