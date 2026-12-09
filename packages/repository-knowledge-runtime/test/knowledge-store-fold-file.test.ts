@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
@@ -149,6 +150,51 @@ it("folds from the start when the kept fold was made by other code", async () =>
   const read = await readInNewProcess({ ...storage, directory: storeDirectory });
   expect(read.rows).toBeGreaterThanOrEqual(300);
   expect(read.ledger).toEqual(await foldedFromStart(storage));
+});
+
+// The code identity is the stat of each fold module, so a rebuild of one, even in place, changes it.
+// The fold modules are pointed at a file of the test's own, which it rewrites as a rebuild would.
+it("folds from the start once a fold module the kept fold's code came from is rebuilt", async () => {
+  const [writer, reader] = await store(2);
+  for (let session = 1; session <= 300; session += 1) acknowledge(writer!, session);
+  const storeDirectory = await directory();
+  const foldModule = resolve(await directory(), "fold-module.js");
+  writeFileSync(foldModule, "export {};\n");
+  vi.doMock("@lervo/repository-knowledge", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@lervo/repository-knowledge")>()),
+    KNOWLEDGE_STORE_FOLD_MODULES: [pathToFileURL(foldModule).href],
+  }));
+  try {
+    const kept = { ...reader!, directory: storeDirectory };
+    await readInNewProcess(kept);
+    expect(existsSync(keptFoldPath(storeDirectory))).toBe(true);
+    // The same code folds on from its own fold.
+    expect((await readInNewProcess(kept)).rows).toBeLessThan(300);
+
+    writeFileSync(foldModule, "export const rebuilt = true;\n");
+    const rebuilt = await readInNewProcess(kept);
+    expect(rebuilt.rows).toBeGreaterThanOrEqual(300);
+    expect(rebuilt.ledger).toEqual(await foldedFromStart(reader!));
+  } finally {
+    vi.doUnmock("@lervo/repository-knowledge");
+  }
+});
+
+// A process replaces the kept fold once it has folded `FOLD_FILE_EVENTS` (256) past it, not on each
+// read: a read that folds fewer leaves the file as it was.
+it("replaces the kept fold only after a process folds 256 ledger events past it", async () => {
+  const [writer] = await store(1);
+  const kept = { ...writer!, directory: await directory() };
+  const keptSeq = () =>
+    (JSON.parse(readFileSync(keptFoldPath(kept.directory), "utf8")) as { seq: number }).seq;
+  for (let session = 1; session <= 300; session += 1) acknowledge(kept, session);
+  const first = keptSeq();
+
+  for (let session = 301; session <= 310; session += 1) acknowledge(kept, session);
+  expect(keptSeq()).toBe(first);
+
+  for (let session = 311; session <= 600; session += 1) acknowledge(kept, session);
+  expect(keptSeq()).toBeGreaterThan(first);
 });
 
 it("folds from the start when the kept fold is not a whole fold file", async () => {
