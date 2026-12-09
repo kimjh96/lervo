@@ -31,9 +31,9 @@ A call names a path in its own fields: `file_path`, `path`, and `notebook_path`,
 
 ### The turn judge reads each tool call as written
 
-Each provider reading gives a tool call as the judge reads it (`turnCall`): the tool's name and its input as the agent wrote it, a shell command whole. A file tool's call leaves out the content it writes and keeps the paths it names; no call's output is read. Each call is one line of evidence, cut to 300 characters, all of them to 8,000 (ADR-0738).
+Each provider reading gives a tool call as the judge reads it (`turnCall`): the tool's name and its input as the agent wrote it, a shell command whole. A file tool's call leaves out the content it writes and keeps the paths it names; no call's output is read. Each call is one line of evidence, cut to 300 characters, all of them to 8,000 (ADR-0738). The evidence lists the positions of the calls it cut (`actionsCut`), and the judge answers `not_judgeable` for a rule whose answer needs the end of one, as it does for calls past the 8,000-character bound.
 
-A turn's tool calls select the rules it is judged against without classifying what a command does. A turn with any call that is not a file tool's, such as a shell command or a tool Lervo does not know, selects the rules for every action once, since such a call may run any of them; the judge reads from the call whether it did. File tools select by the paths they write. Classifying the command would reintroduce the cage: a review that no classifier recognizes would never reach the judge.
+A turn's tool calls select the rules it is judged against without classifying what a command does. A turn with any call that is not a file tool's, such as a shell command or a tool Lervo does not know, selects every rule with a narrower scope once, whether the scope names actions or paths, since such a call may run any action and write any path; the judge reads from the call whether it did. Only a file tool's call selects by the paths it writes, read from its structured fields. Classifying the command, by action or by the paths a program writes, would reintroduce the cage: a review or a write that no classifier recognizes would never reach the judge.
 
 ### A Codex argument vector is read as Codex records it
 
@@ -49,7 +49,7 @@ The after-the-fact audit stays. A call that ran is a miss when the call-time che
 - `cat ~/orca/x` from a working directory outside `~/orca` runs. `Read ~/orca/x` and a `Bash` call whose working directory is under `~/orca` are refused. The audit records the first as a change only when its call's output or input names a changed entry whole.
 - A daily report shows a retired denial as a point that delivers the rule: `delivers the rule at the call; no call is refused`.
 - A review posted to GitHub by an agent is caught after its turn, by the turn judge, not before the call. `rule_aef224f3` rules out the guard that would catch it before the call; this decision chose the turn judge over it.
-- A turn that ran any command is judged against every action's rules, so the judge reads more rules than a classifier would have chosen and answers `not_judgeable` or `kept` for those the turn's calls do not touch. That cost buys a judgment that never depends on recognizing a program.
+- A turn that ran any command is judged against every narrower rule, path rules included, so the judge reads more rules than a classifier would have chosen and answers `not_judgeable` or `kept` for those the turn's calls do not touch. That cost buys a judgment that never depends on recognizing a program.
 - A call as written is longer than its classification was, so more turns pass the 8,000-character bound; the calls past it are counted, not shown, and a rule whose answer needs them is `not_judgeable` (ADR-0738). How many more was not measured when this was decided; the `not_judgeable` count per rule in `lervo knowledge rules violations` shows it.
 - The adapter contract loses 13 shell modules and 4 test files. Each future way to run `gh` costs no code.
 

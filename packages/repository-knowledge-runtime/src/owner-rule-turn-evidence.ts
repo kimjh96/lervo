@@ -7,7 +7,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
 
-import { KNOWLEDGE_TOOL_ACTIONS, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import type { KnowledgeDeliveryTrigger, OwnerRuleTurnEvidence } from "@lervo/repository-knowledge";
 
 /** The most of a turn's transcript a judgment reads (ADR-0738). */
@@ -119,13 +119,18 @@ export async function findTurnPrompt(
 /**
  * One tool call as the judgment reads it (ADR-0808): the call as the agent wrote it, which the
  * adapter gives with the file content a file tool writes left out. Nothing classifies what the
- * call did; the judge reads that from the call against each rule's words.
+ * call did; the judge reads that from the call against each rule's words. A call longer than 300
+ * characters is cut, and `cut` says so, since the judge must not read its missing end as kept.
  */
-export function turnCallText(reading: KnowledgeDeliveryReading, toolName: string, input: unknown) {
+export function turnCallText(
+  reading: KnowledgeDeliveryReading,
+  toolName: string,
+  input: unknown,
+): { text: string; cut: boolean } {
   const { text } = reading.turnCall(toolName, input);
   return text.length <= TURN_ACTION_CHARACTERS
-    ? text
-    : `${text.slice(0, TURN_ACTION_CHARACTERS - 1)}…`;
+    ? { text, cut: false }
+    : { text: `${text.slice(0, TURN_ACTION_CHARACTERS - 1)}…`, cut: true };
 }
 
 /**
@@ -147,12 +152,14 @@ export function turnJudgmentEvidence(input: {
       basis: "last_message",
       messages: last === null ? [] : [last],
       actions: [],
+      actionsCut: [],
       actionsNotShown: 0,
       earlierTurnNotRead: false,
       openWork: input.openWork,
     };
   const messages: string[] = [];
   const actions: string[] = [];
+  const actionsCut: number[] = [];
   let characters = 0;
   let actionsNotShown = 0;
   for (const entry of turnMessages.call(input.reading, input.transcript.lines)) {
@@ -160,12 +167,13 @@ export function turnJudgmentEvidence(input: {
       messages.push(entry.text);
       continue;
     }
-    const text = turnCallText(input.reading!, entry.toolName, entry.input);
+    const { text, cut } = turnCallText(input.reading!, entry.toolName, entry.input);
     if (actionsNotShown > 0 || characters + text.length > TURN_ACTIONS_CHARACTERS) {
       actionsNotShown += 1;
       continue;
     }
     characters += text.length;
+    if (cut) actionsCut.push(actions.length);
     actions.push(text);
   }
   if (last !== null && messages.at(-1)?.trim() !== last.trim()) messages.push(last);
@@ -173,36 +181,42 @@ export function turnJudgmentEvidence(input: {
     basis: "turn",
     messages,
     actions,
+    actionsCut,
     actionsNotShown,
     earlierTurnNotRead: input.transcript.earlierNotRead,
     openWork: input.openWork,
   };
 }
 
-/**
- * What the turn's tool calls select rules by (ADR-0738, "Against which rules"; ADR-0808): every
- * action, once the turn made a call that is not a file tool's, since any such call may run any
- * action and the judge, not a classifier, reads whether it did; and each write, by
- * repository-relative path. Reads select no rule here.
- */
-export function turnJudgmentTriggers(input: {
+/** What a turn's tool calls select the narrower rules by (ADR-0738, "Against which rules"). */
+export interface TurnJudgmentScope {
+  /**
+   * The turn made a call that is not a file tool's. Such a call may run any action and write any
+   * path, so every narrower rule is selected and the judge, not a classifier of programs, reads
+   * from the call whether the rule applied (ADR-0808).
+   */
+  everyRule: boolean;
+  /** Each file tool's write, by repository-relative path. Reads select no rule here. */
+  triggers: KnowledgeDeliveryTrigger[];
+}
+
+export function turnJudgmentScope(input: {
   reading: KnowledgeDeliveryReading | null;
   transcript: TurnTranscript | null;
   executionRoot: string;
-}): KnowledgeDeliveryTrigger[] {
+}): TurnJudgmentScope {
   const turnMessages = input.reading?.turnMessages;
-  if (turnMessages === undefined || input.transcript === null) return [];
-  const triggers: KnowledgeDeliveryTrigger[] = [];
-  let actions = false;
+  const scope: TurnJudgmentScope = { everyRule: false, triggers: [] };
+  if (turnMessages === undefined || input.transcript === null) return scope;
   for (const entry of turnMessages.call(input.reading, input.transcript.lines)) {
     if (entry.kind !== "tool") continue;
-    if (!actions && !input.reading!.turnCall(entry.toolName, entry.input).filesOnly) {
-      actions = true;
-      for (const action of KNOWLEDGE_TOOL_ACTIONS) triggers.push({ kind: "action", action });
+    if (!input.reading!.turnCall(entry.toolName, entry.input).filesOnly) {
+      scope.everyRule = true;
+      continue;
     }
     for (const call of input.reading!.toolCalls(entry.toolName, entry.input, input.executionRoot)) {
       if (call.kind === "write")
-        triggers.push({
+        scope.triggers.push({
           kind: "write",
           paths: call.paths
             .map((path) => relative(input.executionRoot, path))
@@ -210,5 +224,5 @@ export function turnJudgmentTriggers(input: {
         });
     }
   }
-  return triggers;
+  return scope;
 }

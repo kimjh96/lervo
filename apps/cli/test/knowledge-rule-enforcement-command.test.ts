@@ -9,7 +9,7 @@ import {
   ownerRuleDayReport,
   readDeliverableKnowledgeRules,
   TURN_JUDGMENT_RECORD_PATH,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
   writeOwnerKnowledgeRule,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
@@ -194,7 +194,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       now: new Date(),
     };
     // A turn that pushes under ~/orca sends the rule to the judge.
-    const triggers = turnJudgmentTriggers({
+    const scope = turnJudgmentScope({
       reading: claudeKnowledge,
       transcript: {
         lines: [
@@ -214,13 +214,31 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       },
       executionRoot: root,
     });
-    expect(triggers).toContainEqual({ kind: "action", action: "push" });
-    const pushed = await turnJudgmentRules({ ...selection, triggers }, ports);
+    expect(scope.everyRule).toBe(true);
+    const pushed = await turnJudgmentRules({ ...selection, ...scope }, ports);
     expect(pushed?.selected.map((selected) => selected.ruleId)).toEqual([ruleId]);
     // A turn that made no call and no write delivered it nowhere, so it is not judged there.
     const quiet = await turnJudgmentRules(selection, ports);
     expect(quiet?.byId.has(ruleId)).toBe(true);
     expect(quiet?.selected).toEqual([]);
+  });
+
+  it("reads every narrower rule from the store after a command, path rules included (ADR-0808)", async () => {
+    const scoped =
+      "---\nlervo:\n  durableInstruction:\n    ruleId: x\n    scope:\n      paths: [apps/ade/**]\n---\n\n# Keep the ADE's motion calm\n\nNo element moves without a reason.\n";
+    const root = await storeCommandRepository(roots, scoped);
+    await migrateRulesToStore(root, new Map([[ruleId, scoped]]), stateDirectory);
+    const read = (everyRule: boolean) =>
+      defaultTurnJudgmentRulePorts.named({
+        evidenceRoot: root,
+        executionRoot: root,
+        ruleIds: [],
+        triggers: [],
+        everyRule,
+      });
+    // A command's writes are not read, so the ADE rule is judged although no path named apps/ade.
+    expect((await read(true))?.scoped.map((rule) => rule.ruleId)).toEqual([ruleId]);
+    expect((await read(false))?.scoped).toEqual([]);
   });
 
   it("refuses a profile that is not one, and stores nothing", async () => {

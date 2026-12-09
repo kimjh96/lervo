@@ -35,10 +35,10 @@ At a turn's first `Stop`, Lervo judges what the turn said and did against the ow
   - Words: every text message the agent wrote in the turn, its progress lines and its last message.
   - Actions: each tool call as written (ADR-0808), never the content a file tool writes or tool output.
   - Open work: the agent's open work records at the turn's end, by ID, title, and state, as `lervo work list` shows them. Whether related work was left untouched shows only against them.
-  - Bounds: the rules and the agent's words are never cut. Each action is cut to 300 characters, and the actions together to 8,000; past that the judgment is told how many calls it does not see, and a rule whose answer needs them is `not_judgeable`. On 2026-12-06 a turn made a median of 3 tool calls and at most 300, and 90% of turns fit in 5,214 characters of actions.
+  - Bounds: the rules and the agent's words are never cut. Each action is cut to 300 characters, and the actions together to 8,000; the judgment is told which actions were cut and how many it lacks, and a rule needing what is missing is `not_judgeable`. On 2026-12-06 a turn made a median of 3 tool calls and at most 300, and 90% of turns fit in 5,214 characters of actions.
 - **Against which rules.** Each rule the turn selected:
   - every rule placed in `every_reply`;
-  - the rules the turn's writes selected, and every action's rules after a call that is not a file tool's (ADR-0808), as `knowledge.turn.rules_checked` records them (#1238);
+  - the rules the turn's writes selected, and every narrower rule after a call that is not a file tool's (ADR-0808), as `knowledge.turn.rules_checked` records them (#1238);
   - every rule with no narrower scope that is not yet placed.
 - **Reading the turn.** The open-turn marker records where the turn's transcript began. The `Stop` hook reads the transcript from there, at most 1 MiB. The adapter turns those lines into messages through a new optional `turnMessages(transcriptLines)` on the knowledge reading, beside `modelContexts`. Core never parses a provider's transcript format (invariant 2). A provider without `turnMessages` is judged on its last message alone, and the judgment says so.
 
