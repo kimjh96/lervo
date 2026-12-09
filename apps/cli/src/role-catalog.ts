@@ -11,7 +11,7 @@ import { listRoleContracts, listRoleTemplates } from "@lervo/roles";
 /**
  * The project's roles with their names and one-line descriptions, a map from role ID to name, and
  * a map from role ID to the judgments its holders' work is held to: the requirements of its
- * `separate_semantic` checks (ADR-0808). Lervo runs deterministic and project-verification checks
+ * `separate_semantic` checks (ADR-0812). Lervo runs deterministic and project-verification checks
  * itself; only a judgment is the holder's to make, so only judgments reach its sessions. A template
  * role, such as the product owner, can be hired before the project has it: hiring writes it (Lervo
  * ADE projects, "The product-owner role template").

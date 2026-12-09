@@ -39,7 +39,7 @@ async function projectWithReviewer() {
   return { root, reviewer, developer };
 }
 
-describe("the judgments a role holds its agents to reach their sessions (ADR-0808)", () => {
+describe("the judgments a role holds its agents to reach their sessions (ADR-0812)", () => {
   it("gives the reviewer the class-level check even when the owner gave it a persona", async () => {
     const { root, reviewer, developer } = await projectWithReviewer();
     await addAgentInstruction({

@@ -132,7 +132,7 @@ export function instructionLines(instructions: TeamAgent["instructions"]): strin
 }
 
 /**
- * The judgments the agent's role holds its work to (ADR-0808), or null when the role has none. They
+ * The judgments the agent's role holds its work to (ADR-0812), or null when the role has none. They
  * are the role's contract, so they stand apart from the owner's instructions and the defaults.
  */
 export function roleJudgmentLines(judgments: TeamAgent["roleJudgments"]): string | null {
@@ -153,7 +153,7 @@ function instructionsUnlessCarried(
 
 /**
  * What a hosted session with an agent learns at its start (Lervo ADE rooms, "What each session
- * knows"): who it is, the judgments its role holds it to (ADR-0808), who else is in the
+ * knows"): who it is, the judgments its role holds it to (ADR-0812), who else is in the
  * conversation and on the team, how work is given, how to hire when its role may (ADR-0662), and
  * its own newest notes from earlier conversations. Null for a session without an agent or a
  * conversation.

@@ -1,4 +1,4 @@
-# ADR-0808: Give each session the judgments its role holds it to
+# ADR-0812: Give each session the judgments its role holds it to
 
 Status: `accepted`
 Decision date: 2026-12-09
