@@ -176,7 +176,7 @@ export async function applyReverseHeaderEdits(input: {
     const now = input.context.now().toISOString();
     const candidate = reverseHeaderCandidate({
       documentPath: document.path,
-      adr: document.adr!,
+      adr: document.adr,
       source: new Uint8Array(source),
       declarations,
       declaringHashes,
