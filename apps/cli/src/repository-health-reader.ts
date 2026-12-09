@@ -67,7 +67,7 @@ export async function readRepositoryHealth(input: {
         const convergence = value.measures.convergence;
         // ADR-0602: liveness is the resident's presence, probed now, not its last write's age.
         const live = await inspectKnowledgeResidentHealth(input.root, input.now).catch(() => null);
-        // ADR-0803: only a stop or a recovery since the projection changes the measure; idle and
+        // ADR-0811: only a stop or a recovery since the projection changes the measure; idle and
         // running alternate every cycle and keep it.
         if (
           live === null ||

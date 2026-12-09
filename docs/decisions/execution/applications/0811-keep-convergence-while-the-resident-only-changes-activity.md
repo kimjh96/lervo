@@ -1,4 +1,4 @@
-# ADR-0803: Keep convergence while the resident only changes activity
+# ADR-0811: Keep convergence while the resident only changes activity
 
 Status: `proposed`
 Decision date: 2026-12-09

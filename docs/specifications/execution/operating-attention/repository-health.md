@@ -31,7 +31,7 @@ the resident's 15-minute reconcile ceiling when it is stopped (`attention`,
 `waiting` or `stopped`) exactly when the recorded resident was. `idle`, `running`
 and `busy` alternate every cycle, so a change among them keeps the measure.
 A resident that stopped or recovered since the projection, or missing, stale or
-future hosting, yields unknown ([ADR-0803](../../../decisions/execution/applications/0803-keep-convergence-while-the-resident-only-changes-activity.md)). This read proves
+future hosting, yields unknown ([ADR-0811](../../../decisions/execution/applications/0811-keep-convergence-while-the-resident-only-changes-activity.md)). This read proves
 hosting only and cannot renew the maintenance observation. No health read scans
 events, invokes providers or lint, or repairs state.
 
