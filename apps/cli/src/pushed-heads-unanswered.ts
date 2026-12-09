@@ -111,17 +111,21 @@ export async function readPushedHeadsUnanswered(root: string): Promise<Unanswere
     .map(({ checkout, firstAt, since, heads }) => ({ checkout, firstAt, since, heads }));
 }
 
-/** Removes files of checkouts that no longer exist, and the oldest past the latest 32. */
+/**
+ * Removes, apart from the end's own file, the oldest files past the latest 32, and among the latest
+ * the files that do not read or whose checkout no longer exists.
+ */
 async function prune(directory: string, own: string): Promise<void> {
-  const files = await newestFirst(directory);
-  await Promise.all(
-    files.map(async (path, index) => {
-      if (path === own) return;
-      const item = index < MAXIMUM_CHECKOUTS ? await noted(path) : null;
-      if (index >= MAXIMUM_CHECKOUTS || item === null || !(await exists(item.path)))
-        await rm(path, { force: true });
+  const files = (await newestFirst(directory)).filter((path) => path !== own);
+  const kept = files.slice(0, MAXIMUM_CHECKOUTS - 1);
+  const past = files.slice(MAXIMUM_CHECKOUTS - 1);
+  const gone = await Promise.all(
+    kept.map(async (path) => {
+      const item = await noted(path);
+      return item === null || !(await exists(item.path)) ? [path] : [];
     }),
   );
+  await Promise.all([...past, ...gone.flat()].map((path) => rm(path, { force: true })));
 }
 
 /**

@@ -165,6 +165,27 @@ describe("pushed heads Git could not check (ADR-0795)", () => {
     expect(left.some((item) => item.heads === 1)).toBe(false);
     expect(left.some((item) => item.heads === 70)).toBe(true);
   });
+
+  it("reads only the latest 32 when an end left more", async () => {
+    const names = Array.from({ length: 33 }, (_, index) => `c${index}`);
+    const { root, checkouts } = await repository(...names);
+    const directory = join(root, PUSHED_HEADS_UNANSWERED);
+    await mkdir(directory, { recursive: true });
+    // An end that wrote these could not remove the oldest; the one with one head is oldest.
+    for (const [index, checkout] of checkouts.entries()) {
+      const path = join(directory, `${String(index).padStart(64, "0")}.json`);
+      const at = first.toISOString();
+      await writeFile(
+        path,
+        JSON.stringify({ schemaVersion: 1, checkout, firstAt: at, since: at, heads: index + 1 }),
+      );
+      const written = new Date(first.getTime() + index * 60_000);
+      await utimes(path, written, written);
+    }
+    const left = await readPushedHeadsUnanswered(root);
+    expect(left).toHaveLength(32);
+    expect(left.some((item) => item.heads === 1)).toBe(false);
+  });
 });
 
 describe("claiming pushed heads with Git's answer noted (ADR-0795)", () => {

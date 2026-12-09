@@ -42,7 +42,7 @@ While any file is left, the attention report shows `pushed_heads_unanswered`, ob
 
 ## Verification
 
-- `apps/cli/test/pushed-heads-unanswered.test.ts`: an unanswered end shows `pushed_heads_unanswered` from the first time with the heads it could not check, and the end that gets Git's answer removes its file; checkouts are counted apart; the report shows no path, and nothing is written when nothing is unanswered; in 50 runs each, ends in two checkouts noting at once keep both, and an end getting its answer while another stays unanswered keeps the other; a removed checkout is not shown, and the next end elsewhere removes its file; of 33 checkouts the latest 32 stay and the oldest goes; claiming notes what Git could not check and removes it once Git answers, notes nothing outside Git, and returns the claim when the note cannot be written.
+- `apps/cli/test/pushed-heads-unanswered.test.ts`: an unanswered end shows `pushed_heads_unanswered` from the first time with the heads it could not check, and the end that gets Git's answer removes its file; checkouts are counted apart; the report shows no path, and nothing is written when nothing is unanswered; in 50 runs each, ends in two checkouts noting at once keep both, and an end getting its answer while another stays unanswered keeps the other; a removed checkout is not shown, and the next end elsewhere removes its file; of 33 checkouts the latest 32 stay and the oldest goes; of 33 files an end could not prune, the report reads the latest 32; claiming notes what Git could not check and removes it once Git answers, notes nothing outside Git, and returns the claim when the note cannot be written.
 
 ## Rollout
 
