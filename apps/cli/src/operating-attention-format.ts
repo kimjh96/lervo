@@ -7,6 +7,7 @@ import { capContextBytes, MAXIMUM_TERMINAL_ATTENTION_BYTES } from "./terminal-co
 import { formatRepositoryHealth } from "./repository-health-format.js";
 import { sessionBlockSummary } from "./session-block-attention.js";
 import { ownerRuleUnenforcedSummary } from "./owner-rule-enforcement-attention.js";
+import { denialEffectSummary } from "./denial-effect-attention.js";
 
 type AttentionKind = OperatingAttentionItemV1["kind"];
 type AttentionOf<K extends AttentionKind> = Extract<OperatingAttentionItemV1, { kind: K }>;
@@ -87,6 +88,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
             .join(", ")})`
     } · since ${item.oldestAt}`,
   owner_rule_unenforced: ownerRuleUnenforcedSummary,
+  owner_rule_denial_missed: denialEffectSummary,
+  denial_effects_unaudited: denialEffectSummary,
   every_reply_rules_large: (item) =>
     `${item.characters} of ${item.threshold} characters · ${item.rules} rules · largest ${item.largest.map((rule) => `${rule.ruleId} ${rule.characters}`).join(", ")} · ${item.unplaced} unplaced`,
   git_push_verify_skipped: (item) =>

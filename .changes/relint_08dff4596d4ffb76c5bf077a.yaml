@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_08dff4596d4ffb76c5bf077a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A forge denial now refuses pwsh -EncodedCommand in every form PowerShell accepts (-e, -enc, -ec, any case, an en or em dash, /), and reads -Command by any prefix down to -c, as PowerShell's parser does."

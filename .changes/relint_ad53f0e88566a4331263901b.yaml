@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ad53f0e88566a4331263901b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An owner turn captured while turns run is assessed outside the host's foreground share, bounded by capture's own budgets, so the capture queue no longer grows faster than the share drains it."

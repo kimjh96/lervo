@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
+  followedPath,
   OWNER_RULE_POINT_RESULTS_DIRECTORY,
   readOwnerRulePointResults,
 } from "@lervo/repository-knowledge-runtime";
@@ -13,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
 import type { SessionAgentLookup } from "../src/session-agent.js";
-import { followedPath, refuseRuleDeniedCall } from "../src/terminal-rule-call-refusal.js";
+import { refuseRuleDeniedCall } from "../src/terminal-rule-call-refusal.js";
 import { io, tool } from "./knowledge-delivery-fixture.js";
 import {
   migrateRulesToStore,

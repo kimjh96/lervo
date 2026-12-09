@@ -41,7 +41,7 @@ const ending = (page, { change, names, late, load, gone }) =>
       globalThis.__layout[call](...arguments_);
       const fades =
         names === null
-          ? [...globalThis.__arrivalFades]
+          ? globalThis.__arrivalFades.map(({ animation }) => animation)
           : document.getAnimations().filter((animation) => names.includes(animation.animationName));
       busy(enter * late);
       const endings = await Promise.allSettled(fades.map((fade) => fade.finished));
@@ -109,7 +109,7 @@ export const marksChecks = {
       globalThis.__layout.marksArrive("wsp_new");
     });
     await page.waitForTimeout(SETTLED_MS);
-    const entered = await arrivalFades(page);
+    const entered = (await arrivalFades(page)).length;
     assert.ok(entered >= 3, `the unfold and the arrival started ${entered} fades, not 3`);
     const before = await rowTitles(page);
     await keepArrivalFades(page);
@@ -118,7 +118,7 @@ export const marksChecks = {
     const after = await rowTitles(page);
     assert.notDeepEqual(after, before, "the list did not reorder");
     assert.match(after[0] ?? "", /third/, `the active row is not on top: ${after.join(" | ")}`);
-    const replayed = await arrivalFades(page);
+    const replayed = (await arrivalFades(page)).length;
     assert.equal(replayed, 0, `the reorder replayed ${replayed} arrival fades`);
   },
 };

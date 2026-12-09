@@ -6,6 +6,7 @@
     "packages/project-storage/src",
     "packages/event-store-sqlite/src",
     "apps/cli/src/knowledge-host-residents.ts",
+    "apps/cli/src/terminal-event-loop-stalls.ts",
     "packages/conversation-control/src",
     "packages/conversation-responder/src",
     "packages/sync/src"
@@ -112,6 +113,12 @@
       "kind": "period",
       "name": "ANCHOR_INTERVAL_MS",
       "reason": "Age of the last check of agent memory anchors, compared when a resident cycle that something else woke runs; it arms no timer (ADR-0693)."
+    },
+    {
+      "path": "packages/repository-knowledge-runtime/src/owner-rule-denial-effects.ts",
+      "kind": "period",
+      "name": "DENIAL_EFFECTS_WALK_INTERVAL_MS",
+      "reason": "Age of the last walk of the denied directories, compared when a resident cycle that something else woke runs; it arms no timer (ADR-0761)."
     },
     {
       "path": "packages/repository-knowledge-runtime/src/cas-retention-budget.ts",
@@ -244,6 +251,18 @@
       "kind": "period",
       "name": "UPGRADE_PREEMPTION_POLL_MILLISECONDS",
       "reason": "Upgrade-waiting check while a provider call runs, only when no admission in this process can be woken; otherwise an upgrade's wake triggers the check (ADR-0602)."
+    },
+    {
+      "path": "packages/repository-knowledge-runtime/src/work-record-store.ts",
+      "kind": "loop",
+      "count": 1,
+      "reason": "Gives the event loop back between two pages of one work-ledger read that is bounded by its caller's deadline; armed only while pages remain to fold, never while idle (pli_c65a9dd1)."
+    },
+    {
+      "path": "apps/cli/src/terminal-event-loop-stalls.ts",
+      "kind": "interval",
+      "count": 1,
+      "reason": "Stall watch for a context server's exit line, armed only while a served request runs or drains and cleared once the last one settled, so an idle server or lane arms no timer (ADR-0602, pli_af38552e)."
     }
   ]
 }

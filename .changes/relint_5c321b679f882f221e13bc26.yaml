@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5c321b679f882f221e13bc26"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Setting a rule enforcement profile now refuses a tool_call point with no check, a work_record point with no denial, and a profile that leaves out a denial the rule holds unless --drop-denial (dropDenials in a file) says so."

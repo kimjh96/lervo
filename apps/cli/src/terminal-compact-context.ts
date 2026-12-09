@@ -30,7 +30,7 @@ import {
   unshownLearnedNotice,
   type LearnedNoticeShown,
 } from "./learned-notice-state.js";
-import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
+import { measureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 import { observeWorkstreamFreshness } from "./workstream-repository-head.js";
@@ -115,9 +115,7 @@ export async function prepareCompactTerminalPromptContext(
   // The checkout's own bytes: its snapshot, knowledge snapshot, policy, and pointers. Everything
   // shared, from the store to health and owner rules, comes from the repository at `root`.
   const checkout = input.executionRoot ?? input.root;
-  const repositorySnapshot = await input.timing.measure("repository_snapshot", () =>
-    captureTerminalRepositorySnapshot(checkout, input.timing.deadlineMs),
-  );
+  const repositorySnapshot = await measureTerminalRepositorySnapshot(checkout, input.timing);
   // ADR-0716 and ADR-0744: read beside the shared sources below, and awaited with them.
   const sessionLines = sessionTurnLines(input, checkout, observedAt);
   const [sourceSnapshotId, query, canonicalization, health, repositoryHealth, learned, governance] =

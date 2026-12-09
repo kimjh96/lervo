@@ -15,6 +15,7 @@ import {
   providerHookSettingsFiles,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
+import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 
 import type { ParsedPreToolUseInput, ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
@@ -114,27 +115,18 @@ function readToolCall(
 ): {
   calls: TerminalKnowledgeCall[];
   classified: boolean;
-  namedPaths: string[] | null;
+  namedPaths: readonly string[] | null;
   githubUnread: string | null;
   readForDenials: boolean;
 } {
-  const attempt = <T>(read: () => T): { value: T } | null => {
-    try {
-      return { value: read() };
-    } catch {
-      return null;
-    }
-  };
-  const { toolName, toolInput } = input;
-  const calls = attempt(() => reading.toolCalls(toolName, toolInput, workingDirectory));
-  const named = attempt(() => reading.namedPaths(toolName, toolInput, workingDirectory, home));
-  const unread = attempt(() => reading.githubUnread(toolName, toolInput));
+  // The after-the-fact audit of denied effects reads each call that ran the same way (ADR-0761).
+  const read = readCallForDenials(reading, input.toolName, input.toolInput, workingDirectory, home);
   return {
-    calls: calls?.value ?? [],
-    classified: calls !== null,
-    namedPaths: named?.value ?? null,
-    githubUnread: unread?.value ?? null,
-    readForDenials: calls !== null && unread !== null,
+    calls: read.calls,
+    classified: read.classified,
+    namedPaths: read.facts.namedPaths,
+    githubUnread: read.facts.githubUnread,
+    readForDenials: read.facts.actions !== null,
   };
 }
 
@@ -271,8 +263,10 @@ function workChangeWithin(
   providerSessionId: string,
 ): Promise<string | null> {
   if (session === null) return Promise.resolve(null);
-  return withinTerminalDeadline(performance.now() + WORK_CHANGE_BUDGET_MS, "work_change", () =>
-    workChangeBeforeTool({ ...session!, provider, providerSessionId }),
+  // The read stops at the budget too, so it leaves nothing running for the server to wait on.
+  const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
+  return withinTerminalDeadline(deadlineMs, "work_change", () =>
+    workChangeBeforeTool({ ...session!, provider, providerSessionId, deadlineMs }),
   ).catch(() => null);
 }
 

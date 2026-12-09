@@ -2,11 +2,12 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { CAS_RETENTION_HOST_PAUSE_MILLISECONDS as PAUSE } from "../src/cas-retention-host-turns.js";
 import type { CasRetentionSlice } from "../src/cas-retention-slice.js";
 import { recordRetentionWait } from "../src/cas-retention-wait.js";
+import { ResidentDeadlineTimer } from "../src/resident-deadline-timer.js";
 import {
   RETENTION_BACKOFF_CEILING_MILLISECONDS as CEILING,
   nextRetentionWake,
@@ -247,3 +248,75 @@ it("arms its first slice at start, and a full cycle with nothing to say never di
   await retention.afterCycle();
   expect(armed).toEqual([NOW + START]);
 });
+
+function gate<T>() {
+  let open!: (value: T) => void;
+  const promise = new Promise<T>((resolveGate) => (open = resolveGate));
+  return { promise, open };
+}
+
+// A full cycle's answer is worked out before the slice it would arm; a slice that runs or started
+// meanwhile arms from what it found. Armed anyway, the stale answer named the moment that started
+// the slice, and the resident's timer refused it as a spin (resident-retention-start.test.ts, CI
+// run 48078617058), or it fired during the slice and the slice's own arm was refused.
+it.each([
+  { when: "comes back while the slice it would arm runs", cycleAnswer: 30_000, order: "live" },
+  { when: "comes back after that slice ends", cycleAnswer: 30_000, order: "pass" },
+  { when: "fires during a slice that was running", cycleAnswer: 90_000, order: "record" },
+] as const)(
+  "arms each slice once, from the slice, when a full cycle's answer $when",
+  async ({ cycleAnswer, order }) => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const refused: number[] = [];
+      const live = gate<boolean>();
+      const pass = gate<RetentionOnlyOutcome>();
+      const recorded = gate<void>();
+      const timer = new ResidentDeadlineTimer<"retention">(
+        () => void retention.run(),
+        Date.now,
+        (_name, at) => refused.push(at),
+      );
+      const { retention, failures } = controller({
+        runSlice: () => pass.promise,
+        pendingAfterCycle: async (now) => now + cycleAnswer,
+        liveWorkPending: () => live.promise,
+        arm: (at) => timer.set("retention", at),
+        recordWait: () => (order === "record" ? recorded.promise : Promise.resolve()),
+        now: Date.now,
+        startDelay: () => START,
+      });
+      retention.start();
+      if (order !== "record") {
+        // The cycle's answer is still out when the start deadline fires and a slice begins.
+        const afterCycle = retention.afterCycle();
+        await vi.advanceTimersByTimeAsync(START);
+        const answer = async () => {
+          live.open(false);
+          await afterCycle;
+        };
+        const sliceEnds = async () => {
+          pass.open(ran(true));
+          await retention.settled();
+        };
+        for (const step of order === "live" ? [answer, sliceEnds] : [sliceEnds, answer])
+          await step();
+      } else {
+        // The slice began first; its record outlasts the cycle's answer, which falls due.
+        await vi.advanceTimersByTimeAsync(START);
+        live.open(false);
+        await retention.afterCycle();
+        pass.open(ran(true));
+        await vi.advanceTimersByTimeAsync(cycleAnswer);
+        recorded.open();
+        await retention.settled();
+      }
+      expect(refused).toEqual([]);
+      expect(failures).toEqual([]);
+      expect(timer.get("retention")).toBe(NOW + START + PAUSE);
+      timer.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

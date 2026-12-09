@@ -261,7 +261,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 - [ ] Pull requests run the tests of the packages they affect, shards no longer wait for lint, and the shadow runs only after a full selection (Sena). Done when the pull request merges and at least 30 pull request runs are measured against the 20.7-minute median.
 - [ ] The main guard reruns a failed main check once, then writes `refs/lervo/main-red`, opens the revert, and clears the marker on a passing descendant; pull request runs on a red base add its failing files; release preparation tags after a failed main check (Sena). Done when the pull request merges and `pli_4308be20` closes.
-- [ ] The provider hook refuses an agent's merge of a release pull request that is behind `main`, opens the release merge window, and treats `gh api` merges as merges (Sena). Shipped, then removed by ADR-0788 (2026-12-08).
+- [x] The provider hook refuses an agent's merge of a release pull request that is behind `main`, opens the release merge window, and treats `gh api` merges as merges (Sena). Shipped, then removed by ADR-0788 (2026-12-08).
 - [x] Branch protection requires `CI verification (lervo-ci-v1)` with `enforce_admins: true` after the probe (Sena). Done when the probe results and the undo are reported and `pli_c24b7c14` closes. Applied 2026-12-06 07:18Z; probe on #1262.
 
 ### Main checks within the runner cap (2026-12-06)
@@ -291,7 +291,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 [ADR-0788](../../decisions/operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) tags the ADE release at its approved head before it merges, as ADR-0767 does for the CLI, and removes the provider hooks that read a `gh pr merge` command. It replaces the two hook items under ADR-0712 and ADR-0725 above:
 
 - [ ] `ade-release.yml` takes a pinned dispatch, ADE preparation refuses a tagged version, the release wait judges the bot's ADE preparation as it is, and the release-held, release-behind, and merge window hooks and their attention are removed (Haru, `pli_74f5686d`). Done when the pull request merges and Orin reviewed it.
-- [ ] The merge-result turn hold of ADR-0748 is replaced by landing read from the commits that reach `main` (Haru, `pli_74f5686d`). Done when no hook in `apps/cli/src` matches a merge command and a test shows a web or `gh api` merge lands the record.
+- [x] The merge-result turn hold of ADR-0748 is replaced by landing read from the heads an agent pushed that reach `main` ([ADR-0789](../../decisions/coordination/work-records/0789-land-a-record-by-the-heads-its-agent-pushed.md); Haru, `pli_74f5686d`). No hook in `apps/cli/src` matches a merge command, and `work-record-pushed.test.ts` shows a web or `gh api` merge landing the record.
 
 ## Related contracts
 

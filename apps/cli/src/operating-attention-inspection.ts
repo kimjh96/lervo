@@ -6,6 +6,7 @@ import { readSessionBlockRecord } from "./session-block-size.js";
 import { readEveryReplyAttention } from "./every-reply-attention.js";
 import { readOwnerRuleTurnAttention } from "./turn-judgment-attention.js";
 import { readOwnerRuleUnenforcedAttention } from "./owner-rule-enforcement-attention.js";
+import { readDenialEffectAttention } from "./denial-effect-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
@@ -102,6 +103,17 @@ function readLifecycleAttention(
   );
 }
 
+/** What attention reads of how owner rules were kept: each reply, each turn, and each denial. */
+async function readOwnerRuleAttention(repositoryRoot: string, observedAt: Date) {
+  const [everyReply, ownerRuleTurns, ownerRuleUnenforced, denialEffects] = await Promise.all([
+    readEveryReplyAttention(repositoryRoot, observedAt).catch(() => null),
+    readOwnerRuleTurnAttention(repositoryRoot, observedAt).catch(() => null),
+    readOwnerRuleUnenforcedAttention(repositoryRoot).catch(() => null),
+    readDenialEffectAttention(repositoryRoot, observedAt),
+  ]);
+  return { everyReply, ownerRuleTurns, ownerRuleUnenforced, denialEffects };
+}
+
 export const inspectOperatingAttention: InspectOperatingAttention = async (input) => {
   const storage = await (input.cachedSourcesOnly ? openReadOnlyProjectStorage : openProjectStorage)(
     input.repositoryRoot,
@@ -129,9 +141,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       gitPushVerifySkipped,
       repositoryRuleSetMisses,
       sessionBlock,
-      everyReply,
-      ownerRuleTurns,
-      ownerRuleUnenforced,
+      ownerRules,
       agentMemoryUnattributed,
       agentMemoryStepFailures,
       conversationCleanup,
@@ -167,9 +177,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readGitPushVerifySkipped(input.repositoryRoot, observedAt).catch(() => null),
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
-      readEveryReplyAttention(input.repositoryRoot, observedAt).catch(() => null),
-      readOwnerRuleTurnAttention(input.repositoryRoot, observedAt).catch(() => null),
-      readOwnerRuleUnenforcedAttention(input.repositoryRoot).catch(() => null),
+      readOwnerRuleAttention(input.repositoryRoot, observedAt),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readAgentMemoryStepFailures(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
@@ -233,9 +241,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       gitPushVerifySkipped,
       repositoryRuleSetMisses,
       sessionBlock,
-      everyReply,
-      ownerRuleTurns,
-      ownerRuleUnenforced,
+      ...ownerRules,
       agentMemoryUnattributed,
       agentMemoryStepFailures,
       conversationCleanup,

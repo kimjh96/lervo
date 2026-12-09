@@ -50,16 +50,25 @@ describe("code-quality workflow", () => {
       await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
     );
     const suites = workflow.jobs.layout.strategy.matrix.suite;
-    const run = suites.map((suite) => scripts[`test:${suite}`]).join(" && ");
+    // Each suite runs its checks through `run-checks.mjs`, which keeps going after one fails: a
+    // `&&` chain hid check-image-viewer's failure behind check-layout's on main (pli_d5510744).
+    const checks = suites.flatMap((suite) => {
+      const [node, runner, ...names] = scripts[`test:${suite}`].split(" ");
+      assert.deepEqual([node, runner], ["node", "scripts/run-checks.mjs"], `test:${suite}`);
+      for (const name of names) assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
+      return names;
+    });
     for (const check of [
       "check-layout",
       "check-views",
+      "check-image-viewer",
       "check-main-area",
       "check-questions",
+      "check-popovers",
       "check-status-line",
       "check-motion-rules",
     ]) {
-      assert.match(run, new RegExp(`node scripts/${check}\\.mjs`, "u"), check);
+      assert.ok(checks.includes(`${check}.mjs`), check);
     }
   });
 
@@ -270,9 +279,23 @@ it("verifies a pull request again when its base changes, and only then", async (
     "${{ jobs.verification.outputs.result }}",
   );
   const { verification } = workflow.jobs;
-  assert.equal(verification.outputs.result, "${{ steps.outcome.outputs.result }}");
-  const outcome = verification.steps.at(-1);
+  // A settle step that failed or left a main-moved hold open turns the output from a pass, so the
+  // settle job below never publishes a success newer than that hold (ADR-0786).
+  assert.equal(
+    verification.outputs.result,
+    "${{ (steps.settle.outcome == 'failure' && 'failure') || (steps.settle.outputs.hold-open == 'true' && 'held') || steps.outcome.outputs.result }}",
+  );
+  assert.match(settle.steps[0].run, /^ *success:\*\) conclusion=success ;;$/mu);
+  assert.match(settle.steps[0].run, /^ *\*\) conclusion=failure ;;$/mu);
+  // Only the hold settlement follows the verdict (ADR-0786).
+  const [outcome, ...after] = verification.steps.slice(
+    verification.steps.findIndex((step) => step.id === "outcome"),
+  );
   assert.equal(outcome.id, "outcome");
+  assert.deepEqual(
+    after.map((step) => step.name),
+    ["Settle the holds a newer main opened on this head"],
+  );
   assert.equal(outcome.if, "always()");
   assert.equal(outcome.run, 'echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"');
   assert.ok("workflow_call" in workflow.on);
@@ -1126,10 +1149,18 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   for (const step of verification.steps.slice(0, verification.steps.indexOf(baseChange) + 1))
     assert.match(step.if ?? "", /^always\(\)( && |$)/u, step.name);
   // The receipts after the marks keep the default condition: a run that failed or was cancelled
-  // publishes no receipt for later runs to reuse. The last step only writes the job's status to an
-  // output for the base-change caller, which must hear a failure too, so it alone runs always.
-  const after = verification.steps.slice(verification.steps.indexOf(baseChange) + 1, -1);
-  assert.equal(verification.steps.at(-1).id, "outcome");
+  // publishes no receipt for later runs to reuse. The outcome step only writes the job's status to
+  // an output for the base-change caller, which must hear a failure too, and the last step settles
+  // the holds a newer main opened with that status (ADR-0786), so those two alone run always.
+  const outcomeAt = verification.steps.findIndex(({ id }) => id === "outcome");
+  const after = verification.steps.slice(verification.steps.indexOf(baseChange) + 1, outcomeAt);
+  assert.deepEqual(
+    verification.steps.slice(outcomeAt).map(({ name }) => name),
+    [
+      "Report this job's outcome to a calling workflow",
+      "Settle the holds a newer main opened on this head",
+    ],
+  );
   assert.ok(after.some(({ name }) => name === "Record receipts for components this run executed"));
   for (const step of after) assert.doesNotMatch(step.if ?? "", /always\(\)/u, step.name);
 });

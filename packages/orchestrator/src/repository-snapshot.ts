@@ -109,24 +109,36 @@ function entryIdentity(stats: BigIntStats): string {
   return [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].map(String).join(":");
 }
 
+/** Throws the capture's typed deadline error once `deadlineMs` has passed. */
+function checkSnapshotDeadline(deadlineMs: number | undefined): void {
+  if (deadlineMs !== undefined && performance.now() >= deadlineMs)
+    throw new RepositorySnapshotError(
+      "The repository snapshot deadline was exceeded.",
+      undefined,
+      "repository_snapshot_deadline_exceeded",
+    );
+}
+
+/**
+ * Whether a capture started with earlier hashes it may reuse (`warm`) or with none, so it hashes
+ * every file (`cold`).
+ */
+export type RepositorySnapshotCacheTemperature = "cold" | "warm";
+
 /**
  * @internal A capture that reuses `previous`; the cache module keeps its state across captures.
+ * `onCacheTemperature` hears, once and before any file is read, whether `previous` applies: a
+ * capture that later runs out of time still says how it started.
  */
 export async function captureRepositorySnapshotWithCache(input: {
   repositoryRoot: string;
   policy: RepositorySnapshotPolicy;
   previous: SnapshotCaptureState | undefined;
   readFile: RepositorySnapshotFileReader;
+  onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void;
 }): Promise<{ snapshot: RepositorySnapshot; state: SnapshotCaptureState }> {
   const resolvedPolicy = resolveRepositorySnapshotPolicy(input.policy);
-  const checkDeadline = () => {
-    if (resolvedPolicy.deadlineMs !== undefined && performance.now() >= resolvedPolicy.deadlineMs)
-      throw new RepositorySnapshotError(
-        "The repository snapshot deadline was exceeded.",
-        undefined,
-        "repository_snapshot_deadline_exceeded",
-      );
-  };
+  const checkDeadline = () => checkSnapshotDeadline(resolvedPolicy.deadlineMs);
   checkDeadline();
   const excludedDirectories = new Set(resolvedPolicy.excludedDirectoryNames);
   const excludedPaths = new Set(resolvedPolicy.excludedPaths);
@@ -135,6 +147,7 @@ export async function captureRepositorySnapshotWithCache(input: {
   const previous = input.previous?.cacheKey === cacheKey ? input.previous : undefined;
   let previousEntries: ReadonlyMap<string, CachedSnapshotEntry> =
     previous?.entries ?? new Map<string, CachedSnapshotEntry>();
+  input.onCacheTemperature?.(previousEntries.size > 0 ? "warm" : "cold");
   const headRead = repositorySnapshotGitHead(input.repositoryRoot, resolvedPolicy.deadlineMs);
   const freshIgnored = freshIgnoredPaths(input.repositoryRoot, resolvedPolicy.deadlineMs);
   headRead.catch(() => undefined);

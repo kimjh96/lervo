@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_de4b7b7cf911c6a842fcbefb"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The working line stands one space.20 under whatever ends the conversation: tool lines, a reply, or a notice that waits or stops."
