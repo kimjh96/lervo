@@ -61,8 +61,8 @@ Before completing a source change, confirm each item. An item names the topic ob
 2. Every collection the change grows with operations has a stated bound and pruning (structure S3).
 3. Entrypoints and views compose, pure evaluation stays free of effects, and provider-specific behavior ends at its adapter (separation C1 to C3).
 4. Each invariant has one authoritative implementation, and distinct failure meanings survive every boundary (separation C4 and C5).
-5. Callers reach another feature or package only through its narrowest entry, compose its components instead of copying them, and no surface widens for tests (encapsulation E1 to E3).
-6. External systems sit behind ports, every strategy answers variants that exist now, decisions cross boundaries as typed fields, and no abstraction outlives its last caller (patterns P1 to P4).
+5. Callers reach another feature or package only through its narrowest entry, compose its components instead of copying them, every public export is necessary, and no surface widens for tests (encapsulation E1 to E3).
+6. Dependencies follow package direction, external systems sit behind ports, every strategy answers variants that exist now, decisions cross boundaries as typed fields, and no abstraction outlives its last caller (patterns P1 to P4).
 7. The change fixes the general cause, not the observed instance: no guard matches the text of a command, no check predicts what it can observe, no semantics of an external system is imitated by hand, nothing unrecognized passes silently, and each value is named once (patchwork H1 to H5).
 8. Focused tests cover changed decisions and failure mappings, and relevant suites execute them.
 9. Every comment and configuration item is currently necessary, and measured performance, privacy, telemetry, documentation, and migration contracts remain true.
