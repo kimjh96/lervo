@@ -2,6 +2,7 @@
 // read them: split at shell operators outside quotes, with here-document bodies kept apart, and
 // with which words and bodies the shell may make other than they are written (ADR-0761).
 
+import { keepHereDocumentBodies } from "./shell-here-documents.js";
 import { shellPatterned } from "./shell-path-words.js";
 
 /**
@@ -31,79 +32,22 @@ export type Words = {
   readonly chained?: true;
   /**
    * By the place of the word each is in, the `(`s that open a subshell and the `)`s outside quotes
-   * that close one or end a `case` pattern: where a compound command written with parentheses
-   * opens and closes, in order with the reserved words that open and close the others.
+   * that close one: where a compound command written with parentheses opens and closes, in order
+   * with the reserved words that open and close the others.
    */
   readonly opens?: readonly number[];
   readonly closes?: readonly number[];
+  /**
+   * The places of the words of a `case` pattern, up to the one its `)` ends: words the shell
+   * matches, never runs, past which a command's place starts.
+   */
+  readonly patterns?: readonly number[];
+  /** The places of the words that hold a quote or a `\`, which are never reserved words. */
+  readonly quotes?: readonly number[];
 };
 
 /** A statement as it is read, with whether each word holds a quote or a `\`. */
 type Scanned = Words & { readonly quoted: readonly boolean[] };
-
-/**
- * The here-document delimiters a line's statements open, in order: `<<EOF`, `<< 'EOF'`, and
- * `<<-EOF`, whose body may indent its lines with tabs. `<<<` is a here-string and opens none.
- */
-function hereDocuments(line: readonly Scanned[]): HereDocument[] {
-  const opened: HereDocument[] = [];
-  line.forEach(({ words, quoted }, statement) =>
-    words.forEach((word, at) => {
-      const operator = /^<<(?!<)(-?)(.*)$/u.exec(word);
-      if (operator === null) return;
-      const joined = operator[2] !== "";
-      const delimiter = joined ? operator[2]! : words[at + 1];
-      // A quote anywhere in the delimiter keeps the body as written: `<<'EOF'`, `<<E"OF"`.
-      const expands = !(joined ? quoted[at] : quoted[at + 1]);
-      if (delimiter !== undefined && delimiter !== "")
-        opened.push({ delimiter, tabs: operator[1] === "-", statement, expands });
-    }),
-  );
-  return opened;
-}
-
-/**
- * A here-document a line opens, which of the line's statements opened it, and whether its body is
- * expanded, as it is when its delimiter has no quote.
- */
-type HereDocument = { delimiter: string; tabs: boolean; statement: number; expands: boolean };
-
-/** Whether `body` holds an expansion: `$` before a character that is no space, or a backtick. */
-function bodyExpands(body: string): boolean {
-  for (let at = 0; at < body.length; at += 1) {
-    const char = body[at];
-    if (char === "\\") at += 1;
-    else if (char === "`" || (char === "$" && /\S/u.test(body[at + 1] ?? ""))) return true;
-  }
-  return false;
-}
-
-/**
- * The bodies of `opened`, in order, and where the line after `newline` starts once they are
- * skipped: each body runs to the line that is exactly its delimiter. A body is text the command
- * writes or reads, never a statement, so a conflict marker such as `>>>>>>> main` in it is not a
- * redirection.
- */
-function hereDocumentBodies(
-  command: string,
-  newline: number,
-  opened: readonly HereDocument[],
-): { bodies: string[]; next: number } {
-  let at = newline + 1;
-  const bodies: string[] = [];
-  for (const { delimiter, tabs } of opened) {
-    const lines: string[] = [];
-    while (at < command.length) {
-      const end = command.indexOf("\n", at);
-      const line = command.slice(at, end === -1 ? command.length : end);
-      at = end === -1 ? command.length : end + 1;
-      if ((tabs ? line.replace(/^\t+/u, "") : line) === delimiter) break;
-      lines.push(line);
-    }
-    bodies.push(lines.join("\n"));
-  }
-  return { bodies, next: at };
-}
 
 /**
  * Where an expansion that starts at `start` ends: the backtick that closes one, or the `)` or `}`
@@ -185,6 +129,24 @@ function commandPosition(words: readonly string[], word: string | null): boolean
   return true;
 }
 
+/** Whether `words` end with a `case` in a command's place, its word, and `in`: patterns follow. */
+function opensCase(words: readonly string[], quoted: readonly boolean[], from: number): boolean {
+  const last = words.length - 1;
+  return (
+    last - 2 >= from &&
+    words[last] === "in" &&
+    words[last - 2] === "case" &&
+    !quoted[last - 2] &&
+    commandPosition(words.slice(from, last - 2), null)
+  );
+}
+
+/**
+ * Where a statement is in a `case` pattern: in none; where one starts, after `case … in` or an
+ * item's `;;`, `;&`, or `;|`; or in its words, up to the `)` that ends it.
+ */
+type Pattern = "none" | "next" | "open";
+
 /**
  * Splits a command into statements at `;`, `&&`, `||`, `|`, `&`, and line ends, outside quotes,
  * and keeps each here-document body with the statement that opened it. The `|` of `>|`, which
@@ -211,11 +173,22 @@ export function shellStatements(command: string): Words[] {
   let started = false;
   let opens: number[] = [];
   let closes: number[] = [];
+  let patterns: number[] = [];
+  let pattern: Pattern = "none";
+  // Where a command's place starts again: past the pattern a `case` item starts with.
+  let commandFrom = 0;
   const endWord = () => {
     if (started) {
+      // An item may close the `case` with `esac` where a pattern would start.
+      if (pattern === "next" && word === "esac" && !quotes) pattern = "none";
+      else if (pattern !== "none") {
+        pattern = "open";
+        patterns.push(words.length);
+      }
       words.push(word);
       expanded.push(expands || shellPatterned(bare));
       quoted.push(quotes);
+      if (pattern === "none" && opensCase(words, quoted, commandFrom)) pattern = "next";
     }
     word = "";
     bare = "";
@@ -225,6 +198,7 @@ export function shellStatements(command: string): Words[] {
   };
   const endStatement = (chained = false) => {
     endWord();
+    const quotes = quoted.flatMap((each, at) => (each ? [at] : []));
     if (words.length > 0)
       all.push({
         words,
@@ -233,12 +207,18 @@ export function shellStatements(command: string): Words[] {
         ...(chained && { chained }),
         ...(opens.length > 0 && { opens }),
         ...(closes.length > 0 && { closes }),
+        ...(patterns.length > 0 && { patterns }),
+        ...(quotes.length > 0 && { quotes }),
       });
     words = [];
     expanded = [];
     quoted = [];
     opens = [];
     closes = [];
+    patterns = [];
+    commandFrom = 0;
+    // A pattern no `)` ended ends with its statement; one yet to start may follow a line end.
+    if (pattern === "open") pattern = "none";
   };
   for (let at = 0; at < command.length; at += 1) {
     const char = command[at]!;
@@ -271,7 +251,21 @@ export function shellStatements(command: string): Words[] {
       expands = true;
       started = true;
       at = end;
-    } else if (char === "(" && !commandPosition(words, started ? word : null)) {
+    } else if (pattern !== "none" && (char === "(" || char === ")" || char === "|")) {
+      // In a pattern, `|` parts its choices and `)` ends it; a `(` may open it, as in `(x)`, and
+      // anywhere else is a glob's group.
+      if (char === "(" && pattern === "next" && !started) continue;
+      const end = char === "(" ? pairEnd(command, at) : at;
+      word += command.slice(at, end + 1);
+      bare += command.slice(at, end + 1);
+      started = true;
+      at = end;
+      if (char === ")") {
+        endWord();
+        pattern = "none";
+        commandFrom = words.length;
+      }
+    } else if (char === "(" && !commandPosition(words.slice(commandFrom), started ? word : null)) {
       const end = pairEnd(command, at);
       word += command.slice(at, end + 1);
       bare += command.slice(at, end + 1);
@@ -280,25 +274,16 @@ export function shellStatements(command: string): Words[] {
     } else if (char === " " || char === "\t") endWord();
     else if (char === "\n") {
       endStatement();
-      const opened = hereDocuments(all.slice(lineStart));
-      if (opened.length > 0) {
-        const { bodies, next } = hereDocumentBodies(command, at, opened);
-        opened.forEach(({ statement, expands: bodyMayExpand }, index) => {
-          const opener = all[lineStart + statement]!;
-          all[lineStart + statement] = {
-            ...opener,
-            bodies: [...(opener.bodies ?? []), bodies[index]!],
-            expandedBodies: [
-              ...(opener.expandedBodies ?? []),
-              bodyMayExpand && bodyExpands(bodies[index]!),
-            ],
-          };
-        });
-        at = next - 1;
-      }
+      at = keepHereDocumentBodies(command, at, all, lineStart);
       lineStart = all.length;
-    } else if (char === ";") endStatement();
-    else if (char === "&" && command[at + 1] === "&") {
+    } else if (char === ";") {
+      endStatement();
+      // `;;`, `;&`, and `;|` end a `case` item: the next statement starts with a pattern.
+      if (following === ";" || following === "&" || following === "|") {
+        pattern = "next";
+        at += 1;
+      }
+    } else if (char === "&" && command[at + 1] === "&") {
       endStatement(true);
       at += 1;
     } else if (char === "&" && command[at + 1] !== ">" && !/[<>]$/u.test(word)) endStatement();

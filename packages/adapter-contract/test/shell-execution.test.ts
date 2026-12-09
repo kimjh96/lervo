@@ -432,6 +432,12 @@ describe("what a shell command runs (ADR-0743)", () => {
       // A header whose own statement holds its body repeats nothing after it.
       "repeat 2 true; lervo work wait --run -- cp a ~/bin/lervo",
       "for f (a b) true; lervo work wait --run -- cp a ~/bin/lervo",
+      // zsh reads a `}` standing alone as closing a group wherever it is.
+      "repeat 2 { true }; lervo work wait --run -- cp a ~/bin/lervo",
+      "while false { true }; lervo work wait --run -- cp a ~/bin/lervo",
+      // A quoted reserved word is a command's name, which opens nothing.
+      'for f in a b; do "done"; true; done; lervo work wait --run -- cp a ~/bin/lervo',
+      'for f in a b; "do"; lervo work wait --run -- cp a ~/bin/lervo',
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });
@@ -485,6 +491,21 @@ describe("what a shell command runs (ADR-0743)", () => {
       "for f in a b; while false; do true; done && cp ./tool.sh ~/bin/cp",
       "for f in a b; while false || true; do cp ./tool.sh ~/bin/cp; done",
       "for f in a b; ( case $f in a) true;; esac; cp ./tool.sh ~/bin/cp; true )",
+      // Past a `case` pattern's `)` is a command's place, where a loop may start.
+      "case x in x) for f in a b; cp ./tool.sh ~/bin/cp;; esac",
+      "case x in (x) for f in a b; cp ./tool.sh ~/bin/cp;; esac",
+      "case x in y) true;; x) for f in a b; cp ./tool.sh ~/bin/cp;; esac",
+      "case x in y) true;& (a|x) repeat 2; cp ./tool.sh ~/bin/cp;; esac",
+      "case x in y) true;| x) repeat 2; cp ./tool.sh ~/bin/cp;; esac",
+      'case x in "esac") for f in a b; cp ./tool.sh ~/bin/cp;; esac',
+      "case x in a | x)for f in a b; cp ./tool.sh ~/bin/cp;; esac",
+      "case x in\n x) for f in a b\n cp ./tool.sh ~/bin/cp;;\nesac",
+      "case x in x) for f in a b; (true; cp ./tool.sh ~/bin/cp; true);; esac",
+      // A `}` in quotes closes nothing, and a quoted reserved word opens nothing.
+      'repeat 2 { echo "}"; cp ./tool.sh ~/bin/cp; }',
+      "repeat 2 { echo \\}; cp ./tool.sh ~/bin/cp; }",
+      'for f in a b; do echo "done"; cp ./tool.sh ~/bin/cp; done',
+      'for f in a b; do "done"; cp ./tool.sh ~/bin/cp; done',
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({
         command,
@@ -511,6 +532,9 @@ describe("what a shell command runs (ADR-0743)", () => {
       "for f in a b; case $f in a) true;; esac; cp ./tool.sh ~/bin/cp",
       "for f in a b; while false; do true; done; cp ./tool.sh ~/bin/cp",
       "( if true; then true; fi ); cp ./tool.sh ~/bin/cp",
+      "case x in x) for f in a b; true;; esac; cp ./tool.sh ~/bin/cp",
+      "case x in for) true;; esac; cp ./tool.sh ~/bin/cp",
+      "case x in x) true;;\n esac\ncp ./tool.sh ~/bin/cp",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });
@@ -595,6 +619,26 @@ describe("the statements a shell command splits into (ADR-0761)", () => {
       ["b)", ")"],
     ]);
     expect(split("x && (a | b)")).toEqual([["x"], ["(a"], ["b)"]]);
+    // A `case` pattern's `|` parts its choices; past its `)`, a `(` opens a subshell again.
+    expect(split("case x in (a | b) c | d;; e) (f | g);; esac | h")).toEqual([
+      ["case", "x", "in", "a", "|", "b)", "c"],
+      ["d"],
+      ["e)", "(f"],
+      ["g)"],
+      ["esac"],
+      ["h"],
+    ]);
+    expect(split("echo case x in a | b")).toEqual([["echo", "case", "x", "in", "a"], ["b"]]);
+    expect(shellStatements("case x in a) b;; esac")[0]?.patterns).toEqual([3]);
+    // A quoted `esac` where a pattern starts is a pattern, not the `case`'s end.
+    expect(shellStatements('case x in "esac" | a) b;; esac')[0]?.patterns).toEqual([3, 4, 5]);
+    // A quoted `case` runs a command named `case`; a pattern no `)` ends ends with its statement.
+    expect(split('"case" x in a | b')).toEqual([["case", "x", "in", "a"], ["b"]]);
+    expect(shellStatements("case x in a\nb | c").map((each) => each.patterns)).toEqual([
+      [3],
+      undefined,
+      undefined,
+    ]);
   });
 
   it("records which words and bodies the shell may make other than they are written", () => {
@@ -602,6 +646,8 @@ describe("the statements a shell command splits into (ADR-0761)", () => {
       String.raw`echo '$x' "$x" "\$x" $x b* '*' {a,b} $'g' "$" $ "a\qb" "\`"`,
     );
     expect(words).toEqual({
+      // Every word but those with no quote or `\`: `echo`, `$x`, `b*`, `{a,b}`, and `$`.
+      quotes: [1, 2, 3, 6, 8, 9, 11, 12],
       words: [
         "echo",
         "$x",
@@ -645,7 +691,7 @@ describe("the statements a shell command splits into (ADR-0761)", () => {
       ),
     ).toEqual([false, true, false, true, true, true, false, true, true, false, true]);
     expect(shellStatements('echo \\* "a\\\nb"')).toEqual([
-      { words: ["echo", "*", "ab"], expanded: [false, false, false] },
+      { words: ["echo", "*", "ab"], expanded: [false, false, false], quotes: [1, 2] },
     ]);
   });
 });

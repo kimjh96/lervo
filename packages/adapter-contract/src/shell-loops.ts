@@ -90,7 +90,7 @@ function readWord(open: Open, reading: Reading, word: string, bare: string): boo
   if (reading.mode !== "command") return true;
   // `end` closes a `foreach` list, and is a command anywhere else.
   if (isCloser(bare)) {
-    reading.closedShort ||= close(blocks, bare)?.short === true;
+    closeBlock(blocks, reading, bare);
     return false;
   }
   // zsh's `foreach f (a b)` runs the list after it, on its line or the next, up to `end`.
@@ -114,11 +114,9 @@ function readWord(open: Open, reading: Reading, word: string, bare: string): boo
   return PRECEDING.has(bare);
 }
 
-/** A `)` closes a subshell, or ends a `case` pattern when no subshell is open inside the `case`. */
-function closeParenthesis(blocks: Block[], reading: Reading): void {
-  const closers = blocks.map((block) => block.closer);
-  if (closers.lastIndexOf(")") > closers.lastIndexOf("esac"))
-    reading.closedShort ||= close(blocks, ")")?.short === true;
+/** Closes the innermost block `closer` closes, and records whether it was a short form's body. */
+function closeBlock(blocks: Block[], reading: Reading, closer: Closer): void {
+  reading.closedShort ||= close(blocks, closer)?.short === true;
 }
 
 /**
@@ -127,44 +125,58 @@ function closeParenthesis(blocks: Block[], reading: Reading): void {
  * is a word of that statement too.
  */
 export function shellLoopRepeats(
-  statements: readonly Pick<Words, "words" | "chained" | "opens" | "closes">[],
+  statements: readonly Pick<
+    Words,
+    "words" | "chained" | "opens" | "closes" | "patterns" | "quotes"
+  >[],
 ): boolean[] {
   const open: Open = { blocks: [], opening: null, openingShort: false };
   // The statement continues a short form's body: `&&`, `||`, or `|` joins it to the one before.
   let sublist = false;
-  return statements.map(({ words, chained, opens = [], closes = [] }) => {
-    // A header whose next statement opens no body runs that statement's sublist as its body, as
-    // zsh's `for f in a b; cmd` does.
-    const bodyless = open.opening === "header" && !BODIES.has(loopWord(words[0] ?? ""));
-    if (bodyless) open.opening = null;
-    const short = sublist || bodyless;
-    const reading: Reading = {
-      short,
-      repeats:
-        short ||
-        open.opening === "condition" ||
-        open.blocks.some((block) => block.loop || block.short),
-      closedShort: false,
-      mode: "command",
-    };
-    let command = true;
-    words.forEach((word, at) => {
-      const bare = loopWord(word);
-      // zsh's `repeat 2 cmd` and `for f (a b) cmd`: past a count or a `(…)` list, a word that opens
-      // no body is the body, in the header's own statement.
-      if (reading.mode === "body" && !BODIES.has(bare)) {
-        open.opening = null;
-        reading.short = true;
-        reading.mode = "command";
-      }
-      for (const _ of opens.filter((each) => each === at))
-        open.blocks.push({ closer: ")", loop: false, short: reading.short });
-      // A subshell's `(` or `)` written apart is a word of its own, with no loop word in it.
-      if (command && bare !== "") command = readWord(open, reading, word, bare);
-      for (const _ of closes.filter((each) => each === at)) closeParenthesis(open.blocks, reading);
-    });
-    // A body that is a compound command runs on past its closing word only by a joined pipeline.
-    sublist = chained === true && (reading.short || reading.closedShort);
-    return reading.repeats;
-  });
+  return statements.map(
+    ({ words, chained, opens = [], closes = [], patterns = [], quotes = [] }) => {
+      // A header whose next statement opens no body runs that statement's sublist as its body, as
+      // zsh's `for f in a b; cmd` does.
+      const bodyless =
+        open.opening === "header" && (quotes.includes(0) || !BODIES.has(loopWord(words[0] ?? "")));
+      if (bodyless) open.opening = null;
+      const short = sublist || bodyless;
+      const reading: Reading = {
+        short,
+        repeats:
+          short ||
+          open.opening === "condition" ||
+          open.blocks.some((block) => block.loop || block.short),
+        closedShort: false,
+        mode: "command",
+      };
+      let command = true;
+      words.forEach((word, at) => {
+        // A `case` pattern's words are matched, never run; past them is a command's place.
+        if (patterns.includes(at)) {
+          command = true;
+          return;
+        }
+        // A word with a quote is never a reserved word: `"done"` runs a command named `done`.
+        const bare = quotes.includes(at) ? `"${word}"` : loopWord(word);
+        // zsh's `repeat 2 cmd` and `for f (a b) cmd`: past a count or a `(…)` list, a word that opens
+        // no body is the body, in the header's own statement.
+        if (reading.mode === "body" && !BODIES.has(bare)) {
+          open.opening = null;
+          reading.short = true;
+          reading.mode = "command";
+        }
+        for (const _ of opens.filter((each) => each === at))
+          open.blocks.push({ closer: ")", loop: false, short: reading.short });
+        // A subshell's `(` or `)` written apart is a word of its own, with no loop word in it.
+        if (command && bare !== "") command = readWord(open, reading, word, bare);
+        // zsh reads a `}` standing alone as closing a group wherever it is, as in `{ true }`.
+        else if (bare === "}") closeBlock(open.blocks, reading, "}");
+        for (const _ of closes.filter((each) => each === at)) closeBlock(open.blocks, reading, ")");
+      });
+      // A body that is a compound command runs on past its closing word only by a joined pipeline.
+      sublist = chained === true && (reading.short || reading.closedShort);
+      return reading.repeats;
+    },
+  );
 }
