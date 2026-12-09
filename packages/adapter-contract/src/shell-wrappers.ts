@@ -4,6 +4,7 @@
 // `env GH_HOST=x gh pr review` run `gh pr review`.
 import { basename } from "node:path";
 
+import { ghOptionsLast } from "./shell-github.js";
 import { braceWords } from "./shell-path-words.js";
 import { shellStatements } from "./shell-statements.js";
 
@@ -124,23 +125,6 @@ function afterWrapper(program: string, words: readonly string[], assignments: st
   }
   const command = [...split, ...words.slice(at + (wrapper.operands ?? 0))];
   return program === "xargs" && command.length > 0 ? xargsCommand(words, command) : command;
-}
-
-/** `gh`'s options that take the next word, as `gh -R owner/repo pr view` writes one. */
-const GH_TAKES_VALUE = new Set(["-R", "--repo", "--hostname"]);
-
-/**
- * `gh`'s words with the options written before its command moved after it, where `gh` reads them
- * too: `gh -R o/r pr review 1` runs `gh pr review 1 -R o/r`.
- */
-function ghOptionsLast(words: readonly string[]): string[] {
-  const options: string[] = [];
-  let at = 1;
-  for (; at < words.length && words[at]!.startsWith("-") && words[at] !== "--"; at += 1) {
-    options.push(words[at]!);
-    if (GH_TAKES_VALUE.has(words[at]!) && at + 1 < words.length) options.push(words[(at += 1)]!);
-  }
-  return [words[0]!, ...words.slice(at), ...options];
 }
 
 /** A statement's run: the words it runs, and the assignments a wrapper or a keyword reads past. */

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b825c954faad17f75e4af5d6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Denial reading now finds the subcommand past -R, --repo, --hostname, and --help written before it, and hides one an unknown option stands before, so such a review is refused."

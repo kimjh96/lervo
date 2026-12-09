@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { shellConsequentialActions } from "../src/shell-actions.js";
+import { apiMerge, apiPostsReview, apiPullRequestTitle } from "../src/shell-github-api.js";
+import { ghWritesOperands, pullRequestTitle } from "../src/shell-github.js";
 import {
-  apiMerge,
-  apiPostsReview,
-  apiPullRequestTitle,
-  ghWritesOperands,
-  pullRequestTitle,
-} from "../src/shell-github.js";
-import { shellCommandWords, shellStatements } from "../src/shell.js";
+  shellCommandWords,
+  shellExecution,
+  shellGitHubReadsOnly,
+  shellStatements,
+} from "../src/shell.js";
 
 const words = (command: string) => shellCommandWords(shellStatements(command)[0]!.words);
 const calls = (command: string) => shellConsequentialActions(words(command));
@@ -132,5 +132,71 @@ describe("the files a gh command's operands may name (ADR-0761)", () => {
       expect([command, ghWritesOperands(words(command))]).toEqual([command, true]);
     for (const command of ["gh cs stop -c x", "gh extension list", "gh codespace view -c x"])
       expect([command, ghWritesOperands(words(command))]).toEqual([command, false]);
+  });
+});
+
+describe("gh options written before a subcommand (pli_0ee585b6)", () => {
+  const actions = (command: string) =>
+    shellExecution(command).statements.flatMap((statement) =>
+      shellConsequentialActions(statement.words),
+    );
+  const hidden = (command: string) => shellExecution(command).hidden.length > 0;
+
+  it("reads the subcommand past a repository or host option, as gh does", () => {
+    for (const command of [
+      "gh pr -R o/r review 1 --approve",
+      "gh pr --repo o/r review 1",
+      "gh pr --repo=o/r review 1",
+      "gh pr -Ro/r review 1",
+      "gh -R o/r pr review 1",
+      "gh pr --hostname h -R o/r review 1",
+      "sh -c 'gh pr -R o/r review 1'",
+    ])
+      expect({ command, review: actions(command).some((a) => a.action === "review") }).toEqual({
+        command,
+        review: true,
+      });
+    for (const command of ["gh pr -R o/r merge 1", "gh --repo o/r pr merge 1"])
+      expect({ command, actions: actions(command) }).toEqual({
+        command,
+        actions: [{ kind: "action", action: "merge", pullRequest: 1, repository: "o/r" }],
+      });
+    expect(shellGitHubReadsOnly("gh pr -R o/r view 1")).toBe(true);
+    expect(shellGitHubReadsOnly("gh pr -R o/r review 1")).toBe(false);
+  });
+
+  it("reads a codespace's ssh past --help=false as a command it cannot read", () => {
+    for (const command of [
+      "gh cs --help=false ssh",
+      "gh codespace --help=false ssh -c x",
+      // An extension reads its own options: Lervo reads none of its words.
+      "gh my-extension --flag x",
+    ])
+      expect({ command, unread: shellExecution(command).unread.length > 0 }).toEqual({
+        command,
+        unread: true,
+      });
+    expect(hidden("gh my-extension --flag x")).toBe(false);
+  });
+
+  it("hides a command an option of unknown shape stands before", () => {
+    for (const command of [
+      "gh pr --foo review 1",
+      "gh --foo pr review 1",
+      "gh pr -- review",
+      "gh -x pr review 1",
+    ])
+      expect({ command, hidden: hidden(command) }).toEqual({ command, hidden: true });
+    for (const command of [
+      "gh api -X GET repos/o/r",
+      "gh --version",
+      "gh pr --help",
+      "gh pr view 1 --json title",
+      "gh pr -R o/r view 1",
+      "gh --repo o/r pr list",
+      "gh status --org o",
+      "gh browse --no-browser 12",
+    ])
+      expect({ command, hidden: hidden(command) }).toEqual({ command, hidden: false });
   });
 });

@@ -1,7 +1,8 @@
 // What a shell statement does for knowledge delivery, the same for every provider whose session
 // runs POSIX shell commands: the command's own words, and the consequential action it runs.
 import type { KnowledgeToolAction, KnowledgeToolCall } from "./knowledge-delivery-reading.js";
-import { apiMerge, apiPostsReview, apiPullRequestTitle, pullRequestTitle } from "./shell-github.js";
+import { apiMerge, apiPostsReview, apiPullRequestTitle } from "./shell-github-api.js";
+import { pullRequestTitle } from "./shell-github.js";
 
 /** `git`'s global options whose value is the next word. */
 const TAKES_VALUE = new Set(["-C", "-c", "--config-env", "--git-dir", "--work-tree"]);

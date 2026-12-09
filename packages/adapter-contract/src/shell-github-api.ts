@@ -1,0 +1,196 @@
+// What a `gh api` request sends to GitHub, read from its words alone: its endpoint and method,
+// the pull request it merges (ADR-0725), whether it posts a review or a comment and the title it
+// sets (ADR-0743), and whether it only reads or its target is hidden (ADR-0761). Nothing here
+// runs `gh` or reads the network.
+
+/** An expansion: text the shell fills in that Lervo does not see. */
+const EXPANSION = /[$`]/u;
+
+/** `gh api`'s options whose value is the next word. */
+const API_TAKES_VALUE = new Set([
+  "-X",
+  "--method",
+  "-H",
+  "--header",
+  "-f",
+  "--raw-field",
+  "-F",
+  "--field",
+  "--input",
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "--hostname",
+  "--cache",
+  "-p",
+  "--preview",
+]);
+const API_FIELDS = new Set(["-f", "--raw-field", "-F", "--field", "--input"]);
+const API_HOST = String.raw`(?:https?:\/\/[^/]+(?:\/api\/v3)?)?\/?`;
+const PULL_MERGE = new RegExp(
+  String.raw`^${API_HOST}(?:repos\/([^/]+\/[^/]+)\/)?pulls\/(\d{1,9})\/merge\/?(?:[?#].*)?$`,
+  "u",
+);
+/**
+ * The REST endpoints that hold a pull request's reviews and comments: a review and its comments,
+ * a review comment and its replies, and a conversation comment, which GitHub keeps as an issue
+ * comment whether the number is an issue or a pull request.
+ */
+const REVIEW_OR_COMMENT = new RegExp(
+  String.raw`^${API_HOST}(?:repos\/[^/]+\/[^/]+\/)?(?:pulls\/(?:\d{1,9}\/(?:reviews|comments)|comments)|issues\/(?:\d{1,9}\/)?comments)(?:[/?#].*)?$`,
+  "u",
+);
+/** The GraphQL mutations that add or submit a review, a review comment, or a comment. */
+const REVIEW_OR_COMMENT_MUTATION =
+  /\b(?:addPullRequestReview|addPullRequestReviewComment|addPullRequestReviewThread|addPullRequestReviewThreadReply|submitPullRequestReview|updatePullRequestReview|updatePullRequestReviewComment|addComment|updateIssueComment)\b/u;
+
+/**
+ * The REST endpoints that create or edit a pull request, and an issue, whose title GitHub also
+ * keeps as the title of the pull request with the same number.
+ */
+const PULL_OR_ISSUE = new RegExp(
+  String.raw`^${API_HOST}(?:repos\/[^/]+\/[^/]+\/)?(pulls|issues)(?:\/(\d{1,9}))?\/?(?:[?#].*)?$`,
+  "u",
+);
+/** The GraphQL mutations that set a pull request's title, or an issue's. */
+const TITLE_MUTATION = /\b(?:createPullRequest|updatePullRequest|updateIssue)\b/u;
+
+/** A `gh api` request: its endpoint and method. `gh api` sends `GET` unless a method is named or a field is given. */
+function apiRequest(words: readonly string[]): { endpoint: string | undefined; method: string } {
+  let method: string | undefined;
+  let fields = false;
+  let endpoint: string | undefined;
+  for (let at = 2; at < words.length; at += 1) {
+    const word = words[at]!;
+    if (word === "-X" || word === "--method") method = words[at + 1];
+    else if (word.startsWith("--method=")) method = word.slice("--method=".length);
+    else if (/^-X[A-Za-z]+$/u.test(word)) method = word.slice(2);
+    if (API_FIELDS.has(word) || /^--(?:raw-)?field=/u.test(word)) fields = true;
+    if (API_TAKES_VALUE.has(word)) at += 1;
+    else if (!word.startsWith("-") && endpoint === undefined) endpoint = word;
+  }
+  return { endpoint, method: (method ?? (fields ? "POST" : "GET")).toUpperCase() };
+}
+
+/**
+ * Whether a `gh api` call's target is text Lervo cannot see (ADR-0761): a request other than `GET`
+ * to an endpoint with an expansion in it, or a GraphQL call whose query is not written out, so
+ * that it could post a review or comment Lervo cannot tell from the words. A query read from a
+ * file (`-F query=@file`) is repository code, as a script file is.
+ */
+export function apiTargetUnseen(words: readonly string[]): boolean {
+  const { endpoint, method } = apiRequest(words);
+  if (endpoint === undefined) return false;
+  if (endpoint !== "graphql") return method !== "GET" && EXPANSION.test(endpoint);
+  if (words.some((word) => word === "--input" || word.startsWith("--input="))) return true;
+  const queries = words.flatMap((word, at) => {
+    const field = API_FIELDS.has(word)
+      ? words[at + 1]
+      : /^(?:--(?:raw-)?field=|-[fF])(.+)$/u.exec(word)?.[1];
+    return field?.startsWith("query=") === true ? [field.slice("query=".length)] : [];
+  });
+  return queries.some(
+    (query) => !query.startsWith("@") && (!query.includes("{") || /\$\(|`/u.test(query)),
+  );
+}
+
+/**
+ * A `gh api` call that merges a pull request (ADR-0725): a request to `…/pulls/<number>/merge`
+ * whose method is not `GET`, or a GraphQL `mergePullRequest` mutation. The repository is the one
+ * the path names, unless it is written with `{owner}/{repo}` placeholders, which name the
+ * checkout's own.
+ */
+export function apiMerge(
+  words: readonly string[],
+): { pullRequest?: number; repository?: string; targetUnknown?: true } | null {
+  const { endpoint, method } = apiRequest(words);
+  // A GraphQL merge names its pull request by node ID, which Git cannot read, so its target is
+  // unknown and a hold that needs it refuses the merge.
+  if (endpoint === "graphql")
+    return words.some((word) => /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/u.test(word))
+      ? { targetUnknown: true }
+      : null;
+  const target = PULL_MERGE.exec(endpoint ?? "");
+  if (target === null || method === "GET") return null;
+  return {
+    pullRequest: Number(target[2]),
+    ...(target[1] === undefined || target[1].includes("{") ? {} : { repository: target[1] }),
+  };
+}
+
+/**
+ * Whether a `gh api` call posts a review or a comment to GitHub (ADR-0743, `3b62`): a request
+ * other than `GET` or `DELETE` to a review or comment endpoint, or a GraphQL mutation that adds,
+ * submits, or edits one.
+ */
+export function apiPostsReview(words: readonly string[]): boolean {
+  const { endpoint, method } = apiRequest(words);
+  if (endpoint === "graphql") return words.some((word) => REVIEW_OR_COMMENT_MUTATION.test(word));
+  return method !== "GET" && method !== "DELETE" && REVIEW_OR_COMMENT.test(endpoint ?? "");
+}
+
+/**
+ * Whether a `gh api` call only reads (ADR-0761): a `GET` to an endpoint written out, never a
+ * GraphQL call, which could hold a mutation, and never one with a field or `--input`, which
+ * `gh api` sends as a `POST` unless a method is named.
+ */
+export function apiReads(words: readonly string[]): boolean {
+  const { endpoint, method } = apiRequest(words);
+  return (
+    endpoint !== undefined &&
+    endpoint !== "graphql" &&
+    method === "GET" &&
+    !EXPANSION.test(endpoint)
+  );
+}
+
+/**
+ * The `title` field a `gh api` call sends, and whether it is read from a file (`-F title=@file`);
+ * `input` when the body comes from `--input`, whose fields Lervo does not read.
+ */
+function apiTitleField(
+  words: readonly string[],
+): { value: string; fromFile: boolean } | "input" | undefined {
+  let title: { value: string; fromFile: boolean } | undefined;
+  for (let at = 2; at < words.length; at += 1) {
+    const word = words[at]!;
+    if (word === "--input" || word.startsWith("--input=")) return "input";
+    const typed = /^(?:-F|--field)(?:=|$)|^-F./u.test(word);
+    let field: string | undefined;
+    if (["-f", "--raw-field", "-F", "--field"].includes(word)) field = words[(at += 1)];
+    else if (/^--(?:raw-)?field=/u.test(word)) field = word.slice(word.indexOf("=") + 1);
+    else if (/^-[fF]./u.test(word)) field = word.slice(2);
+    else if (API_TAKES_VALUE.has(word)) at += 1;
+    if (field?.startsWith("title=") === true) {
+      const value = field.slice("title=".length);
+      title = { value, fromFile: typed && value.startsWith("@") };
+    }
+  }
+  return title;
+}
+
+/**
+ * The title a `gh api` call sets on a pull request (ADR-0743, `045d`): the `title` field of a
+ * request other than `GET` or `DELETE` that creates or edits a pull request, or edits an issue,
+ * which may be one. Unknown when Lervo cannot read it: a body from `--input` or a file, a value
+ * with an expansion, a GraphQL mutation that sets one, or a pull request created without the
+ * field, which takes its title from elsewhere. Null when the call sets no title.
+ */
+export function apiPullRequestTitle(
+  words: readonly string[],
+): { title: string } | { titleUnknown: true } | null {
+  const { endpoint, method } = apiRequest(words);
+  if (endpoint === "graphql")
+    return words.some((word) => TITLE_MUTATION.test(word)) ? { titleUnknown: true } : null;
+  const target = PULL_OR_ISSUE.exec(endpoint ?? "");
+  if (target === null || method === "GET" || method === "DELETE") return null;
+  const creates = target[2] === undefined;
+  if (target[1] === "issues" && creates) return null;
+  const field = apiTitleField(words);
+  if (field === "input") return { titleUnknown: true };
+  if (field === undefined) return target[1] === "pulls" && creates ? { titleUnknown: true } : null;
+  return field.fromFile || /[$`]/u.test(field.value)
+    ? { titleUnknown: true }
+    : { title: field.value };
+}
