@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e33c6b3298d57e37c3271060"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A path claim refusal names the room a holder's seat works in, so the claim log and the ADE room line open a conversation the ADE lists."

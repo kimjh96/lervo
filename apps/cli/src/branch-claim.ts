@@ -14,13 +14,7 @@ import {
 import { droppedByPush, worktreeThatMade } from "./branch-dropped-commits.js";
 import { findBranchHolders, liveConversationWorktrees } from "./branch-holders.js";
 import type { ClaimDecision, ClaimHolder } from "./claim-contract.js";
-import { describeHolder } from "./claim-holder.js";
-import {
-  conversationOf,
-  hostedLaunchRecordsPath,
-  latestHostedLaunch,
-} from "./hosted-launch-records.js";
-import { sessionLabel } from "./session-label.js";
+import { describeHolder, workspaceWriter } from "./claim-holder.js";
 import { defaultBranchOf } from "./workspace-base.js";
 
 /** The claimant a branch claim judges for: its conversation, lead, and repository. */
@@ -34,32 +28,6 @@ export interface BranchClaimant {
 export async function baseBranches(repositoryRoot: string): Promise<ReadonlySet<string>> {
   const base = await defaultBranchOf(repositoryRoot).catch(() => null);
   return new Set(base === null ? ["main", "master"] : [base.branch]);
-}
-
-/** Who writes in a holder's workspace, as a refusal names it. */
-export interface WorkspaceWriter {
-  /**
-   * The conversation the writing session takes part in, which work records address: a member's
-   * seat in a room names the room. The workspace itself when no launch record names one.
-   */
-  readonly conversationId: string;
-  /** The writing session's Lervo session label, or null when no launch record names one. */
-  readonly session: string | null;
-}
-
-/**
- * The session that writes in the workspace `workspaceId`, its lead or a member in its own
- * workspace, from its newest launch record; a record that is missing or unreadable names the
- * workspace itself and no session.
- */
-export async function workspaceWriter(workspaceId: string): Promise<WorkspaceWriter> {
-  const record = await latestHostedLaunch(hostedLaunchRecordsPath(), workspaceId).catch(() => null);
-  return record === null
-    ? { conversationId: workspaceId, session: null }
-    : {
-        conversationId: conversationOf(record),
-        session: sessionLabel(record.provider, record.sessionId),
-      };
 }
 
 /** What a branch claim reads once per request, on first need. */
