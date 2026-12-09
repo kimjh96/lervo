@@ -871,8 +871,9 @@ jobs:
         if: always()
         env:
           CI_JOBS: ${{ toJSON(needs) }}
-          # A cancelled pull request run reads whether a base change holds the required check on
-          # this head; nothing else here calls the API (ADR-0783).
+          # A cancelled pull request run reads its own jobs, since `needs` hides a failed shard, and
+          # whether a base change holds the required check on this head; nothing else here calls
+          # the API (ADR-0783, ADR-0786).
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}

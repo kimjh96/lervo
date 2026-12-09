@@ -1,6 +1,10 @@
 import { appendFile } from "node:fs/promises";
 
-import { awaitBaseChangeHold, cancelledBeforeVerdict } from "./lib/ci-base-change-takeover.mjs";
+import {
+  awaitBaseChangeHold,
+  cancelledBeforeVerdict,
+  ownRunFailed,
+} from "./lib/ci-base-change-takeover.mjs";
 import { CI_VERIFICATION_CONTRACT } from "./lib/ci-verification-plan.mjs";
 import { aggregateCiVerification } from "./lib/ci-verification-result.mjs";
 
@@ -64,14 +68,37 @@ async function heldByBaseChange() {
   }
 }
 
-// A base change cancels the pull request run of the same head and holds the required check itself;
-// this run then gives way rather than leave a failure GitHub would require too (ADR-0783).
-if (
+/**
+ * Whether none of this run's own jobs failed. `needs` reports the test matrix as one result, so a
+ * failed shard can read as cancelled there (ADR-0783); an unread job list counts as failed.
+ */
+async function noOwnJobFailed() {
+  try {
+    return !ownRunFailed(
+      await request(
+        `repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100`,
+      ),
+    );
+  } catch (error) {
+    console.error(
+      `::warning::This run's jobs could not be read, so it counts as failed: ${error.message}`,
+    );
+    return false;
+  }
+}
+
+// A pull request run that a cancellation ended before any of its jobs failed gave no verdict. Only
+// a pull request run reads this: a base change may hold its check, and its settle step keeps the
+// holds a newer main opened rather than failing them (ADR-0786).
+const cancelledWithoutVerdict =
   status === "failed" &&
   process.env.GITHUB_EVENT_NAME === "pull_request" &&
   cancelledBeforeVerdict(jobs) &&
-  (await heldByBaseChange())
-) {
+  (await noOwnJobFailed());
+
+// A base change cancels the pull request run of the same head and holds the required check itself;
+// this run then gives way rather than leave a failure GitHub would require too (ADR-0783).
+if (cancelledWithoutVerdict && (await heldByBaseChange())) {
   status = "superseded";
   supersededBy = "base_change";
 }
@@ -102,9 +129,8 @@ await appendFile(
   `\`\`\`json\n${JSON.stringify(receipt, null, 2)}\n\`\`\`\n`,
 );
 process.stdout.write(`${JSON.stringify(receipt)}\n`);
-// A run that failed only because it was cancelled before any job failed gave no verdict; the
-// settle step keeps the holds a newer main opened rather than failing them (ADR-0786).
-const cancelled = status === "failed" && cancelledBeforeVerdict(jobs);
+// A run the base change superseded is no longer failed, so only a failed run reports a cancel.
+const cancelled = status === "failed" && cancelledWithoutVerdict;
 // The next steps name a superseded run, so release admission reads it from the run's jobs.
 await appendFile(
   process.env.GITHUB_OUTPUT,

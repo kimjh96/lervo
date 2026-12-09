@@ -340,21 +340,23 @@ describe("ci-result for a cancelled pull request run", () => {
     assert.equal(result.status, 0);
     assert.equal(result.receipt.status, "superseded");
     assert.equal(result.receipt.supersededBy, "base_change");
-    assert.equal(result.output, "status=superseded\nsuperseded-by=base_change\n");
+    assert.equal(result.output, "status=superseded\nsuperseded-by=base_change\ncancelled=false\n");
     assert.ok(result.seen.every(({ authorization }) => authorization === "Bearer token-for-test"));
   });
 
   it("still fails when nothing holds the check, and reads nothing for a verdict or a push", async () => {
+    // Cancelled before any job failed, as run 48164090332 attempt 3 was: it fails but names the
+    // cancel, so the settle step keeps the holds open (ADR-0786, pli_1517b970).
     const unheld = await dispose({ holdJobs: null });
     assert.equal(unheld.status, 1);
-    assert.equal(unheld.output, "status=failed\nsuperseded-by=\n");
+    assert.equal(unheld.output, "status=failed\nsuperseded-by=\ncancelled=true\n");
     const failedHold = await dispose({ holdJobs: hold("completed", "failure") });
     assert.equal(failedHold.status, 1);
     // An unreadable hold is no hold: the run fails and still writes its receipt and outputs.
     const refused = await dispose({ holdJobs: hold("completed", "success"), refuse: true });
     assert.equal(refused.status, 1);
     assert.equal(refused.receipt.status, "failed");
-    assert.equal(refused.output, "status=failed\nsuperseded-by=\n");
+    assert.equal(refused.output, "status=failed\nsuperseded-by=\ncancelled=false\n");
     assert.match(refused.stderr, /::warning::.*ci_base_change_read_failed: HTTP 502/u);
     // A test failure is a verdict: no API read can turn it into a pass.
     const failed = await dispose({ holdJobs: hold("completed", "success"), test: "failure" });
@@ -367,14 +369,16 @@ describe("ci-result for a cancelled pull request run", () => {
       distribution: "cancelled",
     });
     assert.equal(shardFailed.status, 1);
-    assert.equal(shardFailed.output, "status=failed\nsuperseded-by=\n");
+    assert.equal(shardFailed.output, "status=failed\nsuperseded-by=\ncancelled=false\n");
     assert.deepEqual(shardFailed.seen, []);
-    // `needs` read the matrix as cancelled, but one of its shards failed.
+    // `needs` read the matrix as cancelled, but one of its shards failed: a verdict, so the settle
+    // step fails the holds rather than keep them open (Orin, #1604).
     const matrixFailed = await dispose({
       holdJobs: hold("completed", "success"),
       shard: "failure",
     });
     assert.equal(matrixFailed.status, 1);
+    assert.equal(matrixFailed.output, "status=failed\nsuperseded-by=\ncancelled=false\n");
     assert.deepEqual(
       matrixFailed.seen.map(({ url }) => url),
       [`/repos/owner/lervo/actions/runs/${own.runId}/jobs?per_page=100`],
@@ -385,6 +389,7 @@ describe("ci-result for a cancelled pull request run", () => {
     assert.equal(otherPull.receipt.status, "failed");
     const push = await dispose({ holdJobs: hold("completed", "success"), event: "push" });
     assert.equal(push.status, 1);
+    assert.equal(push.output, "status=failed\nsuperseded-by=\ncancelled=false\n");
     assert.deepEqual(push.seen, []);
   });
 });

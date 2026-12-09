@@ -1215,8 +1215,9 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
       receipt: "failed",
       output: "status=failed\nsuperseded-by=\ncancelled=false\n",
     });
-    // Run 48164090332 attempt 3: a person cancelled it after its plan passed (pli_1517b970). It
-    // still fails, but names the cancel, so the settle step keeps the holds open (ADR-0786).
+    // A person cancelled it after its plan passed, as in run 48164090332 attempt 3 (pli_1517b970).
+    // It still fails. Only a pull request run settles holds, so this push run reads none of its
+    // jobs and names no cancel; `ci-base-change-takeover.test.mjs` covers the pull request run.
     const cancelledByPerson = {
       quality: { result: "cancelled" },
       "release-artifacts": { result: "cancelled" },
@@ -1227,7 +1228,7 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
     assert.deepEqual(await record("skipped", "cancelled", cancelledByPerson), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\nsuperseded-by=\ncancelled=true\n",
+      output: "status=failed\nsuperseded-by=\ncancelled=false\n",
     });
     // A job that failed before the cancel is a verdict: the holds take that failure.
     assert.deepEqual(
