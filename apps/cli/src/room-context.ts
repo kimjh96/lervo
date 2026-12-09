@@ -131,6 +131,18 @@ export function instructionLines(instructions: TeamAgent["instructions"]): strin
   return parts.length === 0 ? null : parts.join("\n");
 }
 
+/**
+ * The judgments the agent's role holds its work to (ADR-0807), or null when the role has none. They
+ * are the role's contract, so they stand apart from the owner's instructions and the defaults.
+ */
+export function roleJudgmentLines(judgments: TeamAgent["roleJudgments"]): string | null {
+  if (judgments === undefined || judgments.length === 0) return null;
+  return [
+    "Your role holds your work to these judgments; apply each one to every result you give:",
+    ...judgments.map((text) => `- ${text.replaceAll("\n", "\n  ")}`),
+  ].join("\n");
+}
+
 /** The instruction text, or null when the launch's session block holds this very text. */
 function instructionsUnlessCarried(
   text: string | null,
@@ -141,8 +153,9 @@ function instructionsUnlessCarried(
 
 /**
  * What a hosted session with an agent learns at its start (Lervo ADE rooms, "What each session
- * knows"): who it is, who else is in the conversation and on the team, how work is given, how
- * to hire when its role may (ADR-0662), and its own newest notes from earlier conversations. Null for a session without an agent or a
+ * knows"): who it is, the judgments its role holds it to (ADR-0807), who else is in the
+ * conversation and on the team, how work is given, how to hire when its role may (ADR-0662), and
+ * its own newest notes from earlier conversations. Null for a session without an agent or a
  * conversation.
  */
 export async function roomBlock(
@@ -178,6 +191,7 @@ export async function roomBlock(
       instructionLines(self.instructions),
       options.launchInstructionsDigest,
     ),
+    roleJudgmentLines(self.roleJudgments),
     others.length === 0 ? null : `The project's team: ${namedWithIds(others)}.`,
     "When your work needs another agent's role or what it knows, give it that work with `lervo work assign --to <agent ID> --title <text> --done-when <text>`. It gets your turn's last message with the work, and its result comes back to you as a turn. Add `--parent <item ID>` only when the work is a step of a record of yours that must wait for it; without it, the work stands on its own and never holds up the work this turn is for. When you assign, ask, or return work, name the agent with @Name in that last message, so the conversation shows the hand-over. A name in text calls nobody. An agent you give work to joins this conversation and works in its own worktree. Give work to the teammate you need directly; no role, the product owner's included, routes work.",
     "Keep working until your work is done or you are blocked. Done: `lervo work done`, with `--commit` for a commit and `--learned <the whole text of your lesson: what you learned or decided, for your next session>` (or `--learned none`; it replaces a lesson you were shown on the same files), and your last message says what you did. Blocked: `lervo work ask` asks on the same work, and your last message is the question. `lervo work return --answer <text>` answers another agent's question, which it reads with the record at once, `lervo work return` sends a result back, and a send-back of a fix names the fix's commit with `--commit` and what you learned with `--learned`; `lervo work list` shows what is yours. To wait for something that takes longer than your turn, such as a long command, your own pull request's checks, or a time, hand it to Lervo with `lervo work wait --run -- <command>` or `lervo work wait --until <time>` and end your turn: your provider may end while you rest, and Lervo starts your next turn when the wait ends. Every turn names its next steps as records: add `--next <item-id>...` to the move, or run `lervo work next <item-id>...`, naming work you hold or work you gave out whose result comes back to you, or `none` (a wait you hand Lervo names itself); a step of your own with no record gets one first with `lervo work assign --to <your agent ID>` (with `--after <item-id>` when it waits for other work). A step said only in words brings nobody back, and a new ask of another agent goes on a record this turn assigns, asks, returns, or hands to it: naming its unchanged record asks it nothing. The conversation's lead keeps the owner informed and raises what only the owner can decide; anyone speaks to the owner directly when only the owner can answer.",

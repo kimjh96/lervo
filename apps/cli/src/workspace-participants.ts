@@ -76,10 +76,17 @@ export interface TeamAgent {
     readonly text: string;
     readonly byDefault: boolean;
   }[];
+  /**
+   * The judgments its role holds its work to, inherited ones included (ADR-0807). They reach the
+   * agent whether or not the owner gave it instructions, since they are the role's, not a default.
+   */
+  readonly roleJudgments?: readonly string[];
 }
 
 const withInstructions = (instructions: NonNullable<TeamAgent["instructions"]>) =>
   instructions.length === 0 ? {} : { instructions };
+const withJudgments = (judgments: readonly string[] | undefined) =>
+  judgments === undefined || judgments.length === 0 ? {} : { roleJudgments: judgments };
 
 /**
  * The project's active team agents, in the order they were hired. Lervo's own agents are never
@@ -93,9 +100,10 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
   const lervos = lervoAgentIds(agents, delegation);
   // A malformed role file names no role; the agent keeps its role ID.
   const defaults = await readAgentDefaults(repositoryRoot);
-  const { names, roles } = await roleCatalog(repositoryRoot).catch(() => ({
+  const { names, roles, judgments } = await roleCatalog(repositoryRoot).catch(() => ({
     names: new Map<string, string>(),
     roles: [] as { roleId: string; name: string; description: string }[],
+    judgments: new Map<string, string[]>(),
   }));
   return agents
     .filter(
@@ -115,5 +123,6 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
           ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
         ]),
       ),
+      ...withJudgments(judgments.get(agent.roleId)),
     }));
 }

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_85b0375c4c65bcce4c0a18c0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Give each agent session the judgments its role holds it to, and add a class-level finding check to the adversarial reviewer role"

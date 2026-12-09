@@ -324,7 +324,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/0178-content-bound-project-skill-contract-units.md
 # sha256:8f9151dc88a21bb3854ef0542982778c68a5085415e265dadb164a91771a7a42
 /docs/decisions/execution/orchestration/0205-conflict-safe-repository-agent-workforce.md
-# sha256:9b10a35d11984d1baa356d0d88984e1095843b9050c1099627477c8ea611c78f
+# sha256:e7cc56697231218119dc75ea4acf713e6793a193b27203aceb0e591c2831c3e6
 /docs/decisions/execution/orchestration/0209-versioned-repository-role-contracts.md
 # sha256:69d1f3b837198f4c9fa65acb3001412279c3ca2d383503532eb756e84a245269
 /docs/decisions/execution/orchestration/0212-natural-language-capability-lifecycle.md
