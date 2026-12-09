@@ -94,7 +94,7 @@ describe("a served prompt answered before its records (ADR-0636)", () => {
     });
     // Recording fails after the answer went out.
     ports.record.mockRejectedValue(new Error("storage unavailable"));
-    const answers: string[] = [];
+    const answers: Array<string | Promise<string>> = [];
     const output: string[] = [];
     const code = await runTerminalHookCommand(
       ["--provider", "claude", "--contract", "2"],
@@ -114,7 +114,9 @@ describe("a served prompt answered before its records (ADR-0636)", () => {
     );
     expect(code).toBe(0);
     expect(answers).toHaveLength(1);
-    expect(JSON.parse(answers[0]!).hookSpecificOutput.additionalContext).toBe("Prepared context");
+    expect(JSON.parse(await answers[0]!).hookSpecificOutput.additionalContext).toBe(
+      "Prepared context",
+    );
     // No second, degraded answer follows the delivered one.
     expect(output).toEqual([]);
   });
@@ -143,7 +145,7 @@ describe("a served Stop (ADR-0636)", () => {
         return 0;
       },
     );
-    const answers: string[] = [];
+    const answers: Array<string | Promise<string>> = [];
     await runTerminalHookCommand(
       ["--provider", "claude", "--contract", "2"],
       {
@@ -155,7 +157,7 @@ describe("a served Stop (ADR-0636)", () => {
       },
       { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
     );
-    expect(answers).toEqual(early);
+    expect(await Promise.all(answers)).toEqual(early);
     expect(ports.stop).toHaveBeenCalledTimes(1);
   });
 });
