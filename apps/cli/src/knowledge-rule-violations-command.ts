@@ -2,18 +2,29 @@
 // view"): the turn judgments this host kept, per rule and per confirmed violation. A rule that is
 // never judgeable shows as one that reviews must keep; unchecked turns are counted, never kept,
 // and a turn sent back whose correction no judgment reached is named with the reason. A break of
-// the conversation language is counted and never awaits a hold (ADR-0770).
+// the conversation language is counted and never awaits a hold (ADR-0770). A break a line check
+// found first says so, with the call denied for it (ADR-0744).
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
   readTurnJudgments,
+  readTurnLineChecks,
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RETENTION_MS,
   type TurnJudgmentEntry,
+  type TurnLineCheck,
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import {
+  formatLineCheckCounts,
+  formatViolationLineCheck,
+  lineCheckCounts,
+  violationLineCheck,
+  type LineCheckCounts,
+  type ViolationLineCheck,
+} from "./rule-violations-line-checks.js";
 import { settledReads } from "./settled-reads.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import {
@@ -51,6 +62,11 @@ export interface RuleViolationsReport {
   countedRules: string[] | null;
   turns: Record<TurnJudgmentEntry["status"], number> & { unrecorded: number };
   rules: Record<string, Record<(typeof RESULTS)[number], number>>;
+  /**
+   * The line checks of the window (ADR-0744); `unreadable` when their record could not be read,
+   * `not_read` when the report was made without it.
+   */
+  lineChecks: LineCheckCounts | "unreadable" | "not_read";
   violations: {
     at: string;
     agentId: string | null;
@@ -73,6 +89,8 @@ export interface RuleViolationsReport {
     putRight: boolean | null;
     /** Why no judgment reached the held turn's correction; null when one did or it was not held. */
     correctionUnchecked: UncheckedCorrectionReason | null;
+    /** The line check that found it first, and the call denied for it; null when none found it. */
+    lineCheck: ViolationLineCheck | null;
   }[];
 }
 
@@ -83,8 +101,13 @@ export function ruleViolationsReport(input: {
   agentId: string | null;
   now: Date;
   countedRules: readonly string[] | null;
+  /** The kept line checks, or `unreadable` when their record could not be read. */
+  lineChecks?: readonly TurnLineCheck[] | "unreadable";
 }): RuleViolationsReport {
   const counted = new Set(input.countedRules ?? []);
+  const lineChecks = input.lineChecks ?? "not_read";
+  const foundFirst = (turnKey: string, ruleId: string) =>
+    typeof lineChecks === "string" ? null : violationLineCheck(lineChecks, turnKey, ruleId);
   // A later turn of the session tells whether a held turn's second `Stop` passed, so it reads
   // every agent's and every time's entries.
   const unjudgedCorrections = uncheckedCorrections(input.entries, input.now);
@@ -130,6 +153,7 @@ export function ruleViolationsReport(input: {
             ? null
             : correctedRule(correction, violation.ruleId),
         correctionUnchecked: held ? (unjudgedCorrections.get(entry) ?? null) : null,
+        lineCheck: foundFirst(entry.turnKey, violation.ruleId),
       });
     }
     // An earlier turn's after-hold violations are the holding turn's, listed with its entry.
@@ -148,6 +172,7 @@ export function ruleViolationsReport(input: {
           afterHold!.heldBy === undefined && !counted.has(violation.ruleId) && awaited(entry),
         putRight: null,
         correctionUnchecked: null,
+        lineCheck: foundFirst(entry.turnKey, violation.ruleId),
       });
   }
   return {
@@ -159,6 +184,10 @@ export function ruleViolationsReport(input: {
     rules: Object.fromEntries(
       Object.entries(rules).sort(([left], [right]) => (left < right ? -1 : 1)),
     ),
+    lineChecks:
+      typeof lineChecks === "string"
+        ? lineChecks
+        : lineCheckCounts(lineChecks, input.since, input.agentId),
     violations,
   };
 }
@@ -172,6 +201,7 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
     lines.push(
       "The rules could not be read, so no violation is shown as counted only; a language break may show as awaiting a hold that never comes.",
     );
+  if (report.lineChecks !== "not_read") lines.push(formatLineCheckCounts(report.lineChecks));
   const rules = Object.entries(report.rules);
   if (rules.length > 0) {
     lines.push("Per rule (kept · violated · cleared · not judgeable · unchecked):");
@@ -207,7 +237,7 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
                 ? "not held yet"
                 : "not held";
       lines.push(
-        `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome})`,
+        `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome}${formatViolationLineCheck(item.lineCheck)})`,
       );
     }
   }
@@ -233,7 +263,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
     const since = violationsSince(values.since, now);
     // The record is the host's: a linked worktree reads the registered checkout's.
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
-    const [entries, unrecorded, countedRules] = await settledReads([
+    const [entries, unrecorded, countedRules, lineChecks] = await settledReads([
       readTurnJudgments(roots.evidenceRoot, now),
       readUnrecordedTurnJudgments(roots.evidenceRoot, now, now.getTime() - since.getTime()),
       countedOnlyRuleIds({
@@ -241,6 +271,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
         executionRoot: roots.executionRoot,
         now,
       }),
+      readTurnLineChecks(roots.evidenceRoot, now),
     ]);
     const agentId = values.agent ?? null;
     const report = ruleViolationsReport({
@@ -250,6 +281,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       agentId,
       now,
       countedRules,
+      lineChecks: lineChecks.status === "read" ? lineChecks.checks : "unreadable",
     });
     io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
     return 0;

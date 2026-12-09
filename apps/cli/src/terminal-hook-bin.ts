@@ -13,6 +13,7 @@ import { createTerminalStageObservation } from "./terminal-stage-observation.js"
 import { inProcessHookDelivery } from "./terminal-hook-delivery.js";
 import { prefetchTerminalPromptContext } from "./terminal-compact-context.js";
 import { settleTerminalTurns } from "./terminal-turn-settlement-worker.js";
+import { runTurnLineCheckCommand } from "./turn-line-check-worker.js";
 import { observeTerminalKnowledgeDeliveries } from "./terminal-knowledge-observation.js";
 import { serveTerminalContext, serveTerminalContextLaneProcess } from "./terminal-context-serve.js";
 import { TERMINAL_CONTEXT_LANE_FLAG } from "./terminal-context-lanes.js";
@@ -33,6 +34,11 @@ if (
 } else if (process.argv[2] === "settle-turns") {
   // Schema 12: records the turns that ended without a Stop hook, from their settlement requests.
   await settleTerminalTurns(process.cwd()).catch(() => 0);
+} else if (process.argv[2] === "line-check") {
+  // ADR-0744: detached from a tool hook; it records what it found, or why it found nothing.
+  await runTurnLineCheckCommand(process.cwd(), process.argv.slice(3), openTurnJudgmentAsk).catch(
+    () => undefined,
+  );
 } else if (process.argv[2] === "context-server") {
   // Started and supervised by the host's knowledge resident (resident-context-socket.md).
   const entry = fileURLToPath(import.meta.url);

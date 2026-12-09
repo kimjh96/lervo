@@ -40,6 +40,7 @@ import { memorySessionLookup } from "./memory-session-agent.js";
 import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool } from "./terminal-work-change.js";
+import { turnLineCheckWithinHook } from "./turn-line-check-tool.js";
 import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 import { settingsText } from "./hosted-terminal-hooks.js";
 import {
@@ -168,6 +169,13 @@ async function knowledgeHookAnswer(
         now,
       }),
     );
+  // ADR-0744: beside the delivery, within its own second, so it adds nothing to the hook's time.
+  const lineCheck = turnLineCheckWithinHook({
+    workingDirectory,
+    provider,
+    providerSessionId: input.providerSessionId,
+    transcriptPath: input.transcriptPath,
+  });
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
   const deadline = performance.now() + budgetMs;
@@ -232,6 +240,11 @@ async function knowledgeHookAnswer(
       now,
     });
   }
+  // A denial reaches this answer only when its mark was written while the line check still
+  // waited; a mark written after its second ran out is taken back, so the next call is denied.
+  const lineDenial = await lineCheck;
+  if (lineDenial !== null)
+    return deny(answer?.decision === "deny" ? `${lineDenial}\n\n${answer.text}` : lineDenial);
   if (answer?.decision === "deny") return deny(answer.text);
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.

@@ -80,7 +80,10 @@ const clipped = (quote: string) =>
     ? quote
     : `${quote.slice(0, PROMPT_QUOTE_CHARACTERS - 1)}…`;
 
-/** The line one repeat adds to its agent's prompts. */
+/**
+ * The line one repeat adds to its agent's prompts. A line already shown cannot be taken back, so it
+ * asks only that the lines after it keep the rule, never that one be written over (pli_175444bb).
+ */
 export function ownerRuleRepeatPromptLine(repeat: OwnerRuleRepeat): string {
   const quotes = repeat.turns
     .slice(-PROMPT_QUOTES)
@@ -91,7 +94,7 @@ export function ownerRuleRepeatPromptLine(repeat: OwnerRuleRepeat): string {
     repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID
       ? "Give each promise a record with `lervo work assign`."
       : `Read it with \`lervo knowledge rules show ${repeat.ruleId}\`.`;
-  return `Lervo (ADR-0744): you ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments confirmed: ${quotes}. Keep it in this turn. ${read}`;
+  return `Lervo (ADR-0744): you ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments confirmed: ${quotes}. A line already shown stays as written; keep the rule from your next line on. ${read}`;
 }
 
 /** What a prompt says when the turn judgments could not be read, so no repeat goes unsaid silently. */

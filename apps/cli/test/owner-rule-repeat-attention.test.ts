@@ -223,7 +223,7 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
 
     const [mira] = await ownerRuleRepeatPromptLines(root, session("agt_mira"), now);
     expect(mira).toBe(
-      `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z "Sending the mock."; 2026-12-06T14:04:40.454Z "Checking the layout.". Keep it in this turn. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
+      `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z "Sending the mock."; 2026-12-06T14:04:40.454Z "Checking the layout.". A line already shown stays as written; keep the rule from your next line on. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
     );
     // Three quotes at most, the oldest left out.
     const [juno] = await ownerRuleRepeatPromptLines(root, session("agt_juno"), now);
