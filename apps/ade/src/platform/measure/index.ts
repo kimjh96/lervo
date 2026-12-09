@@ -4,6 +4,7 @@
 // and never through a store, so it measures what a person waits for.
 
 import { longConversation } from "./layout";
+import { openings } from "./opening";
 import {
   LOG,
   nextPaint,
@@ -283,6 +284,8 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   conversation,
   "long-conversation-light": () => longConversation("light"),
   "long-conversation-dark": () => longConversation("dark"),
+  "openings-light": () => openings("light"),
+  "openings-dark": () => openings("dark"),
   streaming,
   keystroke,
 };

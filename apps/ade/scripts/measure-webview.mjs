@@ -34,6 +34,8 @@ const scenarios = [
   "conversation",
   "long-conversation-light",
   "long-conversation-dark",
+  "openings-light",
+  "openings-dark",
   "streaming",
   "keystroke",
 ];
@@ -63,6 +65,8 @@ const budgets = {
   trailMaxMs: Math.round(PACE_MS + FRAME_MS),
   // The next frame: within one and a half frame intervals, since a missed frame reads two.
   echoP95Ms: Math.round(1.5 * FRAME_MS),
+  // Every frame of an opening, the first after the press included, paints the next step of its motion.
+  openingStepMs: Math.round(1.5 * FRAME_MS),
 };
 
 const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
@@ -249,6 +253,12 @@ function verdicts(results) {
     ["Streamed delta to screen, p95", by.streaming?.deltaToScreenP95Ms, budgets.deltaToScreenP95Ms],
     ["Streamed text trailing its arrival, max", by.streaming?.trailMaxMs, budgets.trailMaxMs],
     ["Keystroke to echo, p95 (page events)", by.keystroke?.echoP95Ms, budgets.echoP95Ms],
+    [
+      "Largest step of an opening, light",
+      by["openings-light"]?.largestStepMs,
+      budgets.openingStepMs,
+    ],
+    ["Largest step of an opening, dark", by["openings-dark"]?.largestStepMs, budgets.openingStepMs],
   ];
   return checks.map(([measure, value, budget]) => ({
     measure,

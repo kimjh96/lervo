@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cb6a3325dde2df899fbf3c2a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The ADE measurement harness now times the project list and Add Project menu openings in the real window and fails when any opening skips a frame."

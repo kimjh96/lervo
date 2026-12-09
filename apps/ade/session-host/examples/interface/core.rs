@@ -166,10 +166,11 @@ impl Core for InterfaceCore {
                     .iter()
                     .map(|workspace| listed(workspace, self.mode(workspace)))
                     .collect();
-                // Like a current core, it advertises stopping a turn.
+                // Like a current core, it advertises stopping a turn, and managing projects, so
+                // the project list offers Add Project and its menu (pli_ca7c1d62).
                 json!({
                     "workspaces": workspaces,
-                    "commands": ["workspace.start", "workspace.list", "repository.list", "decoder.interrupt"],
+                    "commands": ["workspace.start", "workspace.list", "repository.list", "decoder.interrupt", "project.rename"],
                 })
             }
             "repository.list" => json!({ "repositories": [
