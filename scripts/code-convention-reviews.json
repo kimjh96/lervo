@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/adapter-contract/src/shell-execution.ts",
-      "contentHash": "sha256:c925b44bb35f33cede08de54aac0c1a7183cf51dbd32b037b1b7cf839c30dac0",
+      "contentHash": "sha256:c29821165635d1160d22ba3b6013f52e53b81c1f858e5a0eb801333eea493f85",
       "responsibility": "Recursive reading of what one shell command runs",
-      "rationale": "The read functions call each other through every way one command runs another and share one Reading state and one depth bound, so splitting them would make modules import each other. What a program runs through options, fixed files, assignments, wrappers, statements, substitutions, GitHub commands, and written files is in the linked shell-* modules; this one keeps the recursive dispatch and the interpreter reading that adds to the same state.",
+      "rationale": "The read functions call each other through every way one command runs another and share one Reading state and one depth bound, so splitting them would make modules import each other. Options, fixed files, assignments, wrappers, statements, substitutions, GitHub commands, program kinds, and written files are in the shell-* modules; this one keeps the recursive dispatch, the interpreter reading, and the reading of a file an earlier call wrote, which add to the same state.",
       "disposition": "cohesive"
     },
     {
@@ -123,7 +123,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-freshness-contract.ts",
-      "contentHash": "sha256:35410553e04761404ac1b0df6ce56600283b5227b4dfda0e251077ba86556a02",
+      "contentHash": "sha256:5327b0c476b40c4a759a9ab8cba2109f003e4109aef74febeb37deda6b5e0b73",
       "responsibility": "Document freshness finding, candidate, debt, and policy contract types",
       "rationale": "The module is a declarative schema: interfaces, literal unions, check and failure code catalogs, the default policy, and two bounds that every freshness producer and reader share. It holds no parsing, evaluation, I/O, or event mutation; response parsing, candidate building, verification, and runtime orchestration live in their own modules. Splitting the candidate shape from the finding and policy shapes would split one versioned contract that changes together.",
       "disposition": "cohesive"

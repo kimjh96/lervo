@@ -41,8 +41,23 @@ export type FreshnessFindingOutcome =
       nextCursor: string | null;
     }
   | { status: "candidate"; candidate: DocumentFreshnessCandidateV1; tokensObserved: number }
-  /** ADR-0754: the finding's pages cost more than today's budget has left for it. */
-  | { status: "skipped_for_budget" };
+  /**
+   * ADR-0754: today's budget has left this finding less than one page. ADR-0791: `carried` holds
+   * the pages answered so far, today's included, when the rest wait for a later day; `tokensObserved`
+   * is what today's pages spent.
+   */
+  | { status: "skipped_for_budget"; carried?: FreshnessPageAnswers; tokensObserved?: number };
+
+/**
+ * ADR-0791: the no-change answers a finding's pages gave over earlier cycles, for one stored bundle.
+ * Each page is named by the content hash of the request it sent. `tokensObserved` is what those
+ * pages spent, so the candidate is charged for every page however many days asked them.
+ */
+export interface FreshnessPageAnswers {
+  bundleHash: string;
+  answers: Array<{ requestHash: string; explanation: string }>;
+  tokensObserved: number;
+}
 
 /** Why a built request is not sent (ADR-0751), or null when every answer it may get can settle. */
 function freshnessRequestDeferral(
@@ -59,8 +74,8 @@ function freshnessRequestDeferral(
 /**
  * The deferral of a stored bundle no call is made for, or the dependency witness to send it with:
  * no call is made when its evidence is not ready, its dependencies are not witnessed as current,
- * no answer to it could settle, or its requests cost more than a day's budget (ADR-0754). Requests
- * that today's budget left for this finding cannot pay are skipped until a later cycle.
+ * no answer to it could settle. A finding today's budget cannot pay one request for is skipped
+ * until a later cycle; pages beyond what it pays wait for a later day (ADR-0791).
  */
 export async function admitRequest(input: {
   root: string;
@@ -69,7 +84,6 @@ export async function admitRequest(input: {
   receiptHash: string;
   estimatedTokens: number;
   policy: DocumentFreshnessPolicy;
-  requests: number;
   tokensAvailable: number;
 }): Promise<
   { withheld: FreshnessFindingOutcome } | { dependencyWitness: DocumentFreshnessDependencyWitness }
@@ -97,9 +111,9 @@ export async function admitRequest(input: {
     policy.maximumTokensPerCandidate,
   );
   if (unsent !== null) return withheld(unsent);
-  const cost = input.requests * policy.maximumTokensPerCandidate;
-  if (cost > policy.maximumTokensPerDay) return withheld("freshness_request_over_budget");
-  if (cost > input.tokensAvailable) return { withheld: { status: "skipped_for_budget" } };
+  // ADR-0791: pages today cannot pay wait for a later day, so one page is all a call needs today.
+  if (policy.maximumTokensPerCandidate > input.tokensAvailable)
+    return { withheld: { status: "skipped_for_budget" } };
   return { dependencyWitness };
 }
 
@@ -131,6 +145,8 @@ async function proposeWithinBudget(input: {
  * ADR-0754: asks each request in turn. The first answer that is not a generated no-change, or that
  * used more than one request's budget, is the candidate's answer on its own request. When every
  * page of a split request answers no change, the answer is one no-change over the whole bundle.
+ * ADR-0791: a page `carried` answered on an earlier day is not asked again, and before a page
+ * `tokensAvailable` cannot pay one request for, the answers so far are carried to a later day.
  */
 export async function proposeOverPages(input: {
   context: FreshnessGenerationContext;
@@ -140,8 +156,15 @@ export async function proposeOverPages(input: {
   bundleHash: string;
   pages: FreshnessEvidenceBundleV1[];
   maximumTokens: number;
+  carried?: FreshnessPageAnswers;
+  tokensAvailable?: number;
 }) {
   const { context, findingDigest, attempt, pages } = input;
+  // The digest is fixed at the suspicion's head and the bundle reads HEAD, so an unrecorded commit
+  // can change the bundle under the same digest: only answers about these bytes are reused.
+  const earlier = input.carried?.bundleHash === input.bundleHash ? input.carried : undefined;
+  const answered = new Map(earlier?.answers.map((item) => [item.requestHash, item.explanation]));
+  const answers: FreshnessPageAnswers["answers"] = [];
   const explanations: string[] = [];
   let spent = 0;
   for (const page of pages) {
@@ -149,6 +172,27 @@ export async function proposeOverPages(input: {
       pages.length === 1
         ? input.bundleHash
         : (await context.storage.artifacts.put(freshnessBundleBytes(page))).contentHash;
+    const prior = answered.get(requestHash);
+    // The last page is always asked, so the answer over every page has a proposal to carry it.
+    if (prior !== undefined && page !== pages.at(-1)) {
+      answers.push({ requestHash, explanation: prior });
+      explanations.push(prior);
+      continue;
+    }
+    if (spent + input.maximumTokens > (input.tokensAvailable ?? Number.POSITIVE_INFINITY)) {
+      const kept = new Set(answers.map((item) => item.requestHash));
+      return {
+        carried: {
+          bundleHash: input.bundleHash,
+          answers: [
+            ...answers,
+            ...(earlier?.answers ?? []).filter((item) => !kept.has(item.requestHash)),
+          ],
+          tokensObserved: (earlier?.tokensObserved ?? 0) + spent,
+        },
+        spent,
+      };
+    }
     const generationId = stableId("kfg", { finding: findingDigest, bundle: requestHash, attempt });
     const proposed = await proposeWithinBudget({
       context,
@@ -183,6 +227,7 @@ export async function proposeOverPages(input: {
         spent,
       };
     explanations.push(proposal.explanation);
+    answers.push({ requestHash, explanation: proposal.explanation });
     if (explanations.length === pages.length)
       return {
         request: input.bundle,
@@ -193,7 +238,8 @@ export async function proposeOverPages(input: {
           attempt,
         }),
         proposal: { ...proposal, explanation: freshnessPagedExplanation(explanations) },
-        tokensObserved: spent,
+        // ADR-0791: the candidate is charged for the pages earlier days asked too.
+        tokensObserved: (earlier?.tokensObserved ?? 0) + spent,
         spent,
       };
   }

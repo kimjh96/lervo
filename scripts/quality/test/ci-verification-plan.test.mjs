@@ -355,6 +355,37 @@ describe("release metadata verification", () => {
     ).toBe("exact");
   });
 
+  it("generates the metadata for a tagged release merge after main moved", async () => {
+    // v0.97.0: the candidate was tagged, three pull requests merged, then the candidate merged.
+    const f = await released();
+    f.git("branch", "-M", "main");
+    f.git("checkout", "--quiet", "-b", "lervo/release-cli");
+    const prepared = await f.commit({
+      "apps/cli/package.json": '{"name":"@lervo/cli","version":"0.1.1"}\n',
+      "apps/cli/release-artifact-manifest.json": '{"version":"0.1.1"}\n',
+      "apps/cli/release-sbom.cdx.json": '{"version":"0.1.1"}\n',
+    });
+    f.git("checkout", "--quiet", "main");
+    const moved = await f.commit({ "apps/cli/src/main.ts": "export const moved = true;\n" });
+    f.git("merge", "--quiet", "--no-ff", "-m", "merge release", prepared);
+    const push = { eventName: "push", before: moved };
+    // Untagged, the merge tree is a candidate a tag could still name.
+    expect(f.plan(push)).toBe("exact");
+    f.git("tag", "-a", "v0.1.1", "-m", "Release @lervo/cli v0.1.1", prepared);
+    expect(f.plan(push)).toBe("generated");
+    // A pull request run of the same candidate on moved main is judged the same way.
+    expect(
+      f.plan({
+        eventName: "pull_request",
+        pull_request: { base: { sha: moved }, head: { sha: prepared, ref: "lervo/release-cli" } },
+      }),
+    ).toBe("generated");
+    // Files that differ from the tagged bytes are an edit, not the tagged release.
+    const merged = f.git("rev-parse", "HEAD");
+    await f.commit({ "apps/cli/release-sbom.cdx.json": '{"edited":true}\n' });
+    expect(f.plan({ eventName: "push", before: merged })).toBe("exact");
+  });
+
   it("selects exact verification whenever the change, version, or tag is unknown", async () => {
     const f = await released();
     await f.commit({ "apps/cli/src/main.ts": "export const changed = true;\n" });

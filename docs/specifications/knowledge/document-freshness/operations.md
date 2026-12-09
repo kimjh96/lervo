@@ -93,7 +93,7 @@ Failure behavior:
 - `claim_unbound`, `reference_unresolved`, `outside_bytes_changed`, `candidate_invalid`, and `cross_check_disagreement`: reject the candidate; leave the document unchanged.
 - `source_changed`: supersede the candidate; a new candidate follows after the edit is committed.
 - `freshness_budget_exhausted`: reject a call whose observed usage was over the budget, or defer the finding to a cycle with budget; a rejected candidate becomes Lervo debt.
-- `freshness_request_over_budget`, `freshness_evidence_truncated`: a generation request was not sent, because it is still estimated over `maximumTokensPerCandidate` or its evidence was cut for a finding that can only settle as `no_change_needed` and could not be split into pages of whole evidence or of the document's sections (ADR-0751, ADR-0754, ADR-0780). The finding is deferred as an evidence recovery and comes back when its document, its changes, or the policy changes.
+- `freshness_request_over_budget`, `freshness_evidence_truncated`: a generation request was not sent, because it is still estimated over `maximumTokensPerCandidate` or its evidence was cut for a finding that can only settle as `no_change_needed` and could not be split into pages of whole evidence, of the document's sections, or of pieces of one diff (ADR-0751, ADR-0754, ADR-0780, ADR-0790). Pages that together cost more than `maximumTokensPerDay` are not deferred: they are asked and reviewed over several days (ADR-0791). The finding is deferred as an evidence recovery and comes back when its document, its changes, or the policy changes.
 - `write_failed`: restore the pre-image.
 - `owner_rejected`: readable on older records; no command produces it since ADR-0561.
 - `revert_conflict`: leave the document as found.

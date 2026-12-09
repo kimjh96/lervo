@@ -11,6 +11,8 @@ import {
   type DocumentFreshnessSummary,
 } from "@lervo/repository-knowledge";
 
+import type { FreshnessPageAnswers } from "./freshness-candidate-request.js";
+
 /**
  * Rebuildable freshness state under `.lervo/state/knowledge/` (ADR-0463): candidates sharded by
  * identifier, holds by finding, and one cycle file. Events plus the repository can rebuild every
@@ -73,6 +75,11 @@ export interface FreshnessCycleState {
     since: string;
     until: string | null;
   } | null;
+  /**
+   * Additive (ADR-0791): per finding digest, the no-change answers its pages gave on earlier days,
+   * kept while the finding is observed and its stored bundle is the same.
+   */
+  pageAnswers?: Record<string, FreshnessPageAnswers>;
 }
 
 export function emptyFreshnessCycleState(): FreshnessCycleState {

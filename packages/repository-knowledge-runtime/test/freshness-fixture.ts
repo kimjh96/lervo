@@ -148,6 +148,7 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
         page?: { number: number; count: number } | null;
         paths?: string[];
         sections?: Array<{ startLine: number; endLine: number }> | null;
+        diffs?: Array<{ diff: string | null; diffPart: { number: number; count: number } | null }>;
         selectedCount?: number | null;
         evidenceCount?: number;
         systemPrompt?: string | null;
@@ -171,6 +172,10 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
                 page?: { number: number; count: number } | null;
                 paths?: string[];
                 sections?: Array<{ startLine: number; endLine: number }> | null;
+                diffs?: Array<{
+                  diff: string | null;
+                  diffPart: { number: number; count: number } | null;
+                }>;
                 selectedCount?: number | null;
                 evidenceCount?: number;
                 systemPrompt?: string | null;
