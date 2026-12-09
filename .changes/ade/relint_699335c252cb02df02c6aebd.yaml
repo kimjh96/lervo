@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_699335c252cb02df02c6aebd"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Buttons, rows, segments, and menu items show that they are held down, darker in light mode and lighter in dark, and the icon button, the floating button, and an unchosen segment now answer the pointer."

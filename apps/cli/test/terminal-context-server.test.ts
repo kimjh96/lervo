@@ -11,6 +11,7 @@ import {
   type TerminalContextKind,
   type TerminalContextRequest,
 } from "../src/terminal-context-request.js";
+import { eventLoopWatchArmed } from "../src/terminal-event-loop-stalls.js";
 import { terminalContextRunLimitMs } from "../src/terminal-hook-budget.js";
 import {
   startTerminalContextServer,
@@ -113,6 +114,38 @@ it("answers a committed prompt with what the hook printed, over an owner-only so
   // A client may send the request and its commit in one write.
   expect((await exchange(socketPath, JSON.stringify(request()), true, true)).slice(0, 1)).toBe("A");
   expect(run).toHaveBeenCalledTimes(2);
+});
+
+it("watches the event loop only while a request runs or drains, and through its exit line", async () => {
+  // ADR-0602: an idle resident arms no timer; an exit line is written only while a request holds
+  // the process, so the stall watch looks only then (pli_af38552e).
+  expect(eventLoopWatchArmed()).toBe(false);
+  const seen: boolean[] = [];
+  let drained!: (value: boolean) => void;
+  const drain = new Promise<boolean>((resolve) => (drained = resolve));
+  const settledAnswer = vi.fn(async () => {
+    seen.push(eventLoopWatchArmed());
+    return { ...answer, drain: () => drain };
+  });
+  const socketPath = await serverWith(settledAnswer);
+  await exchange(socketPath, JSON.stringify(request()));
+  // Answered, still draining: the watch still looks.
+  expect(eventLoopWatchArmed()).toBe(true);
+  drained(true);
+  await vi.waitFor(() => expect(current.busy()).toBe(false));
+  expect(seen).toEqual([true]);
+  expect(eventLoopWatchArmed()).toBe(false);
+  // An overrun's line reads the watch before the hold ends; then the watch stops.
+  const atExit: boolean[] = [];
+  const failing = await serverWith(
+    async () => {
+      throw new Error("failed");
+    },
+    () => atExit.push(eventLoopWatchArmed()),
+  );
+  await exchange(failing, JSON.stringify(request()));
+  await vi.waitFor(() => expect(atExit).toEqual([true]));
+  await vi.waitFor(() => expect(eventLoopWatchArmed()).toBe(false));
 });
 
 it("answers a failed claim as no answer, so the launcher decides it in process", async () => {

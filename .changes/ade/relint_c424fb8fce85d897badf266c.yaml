@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c424fb8fce85d897badf266c"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "Under an agent's last message of a turn, a quiet Next line shows the work records the turn named as its next steps, each opening its work; a turn that named none shows nothing, and work an agent gave itself names it once in the popover"

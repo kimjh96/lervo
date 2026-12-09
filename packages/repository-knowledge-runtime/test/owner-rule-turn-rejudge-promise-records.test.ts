@@ -175,7 +175,7 @@ it("judges a turn the resident reads late against the records open when it ended
         itemId: id(2),
         title: "Merge #12",
         doneWhen: "Merged",
-        state: "closed after the turn ended",
+        state: "open when the turn ended",
       },
     ],
   ]);

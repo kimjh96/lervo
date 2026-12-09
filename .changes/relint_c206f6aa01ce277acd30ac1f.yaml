@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c206f6aa01ce277acd30ac1f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The denial effect audit reads a script an earlier call of the turn wrote where a later call runs it, so a review posted through such a script is recorded as a miss."
