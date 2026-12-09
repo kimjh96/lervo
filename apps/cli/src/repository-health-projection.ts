@@ -19,7 +19,7 @@ import {
   type HealthFreshnessCycleSource,
 } from "./repository-health-freshness.js";
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
-import { unknownHealthMeasure } from "./repository-health-measure.js";
+import { residentStateStopped, unknownHealthMeasure } from "./repository-health-measure.js";
 import type { HealthAppearanceState } from "./repository-health-appearance.js";
 import type { LinkWebSummary } from "./link-web-projection.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
@@ -124,7 +124,7 @@ function ownerElsewhereConvergence(
     )
   )
     return unknownHealthMeasure("owner_resident_state_unrecorded", source);
-  const stopped = ["attention", "waiting", "stopped"].includes(peer.residentState!);
+  const stopped = residentStateStopped(peer.residentState);
   return observed(
     {
       state: "owner_elsewhere",

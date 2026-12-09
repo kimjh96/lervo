@@ -1,6 +1,10 @@
 import { readRepositoryFile } from "@lervo/context";
 import type { RepositoryHealthProjectionV1 } from "@lervo/application-contract";
-import { unknownHealthMeasure, unknownRepositoryHealth } from "./repository-health-measure.js";
+import {
+  residentStateStopped,
+  unknownHealthMeasure,
+  unknownRepositoryHealth,
+} from "./repository-health-measure.js";
 export { unknownHealthMeasure, unknownRepositoryHealth } from "./repository-health-measure.js";
 import { validHealthProjection } from "./repository-health-validation.js";
 import { inspectKnowledgeResidentHealth } from "@lervo/repository-knowledge-runtime";
@@ -63,10 +67,13 @@ export async function readRepositoryHealth(input: {
         const convergence = value.measures.convergence;
         // ADR-0602: liveness is the resident's presence, probed now, not its last write's age.
         const live = await inspectKnowledgeResidentHealth(input.root, input.now).catch(() => null);
+        // ADR-0803: only a stop or a recovery since the projection changes the measure; idle and
+        // running alternate every cycle and keep it.
         if (
           live === null ||
           live.status === "not_running" ||
-          live.state !== convergence.value!.residentState
+          residentStateStopped(live.state) !==
+            residentStateStopped(convergence.value!.residentState)
         ) {
           value.measures.convergence = unknownHealthMeasure(
             "resident_observation_stale_or_changed",

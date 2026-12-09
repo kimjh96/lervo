@@ -26,9 +26,12 @@ this path never recovers state. The existing compact
 
 The health reader reads at most 64 KiB, validates schema and repository revision,
 and checks per-source timestamps. It also reads the bounded resident heartbeat
-projection: at most 64 rows. A fresh heartbeat with the same recorded resident
-state preserves convergence through the resident's 15-minute reconcile ceiling;
-missing, stale, future or changed hosting yields unknown. This read proves
+projection: at most 64 rows. A running resident preserves convergence through
+the resident's 15-minute reconcile ceiling when it is stopped (`attention`,
+`waiting` or `stopped`) exactly when the recorded resident was. `idle`, `running`
+and `busy` alternate every cycle, so a change among them keeps the measure.
+A resident that stopped or recovered since the projection, or missing, stale or
+future hosting, yields unknown ([ADR-0803](../../../decisions/execution/applications/0803-keep-convergence-while-the-resident-only-changes-activity.md)). This read proves
 hosting only and cannot renew the maintenance observation. No health read scans
 events, invokes providers or lint, or repairs state.
 
