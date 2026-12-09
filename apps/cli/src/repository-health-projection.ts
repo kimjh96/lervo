@@ -33,6 +33,11 @@ export interface HealthProjectionSources {
   repositoryRevision: string;
   /** HEAD of the root the freshness sources are read from: the knowledge store view's under store. */
   headRevision: string | null;
+  /**
+   * The knowledge store view the freshness sources come from was not synced to the checkout's
+   * current HEAD, so they describe an older revision; absent or false outside a view.
+   */
+  freshnessViewBehind?: boolean;
   resident: Awaited<ReturnType<typeof inspectKnowledgeResidentHealth>> | null;
   maintenance: { observedAt: string; status: KnowledgeConvergenceStatus } | null;
   continuity: ConvergenceContinuityState | null;

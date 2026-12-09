@@ -129,3 +129,28 @@ it("reads freshness from the view the cycle writes and judges it by the view's H
   expect(freshness.coverage).toBe("complete");
   expect(freshness.value).toMatchObject({ stale: 3, cycleStale: 2 });
 });
+
+it("refuses a view the checkout's HEAD moved past since its last sync", async () => {
+  const root = await storeRepository(roots);
+  const viewRoot = await viewed(root);
+  await (await openProjectStorage(root)).close();
+  const viewHead = git(viewRoot, "rev-parse", "HEAD").trim();
+  expect(git(viewRoot, "rev-parse", "HEAD^").trim()).toBe(git(root, "rev-parse", "HEAD").trim());
+  // Main advances while convergence is starved: the checkout commits and the view never syncs.
+  git(root, "commit", "--quiet", "--allow-empty", "-m", "advance the checkout");
+  await freshnessState(viewRoot, {
+    revision: viewHead,
+    at: new Date(Date.now() - 3_600_000),
+    stale: 0,
+    cycleStale: 0,
+  });
+
+  await prefetchRepositoryHealth(root);
+
+  const health = JSON.parse(await readFile(resolve(root, REPOSITORY_HEALTH_PATH), "utf8"));
+  const freshness = health.measures.freshness;
+  expect(freshness.reason).toBe("freshness_view_behind_head");
+  expect(freshness.coverage).toBe("partial");
+  // The older base's evaluation is not reported as the current one.
+  expect(freshness.value).toMatchObject({ stale: null, evaluated: null });
+});

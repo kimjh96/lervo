@@ -30,6 +30,8 @@ export interface HealthFreshnessCycleSource {
 }
 
 const DAY = 86_400_000;
+/** The view's evaluation is of an older revision than the checkout's HEAD (`pli_c55b8f9a`). */
+const VIEW_BEHIND = "freshness_view_behind_head";
 /** ADR-0716 section 6: findings waiting this long with no cycle mean the stage stalled. */
 const STALL_MILLISECONDS = 6 * 60 * 60 * 1000;
 const SOURCES = [
@@ -67,8 +69,14 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     if (v.suspicionQueue !== undefined) v.suspicionQueue = null;
     v.cycleObservedAt = v.cycleValidUntil = null;
   }
+  // A reason that names why the evaluation was refused outlives each later expiry.
+  const missingEvaluation =
+    measure.reason === VIEW_BEHIND ? VIEW_BEHIND : "freshness_evaluation_missing_or_stale";
   if (!evaluation && !cycle)
-    return unknownHealthMeasure("freshness_sources_missing_or_stale", SOURCES);
+    return unknownHealthMeasure(
+      missingEvaluation === VIEW_BEHIND ? VIEW_BEHIND : "freshness_sources_missing_or_stale",
+      SOURCES,
+    );
   const times = [v.evaluationObservedAt, v.cycleObservedAt].filter(
     (at): at is string => at !== null,
   );
@@ -94,7 +102,7 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
         ? null
         : evaluation
           ? "freshness_cycle_missing_or_stale"
-          : "freshness_evaluation_missing_or_stale",
+          : missingEvaluation,
   };
 }
 
@@ -152,6 +160,7 @@ function queueHealth(
 export function projectHealthFreshness(input: HealthProjectionSources): Measure {
   const report = input.staleness;
   const evaluation =
+    input.freshnessViewBehind !== true &&
     report?.status === "observed" &&
     report.currentRevision === input.headRevision &&
     report.counts &&
@@ -170,7 +179,10 @@ export function projectHealthFreshness(input: HealthProjectionSources): Measure 
       : null;
   return expireHealthFreshness(
     {
-      ...unknownHealthMeasure("freshness_sources_missing_or_stale", SOURCES),
+      ...unknownHealthMeasure(
+        input.freshnessViewBehind === true ? VIEW_BEHIND : "freshness_sources_missing_or_stale",
+        SOURCES,
+      ),
       value: {
         stale: evaluation?.counts.stale ?? null,
         evaluated: evaluation?.counts.evaluated ?? null,

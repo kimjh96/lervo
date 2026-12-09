@@ -22,13 +22,17 @@ async function git(root: string, args: string[], maxBuffer = 4096): Promise<stri
   return stdout.trim();
 }
 
-/** The repository HEAD observed at a workstream write; null outside Git or before a first commit. */
+/**
+ * The repository HEAD observed at a workstream write, or the commit `revision` names, such as
+ * `HEAD^`; null outside Git, before a first commit, or when `revision` names no commit.
+ */
 export async function observeRepositoryHead(
   root: string,
   observedAt: Date,
+  revision = "HEAD",
 ): Promise<WorkstreamRepositoryHead | null> {
   try {
-    const commit = await git(root, ["rev-parse", "--verify", "HEAD"]);
+    const commit = await git(root, ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
     return COMMIT.test(commit) ? { commit, observedAt: observedAt.toISOString() } : null;
   } catch {
     return null;
