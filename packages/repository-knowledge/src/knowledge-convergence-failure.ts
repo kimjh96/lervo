@@ -34,12 +34,46 @@ export const VERIFICATION_FAILURE_CODES: ReadonlySet<string> = new Set([
   VERIFICATION_TIMED_OUT,
 ]);
 
+/**
+ * ADR-0818: a review could not load its required context (the document registry, the instruction
+ * set, the knowledge policy, or a knowledge query) and no single repository document is named. No
+ * source byte is known to cause it, so it retries a few times, then holds until reevaluation, like
+ * any failure the host may have caused. A failure that names its document stays content-bound as
+ * `review_context_unavailable`.
+ */
+export const REVIEW_CONTEXT_LOAD_FAILED = "review_context_load_failed";
+/** Loading a review context makes no provider call, so a few backoff attempts cost only local reads. */
+export const MAXIMUM_REVIEW_CONTEXT_LOAD_ATTEMPTS = 4;
+
+/** How deep a failure's cause chain is read for its document and its original cause. */
+const MAXIMUM_CAUSE_DEPTH = 8;
+
 /** Settled failures that may have been the host's own: each holds until its reevaluation time. */
 export function reevaluatedConvergenceFailure(code: string): boolean {
   return (
     code === "knowledge_stage_failure_unclassified" ||
+    code === REVIEW_CONTEXT_LOAD_FAILED ||
     code === VERIFICATION_ENVIRONMENT_FAILED ||
     code === VERIFICATION_TIMED_OUT
+  );
+}
+
+/** The failure and each cause under it, nearest first, up to the bounded depth. */
+function causeChain(error: unknown): unknown[] {
+  const chain: unknown[] = [];
+  for (
+    let current = error;
+    chain.length < MAXIMUM_CAUSE_DEPTH && typeof current === "object" && current !== null;
+    current = (current as { cause?: unknown }).cause
+  )
+    chain.push(current);
+  return chain;
+}
+
+/** Whether the failure or a cause under it names the repository document that could not be read. */
+function namesFailedDocument(error: unknown): boolean {
+  return causeChain(error).some(
+    (item) => typeof (item as { documentPath?: unknown }).documentPath === "string",
   );
 }
 
@@ -61,6 +95,7 @@ export function convergenceRetryLimit(code: string): number | null {
   )
     return MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS;
   if (code === "knowledge_stage_failure_unclassified") return MAXIMUM_UNCLASSIFIED_STAGE_ATTEMPTS;
+  if (code === REVIEW_CONTEXT_LOAD_FAILED) return MAXIMUM_REVIEW_CONTEXT_LOAD_ATTEMPTS;
   if (code === VERIFICATION_ENVIRONMENT_FAILED) return MAXIMUM_VERIFICATION_ENVIRONMENT_ATTEMPTS;
   return null;
 }
@@ -70,6 +105,8 @@ export function normalizedConvergenceFailure(error: unknown): string {
   if (code === "cancelled") return "knowledge_cancelled";
   // ADR-0485: `lervo upgrade` briefly rewrites the project manifest under a running resident.
   if (code === "not_initialized") return "knowledge_project_unavailable";
+  if (code === "review_context_unavailable" && !namesFailedDocument(error))
+    return REVIEW_CONTEXT_LOAD_FAILED;
   if (
     code === "knowledge_compile_failed" &&
     ((error as { processStatus?: unknown }).processStatus === "timed_out" ||
@@ -84,6 +121,7 @@ export function normalizedConvergenceFailure(error: unknown): string {
     "review_context_stale",
     "review_context_limit_exceeded",
     "review_context_unavailable",
+    REVIEW_CONTEXT_LOAD_FAILED,
     "knowledge_authority_unavailable",
     "knowledge_provider_paused",
     "provider_not_admitted",
@@ -211,6 +249,10 @@ export function convergenceStageFailureRecord(input: {
       : {}),
     ...(code === "knowledge_stage_failure_unclassified"
       ? { cause: unclassifiedFailureCause(error) }
+      : {}),
+    // The review context error only wraps it: the original cause is the deepest one.
+    ...(code === REVIEW_CONTEXT_LOAD_FAILED
+      ? { cause: unclassifiedFailureCause(causeChain(error).at(-1)) }
       : {}),
     ...(code === "knowledge_lint_failed" ? lintFailureDetail(error) : {}),
     // A refused claim waits only while a holder overlaps this stage's own paths.
