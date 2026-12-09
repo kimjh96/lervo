@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_365542fe1831acf757fbb65f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A branch claim refusal names the room a seat holder works in, the ID lervo work assign --in accepts, instead of the seat's own workspace."
