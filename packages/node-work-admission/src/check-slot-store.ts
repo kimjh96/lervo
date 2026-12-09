@@ -3,7 +3,7 @@
 // the numbers of finished waits, never a command, path, repository, or session.
 import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
@@ -72,8 +72,17 @@ const HOUR_MS = 60 * 60 * 1000;
 /** A wait shorter than this is an admission, not a wait anyone saw. */
 const NOTICED_WAIT_MS = 1000;
 
-/** `~/.lervo/state/check-slots`, beside the knowledge provider admission (ADR-0675). */
-export function defaultCheckSlotDirectory(home: string = homedir()): string {
+/**
+ * `~/.lervo/state/check-slots`, beside the knowledge provider admission (ADR-0675), unless an
+ * absolute `LERVO_CHECK_SLOT_DIRECTORY` names another. The test setup sets it, so a test that runs
+ * a verification suite never waits in the host's line (ADR-0793).
+ */
+export function defaultCheckSlotDirectory(
+  home: string = homedir(),
+  environment: NodeJS.ProcessEnv = process.env,
+): string {
+  const named = environment.LERVO_CHECK_SLOT_DIRECTORY;
+  if (named !== undefined && isAbsolute(named)) return named;
   return join(home, ".lervo", "state", "check-slots");
 }
 
