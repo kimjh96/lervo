@@ -15,6 +15,7 @@ on:
 # job, which settles the holds a newer main opened on the head (ADR-0786).
 permissions:
   contents: read
+  pull-requests: read
   actions: write
   checks: write
   statuses: write

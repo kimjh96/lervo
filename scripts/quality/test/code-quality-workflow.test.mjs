@@ -215,6 +215,16 @@ it("verifies a pull request merged into its base as it is when the run starts", 
   assert.ok(merge >= 0);
   assert.equal(plan[merge].run, "node scripts/quality/ci-current-merge.mjs plan");
   assert.equal(plan[merge].if, "github.event_name == 'pull_request'");
+  // A rerun keeps its event's base, so the step reads the pull request's current base from the
+  // API, which the plan job alone may read (pli_2dfbfb6c).
+  assert.equal(plan[merge].env.GH_TOKEN, "${{ github.token }}");
+  assert.equal(plan[merge].env.PULL_REQUEST_NUMBER, "${{ github.event.pull_request.number }}");
+  assert.deepEqual(workflow.jobs.plan.permissions, {
+    contents: "read",
+    actions: "read",
+    "pull-requests": "read",
+  });
+  assert.deepEqual(workflow.permissions, { contents: "read", actions: "read" });
   assert.ok(merge < plan.findIndex(({ id }) => id === "plan"));
   assert.match(workflow.jobs.plan.outputs.testedBase, /steps\.merge\.outputs\.testedBase/u);
   // A pull request's recorded base can predate the tested base, so no step reads it: each reads
