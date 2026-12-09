@@ -43,7 +43,11 @@ function sameHead(first: WorkPushedHead, second: WorkPushedHead): boolean {
 /**
  * The events that keep a turn's pushed heads with its record, newest last. Each head is kept once,
  * at its latest push, so a branch pushed back to an earlier head names that head as the newest; a
- * turn whose heads are already the record's newest adds nothing.
+ * turn whose heads are already the record's newest adds nothing. Of a turn that pushed more heads
+ * than a record keeps, only the newest are read, as the record would keep, so a claim read again
+ * names the same heads. No commit a landing cleared, the one it named, an earlier head of the same
+ * pull request, or one the bound dropped, is kept again under any ref, so a claim read again never
+ * calls that landing twice (ADR-0795).
  */
 export function pushedHeadEvents(
   ledger: WorkLedger,
@@ -54,15 +58,21 @@ export function pushedHeadEvents(
   },
 ): WorkLedgerEvent[] {
   const record = pushTarget(ledger, input.itemId, input.agent);
-  if (record === null || input.heads.length === 0) return [];
-  const known = ledger.pushed.get(record.itemId)?.heads ?? [];
-  const latest = input.heads.filter(
-    (head, index) => !input.heads.slice(index + 1).some((later) => sameHead(later, head)),
-  );
+  if (record === null) return [];
+  const pushed = ledger.pushed.get(record.itemId);
+  const cleared = new Set(pushed?.cleared ?? []);
+  const { heads } = input;
+  // Bounded before the cleared are dropped, so a claim read again never reaches past what it kept.
+  const latest = heads
+    .filter((head, index) => !heads.slice(index + 1).some((later) => sameHead(later, head)))
+    .slice(-MAXIMUM_PUSHED_HEADS)
+    .filter((head) => !cleared.has(head.commit));
+  if (latest.length === 0) return [];
+  const known = pushed?.heads ?? [];
   const newest = known.slice(-latest.length);
   if (newest.length === latest.length && newest.every((kept, at) => sameHead(kept, latest[at]!)))
     return [];
-  return latest.slice(-MAXIMUM_PUSHED_HEADS).map((head) => ({
+  return latest.map((head) => ({
     type: "plan.work.pushed",
     payload: {
       itemId: record.itemId,

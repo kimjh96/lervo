@@ -61,14 +61,17 @@ release_dispatch_succeeded() {
   grep -Fxq "${commit} ${branch}" <<<"${runs}"
 }
 
-# Sets candidate_failed=true when the newest completed dispatched run of Code quality or the CLI
-# release matrix for that commit on that branch failed. Keeping such a candidate only dispatches the
-# same failing commit again: 8cce10f16 failed five times on a smoke bug main had fixed (pli_5d0fb08e).
-# A cancelled run is no verdict, and a failed query stops the caller under `set -e`.
+# Sets candidate_failed=true when the newest completed dispatched run of a verifying workflow for
+# that commit on that branch failed: Code quality and the CLI release matrix unless further arguments
+# name others, as the ADE candidate names only Code quality. Keeping such a candidate only dispatches
+# the same failing commit again: 8cce10f16 failed five times on a smoke bug main had fixed
+# (pli_5d0fb08e). A cancelled run is no verdict, and a failed query stops the caller under `set -e`.
 release_candidate_failed() {
   local branch="$1" commit="$2" workflow runs newest
+  shift 2
+  [ "$#" -gt 0 ] || set -- code-quality.yml cli-release-matrix.yml
   candidate_failed=false
-  for workflow in code-quality.yml cli-release-matrix.yml; do
+  for workflow in "$@"; do
     runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs" \
       -f head_sha="${commit}" -f event=workflow_dispatch -f status=completed -F per_page=100 \
       --jq '.workflow_runs[] | "\(.head_branch) \(.conclusion)"')"

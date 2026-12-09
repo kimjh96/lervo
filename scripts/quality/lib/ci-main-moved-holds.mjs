@@ -1,6 +1,11 @@
 // The check runs `ci-main-moved.mjs` reads and writes as holds on a pull request head (ADR-0786):
 // which holds a head has, opening one, and failing the ones nothing can settle.
-import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK, mainMovedHolds } from "./ci-main-moved.mjs";
+import {
+  MAIN_MOVED_HOLD_TITLE,
+  REQUIRED_CHECK,
+  holdText,
+  mainMovedHolds,
+} from "./ci-main-moved.mjs";
 
 /** The holds on `headSha`, every attempt included. */
 export async function holdsOf(api, repository, headSha) {
@@ -10,8 +15,16 @@ export async function holdsOf(api, repository, headSha) {
   return mainMovedHolds(checkRuns);
 }
 
-/** Opens a hold on `headSha` for the `main` commit `mainSha`, newer than every check run before it. */
-export async function openHold(api, repository, { headSha, mainSha, runUrl, summary }) {
+/**
+ * Opens a hold on `headSha` for the `main` commit `mainSha`, newer than every check run before it.
+ * Its text names `rerunId`, the run the sweep reruns if it ends with the hold open; without one,
+ * nothing reruns the hold on its own. `cancelled` marks a hold a run cancelled before its verdict opened.
+ */
+export async function openHold(
+  api,
+  repository,
+  { headSha, mainSha, runUrl, summary, rerunId, cancelled = false },
+) {
   await api(`repos/${repository}/check-runs`, {
     method: "POST",
     body: {
@@ -20,7 +33,7 @@ export async function openHold(api, repository, { headSha, mainSha, runUrl, summ
       status: "in_progress",
       external_id: mainSha,
       details_url: runUrl,
-      output: { title: MAIN_MOVED_HOLD_TITLE, summary },
+      output: { title: MAIN_MOVED_HOLD_TITLE, summary, text: holdText(rerunId, { cancelled }) },
     },
   });
 }

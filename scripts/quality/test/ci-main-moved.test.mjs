@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
-import { hold, settle, wait } from "../ci-main-moved.mjs";
+import { hold, settle, sweep } from "../ci-main-moved.mjs";
 import { BudgetSpentError, GitHubCallError, githubApi } from "../lib/ci-github-rest.mjs";
 import {
   COMPARE_FILE_LIMIT,
@@ -17,13 +17,18 @@ import {
   SETTLE_STEP,
   affectedPullRequests,
   changedPaths,
+  HOLD_STAYS_TEXT,
+  holdRequest,
+  holdText,
   mainMovedHolds,
   newestPullRequestRun,
+  openedByCancel,
   runPredatesSettle,
   settleDecision,
   sharedInput,
+  sweepDecision,
+  verificationJob,
   verificationMayHaveSettled,
-  waitDecision,
 } from "../lib/ci-main-moved.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -67,9 +72,36 @@ function prRun(overrides = {}) {
   };
 }
 
+/** A workflow job carries its `runs-on` labels; a check run the Actions token creates has none. */
+const labels = ["ubuntu-latest"];
+
 const settledJobs = {
-  jobs: [{ name: REQUIRED_CHECK, status: "completed", steps: [{ name: SETTLE_STEP }] }],
+  jobs: [{ name: REQUIRED_CHECK, status: "completed", labels, steps: [{ name: SETTLE_STEP }] }],
 };
+
+/**
+ * The 16 jobs run 48189257786 listed on 2026-12-09 while it was held: the hold check run
+ * 147921354532 in progress under the verification job's name, with no labels or steps, and no
+ * verification job yet, because the test shards it needs had not ended.
+ */
+const heldRunJobs = [
+  ["Plan verification", "completed"],
+  ["Reuse native runtime artifacts", "completed"],
+  ["ESLint and Prettier", "completed"],
+  ["Release manifest and SBOM", "completed"],
+  ["Native runtime artifacts", "completed", ["macos-15"]],
+  ["Withdraw a native build that did not reproduce", "completed"],
+  [REQUIRED_CHECK, "in_progress", []],
+  ["Tests (shard 3/6)", "in_progress"],
+  ["Tests (shard 6/6)", "in_progress"],
+  ["Tests (shard 1/6)", "queued"],
+  ["Tests (shard 5/6)", "in_progress"],
+  ["Tests (shard 2/6)", "queued"],
+  ["Tests (shard 4/6)", "queued"],
+  ["Skip the tests of a superseded main push", "completed"],
+  ["Cancel a superseded main push run", "completed"],
+  ["Distribution smoke checks", "completed"],
+].map(([name, status, runsOn = labels]) => ({ name, status, labels: runsOn, steps: [] }));
 
 function holdRoutes({
   before,
@@ -93,7 +125,8 @@ function holdRoutes({
     [`GET repos/${repository}/actions/runs/${run.id}`]: run,
     [`POST repos/${repository}/check-runs`]: { id: 9001 },
     [`POST repos/${repository}/actions/runs/${run.id}/rerun`]: null,
-    [`POST repos/${repository}/actions/workflows/code-quality-main-moved.yml/dispatches`]: null,
+    // The sweep after the holds finds no hold left open by an earlier push.
+    [`GET repos/${repository}/commits/`]: { check_runs: [] },
   };
   for (const [number, paths] of Object.entries(files))
     routes[`GET repos/${repository}/pulls/${number}/files`] = paths.map((filename) => ({
@@ -176,7 +209,7 @@ describe("which run verifies a held head", () => {
 
   it("knows whether the verification job may already have read the holds", () => {
     assert.equal(verificationMayHaveSettled({ status: "queued" }, []), false);
-    const job = (status) => [{ name: REQUIRED_CHECK, status }];
+    const job = (status) => [{ name: REQUIRED_CHECK, status, labels }];
     for (const status of ["queued", "waiting", "requested", "pending"])
       assert.equal(
         verificationMayHaveSettled({ status: "in_progress" }, job(status)),
@@ -187,9 +220,41 @@ describe("which run verifies a held head", () => {
     assert.equal(verificationMayHaveSettled({ status: "in_progress" }, []), true);
   });
 
+  it("does not take a hold check run listed among the jobs for the verification job", () => {
+    const running = { status: "in_progress" };
+    assert.equal(verificationMayHaveSettled(running, heldRunJobs, heldRunJobs.length), false);
+    const completedHold = { name: REQUIRED_CHECK, status: "completed", labels: [], steps: [] };
+    const queued = { name: REQUIRED_CHECK, status: "queued", labels };
+    assert.equal(verificationJob([completedHold, queued]), queued);
+    assert.equal(verificationMayHaveSettled(running, [completedHold, queued], 2), false);
+    assert.equal(verificationJob([completedHold]), undefined);
+  });
+
+  it("counts a missing verification job as started only when the job list may be cut off", () => {
+    const running = { status: "in_progress" };
+    const others = heldRunJobs.filter(({ name }) => name !== REQUIRED_CHECK);
+    assert.equal(verificationMayHaveSettled(running, others, others.length), false);
+    assert.equal(verificationMayHaveSettled(running, others, others.length + 1), true);
+    assert.equal(verificationMayHaveSettled(running, others), true);
+  });
+
+  it("finds the verification job a base-change run calls under the caller's name", () => {
+    const called = {
+      name: `Verify on the new base / ${REQUIRED_CHECK}`,
+      status: "in_progress",
+      labels,
+    };
+    assert.equal(verificationJob([{ name: "Verify on the new base", labels }, called]), called);
+    assert.equal(verificationMayHaveSettled({ status: "in_progress" }, [called], 1), true);
+    assert.equal(verificationJob([{ name: `x${REQUIRED_CHECK}`, labels }]), undefined);
+  });
+
   it("does not hold a head whose run started from a definition without the settle step", () => {
     const run = prRun({ created_at: "2026-12-08T11:00:00Z" });
-    const withSteps = (names) => [{ name: REQUIRED_CHECK, steps: names.map((name) => ({ name })) }];
+    const withSteps = (names) => [
+      { name: REQUIRED_CHECK, labels: [], steps: [] },
+      { name: REQUIRED_CHECK, labels, steps: names.map((name) => ({ name })) },
+    ];
     assert.equal(
       runPredatesSettle({ run, jobs: withSteps(["Set up Node"]), settleSince: since }),
       true,
@@ -233,10 +298,71 @@ describe("what a verification does with the holds", () => {
       conclusion: "failure",
       holds: [held[0]],
     });
+  });
+
+  // Run 48164090332 attempt 3 on f748c3684 (#1583): a person cancelled it to free runners after its
+  // plan passed, and the settle step failed both holds of the approved head (pli_1517b970).
+  it("keeps the holds open and names the run again when it was cancelled before a verdict", () => {
+    const open = (id, text) => ({
+      id,
+      status: "in_progress",
+      started_at: `2026-12-09T00:0${id}:00Z`,
+      external_id: "e".repeat(40),
+      output: { title: MAIN_MOVED_HOLD_TITLE, text },
+    });
+    const holds = [open(1, holdText(48164090332)), open(2, holdText(48164090332)), held[1]];
+    const covered = new Map(holds.map(({ id }) => [id, true]));
+    // Whatever the base covered or could not read, a cancelled run fails nothing.
+    for (const value of [true, false, null])
+      for (const untested of [false, true])
+        assert.deepEqual(
+          settleDecision({
+            holds,
+            covered: new Map(holds.map(({ id }) => [id, value])),
+            verification: "cancelled",
+            untested,
+          }),
+          { action: "cancelled", reopen: holds[1], rerun: true },
+          `${value} ${untested}`,
+        );
+    // A run cancelled again after such a hold reruns nothing, since a job past its time limit also
+    // ends cancelled and would rerun forever.
+    const again = [...holds, open(3, holdText(48164090332, { cancelled: true }))];
+    assert.deepEqual(settleDecision({ holds: again, covered, verification: "cancelled" }), {
+      action: "cancelled",
+      reopen: again[3],
+      rerun: false,
+    });
+    // A verdict after it settles that hold like any other.
     assert.equal(
-      settleDecision({ holds: held, covered: all(true), verification: "cancelled" }).conclusion,
-      "failure",
+      settleDecision({
+        holds: again,
+        covered: new Map(again.map(({ id }) => [id, true])),
+        verification: "success",
+      }).action,
+      "settle",
     );
+    // With every hold already completed there is nothing to keep open.
+    assert.deepEqual(settleDecision({ holds: [held[1]], covered, verification: "cancelled" }), {
+      action: "none",
+    });
+    // A run that gave way to a base change still settles nothing.
+    assert.equal(
+      settleDecision({ holds, covered, verification: "cancelled", superseded: "base_change" })
+        .action,
+      "superseded",
+    );
+  });
+
+  it("marks a hold a cancelled run opened, and still names the run to rerun", () => {
+    const text = holdText(77, { cancelled: true });
+    assert.deepEqual(holdRequest({ output: { text } }), { runId: 77 });
+    assert.equal(openedByCancel({ output: { text } }), true);
+    assert.equal(openedByCancel({ output: { text: holdText(77) } }), false);
+    assert.equal(openedByCancel({ output: {} }), false);
+    assert.deepEqual(holdRequest({ output: { text: holdText(null, { cancelled: true }) } }), {
+      stays: true,
+    });
   });
 
   it("asks for a rerun when the tested base lacks a hold's main, and leaves unreadable ones open", () => {
@@ -266,13 +392,18 @@ describe("what a verification does with the holds", () => {
       settleDecision({ holds: held, covered: unread, verification: "failure", untested: true }),
       { action: "untested", conclusion: "failure", holds: [held[0]] },
     );
-    // A cancelled or passing run without a base gave no verdict on any main, so the holds stay open.
-    for (const verification of ["cancelled", "success"])
-      assert.equal(
-        settleDecision({ holds: held, covered: unread, verification, untested: true }).action,
-        "unknown",
-        verification,
-      );
+    // A passing run without a base gave no verdict on any main, so the holds stay open; a cancelled
+    // one keeps them open too, and names this run for the sweep.
+    assert.equal(
+      settleDecision({ holds: held, covered: unread, verification: "success", untested: true })
+        .action,
+      "unknown",
+    );
+    assert.equal(
+      settleDecision({ holds: held, covered: unread, verification: "cancelled", untested: true })
+        .action,
+      "cancelled",
+    );
     // A run that had a base but could not read a hold's main still leaves it open.
     assert.equal(
       settleDecision({ holds: held, covered: unread, verification: "failure" }).action,
@@ -302,10 +433,70 @@ describe("what a verification does with the holds", () => {
     );
   });
 
-  it("reruns a finished run only while a hold stays open", () => {
-    assert.equal(waitDecision(held), "rerun");
-    assert.equal(waitDecision([held[1]]), "settled");
-    assert.equal(waitDecision([]), "settled");
+  it("names in a hold the run that settles it, or that nothing reruns it", () => {
+    assert.deepEqual(holdRequest({ output: { text: holdText(501) } }), { runId: 501 });
+    assert.deepEqual(holdRequest({ output: { text: holdText(null) } }), { stays: true });
+    assert.equal(holdText("0"), HOLD_STAYS_TEXT);
+    assert.deepEqual(holdRequest({ output: { text: "something else" } }), { stays: true });
+    // Holds opened before ADR-0802 carry no text.
+    assert.deepEqual(holdRequest({ output: { text: null } }), { legacy: true });
+    assert.deepEqual(holdRequest({ output: {} }), { legacy: true });
+  });
+});
+
+describe("what the sweep does with a head", () => {
+  const opened = "2026-12-08T21:12:26Z";
+  const hold = (overrides = {}) => ({
+    id: 9001,
+    status: "in_progress",
+    started_at: opened,
+    output: { text: holdText(501) },
+    ...overrides,
+  });
+  // Run 48156924365: created 20:43:00Z, its second attempt started 21:12:24Z, two seconds before
+  // the hold a push opened right after asking for that attempt.
+  const ended = prRun({ run_started_at: "2026-12-08T21:12:24Z" });
+
+  it("reruns a run that ended with a hold newer than its latest attempt", () => {
+    const run = prRun({ run_started_at: "2026-12-08T21:00:00Z" });
+    assert.equal(sweepDecision({ holds: [hold()], run, headSha: head1391 }), "rerun");
+    // Without `run_started_at`, the run's creation counts as its attempt.
+    const created = prRun({ created_at: "2026-12-08T21:00:00Z" });
+    assert.equal(sweepDecision({ holds: [hold()], run: created, headSha: head1391 }), "rerun");
+  });
+
+  it("reruns the attempt a push asked for once more when it ended without settling", () => {
+    assert.equal(sweepDecision({ holds: [hold()], run: ended, headSha: head1391 }), "rerun");
+  });
+
+  it("leaves open a hold an attempt newer than it did not settle, instead of looping", () => {
+    const later = prRun({ run_started_at: "2026-12-08T21:30:00Z" });
+    assert.equal(sweepDecision({ holds: [hold()], run: later, headSha: head1391 }), "stays");
+  });
+
+  it("does nothing while no hold is open or the run still goes on", () => {
+    const done = hold({ status: "completed", started_at: "2026-12-08T23:00:00Z" });
+    assert.equal(sweepDecision({ holds: [done], run: ended, headSha: head1391 }), "settled");
+    assert.equal(sweepDecision({ holds: [], run: ended, headSha: head1391 }), "settled");
+    const running = prRun({ status: "in_progress" });
+    assert.equal(sweepDecision({ holds: [hold()], run: running, headSha: head1391 }), "running");
+  });
+
+  it("judges the newest open hold, and leaves one that names no run open", () => {
+    const older = hold({ id: 1, started_at: "2026-12-08T20:00:00Z" });
+    const stays = hold({ id: 2, output: { text: HOLD_STAYS_TEXT } });
+    assert.equal(sweepDecision({ holds: [older, stays], run: ended, headSha: head1391 }), "stays");
+    assert.equal(sweepDecision({ holds: [stays, older], run: ended, headSha: head1391 }), "stays");
+  });
+
+  it("reruns nothing for a missing, foreign, or superseded run", () => {
+    assert.equal(sweepDecision({ holds: [hold()], run: null, headSha: head1391 }), "no_run");
+    assert.equal(sweepDecision({ holds: [hold()], run: ended, headSha: otherHead }), "no_run");
+    const moved = prRun({
+      run_started_at: "2026-12-08T21:00:00Z",
+      pull_requests: [{ number: 7, head: { sha: otherHead } }],
+    });
+    assert.equal(sweepDecision({ holds: [hold()], run: moved, headSha: head1391 }), "superseded");
   });
 
   it("tells its holds apart from the base change's", () => {
@@ -371,8 +562,13 @@ describe("#1391 replayed on the main that took e6831f286", () => {
     // The rerun is asked for first and the hold opened last, so no call can fail between a hold
     // and what settles it.
     const order = calls.map(({ method, path }) => `${method} ${path}`);
-    assert.equal(order.at(-1), `POST repos/${repository}/check-runs`);
-    assert.ok(order.indexOf(`POST repos/${repository}/actions/runs/501/rerun`) < order.length - 1);
+    const writes = order.filter((call) => !call.startsWith("GET "));
+    assert.deepEqual(writes, [
+      `POST repos/${repository}/actions/runs/501/rerun`,
+      `POST repos/${repository}/check-runs`,
+    ]);
+    // The hold names the run the sweep reruns if it ends with the hold still open.
+    assert.equal(created.body.output.text, holdText(501));
 
     // The rerun plans on main at or after aa6efca09; docs:check fails on 16,498 bytes, and the
     // verification job completes the hold as a failure, so the required check stays red.
@@ -460,7 +656,7 @@ describe("holding on a push", () => {
     const run = prRun({ status: "in_progress" });
     const { outcomes, posted } = await holdWith({
       run,
-      jobs: { jobs: [{ name: REQUIRED_CHECK, status: "queued", steps: [] }] },
+      jobs: { jobs: [{ name: REQUIRED_CHECK, status: "queued", labels, steps: [] }] },
     });
     assert.equal(outcomes[0].outcome, "pending");
     assert.equal(posted("/check-runs").length, 1);
@@ -468,19 +664,42 @@ describe("holding on a push", () => {
     assert.equal(posted("/rerun").length, 0);
   });
 
-  it("asks the wait to rerun a run whose verification already started", async () => {
+  it("leaves a run to settle the hold while its job list shows only an earlier hold", async () => {
+    // Every hold of a running run used to start a wait that held a runner until the run ended:
+    // the hold's own check run looked like a started verification job.
+    const run = prRun({ status: "in_progress" });
+    const { outcomes, posted } = await holdWith({
+      run,
+      jobs: { total_count: heldRunJobs.length, jobs: heldRunJobs },
+    });
+    assert.equal(outcomes[0].outcome, "pending");
+    assert.equal(posted("/dispatches").length, 0);
+    const cutOff = await holdWith({
+      run,
+      jobs: { total_count: heldRunJobs.length + 1, jobs: heldRunJobs },
+    });
+    assert.equal(cutOff.outcomes[0].outcome, "sweep");
+  });
+
+  it("leaves a run whose verification already started to the sweep, holding no runner", async () => {
+    // Each of these started a wait that held a runner for up to 70 minutes; 61 waits held about
+    // 933 runner minutes in the 12 hours after 2026-12-08T12:00Z.
     const run = prRun({ status: "in_progress" });
     const { outcomes, posted } = await holdWith({
       run,
       jobs: {
-        jobs: [{ name: REQUIRED_CHECK, status: "in_progress", steps: [{ name: SETTLE_STEP }] }],
+        jobs: [
+          { name: REQUIRED_CHECK, status: "in_progress", labels, steps: [{ name: SETTLE_STEP }] },
+        ],
       },
     });
-    assert.equal(outcomes[0].outcome, "wait");
-    assert.deepEqual(posted("/dispatches")[0].body, { ref: "main", inputs: { run_id: "501" } });
+    assert.equal(outcomes[0].outcome, "sweep");
+    assert.equal(posted("/dispatches").length, 0);
+    assert.equal(posted("/rerun").length, 0);
+    assert.equal(posted("/check-runs")[0].body.output.text, holdText(501));
   });
 
-  it("waits instead when GitHub refuses the rerun", async () => {
+  it("leaves a refused rerun to the sweep", async () => {
     const { outcomes, posted } = await holdWith({
       routes: {
         [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
@@ -488,11 +707,31 @@ describe("holding on a push", () => {
         },
       },
     });
-    assert.equal(outcomes[0].outcome, "wait");
-    assert.equal(posted("/dispatches").length, 1);
+    assert.equal(outcomes[0].outcome, "sweep");
+    assert.equal(posted("/dispatches").length, 0);
+    assert.equal(posted("/check-runs").length, 1);
   });
 
-  it("opens the hold only after the rerun or wait is asked for", async () => {
+  it("sweeps every open head after holding, held or not", async () => {
+    const { calls } = await holdWith({
+      compare: { status: "ahead", files: [{ filename: "docs/z.md" }] },
+      open: [
+        { number: 7, head: { sha: head1391 } },
+        { number: 8, head: { sha: otherHead } },
+      ],
+      files: { 7: ["docs/a.md"], 8: ["docs/b.md"] },
+    });
+    assert.equal(
+      calls.some(({ method }) => method === "POST"),
+      false,
+    );
+    assert.deepEqual(
+      calls.filter(({ path }) => path.includes("/commits/")).map(({ path }) => path.split("/")[4]),
+      [head1391, otherHead],
+    );
+  });
+
+  it("opens the hold only after the rerun is asked for", async () => {
     // A budget that ends between the two must not leave a hold nothing settles (Orin, #1528).
     const held = await holdWith({});
     const order = held.calls
@@ -528,7 +767,9 @@ describe("holding on a push", () => {
     assert.equal(none.posted("/check-runs").length, 0);
     const old = await holdWith({
       jobs: {
-        jobs: [{ name: REQUIRED_CHECK, status: "completed", steps: [{ name: "Set up Node" }] }],
+        jobs: [
+          { name: REQUIRED_CHECK, status: "completed", labels, steps: [{ name: "Set up Node" }] },
+        ],
       },
     });
     assert.equal(old.outcomes[0].outcome, "predates");
@@ -651,14 +892,20 @@ describe("settling in the verification job", () => {
       calls.some(({ method }) => method === "PATCH"),
       false,
     );
-    // The hold opens again before the wait is asked for, newer than this job's own check run.
+    // The hold opens again before the sweep is asked for, newer than this job's own check run,
+    // and names this run, so the sweep reruns it once it ends.
     const [reopened, dispatched] = calls.filter(({ method }) => method === "POST");
     assert.equal(reopened.path, `repos/${repository}/check-runs`);
     assert.deepEqual(
-      [reopened.body.status, reopened.body.external_id, reopened.body.output.title],
-      ["in_progress", mainSha, MAIN_MOVED_HOLD_TITLE],
+      [
+        reopened.body.status,
+        reopened.body.external_id,
+        reopened.body.output.title,
+        reopened.body.output.text,
+      ],
+      ["in_progress", mainSha, MAIN_MOVED_HOLD_TITLE, holdText(77)],
     );
-    assert.deepEqual(dispatched.body.inputs, { run_id: "77" });
+    assert.deepEqual(dispatched.body, { ref: "main" });
   });
 
   it("keeps the merge refused when its job was queued after a hold its base lacks", async () => {
@@ -756,11 +1003,13 @@ describe("settling in the verification job", () => {
     assert.deepEqual(waits, [2_000, 4_000]);
   });
 
-  // Orin F4 (pli_8fa8c151): a reopened hold that no wait reruns would stay open while the job passes.
-  it("fails the step when asking the wait to rerun keeps failing", async () => {
+  // Orin F4 (pli_8fa8c151): a reopened hold that nothing reruns would stay open. Since ADR-0802 the
+  // hold itself names this run, so the scheduled sweep reruns it when no dispatch arrived; a failed
+  // dispatch only delays the rerun, and the open hold keeps the merge refused meanwhile.
+  it("only warns when asking for a sweep keeps failing, since the hold names the run", async () => {
     for (const failures of [1, 3]) {
       let dispatches = 0;
-      const { action, logs } = await settleWith({
+      const { action, calls, logs } = await settleWith({
         [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "behind" },
         [`POST repos/${repository}/actions/workflows/code-quality-main-moved.yml/dispatches`]:
           () => {
@@ -769,9 +1018,14 @@ describe("settling in the verification job", () => {
             return null;
           },
       });
-      assert.equal(action, failures === 1 ? "rerun" : "failed");
+      assert.equal(action, "rerun");
       assert.equal(dispatches, failures === 1 ? 2 : 3);
-      if (failures === 3) assert.match(logs.at(-1), /^::error::/u);
+      const reopened = calls.find(({ path }) => path.endsWith("/check-runs"));
+      assert.equal(reopened.body.output.text, holdText(77));
+      assert.equal(
+        logs.some((line) => line.startsWith("::warning::The sweep was not dispatched")),
+        failures === 3,
+      );
     }
   });
 
@@ -786,11 +1040,14 @@ describe("settling in the verification job", () => {
       unreadable.calls.some(({ method }) => method === "PATCH"),
       false,
     );
-    // An unreadable base opens the hold again too, and asks for no rerun that could loop.
+    // An unreadable base opens the hold again too, and asks for no rerun that could loop: the hold
+    // names no run, so the sweep leaves it open as well.
+    const unreadablePosts = unreadable.calls.filter(({ method }) => method === "POST");
     assert.deepEqual(
-      unreadable.calls.filter(({ method }) => method === "POST").map(({ path }) => path),
+      unreadablePosts.map(({ path }) => path),
       [`repos/${repository}/check-runs`],
     );
+    assert.equal(unreadablePosts[0].body.output.text, HOLD_STAYS_TEXT);
     const refused = await settleWith({
       [`GET repos/${repository}/commits/${head1391}/check-runs`]: () => {
         throw new GitHubCallError("HTTP 403", 403);
@@ -825,12 +1082,53 @@ describe("settling in the verification job", () => {
     assert.match(body.output.summary, new RegExp(`for \`main\` at ${mainSha} fails`, "u"));
     assert.match(body.output.summary, /does not merge cleanly into `main`/u);
     assert.match(logs.at(-1), /^Failed 1 of 1 holds/u);
-    // A cancelled one reopens the hold and names that it tested no main, not an empty base.
-    const cancelled = await settleWith({}, { testedBase: "", verification: "cancelled" });
-    assert.equal(cancelled.action, "unknown");
-    const summary = cancelled.calls.find(({ method }) => method === "POST").body.output.summary;
-    assert.match(summary, /^This run \(cancelled\) tested this head on no `main`/u);
+    // A passing one reopens the hold and names that it tested no main, not an empty base.
+    const passed = await settleWith({}, { testedBase: "" });
+    assert.equal(passed.action, "unknown");
+    const summary = passed.calls.find(({ method }) => method === "POST").body.output.summary;
+    assert.match(summary, /^This run \(success\) tested this head on no `main`/u);
     assert.doesNotMatch(summary, /at {2}/u);
+  });
+
+  it("keeps the holds of a run cancelled before its verdict open, and names this run", async () => {
+    for (const testedBase of ["d".repeat(40), ""]) {
+      const { action, calls, logs } = await settleWith(
+        { [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "ahead" } },
+        { testedBase, verification: "cancelled" },
+      );
+      assert.equal(action, "cancelled", testedBase);
+      // Nothing fails, and no sweep is asked for: whoever cancelled may want the runners free.
+      assert.deepEqual(
+        calls
+          .filter(({ method }) => method !== "GET")
+          .map(({ method, path }) => `${method} ${path}`),
+        [`POST repos/${repository}/check-runs`],
+      );
+      const { body } = calls.at(-1);
+      assert.deepEqual(
+        [body.status, body.external_id, body.details_url, body.output.text],
+        ["in_progress", mainSha, runUrl, holdText(77, { cancelled: true })],
+      );
+      assert.match(body.output.summary, /cancelled before it gave a verdict/u);
+      assert.match(body.output.summary, /the sweep runs this run again/u);
+      assert.match(logs.at(-1), /the sweep reruns this run$/u);
+    }
+    // Cancelled again after such a hold: it stays open and names no run.
+    const reopened = {
+      ...holdRun,
+      output: { title: MAIN_MOVED_HOLD_TITLE, text: holdText(77, { cancelled: true }) },
+    };
+    const { action, calls } = await settleWith(
+      {
+        [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: [reopened] },
+        [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "ahead" },
+      },
+      { verification: "cancelled" },
+    );
+    assert.equal(action, "cancelled");
+    const { body } = calls.at(-1);
+    assert.equal(body.output.text, holdText(null, { cancelled: true }));
+    assert.match(body.output.summary, /nothing reruns this hold on its own/u);
   });
 
   it("settles nothing for a run that gave way to a base change", async () => {
@@ -846,102 +1144,146 @@ describe("settling in the verification job", () => {
   });
 });
 
-describe("waiting for a run to end", () => {
-  function waitWith(states, holds, path = ".github/workflows/code-quality.yml", routes = {}) {
+describe("sweeping the open heads", () => {
+  const openHold = {
+    id: 1,
+    name: REQUIRED_CHECK,
+    status: "in_progress",
+    started_at: "2026-12-08T21:12:26Z",
+    output: { title: MAIN_MOVED_HOLD_TITLE, text: holdText(501) },
+  };
+  const endedRun = (overrides = {}) =>
+    prRun({ run_started_at: "2026-12-08T21:00:00Z", ...overrides });
+
+  function sweepWith({ runs = [endedRun()], holds = [openHold], routes = {}, open } = {}) {
     let index = 0;
     const { api, calls } = fakeApi({
-      [`GET repos/${repository}/actions/runs/501`]: () =>
-        prRun({ path, status: states[Math.min(index++, states.length - 1)] }),
+      [`GET repos/${repository}/pulls?state=open&base=main`]: open ?? [
+        { number: 7, head: { sha: head1391 } },
+      ],
+      [`GET repos/${repository}/actions/runs/501/jobs`]: settledJobs,
+      [`GET repos/${repository}/actions/runs/501`]: () => runs[Math.min(index++, runs.length - 1)],
       [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: holds },
       [`POST repos/${repository}/actions/runs/501/rerun`]: null,
       ...routes,
     });
-    let clock = 0;
+    const sleeps = [];
+    const logs = [];
     return {
       calls,
-      run: (timeoutMs = 60_000) =>
-        wait({
+      sleeps,
+      logs,
+      run: () =>
+        sweep({
           api,
           repository,
-          runId: "501",
-          timeoutMs,
-          pollMs: 30_000,
-          sleep: async (ms) => {
-            clock += ms;
-          },
-          now: () => clock,
-          log: quiet,
+          sleep: async (ms) => sleeps.push(ms),
+          log: (line) => logs.push(line),
         }),
     };
   }
-  const open = [
-    {
-      id: 1,
-      name: REQUIRED_CHECK,
-      status: "in_progress",
-      output: { title: MAIN_MOVED_HOLD_TITLE },
-    },
-  ];
+  const posts = (calls) => calls.filter(({ method }) => method !== "GET");
 
-  it("reruns the run once it ends with a hold open", async () => {
-    const waiting = waitWith(["queued", "in_progress", "completed"], open);
-    assert.equal(await waiting.run(), "rerun");
-    assert.equal(waiting.calls.filter(({ method }) => method === "POST").length, 1);
+  it("reruns the run a hold names once it ended with that hold open", async () => {
+    const swept = sweepWith();
+    assert.deepEqual(await swept.run(), [{ number: 7, outcome: "rerun" }]);
+    assert.deepEqual(
+      posts(swept.calls).map(({ path }) => path),
+      [`repos/${repository}/actions/runs/501/rerun`],
+    );
+    assert.deepEqual(swept.sleeps, []);
   });
 
-  it("leaves a settled run alone, and accepts a base-change run", async () => {
-    const settled = waitWith(["completed"], [{ ...open[0], status: "completed" }]);
-    assert.equal(await settled.run(), "settled");
+  it("leaves a settled head and a running run alone, waiting for no run", async () => {
+    const settled = sweepWith({ holds: [{ ...openHold, status: "completed" }] });
+    assert.deepEqual(await settled.run(), [{ number: 7, outcome: "settled" }]);
+    // No open hold: the run is not even read.
     assert.equal(
-      settled.calls.some(({ method }) => method === "POST"),
+      settled.calls.some(({ path }) => path.includes("/actions/runs/")),
       false,
     );
-    const baseChange = waitWith(
-      ["completed"],
-      open,
-      ".github/workflows/code-quality-base-change.yml",
-    );
-    assert.equal(await baseChange.run(), "rerun");
+    const running = sweepWith({
+      runs: [endedRun({ status: "in_progress" })],
+      routes: {
+        [`GET repos/${repository}/actions/runs/501/jobs`]: {
+          jobs: [{ name: REQUIRED_CHECK, status: "queued", labels, steps: [] }],
+        },
+      },
+    });
+    assert.deepEqual(await running.run(), [{ number: 7, outcome: "running" }]);
+    assert.deepEqual(posts(running.calls), []);
+    assert.deepEqual(running.sleeps, []);
+  });
+
+  it("looks again for a bounded time at a run in its last job, then leaves it", async () => {
+    const finishing = endedRun({ status: "in_progress" });
+    const ends = sweepWith({ runs: [finishing, finishing, endedRun()] });
+    assert.deepEqual(await ends.run(), [{ number: 7, outcome: "rerun" }]);
+    assert.deepEqual(ends.sleeps, [20_000, 20_000]);
+    const never = sweepWith({ runs: [finishing] });
+    assert.deepEqual(await never.run(), [{ number: 7, outcome: "running" }]);
+    assert.equal(never.sleeps.length, 6);
+  });
+
+  it("reruns a base-change run its settle step named, but no other workflow's run", async () => {
+    const baseChange = sweepWith({
+      runs: [endedRun({ path: ".github/workflows/code-quality-base-change.yml" })],
+    });
+    assert.deepEqual(await baseChange.run(), [{ number: 7, outcome: "rerun" }]);
+    const release = sweepWith({ runs: [endedRun({ path: ".github/workflows/release.yml" })] });
+    assert.deepEqual(await release.run(), [{ number: 7, outcome: "no_run" }]);
+    assert.deepEqual(posts(release.calls), []);
+    const gone = sweepWith({
+      routes: {
+        [`GET repos/${repository}/actions/runs/501`]: () => {
+          throw new GitHubCallError("HTTP 404", 404);
+        },
+      },
+    });
+    assert.deepEqual(await gone.run(), [{ number: 7, outcome: "no_run" }]);
+  });
+
+  it("finds the run of a hold opened before holds named their run", async () => {
+    const legacy = sweepWith({
+      holds: [{ ...openHold, output: { title: MAIN_MOVED_HOLD_TITLE } }],
+      routes: {
+        [`GET repos/${repository}/actions/workflows/code-quality.yml/runs`]: {
+          workflow_runs: [endedRun()],
+        },
+      },
+    });
+    assert.deepEqual(await legacy.run(), [{ number: 7, outcome: "rerun" }]);
   });
 
   it("does not rerun a run whose pull request a push moved to another head (#1564)", async () => {
     // 2026-12-08: a push moved #1564 from caedbc89a to 7b83c1dd3 at 19:47:27Z. The wait for
     // caedbc89a's run 48143295890 reran it at 19:49:15Z with its hold still open, and the rerun
     // took #1564's Code quality group and cancelled 7b83c1dd3's run 48145932604 at 19:49:18Z.
-    const old = "caedbc89a73a1577d39acda8f72190056a278815";
-    const current = "7b83c1dd3886dc2cf9e3fa6ec0bf367452cf4367";
-    const pullRequest = (sha) => [{ number: 1564, head: { sha } }];
-    const runOf = (head, pullRequests) => ({
-      [`GET repos/${repository}/actions/runs/501`]: prRun({
-        head_sha: head,
-        pull_requests: pullRequests,
-      }),
-      [`GET repos/${repository}/commits/${head}/check-runs`]: { check_runs: open },
+    const moved = sweepWith({
+      runs: [endedRun({ pull_requests: [{ number: 7, head: { sha: otherHead } }] })],
     });
-    const moved = waitWith(["completed"], open, undefined, runOf(old, pullRequest(current)));
-    assert.equal(await moved.run(), "superseded");
-    assert.equal(
-      moved.calls.some(({ method }) => method !== "GET"),
-      false,
-    );
-    // A run can list more than one pull request, such as one from a fork with the same branch
-    // name; it is current while any of them is at its head.
-    const another = [{ number: 1499, head: { sha: otherHead } }, ...pullRequest(current)];
-    for (const pullRequests of [pullRequest(current), another, []]) {
-      const kept = waitWith(["completed"], open, undefined, runOf(current, pullRequests));
-      assert.equal(await kept.run(), "rerun");
-    }
+    assert.deepEqual(await moved.run(), [{ number: 7, outcome: "superseded" }]);
+    assert.deepEqual(posts(moved.calls), []);
+  });
+
+  it("leaves open, with a warning, a hold an attempt after it did not settle", async () => {
+    const later = sweepWith({ runs: [endedRun({ run_started_at: "2026-12-08T22:00:00Z" })] });
+    assert.deepEqual(await later.run(), [{ number: 7, outcome: "stays" }]);
+    assert.deepEqual(posts(later.calls), []);
+    assert.ok(later.logs.some((line) => line.startsWith("::warning::")));
   });
 
   it("fails the holds of a run GitHub will not run again, so they wait for a push", async () => {
     // A run older than GitHub's rerun window is refused; an open hold would block forever (Orin).
-    const refused = waitWith(["completed"], open, undefined, {
-      [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
-        throw new GitHubCallError("HTTP 403", 403);
+    const refused = sweepWith({
+      routes: {
+        [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+          throw new GitHubCallError("HTTP 403", 403);
+        },
+        [`PATCH repos/${repository}/check-runs/1`]: {},
       },
-      [`PATCH repos/${repository}/check-runs/1`]: {},
     });
-    assert.equal(await refused.run(), "refused");
+    assert.deepEqual(await refused.run(), [{ number: 7, outcome: "refused" }]);
     const [patched] = refused.calls.filter(({ method }) => method === "PATCH");
     assert.deepEqual(
       [patched.body.status, patched.body.conclusion, patched.body.output.title],
@@ -950,46 +1292,44 @@ describe("waiting for a run to end", () => {
     assert.match(patched.body.output.summary, /Push to this pull request/u);
   });
 
-  it("keeps waiting when the rerun is refused because the run already runs again", async () => {
-    let refusals = 1;
-    const elsewhere = waitWith(["completed", "in_progress", "completed"], open, undefined, {
-      [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
-        if (refusals-- > 0) throw new GitHubCallError("HTTP 403", 403);
-        return null;
+  it("leaves a run another rerun already started to settle the holds", async () => {
+    const elsewhere = sweepWith({
+      runs: [endedRun(), endedRun({ status: "queued" })],
+      routes: {
+        [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+          throw new GitHubCallError("HTTP 403", 403);
+        },
       },
     });
-    assert.equal(await elsewhere.run(), "rerun");
+    assert.deepEqual(await elsewhere.run(), [{ number: 7, outcome: "running" }]);
     assert.equal(
       elsewhere.calls.some(({ method }) => method === "PATCH"),
       false,
     );
   });
 
-  it("stops at the release reserve instead of failing the holds", async () => {
-    const spent = waitWith(["completed"], open, undefined, {
-      [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
-        throw new BudgetSpentError("spent");
+  it("goes on past a head it cannot read, and stops at the release reserve", async () => {
+    const unread = sweepWith({
+      open: [
+        { number: 6, head: { sha: otherHead } },
+        { number: 7, head: { sha: head1391 } },
+      ],
+    });
+    assert.deepEqual(await unread.run(), [
+      { number: 6, outcome: "error" },
+      { number: 7, outcome: "rerun" },
+    ]);
+    const spent = sweepWith({
+      routes: {
+        [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+          throw new BudgetSpentError("spent");
+        },
       },
     });
     await assert.rejects(spent.run(), BudgetSpentError);
     assert.equal(
       spent.calls.some(({ method }) => method === "PATCH"),
       false,
-    );
-  });
-
-  it("fails on a run it may not rerun, an invalid id, or a run that never ends", async () => {
-    await assert.rejects(
-      waitWith(["completed"], open, ".github/workflows/release.yml").run(),
-      /ci_main_moved_run_unexpected/u,
-    );
-    await assert.rejects(
-      waitWith(["in_progress"], open).run(60_000),
-      /ci_main_moved_wait_timeout/u,
-    );
-    await assert.rejects(
-      wait({ api: fakeApi({}).api, repository, runId: "0", log: quiet }),
-      /ci_main_moved_run_invalid/u,
     );
   });
 });
@@ -1039,8 +1379,8 @@ describe("GitHub calls", () => {
     }
   });
 
-  it("makes the dispatched wait stop at the release reserve", async () => {
-    // A wait polls for up to an hour; at the reserve it spends nothing but the budget read (Orin).
+  it("makes the sweep stop at the release reserve", async () => {
+    // A sweep runs every 15 minutes; at the reserve it spends nothing but the budget read (Orin).
     const seen = [];
     const server = createServer((request, response) => {
       seen.push(request.url);
@@ -1053,27 +1393,70 @@ describe("GitHub calls", () => {
     let child;
     try {
       const script = resolve(import.meta.dirname, "../ci-main-moved.mjs");
-      child = spawn(process.execPath, [script, "wait"], {
+      child = spawn(process.execPath, [script, "sweep"], {
         env: {
           ...process.env,
           GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
           GITHUB_REPOSITORY: repository,
           GH_TOKEN: "t",
-          RUN_ID: "501",
         },
         stdio: "ignore",
       });
-      // A wait that ignores the reserve polls on; it must have ended long before 10 seconds.
+      // A sweep that ignores the reserve reads on; it must have ended long before 10 seconds.
       const code = await new Promise((done) => {
         child.on("exit", done);
         setTimeout(() => done("running"), 10_000).unref();
       });
-      assert.equal(code, 1, `wait made ${seen.length} calls: ${seen.join(", ")}`);
+      assert.equal(code, 1, `sweep made ${seen.length} calls: ${seen.join(", ")}`);
       assert.deepEqual(seen, ["/rate_limit"]);
     } finally {
       child?.kill();
       await new Promise((done) => server.close(done));
     }
+  });
+
+  // The sweep job's check run shows a head it could not read only through the exit code.
+  it("fails the sweep's process only when a head could not be read", async () => {
+    async function sweepProcess(holdsStatus) {
+      const server = createServer((request, response) => {
+        const reply = (status, body) =>
+          response.writeHead(status, { "content-type": "application/json" }).end(body);
+        if (request.url.endsWith("/rate_limit"))
+          reply(200, JSON.stringify({ resources: { core: { remaining: 5000, limit: 5000 } } }));
+        else if (request.url.includes("/pulls?"))
+          reply(200, JSON.stringify([{ number: 7, head: { sha: head1391 } }]));
+        else if (request.url.includes("/check-runs?"))
+          reply(holdsStatus, JSON.stringify({ check_runs: [] }));
+        else reply(404, "{}");
+      });
+      await new Promise((done) => server.listen(0, "127.0.0.1", done));
+      let child;
+      try {
+        child = spawn(
+          process.execPath,
+          [resolve(import.meta.dirname, "../ci-main-moved.mjs"), "sweep"],
+          {
+            env: {
+              ...process.env,
+              GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+              GITHUB_REPOSITORY: repository,
+              GH_TOKEN: "t",
+              GITHUB_STEP_SUMMARY: "",
+            },
+            stdio: "ignore",
+          },
+        );
+        return await new Promise((done) => {
+          child.on("exit", done);
+          setTimeout(() => done("running"), 10_000).unref();
+        });
+      } finally {
+        child?.kill();
+        await new Promise((done) => server.close(done));
+      }
+    }
+    assert.equal(await sweepProcess(200), 0);
+    assert.equal(await sweepProcess(403), 1);
   });
 
   // Orin F1 (pli_8fa8c151): only the process exit code fails the job's own check run, so the
@@ -1203,6 +1586,15 @@ describe("GitHub calls", () => {
     assert.equal(cancelled.code, 0, cancelled.stdout);
     assert.deepEqual(cancelled.seen, [holdsPath, openHoldPath]);
     assert.equal(cancelled.output, "hold-open=true\n");
+    // So does one cancelled with a base that covers the hold (run 48164090332, pli_1517b970): the
+    // hold is never failed, and the base-change caller hears it held.
+    const cancelledOnBase = await settleProcess(200, {
+      holds: [hold(mainSha)],
+      verification: "cancelled",
+    });
+    assert.equal(cancelledOnBase.code, 0, cancelledOnBase.stdout);
+    assert.deepEqual(cancelledOnBase.seen, [holdsPath, comparePath, openHoldPath]);
+    assert.equal(cancelledOnBase.output, "hold-open=true\n");
   });
 });
 
@@ -1210,14 +1602,17 @@ describe("workflow wiring", () => {
   const read = async (name) =>
     parse(await readFile(resolve(repositoryRoot, ".github/workflows", name), "utf8"));
 
-  it("holds on every push to main and waits only when dispatched with a run", async () => {
+  it("holds on every push to main and sweeps on a schedule or request, waiting on no run", async () => {
     const workflow = await read("code-quality-main-moved.yml");
     assert.deepEqual(workflow.on.push, { branches: ["main"] });
-    assert.equal(workflow.on.workflow_dispatch.inputs.run_id.required, true);
+    assert.deepEqual(workflow.on.schedule, [{ cron: "*/15 * * * *" }]);
+    // Runs from before ADR-0802 still dispatch with a run id, so the input stays, unread.
+    assert.equal(workflow.on.workflow_dispatch.inputs.run_id.required, false);
     // Each push holds what its own change touches, so no push cancels another.
     assert.equal(workflow.concurrency, undefined);
     assert.deepEqual(workflow.permissions, { contents: "read" });
-    const { hold: holdJob, wait: waitJob } = workflow.jobs;
+    assert.deepEqual(Object.keys(workflow.jobs), ["hold", "sweep"]);
+    const { hold: holdJob, sweep: sweepJob } = workflow.jobs;
     assert.equal(holdJob.if, "github.event_name == 'push'");
     assert.deepEqual(holdJob.permissions, {
       contents: "read",
@@ -1232,16 +1627,18 @@ describe("workflow wiring", () => {
       BEFORE: "${{ github.event.before }}",
       AFTER: "${{ github.sha }}",
     });
-    assert.equal(waitJob.if, "github.event_name == 'workflow_dispatch'");
-    assert.deepEqual(waitJob.concurrency, {
-      group: "main-moved-wait-${{ inputs.run_id }}",
+    assert.equal(sweepJob.if, "github.event_name != 'push'");
+    assert.deepEqual(sweepJob.concurrency, {
+      group: "main-moved-sweep",
       "cancel-in-progress": false,
     });
-    assert.equal(waitJob.steps.at(-1).run, "node scripts/quality/ci-main-moved.mjs wait");
-    assert.equal(waitJob.steps.at(-1).env.RUN_ID, "${{ inputs.run_id }}");
-    // The wait may last an hour, inside the job's timeout.
-    assert.ok(waitJob["timeout-minutes"] > 60);
-    for (const job of [holdJob, waitJob])
+    // A refused rerun fails the hold, so the sweep writes check runs.
+    assert.deepEqual(sweepJob.permissions, holdJob.permissions);
+    assert.equal(sweepJob.steps.at(-1).run, "node scripts/quality/ci-main-moved.mjs sweep");
+    assert.deepEqual(sweepJob.steps.at(-1).env, { GH_TOKEN: "${{ github.token }}" });
+    // A sweep reads and asks; it never sits on a runner for a run to end.
+    assert.ok(sweepJob["timeout-minutes"] <= 10);
+    for (const job of [holdJob, sweepJob])
       assert.equal(job.steps[0].with["persist-credentials"], false);
   });
 
@@ -1261,7 +1658,8 @@ describe("workflow wiring", () => {
       [
         "${{ github.event.pull_request.head.sha }}",
         "${{ needs.plan.outputs.testedBase }}",
-        "${{ steps.outcome.outputs.result }}",
+        // A run cancelled before any job failed fails its job, but settles as no verdict.
+        "${{ steps.disposition.outputs.cancelled == 'true' && 'cancelled' || steps.outcome.outputs.result }}",
         "${{ steps.disposition.outputs.superseded-by }}",
       ],
     );
