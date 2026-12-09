@@ -20,6 +20,7 @@ import type { CanonicalDraft } from "./canonical-assessment-contract.js";
 import type { ConvergenceAssignmentAuthority } from "./workforce.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceEffectCheckpoint } from "./effect-checkpoint.js";
+import { convergenceWorkspacePath } from "./convergence-workspace-location.js";
 import {
   captureGitKeptSnapshot,
   observedRepositorySnapshot,
@@ -65,11 +66,10 @@ export async function provisionCanonicalWorkspace(
     authority.delegation.integrationTarget.ref,
   ]);
   const host = new GitWorkspaceHostAdapter();
-  const path = resolve(
+  const path = convergenceWorkspacePath(
     root,
-    ".lervo/state/knowledge/convergence-workspaces",
     authority.assignment.assignmentId,
-    `lease-${authority.assignment.lease!.generation}`,
+    authority.assignment.lease!.generation,
     kind,
   );
   await safeDirectory(root, dirname(path));
