@@ -2,12 +2,16 @@
 // adapter, the one scope derivation uses, on the provider's fast tier. They are the turn's own
 // work, made within its `Stop`'s time left, so no background admission applies. Every call ends
 // at the deadline: an aborted call answers `timeout`, and nothing of it outlives the hook.
+// ADR-0817: they take the `background` route's model and effort, as scope derivation and the
+// resident's judgment of the same turn do, so the owner's choice reaches the `Stop`'s calls too.
 import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
 import {
   noCapabilityJsonInvocationStrategy,
   type OwnerRuleTurnAsk,
   type OwnerRuleTurnCallAnswer,
 } from "@lervo/repository-knowledge-runtime";
+
+import { modelCallOptions, readHostSelection } from "./model-role-routes.js";
 
 /** The judging provider and model, recorded with each judgment. */
 export interface TurnJudgmentJudge {
@@ -36,7 +40,10 @@ type Runner = { resolve(input: unknown, signal?: AbortSignal): Promise<unknown> 
  */
 export const openTurnJudgmentAsk: OpenTurnJudgmentAsk = async (provider, deadline) => {
   const strategy = noCapabilityJsonInvocationStrategy(provider);
-  const model = strategy.fastModel ?? null;
+  const route = modelCallOptions(await readHostSelection(), "background", provider);
+  // A route without a model keeps the fast tier; a route without an effort, the provider's default.
+  const model = route.model ?? strategy.fastModel ?? null;
+  const { reasoningEffort } = route;
   const remaining = () => deadline - performance.now();
   // ADR-0799: the calls run after the served hook restored the server's own values, while the
   // server may apply another session's, so each spawns with the environment of the hook that asked.
@@ -48,6 +55,7 @@ export const openTurnJudgmentAsk: OpenTurnJudgmentAsk = async (provider, deadlin
       opened = createNoCapabilityProviderJsonRunner({
         strategy,
         ...(model === null ? {} : { model }),
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
         systemPrompt,
         environment,
         timeoutMs: Math.min(600_000, Math.max(1_000, Math.ceil(remaining()))),

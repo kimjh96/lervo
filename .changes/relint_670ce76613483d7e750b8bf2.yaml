@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_670ce76613483d7e750b8bf2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Run a Stop's turn judgment on the owner's background model route, so the owner's chosen effort reaches its judge and check calls."
