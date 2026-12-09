@@ -6,9 +6,8 @@
 //! was short of memory. The window therefore goes on screen fully transparent, so WebKit draws
 //! into it, and turns opaque when the page reports its first frame, or after a bound.
 
-use serde_json::json;
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
-use tauri::{Emitter, Runtime, Webview, WebviewWindow, Window, WindowEvent};
+use tauri::{Runtime, Webview, WebviewWindow, Window};
 
 /// Opens the window `tauri.conf.json` describes, which each configuration, the platform ones
 /// included, leaves to the shell (`create: false`) so that a measured window opens shaped apart
@@ -118,60 +117,6 @@ pub fn apply_development_appearance<R: Runtime>(app: &tauri::App<R>) {
     for window in app.webview_windows().values() {
         let _ = window.set_theme(Some(theme));
     }
-}
-
-/// The page event that reports a click which brought the window forward, at its place in the
-/// page's coordinates.
-pub const ACTIVATED_BY_CLICK: &str = "lervo:activated-by-click";
-
-/// How recent the last left mouse press must be for an activation to count as a click.
-#[cfg(target_os = "macos")]
-const CLICK_WINDOW_SECONDS: f64 = 0.5;
-
-/// Reports a click that brought the window forward. WebKit spends that click on activating the
-/// window and never shows it to the page, so the page replays it (ADE design patterns, "The first
-/// click acts"). It counts as a click when the left button went down within the last half second
-/// and the pointer is over the window's content: a quick click is often released before the window
-/// becomes key, and Command-Tab or a click in the Dock leave the pointer elsewhere or no press.
-pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
-    if !matches!(event, WindowEvent::Focused(true)) || !clicked_just_now() {
-        return;
-    }
-    let (Ok(cursor), Ok(origin), Ok(size), Ok(scale)) = (
-        window.cursor_position(),
-        window.inner_position(),
-        window.inner_size(),
-        window.scale_factor(),
-    ) else {
-        return;
-    };
-    let (dx, dy) = (
-        cursor.x - f64::from(origin.x),
-        cursor.y - f64::from(origin.y),
-    );
-    if dx < 0.0 || dy < 0.0 || dx >= f64::from(size.width) || dy >= f64::from(size.height) {
-        return;
-    }
-    let _ = window.emit(
-        ACTIVATED_BY_CLICK,
-        json!({ "x": dx / scale, "y": dy / scale }),
-    );
-}
-
-/// Whether the left mouse button went down within `CLICK_WINDOW_SECONDS`.
-#[cfg(target_os = "macos")]
-fn clicked_just_now() -> bool {
-    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
-    CGEventSource::seconds_since_last_event_type(
-        CGEventSourceStateID::CombinedSessionState,
-        CGEventType::LeftMouseDown,
-    ) < CLICK_WINDOW_SECONDS
-}
-
-/// Elsewhere a click that activates a window reaches the page, so nothing needs replaying.
-#[cfg(not(target_os = "macos"))]
-fn clicked_just_now() -> bool {
-    false
 }
 
 #[cfg(test)]
