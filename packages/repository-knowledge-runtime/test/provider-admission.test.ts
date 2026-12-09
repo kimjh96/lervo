@@ -196,7 +196,7 @@ it("atomically advances a due pause re-probe before another repository can claim
   await admitted!.release();
 });
 
-it("admits one foreground-share call at a time, the next as soon as the last ends (ADR-0805)", async () => {
+it("admits one foreground-share call at a time, the next as soon as the last ends (ADR-0810)", async () => {
   const input = await host();
   const start = new Date("2026-11-29T09:00:00.000Z").getTime();
   const at = (minutes: number) => () => new Date(start + minutes * 60_000);

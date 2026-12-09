@@ -53,7 +53,7 @@ export async function openAdmissionDatabase(directory: string): Promise<Database
     db.exec("ALTER TABLE provider_pauses ADD COLUMN reprobe_attempts INTEGER NOT NULL DEFAULT 0");
   if (!pauseColumns.some((row) => row.name === "last_reprobe_at"))
     db.exec("ALTER TABLE provider_pauses ADD COLUMN last_reprobe_at INTEGER");
-  // ADR-0805: the share keeps no grant time, so the table of the 15-minute spacing goes. An older
+  // ADR-0810: the share keeps no grant time, so the table of the 15-minute spacing goes. An older
   // CLI on the host that still writes it creates it again; nothing here reads it.
   db.exec("DROP TABLE IF EXISTS foreground_share");
   createForegroundShareClassTable(db);

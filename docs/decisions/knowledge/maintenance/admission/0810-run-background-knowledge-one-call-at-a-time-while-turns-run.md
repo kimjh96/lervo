@@ -1,4 +1,4 @@
-# ADR-0805: Run background knowledge one call at a time while turns run
+# ADR-0810: Run background knowledge one call at a time while turns run
 
 Status: `proposed`
 Decision date: 2026-12-09

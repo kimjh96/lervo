@@ -111,7 +111,7 @@ function withdrawWaitingRequest(db: DatabaseSync, repositoryHash: string): false
 /**
  * One shared host authority admits at most two background calls, with oldest-waiter fairness.
  * While a foreground turn runs, it admits only the foreground share: one background call at a
- * time, with no spacing between calls (ADR-0675, ADR-0805). A call the share refuses throws
+ * time, with no spacing between calls (ADR-0675, ADR-0810). A call the share refuses throws
  * `knowledge_foreground_yield`; null stays host capacity. An open share goes first to the class
  * that waits for it and was served least recently, so owner-turn work, which asks first in every
  * worker turn, cannot take every share from convergence (ADR-0755). A placement call for a new

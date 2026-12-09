@@ -8,7 +8,7 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
 /**
  * How the host admitted a background provider call: `idle` when no foreground turn ran, under the
  * two-call limit; `foreground_share` when one ran, as the one background call at a time the share
- * allows, in its class order (ADR-0675, ADR-0755, ADR-0805); and `owner_rule_placement` when one
+ * allows, in its class order (ADR-0675, ADR-0755, ADR-0810); and `owner_rule_placement` when one
  * ran and the call places the scope of an owner rule text an applied statement marked, or the
  * enforcement profile of a text no derivation has run on, outside the class order but one call at
  * a time (ADR-0733, ADR-0769); and

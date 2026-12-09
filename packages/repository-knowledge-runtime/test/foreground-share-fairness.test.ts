@@ -54,7 +54,7 @@ async function host(directory?: string) {
   };
 }
 
-it("admits the next call as soon as the last one ends while a turn runs (ADR-0805)", async () => {
+it("admits the next call as soon as the last one ends while a turn runs (ADR-0810)", async () => {
   const ask = await host();
   expect(await ask("owner_turns", start)).toBe("granted");
   expect(await ask("owner_turns", start + 1)).toBe("granted");
@@ -115,7 +115,7 @@ it("lets a class that waited alone take every open share", async () => {
     expect(await ask("owner_turns", start + call * 1_000)).toBe("granted");
 });
 
-it("keeps every class advancing through an hour of continuous foreground turns (ADR-0805)", async () => {
+it("keeps every class advancing through an hour of continuous foreground turns (ADR-0810)", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lervo-share-fairness-"));
   const classes: ForegroundShareClass[] = ["owner_turns", "convergence", "maintenance"];
   const grants = new Map<ForegroundShareClass, number>(classes.map((name) => [name, 0]));

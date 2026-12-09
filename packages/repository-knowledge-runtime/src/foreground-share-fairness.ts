@@ -10,7 +10,7 @@ import { sqliteRows } from "./sqlite-row.js";
 export type ForegroundShareClass = "owner_turns" | "convergence" | "maintenance";
 
 /**
- * A refusal this recent still counts as a class waiting for the share (ADR-0805). A waiting
+ * A refusal this recent still counts as a class waiting for the share (ADR-0810). A waiting
  * resident asks again after 1, 2 and then 4 minutes, so five minutes keeps it first in line across
  * those cycles; past them it asks without priority, and the share is open whenever no call runs.
  * A class that stops asking holds an open share at most this long.

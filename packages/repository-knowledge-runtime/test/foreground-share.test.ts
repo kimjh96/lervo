@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import { providerAdmissionHolds } from "../src/foreground-share.js";
 
-it("holds a call only while admission would refuse it, with no interval after the last (ADR-0805)", () => {
+it("holds a call only while admission would refuse it, with no interval after the last (ADR-0810)", () => {
   const open = { paused: false, activeCalls: 0 };
   expect(providerAdmissionHolds(open, false)).toBe(false);
   expect(providerAdmissionHolds(open, true)).toBe(false);
