@@ -168,7 +168,7 @@ function convergence(
     resident.status !== "healthy" ||
     resident.state === "waiting" ||
     resident.state === "attention";
-  const open = !input.history?.complete
+  const open = !input.history?.stagesComplete
     ? []
     : recordedConvergenceStops(input.history, now).filter(
         (stop) => stop.until === null && (status.reason === null || stop.reason === status.reason),
@@ -228,7 +228,7 @@ function stopReporting(
 function longestStop(
   input: HealthProjectionSources,
 ): RepositoryHealthProjectionV1["measures"]["longestStop"] {
-  if (input.history === null || !input.history.complete)
+  if (input.history === null || !input.history.stagesComplete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
   const stops = recordedConvergenceStops(input.history, input.now);
   const duration = (s: (typeof stops)[number]) =>
@@ -293,7 +293,7 @@ function deferred(
 }
 
 function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["measures"]["find"] {
-  if (input.history === null || !input.history.complete)
+  if (input.history === null || !input.history.activityComplete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
   const start = input.now.getTime() - 7 * DAY;
   const events = input.history.activity.filter(

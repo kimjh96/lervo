@@ -84,7 +84,7 @@ function sources(): HealthProjectionSources {
       deferredDocumentCount: 0,
       coverage: { complete: true },
     } as unknown as RepositoryLayoutMigrationPlan,
-    history: { events: [], activity: [], complete: true },
+    history: folded([]),
   };
 }
 
@@ -95,6 +95,21 @@ function event(
   payload: Record<string, unknown>,
 ): EventEnvelope {
   return { type, seq, occurredAt, payload } as EventEnvelope;
+}
+
+/** The history a forward-only store over `stored` yields, so stage records fold as in a read. */
+function folded(stored: EventEnvelope[], now = healthNow) {
+  return readHealthEventHistory(
+    {
+      list: ({ afterSeq = 0, limit = 1000, types } = {}) =>
+        stored
+          .filter(
+            (item) => item.seq > afterSeq && (types === undefined || types.includes(item.type)),
+          )
+          .slice(0, limit),
+    },
+    now,
+  );
 }
 
 afterEach(() => vi.unstubAllEnvs());
@@ -208,7 +223,7 @@ describe("health projection from recorded sources", () => {
 
   it("does not close a current stop or count Find events using future event timestamps", () => {
     const input = sources();
-    input.history!.events = [
+    input.history = folded([
       event("repository.knowledge.stage.recorded", 1, "2026-10-31T01:00:00Z", {
         obligationId: "one",
         state: "waiting_authority",
@@ -220,7 +235,7 @@ describe("health projection from recorded sources", () => {
       event("context.injected", 3, "2026-11-01T01:00:00Z", {}),
       event("context.referenced", 4, "2026-11-01T01:00:00Z", {}),
       event("terminal.context.prepared", 5, "2026-11-01T01:00:00Z", {}),
-    ];
+    ]);
     expect(recordedConvergenceStops(input.history!, healthNow)).toEqual([
       { since: "2026-10-31T01:00:00Z", until: null, state: "waiting_authority", reason: null },
     ]);
@@ -284,7 +299,7 @@ describe("health projection from recorded sources", () => {
 
   it("uses stage stop time rather than obligation age and leaves attention appearance unknown", () => {
     const input = sources();
-    input.history!.events = [
+    input.history = folded([
       event("repository.knowledge.stage.recorded", 1, "2026-10-18T04:46:00Z", {
         obligationId: "one",
         state: "attention_required",
@@ -295,7 +310,7 @@ describe("health projection from recorded sources", () => {
         state: "attention_required",
         failureCode: "document_directory_file_capacity_exceeded",
       }),
-    ];
+    ]);
     input.maintenance!.status.state = "attention_required";
     input.maintenance!.status.reason = "document_directory_file_capacity_exceeded";
     input.maintenance!.status.oldestAgeMilliseconds = 99_999_999_999;
@@ -316,13 +331,13 @@ describe("health projection from recorded sources", () => {
 
   it("reports a recorded stop's first owner-turn appearance and a never-shown stop", () => {
     const input = sources();
-    input.history!.events = [
+    input.history = folded([
       event("repository.knowledge.stage.recorded", 1, "2026-10-18T04:46:00Z", {
         obligationId: "one",
         state: "attention_required",
         failureCode: "document_directory_file_capacity_exceeded",
       }),
-    ];
+    ]);
     input.maintenance!.status.state = "attention_required";
     input.maintenance!.status.reason = "document_directory_file_capacity_exceeded";
     const age = healthNow.getTime() - Date.parse("2026-10-18T04:46:00Z");
@@ -378,7 +393,7 @@ describe("health projection from recorded sources", () => {
       terminalPreparedCount: 1,
       lastInjectedAt: "2026-10-30T00:00:00Z",
     });
-    input.history!.complete = false;
+    input.history!.activityComplete = false;
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
       status: "unknown",
       value: null,
@@ -396,11 +411,12 @@ describe("health projection from recorded sources", () => {
         },
         healthNow,
       );
-      return { complete: history.complete, calls };
+      return { stages: history.stagesComplete, activity: history.activityComplete, calls };
     };
-    // Stage records are kept whole up to their bound; activity only up to the scan bound.
-    expect(endless("repository.knowledge.stage.recorded")).toEqual({ complete: false, calls: 11 });
-    expect(endless("context.referenced")).toEqual({ complete: false, calls: 250 });
+    // A forward-only read never reaches the end of an endless store, so neither part is whole.
+    const partial = { stages: false, activity: false, calls: 250 };
+    expect(endless("repository.knowledge.stage.recorded")).toEqual(partial);
+    expect(endless("context.referenced")).toEqual(partial);
   });
 
   it("proves Find from terminal turns that select and cite governing documents", () => {
@@ -451,9 +467,9 @@ describe("health projection from recorded sources", () => {
       },
       now,
     );
-    expect(history.complete).toBe(true);
-    expect(history.events.map((item) => item.type)).toEqual([
-      "repository.knowledge.stage.recorded",
+    expect([history.stagesComplete, history.activityComplete]).toEqual([true, true]);
+    expect(recordedConvergenceStops(history, now)).toEqual([
+      { since: "2026-09-01T00:00:00Z", until: null, state: "attention_required", reason: null },
     ]);
     expect(history.activity.map((item) => item.type)).toEqual(["terminal.turn.observed"]);
   });
@@ -477,14 +493,8 @@ describe("health projection from recorded sources", () => {
         state: "current",
       }),
     ];
-    input.history = readHealthEventHistory(
-      {
-        list: ({ afterSeq = 0, limit = 1000 } = {}) =>
-          stored.filter((item) => item.seq > afterSeq).slice(0, limit),
-      },
-      healthNow,
-    );
-    expect(input.history.complete).toBe(true);
+    input.history = folded(stored);
+    expect([input.history.stagesComplete, input.history.activityComplete]).toEqual([true, true]);
     const health = projectRepositoryHealth(input);
     expect(health.measures.find).toMatchObject({
       status: "within_target",
@@ -493,6 +503,47 @@ describe("health projection from recorded sources", () => {
     expect(health.measures.longestStop.value).toMatchObject({
       since: "2026-10-30T00:00:00Z",
       ageMilliseconds: 86_400_000,
+    });
+  });
+
+  it("measures Find and the longest stop past more stage records than the old 10,000 bound", () => {
+    // This host gains about 150 stage records a day; the old bound filled in about two months.
+    const input = sources();
+    const stage = (seq: number, at: number, obligationId: string, state: string) =>
+      event("repository.knowledge.stage.recorded", seq, new Date(at).toISOString(), {
+        obligationId,
+        state,
+      });
+    const start = Date.parse("2026-10-21T00:00:00Z");
+    const stored = [
+      stage(1, Date.parse("2026-10-01T00:00:00Z"), "long", "attention_required"),
+      stage(2, Date.parse("2026-10-20T00:00:00Z"), "long", "current"),
+      ...Array.from({ length: 12_000 }, (_, index) =>
+        stage(
+          index + 3,
+          start + index * 1_000,
+          `o${index >> 1}`,
+          index % 2 ? "current" : "waiting_review",
+        ),
+      ),
+      ...[0, 1, 2].map((index) =>
+        event("terminal.turn.observed", 12_003 + index, "2026-10-30T00:00:00Z", {
+          selectedCount: 1,
+          pathMentionCount: 1,
+        }),
+      ),
+    ];
+    input.history = folded(stored);
+    expect([input.history.stagesComplete, input.history.activityComplete]).toEqual([true, true]);
+    expect(input.history.stops.open.size).toBe(0);
+    const health = projectRepositoryHealth(input);
+    expect(health.measures.longestStop.value).toMatchObject({
+      since: "2026-10-01T00:00:00.000Z",
+      ageMilliseconds: 19 * 86_400_000,
+    });
+    expect(health.measures.find).toMatchObject({
+      status: "within_target",
+      value: { turnCount: 3, selectedTurnCount: 3, pathMentionCount: 3 },
     });
   });
 

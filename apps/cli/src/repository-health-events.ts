@@ -14,8 +14,7 @@ const ACTIVITY_TYPES = [
 ];
 const TYPES = [...ACTIVITY_TYPES, ...STAGE_TYPES];
 const ACTIVITY_WINDOW_MS = 8 * 86_400_000;
-/** Stage records are kept whole; activity is bounded by its window and the scan bound alone. */
-const MAXIMUM_STAGE_EVENTS = 10_000;
+/** One read's bound on each kind of record it scans. */
 const MAXIMUM_SCANNED = 250_000;
 const STOPPED = new Set([
   "waiting_review",
@@ -33,12 +32,34 @@ export interface HealthActivity {
   pathMentionCount: number;
 }
 
+export interface RecordedStop {
+  since: string;
+  until: string | null;
+  state: string;
+  reason: string | null;
+}
+
+/**
+ * ADR-0804: stage records folded, as they are read, into the stops they open and close, so the
+ * history keeps only what the stop measures use and grows with open stops, not stage volume.
+ */
+export interface StopLedger {
+  /** Stops still open, by obligation. */
+  open: Map<string, RecordedStop>;
+  /** The longest closed stop, the earliest of equals. */
+  longestClosed: RecordedStop | null;
+  /** Stage records dated after the read, folded in order once the clock reaches them. */
+  pending: EventEnvelope[];
+}
+
 export interface HealthEventHistory {
-  /** Stage and convergence records. */
-  events: EventEnvelope[];
+  stops: StopLedger;
   /** Per-turn activity of the last eight days, oldest first. */
   activity: HealthActivity[];
-  complete: boolean;
+  /** Every stage record up to the read was folded; the stop measures need it. */
+  stagesComplete: boolean;
+  /** Every activity record of the window was read; Find needs it. */
+  activityComplete: boolean;
 }
 
 type HistoryEvents = Pick<EventStore, "list"> & Partial<Pick<EventStore, "listNewestFirst">>;
@@ -62,11 +83,46 @@ export function healthActivity(event: EventEnvelope): HealthActivity {
   };
 }
 
+const emptyHistory = (): HealthEventHistory => ({
+  stops: { open: new Map(), longestClosed: null, pending: [] },
+  activity: [],
+  stagesComplete: true,
+  activityComplete: true,
+});
+
+const stopLength = (stop: RecordedStop) =>
+  Math.max(0, Date.parse(stop.until ?? stop.since) - Date.parse(stop.since));
+
+/** Stage time is a stop time; obligation backlog age is deliberately never substituted for it. */
+function foldStage(ledger: StopLedger, event: EventEnvelope, now: Date): void {
+  const at = Date.parse(event.occurredAt);
+  if (Number.isNaN(at)) return;
+  if (at > now.getTime()) {
+    ledger.pending.push(event);
+    return;
+  }
+  const p = event.payload as Record<string, unknown>;
+  if (typeof p.obligationId !== "string") return;
+  const id = p.obligationId;
+  const state = typeof p.state === "string" ? p.state : "current";
+  const reason = typeof p.failureCode === "string" ? p.failureCode : null;
+  const previous = ledger.open.get(id);
+  if (previous !== undefined && (!STOPPED.has(state) || previous.reason !== reason)) {
+    const closed = { ...previous, until: event.occurredAt };
+    if (ledger.longestClosed === null || stopLength(closed) > stopLength(ledger.longestClosed))
+      ledger.longestClosed = closed;
+    ledger.open.delete(id);
+  }
+  if (STOPPED.has(state) && !ledger.open.has(id)) {
+    ledger.open.set(id, { since: event.occurredAt, until: null, state, reason });
+  }
+}
+
 /**
- * Bounded typed pages, off the critical path. Stage records are kept whole so a long stop keeps
- * its start; per-turn activity older than eight days is dropped and the rest kept in its reduced
- * form, so prompt volume alone never turns the history partial. Overflow cannot masquerade as a
- * seven-day zero.
+ * Bounded typed pages, off the critical path. Stage records are folded into a stop ledger so a
+ * long stop keeps its start at any stage volume; per-turn activity older than eight days is
+ * dropped and the rest kept in its reduced form. Each part carries its own completeness, so
+ * overflow of one cannot masquerade as a zero in the other.
  */
 export function readHealthEventHistory(
   events: HistoryEvents,
@@ -77,15 +133,16 @@ export function readHealthEventHistory(
 
 /**
  * ADR-0804: with newest-first pages, activity is read back from the head only until it leaves the
- * window, and stage records forward up to the same event, so the scan follows the window and the
- * stage count rather than the store's age. The forward scan then adds what arrived meanwhile.
- * Activity is appended in time order, so the first older event ends the window.
+ * window, and stage records forward by their type index up to the same event, each under its own
+ * scan bound, so the scan follows the window and the stage count rather than the store's age. The
+ * forward scan then adds what arrived meanwhile. Activity is appended in time order, so the first
+ * older event ends the window.
  */
 function fullHealthScan(events: HistoryEvents, now: Date): HistoryScan {
-  const empty = { events: [], activity: [] };
-  if (events.listNewestFirst === undefined) return scanHealthEvents(events, empty, null, now);
+  if (events.listNewestFirst === undefined)
+    return scanHealthEvents(events, emptyHistory(), null, now);
   const activityStart = now.getTime() - ACTIVITY_WINDOW_MS;
-  const activity: HealthActivity[] = [];
+  const history = emptyHistory();
   let head: HistoryScan["anchor"] = null;
   let beforeSeq: number | undefined;
   let scanned = 0;
@@ -108,43 +165,54 @@ function fullHealthScan(events: HistoryEvents, now: Date): HistoryScan {
         reachedStart = true;
         break;
       }
-      if (!Number.isNaN(at)) activity.push(healthActivity(event));
+      if (!Number.isNaN(at)) history.activity.push(healthActivity(event));
     }
   }
-  if (!reachedStart) return { history: { ...empty, activity, complete: false }, anchor: head };
-  if (head === null) return scanHealthEvents(events, empty, null, now);
-  activity.reverse();
-  const stages: EventEnvelope[] = [];
+  if (head === null) return scanHealthEvents(events, history, null, now);
+  history.activity.reverse();
+  history.activityComplete = reachedStart;
   let afterSeq = 0;
+  let stages = 0;
   for (;;) {
-    const page = events.list({ afterSeq, limit: 1_000, types: STAGE_TYPES });
+    if (stages >= MAXIMUM_SCANNED) {
+      history.stagesComplete = false;
+      break;
+    }
+    const page = events.list({
+      afterSeq,
+      limit: Math.min(1_000, MAXIMUM_SCANNED - stages),
+      types: STAGE_TYPES,
+    });
     const below = page.filter((event) => event.seq < head.seq);
     if (below.some((event) => event.seq <= afterSeq))
       throw new Error("Health event history did not advance.");
-    stages.push(...below);
-    if (stages.length > MAXIMUM_STAGE_EVENTS) {
-      stages.length = MAXIMUM_STAGE_EVENTS;
-      return { history: { events: stages, activity, complete: false }, anchor: head };
-    }
+    stages += below.length;
+    for (const event of below) foldStage(history.stops, event, now);
     if (below.length < page.length || page.length === 0) break;
     afterSeq = page.at(-1)!.seq;
   }
-  return scanHealthEvents(events, { events: stages, activity }, head, now);
+  return scanHealthEvents(events, history, head, now);
 }
 
-/** Continues from `anchor` over `kept`; a full read starts with neither. */
+/** Continues from `anchor` over `kept`, which it owns; a full read starts with neither. */
 function scanHealthEvents(
   events: Pick<EventStore, "list">,
-  kept: Pick<HealthEventHistory, "events" | "activity">,
+  kept: HealthEventHistory,
   anchor: HistoryScan["anchor"],
   now: Date,
 ): HistoryScan {
   const activityStart = now.getTime() - ACTIVITY_WINDOW_MS;
   const recent = (item: { occurredAt: string }) => Date.parse(item.occurredAt) >= activityStart;
-  const stages = [...kept.events];
+  const stops = kept.stops;
+  for (const event of stops.pending.splice(0)) foldStage(stops, event, now);
   // Activity that aged out of the window since the last read leaves the cached history too.
   const activity = kept.activity.filter(recent);
-  const history = (complete: boolean) => ({ events: stages, activity, complete });
+  const history = (finished: boolean): HealthEventHistory => ({
+    stops,
+    activity,
+    stagesComplete: kept.stagesComplete && finished,
+    activityComplete: kept.activityComplete && finished,
+  });
   let afterSeq = anchor?.seq ?? 0;
   let last = anchor;
   let scanned = 0;
@@ -162,32 +230,37 @@ function scanHealthEvents(
       last = { eventId: event.eventId, seq: event.seq };
       if (ACTIVITY_TYPES.includes(event.type)) {
         if (recent(event)) activity.push(healthActivity(event));
-        continue;
-      }
-      if (!STAGE_TYPES.includes(event.type)) continue;
-      stages.push(event);
-      if (stages.length > MAXIMUM_STAGE_EVENTS) {
-        stages.length = MAXIMUM_STAGE_EVENTS;
-        return { history: history(false), anchor: last };
-      }
+      } else if (STAGE_TYPES.includes(event.type)) foldStage(stops, event, now);
     }
   }
   return { history: history(false), anchor: last };
 }
 
 interface CachedHistory {
-  events: EventEnvelope[];
-  activity: HealthActivity[];
+  history: HealthEventHistory;
   anchor: NonNullable<HistoryScan["anchor"]>;
 }
 /** ADR-0599: one cached history per repository in a long-lived resident process. */
 const cachedHistories = new Map<string, CachedHistory>();
 const MAXIMUM_CACHED_HISTORIES = 64;
 
+/** A resumed read folds into its own ledger, so a history already returned never changes. */
+const resumed = ({ stops, activity }: HealthEventHistory): HealthEventHistory => ({
+  stops: {
+    open: new Map(stops.open),
+    longestClosed: stops.longestClosed,
+    pending: [...stops.pending],
+  },
+  activity,
+  stagesComplete: true,
+  activityComplete: true,
+});
+
 /**
  * ADR-0599: the same history as `readHealthEventHistory`, read from where the previous read in
- * this process stopped. The cache is kept only for a complete history whose last event still
- * sits at its sequence; a replaced store, a sequence regression, or a partial read starts over.
+ * this process stopped. The cache is kept only for a history complete in both parts whose last
+ * event still sits at its sequence; a replaced store, a sequence regression, or a partial read
+ * starts over.
  */
 export function readHealthEventHistoryIncrementally(
   key: string,
@@ -199,47 +272,21 @@ export function readHealthEventHistoryIncrementally(
   const resumable =
     cached !== undefined && events.get(cached.anchor.eventId)?.seq === cached.anchor.seq;
   const scan = resumable
-    ? scanHealthEvents(events, cached, cached.anchor, now)
+    ? scanHealthEvents(events, resumed(cached.history), cached.anchor, now)
     : fullHealthScan(events, now);
-  if (scan.history.complete && scan.anchor !== null) {
+  const { history, anchor } = scan;
+  if (history.stagesComplete && history.activityComplete && anchor !== null) {
     if (cachedHistories.size >= MAXIMUM_CACHED_HISTORIES)
       cachedHistories.delete(cachedHistories.keys().next().value!);
-    cachedHistories.set(key, {
-      events: scan.history.events,
-      activity: scan.history.activity,
-      anchor: scan.anchor,
-    });
+    cachedHistories.set(key, { history, anchor });
   }
-  return scan.history;
+  return history;
 }
 
-export interface RecordedStop {
-  since: string;
-  until: string | null;
-  state: string;
-  reason: string | null;
-}
-
-/** Stage time is a stop time; obligation backlog age is deliberately never substituted for it. */
+/** The longest closed stop and every open one, as the stop measures read them. */
 export function recordedConvergenceStops(history: HealthEventHistory, now: Date): RecordedStop[] {
-  const open = new Map<string, RecordedStop>();
-  const closed: RecordedStop[] = [];
-  for (const event of history.events) {
-    const at = Date.parse(event.occurredAt);
-    if (!Number.isFinite(at) || at > now.getTime()) continue;
-    const p = event.payload as Record<string, unknown>;
-    const id = typeof p.obligationId === "string" ? p.obligationId : null;
-    if (id === null || !event.type.startsWith("repository.knowledge.")) continue;
-    const state = typeof p.state === "string" ? p.state : "current";
-    const reason = typeof p.failureCode === "string" ? p.failureCode : null;
-    const previous = open.get(id);
-    if (previous !== undefined && (!STOPPED.has(state) || previous.reason !== reason)) {
-      closed.push({ ...previous, until: event.occurredAt });
-      open.delete(id);
-    }
-    if (STOPPED.has(state) && !open.has(id)) {
-      open.set(id, { since: event.occurredAt, until: null, state, reason });
-    }
-  }
-  return [...closed, ...open.values()].filter((stop) => Date.parse(stop.since) <= now.getTime());
+  const { longestClosed, open } = history.stops;
+  return [...(longestClosed === null ? [] : [longestClosed]), ...open.values()].filter(
+    (stop) => Date.parse(stop.since) <= now.getTime(),
+  );
 }

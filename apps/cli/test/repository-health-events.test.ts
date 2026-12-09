@@ -9,9 +9,18 @@ import {
 
 const DAY = 86_400_000;
 
-function event(type: string, seq: number, occurredAt: string): EventEnvelope {
-  return { eventId: `evt_${seq}`, type, seq, occurredAt, payload: {} } as unknown as EventEnvelope;
+function event(
+  type: string,
+  seq: number,
+  occurredAt: string,
+  payload: Record<string, unknown> = {},
+): EventEnvelope {
+  return { eventId: `evt_${seq}`, type, seq, occurredAt, payload } as unknown as EventEnvelope;
 }
+
+const STAGE = "repository.knowledge.stage.recorded";
+const stage = (seq: number, occurredAt: string, state: string) =>
+  event(STAGE, seq, occurredAt, { obligationId: "a", state });
 
 /**
  * An event store over `stored` that records every page it was asked for. Without `newestFirst` it
@@ -59,42 +68,89 @@ describe("full health history read (ADR-0804)", () => {
       event("terminal.turn.observed", index + 2, "2026-09-01T00:00:00Z"),
     );
     const stored = [
-      event("repository.knowledge.stage.recorded", 1, "2026-08-01T00:00:00Z"),
+      stage(1, "2026-08-01T00:00:00Z", "attention_required"),
       ...old,
       event("terminal.turn.observed", 250_002, "2026-11-19T00:00:00Z"),
-      event("repository.knowledge.stage.recorded", 250_003, "2026-11-19T01:00:00Z"),
+      stage(250_003, "2026-11-19T01:00:00Z", "current"),
       event("terminal.context.prepared", 250_004, "2026-11-19T02:00:00Z"),
     ];
     const events = store(stored);
     const history = readHealthEventHistory(events, now);
-    expect(history.complete).toBe(true);
-    expect(history.events.map((item) => item.seq)).toEqual([1, 250_003]);
+    expect([history.stagesComplete, history.activityComplete]).toEqual([true, true]);
+    expect(history.stops).toEqual({
+      open: new Map(),
+      longestClosed: {
+        since: "2026-08-01T00:00:00Z",
+        until: "2026-11-19T01:00:00Z",
+        state: "attention_required",
+        reason: null,
+      },
+      pending: [],
+    });
     expect(history.activity.map((item) => item.type)).toEqual([
       "terminal.turn.observed",
       "terminal.context.prepared",
     ]);
     // One newest-first page reaches the window start; a forward-only store hits the scan bound.
     expect(events.backward).toHaveLength(1);
-    expect(readHealthEventHistory(store(stored, { newestFirst: false }), now).complete).toBe(false);
+    const forward = readHealthEventHistory(store(stored, { newestFirst: false }), now);
+    expect([forward.stagesComplete, forward.activityComplete]).toEqual([false, false]);
   });
 
   it("equals the forward read of a store whose activity is in time order", () => {
     const now = new Date("2026-11-20T00:00:00Z");
     const stored = [
       event("terminal.turn.observed", 1, "2026-11-01T00:00:00Z"),
-      event("repository.knowledge.stage.recorded", 2, "2026-11-02T00:00:00Z"),
+      stage(2, "2026-11-02T00:00:00Z", "waiting_review"),
       event("terminal.turn.observed", 3, "2026-11-13T00:00:00Z"),
-      event("repository.knowledge.convergence.recorded", 4, "2026-11-14T00:00:00Z"),
+      event("repository.knowledge.convergence.recorded", 4, "2026-11-14T00:00:00Z", {
+        obligationId: "a",
+        state: "attention_required",
+        failureCode: "blocked",
+      }),
       event("context.injected", 5, "2026-11-18T00:00:00Z"),
-      event("repository.knowledge.stage.recorded", 6, "2026-11-19T00:00:00Z"),
+      stage(6, "2026-11-19T00:00:00Z", "current"),
     ];
     const forward = readHealthEventHistory(store(stored, { newestFirst: false }), now);
     expect(readHealthEventHistory(store(stored), now)).toEqual(forward);
-    expect(forward.events.map((item) => item.seq)).toEqual([2, 4, 6]);
+    // A new reason closes a stop and opens the next; the longer of the two is kept.
+    expect(forward.stops).toEqual({
+      open: new Map(),
+      longestClosed: {
+        since: "2026-11-02T00:00:00Z",
+        until: "2026-11-14T00:00:00Z",
+        state: "waiting_review",
+        reason: null,
+      },
+      pending: [],
+    });
     expect(forward.activity.map((item) => item.occurredAt)).toEqual([
       "2026-11-13T00:00:00Z",
       "2026-11-18T00:00:00Z",
     ]);
+  });
+
+  it("keeps stage history whole past the old 10,000 bound and judges each part alone", () => {
+    const now = new Date("2026-11-20T00:00:00Z");
+    const stages = Array.from({ length: 12_000 }, (_, index) =>
+      event(STAGE, index + 2, "2026-11-01T00:00:00Z", {
+        obligationId: `o${index >> 1}`,
+        state: index % 2 ? "current" : "retry_scheduled",
+      }),
+    );
+    const turns = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        event("terminal.turn.observed", 12_002 + index, "2026-11-19T00:00:00Z"),
+      );
+    const opened = stage(1, "2026-10-01T00:00:00Z", "attention_required");
+    const whole = readHealthEventHistory(store([opened, ...stages, ...turns(3)]), now);
+    expect([whole.stagesComplete, whole.activityComplete]).toEqual([true, true]);
+    expect([...whole.stops.open.keys()]).toEqual(["a"]);
+    expect(whole.activity).toHaveLength(3);
+    // More window activity than the scan bound leaves Find partial, never the stop ledger.
+    const busy = readHealthEventHistory(store([opened, ...stages, ...turns(250_001)]), now);
+    expect([busy.stagesComplete, busy.activityComplete]).toEqual([true, false]);
+    expect(busy.stops).toEqual(whole.stops);
   });
 });
 
@@ -102,7 +158,7 @@ describe("incremental health history (ADR-0599)", () => {
   it("equals a full read while reading only the events after its last one", () => {
     const now = new Date("2026-11-20T00:00:00Z");
     const events = store([
-      event("repository.knowledge.stage.recorded", 1, "2026-09-01T00:00:00Z"),
+      stage(1, "2026-09-01T00:00:00Z", "waiting_authority"),
       event("terminal.turn.observed", 2, "2026-11-19T00:00:00Z"),
       event("execution.stages.observed", 3, "2026-11-19T00:00:00Z"),
     ]);
@@ -112,14 +168,15 @@ describe("incremental health history (ADR-0599)", () => {
     );
     events.stored.push(
       event("terminal.context.prepared", 4, "2026-11-19T12:00:00Z"),
-      event("repository.knowledge.stage.recorded", 5, "2026-11-19T13:00:00Z"),
+      stage(5, "2026-11-19T13:00:00Z", "current"),
     );
     events.pages.length = 0;
     const incremental = readHealthEventHistoryIncrementally(key, events, now);
     // The cached read starts after the last typed event it saw, never at the start of the log.
     expect(events.pages[0]).toBe(2);
     expect(incremental).toEqual(readHealthEventHistory(events, now));
-    expect(incremental.events.map((item) => item.seq)).toEqual([1, 5]);
+    expect(incremental.stops.open.size).toBe(0);
+    expect(incremental.stops.longestClosed?.until).toBe("2026-11-19T13:00:00Z");
     expect(incremental.activity.map((item) => item.occurredAt)).toEqual([
       "2026-11-19T00:00:00Z",
       "2026-11-19T12:00:00Z",
@@ -128,19 +185,17 @@ describe("incremental health history (ADR-0599)", () => {
 
   it("drops turn activity that aged out of the window since the previous read", () => {
     const events = store([
-      event("repository.knowledge.stage.recorded", 1, "2026-09-01T00:00:00Z"),
+      stage(1, "2026-09-01T00:00:00Z", "waiting_review"),
       event("terminal.turn.observed", 2, "2026-11-10T00:00:00Z"),
     ]);
     const key = "/repository/window";
     const first = new Date("2026-11-11T00:00:00Z");
     const before = readHealthEventHistoryIncrementally(key, events, first);
-    expect([before.events.length, before.activity.length]).toEqual([1, 1]);
+    expect([before.stops.open.size, before.activity.length]).toEqual([1, 1]);
     const later = new Date(Date.parse("2026-11-10T00:00:00Z") + 9 * DAY);
     const history = readHealthEventHistoryIncrementally(key, events, later);
     expect(history).toEqual(readHealthEventHistory(events, later));
-    expect(history.events.map((item) => item.type)).toEqual([
-      "repository.knowledge.stage.recorded",
-    ]);
+    expect(history.stops.open.get("a")?.since).toBe("2026-09-01T00:00:00Z");
     expect(history.activity).toEqual([]);
   });
 
@@ -164,15 +219,35 @@ describe("incremental health history (ADR-0599)", () => {
     expect(history).toEqual(readHealthEventHistory(events, now));
   });
 
+  it("folds a stage record dated after the read once the clock reaches it", () => {
+    const events = store([
+      stage(1, "2026-11-19T00:00:00Z", "waiting_review"),
+      stage(2, "2026-11-21T00:00:00Z", "current"),
+    ]);
+    const key = "/repository/pending";
+    const first = readHealthEventHistoryIncrementally(
+      key,
+      events,
+      new Date("2026-11-20T00:00:00Z"),
+    );
+    expect([first.stops.open.size, first.stops.pending.length]).toEqual([1, 1]);
+    const later = new Date("2026-11-22T00:00:00Z");
+    const history = readHealthEventHistoryIncrementally(key, events, later);
+    expect(history).toEqual(readHealthEventHistory(events, later));
+    expect(history.stops.longestClosed?.until).toBe("2026-11-21T00:00:00Z");
+    // The later fold leaves the history an earlier read returned as it was.
+    expect([first.stops.open.size, first.stops.pending.length]).toEqual([1, 1]);
+  });
+
   it("keeps no cache for a partial history", () => {
     const now = new Date("2026-11-20T00:00:00Z");
     const events = store(
-      Array.from({ length: 10_002 }, (_, index) =>
-        event("repository.knowledge.stage.recorded", index + 1, "2026-11-19T00:00:00Z"),
+      Array.from({ length: 250_001 }, (_, index) =>
+        event("terminal.turn.observed", index + 1, "2026-11-19T00:00:00Z"),
       ),
     );
     const key = "/repository/partial";
-    expect(readHealthEventHistoryIncrementally(key, events, now).complete).toBe(false);
+    expect(readHealthEventHistoryIncrementally(key, events, now).activityComplete).toBe(false);
     events.pages.length = 0;
     readHealthEventHistoryIncrementally(key, events, now);
     expect(events.pages[0]).toBe(0);
