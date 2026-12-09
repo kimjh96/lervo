@@ -193,7 +193,8 @@ export {
   TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
+  type TurnJudgmentScope,
   type TurnTranscript,
 } from "./owner-rule-turn-evidence.js";
 export {

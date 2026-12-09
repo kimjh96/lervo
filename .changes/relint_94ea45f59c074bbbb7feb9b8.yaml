@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_94ea45f59c074bbbb7feb9b8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner-rule denials no longer read command text, so calls like node -e or sed -i are no longer refused, and the turn judge reads each tool call as written, so a review or title set by any program is judged by the rule's words."
