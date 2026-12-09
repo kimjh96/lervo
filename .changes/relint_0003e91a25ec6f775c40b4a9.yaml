@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0003e91a25ec6f775c40b4a9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A conversation that has a branch checked out under its own name may push it while another only tracks it under another name; the tracker is refused, naming the first. Before, each refused the other."
