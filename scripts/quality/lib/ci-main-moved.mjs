@@ -146,7 +146,14 @@ export function runPredatesSettle({ run, jobs, settleSince }) {
  * A run whose plan gave no tested base (`untested`) and that failed tested this head on no `main`
  * at all, as when the head does not merge cleanly into `main` (#1553 on 899f78f65). Running it
  * again fails the same way, so every hold takes that failure (`untested`) instead of staying open
- * as unreadable. A cancelled run without a base gave no verdict and leaves the holds open.
+ * as unreadable.
+ *
+ * A run cancelled before any job failed (`verification` is `cancelled`) gave no verdict, with or
+ * without a base: on 2026-12-09 a person cancelled 31 runs to free runners, and run 48164090332
+ * failed both holds of an approved head that nothing had tested. So the holds stay open and the
+ * newest open one is opened again (`cancelled`), naming this run for the sweep (`rerun`). A run
+ * cancelled again after such a hold reruns nothing, since a job that ran past its time limit also
+ * reads as cancelled and would rerun forever; the hold then waits for a push or a person.
  */
 export function settleDecision({
   holds,
@@ -157,6 +164,12 @@ export function settleDecision({
 }) {
   if (holds.length === 0) return { action: "none" };
   if (superseded) return { action: "superseded" };
+  if (verification === "cancelled") {
+    const reopen = newestOpenHold(holds);
+    return reopen
+      ? { action: "cancelled", reopen, rerun: !openedByCancel(reopen) }
+      : { action: "none" };
+  }
   if (untested && verification === "failure")
     return {
       action: "untested",
@@ -183,12 +196,25 @@ const HOLD_RUN_LINE = "Run that verifies this head again: ";
 export const HOLD_STAYS_TEXT =
   "Nothing reruns this hold on its own; push or run Code quality again.";
 
+/** The line of a hold's `output.text` that marks a hold a run cancelled before its verdict opened. */
+export const HOLD_CANCELLED_LINE = "Opened again because a run was cancelled before its verdict.";
+
 /**
  * The `output.text` of a hold: the run the sweep reruns once it ends with this hold open, or
- * `HOLD_STAYS_TEXT` when `runId` is not a run id.
+ * `HOLD_STAYS_TEXT` when `runId` is not a run id. A hold a cancelled run opened also carries
+ * `HOLD_CANCELLED_LINE`, so the next cancelled run reruns nothing (`settleDecision`).
  */
-export function holdText(runId) {
-  return /^[1-9][0-9]*$/u.test(String(runId ?? "")) ? `${HOLD_RUN_LINE}${runId}` : HOLD_STAYS_TEXT;
+export function holdText(runId, { cancelled = false } = {}) {
+  const request = /^[1-9][0-9]*$/u.test(String(runId ?? ""))
+    ? `${HOLD_RUN_LINE}${runId}`
+    : HOLD_STAYS_TEXT;
+  return cancelled ? `${request}\n${HOLD_CANCELLED_LINE}` : request;
+}
+
+/** Whether a cancelled run opened `hold` (`holdText` with `cancelled`). */
+export function openedByCancel(hold) {
+  const text = hold?.output?.text;
+  return typeof text === "string" && text.split("\n").includes(HOLD_CANCELLED_LINE);
 }
 
 /**

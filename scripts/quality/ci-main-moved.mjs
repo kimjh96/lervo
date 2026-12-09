@@ -226,7 +226,23 @@ export async function settle({
     }
     const untested = !isRevision(testedBase);
     const decision = settleDecision({ holds, covered, verification, superseded, untested });
-    if (decision.reopen) {
+    if (decision.action === "cancelled") {
+      // No dispatch: whoever cancelled may have wanted the runners free, so the scheduled sweep
+      // reruns this run later.
+      await openHold(api, repository, {
+        headSha,
+        mainSha: decision.reopen.external_id,
+        runUrl,
+        summary: decision.rerun
+          ? "Code quality was cancelled before it gave a verdict, as when a person cancels runs to free runners. This hold stays open and the sweep runs this run again (ADR-0786, ADR-0802)."
+          : "Code quality was cancelled before it gave a verdict again, after a rerun for an earlier cancel. A job past its time limit also ends cancelled, so nothing reruns this hold on its own: push or run Code quality again (ADR-0786, ADR-0802).",
+        rerunId: decision.rerun ? runId : null,
+        cancelled: true,
+      });
+      log(
+        `A run cancelled before its verdict left the holds on ${headSha} open; ${decision.rerun ? "the sweep reruns this run" : "nothing reruns it on its own"}`,
+      );
+    } else if (decision.reopen) {
       // A rerun hold names this run, so the sweep reruns it once it ends; an unknown one names
       // none, since a rerun would read the same unreadable base again.
       const mainSha = decision.reopen.external_id;
@@ -313,7 +329,7 @@ async function main() {
     if (action === "failed") process.exitCode = 1;
     // A hold this step opened again stays open past the job, so the base-change caller, which
     // publishes the job's verdict as the required check, must not publish it as a pass.
-    if (["rerun", "unknown"].includes(action) && process.env.GITHUB_OUTPUT)
+    if (["rerun", "unknown", "cancelled"].includes(action) && process.env.GITHUB_OUTPUT)
       appendFileSync(process.env.GITHUB_OUTPUT, "hold-open=true\n");
     return;
   }
