@@ -15,7 +15,6 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
-import { ledgerFoldPath } from "../src/knowledge-store-fold-file.js";
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
@@ -49,6 +48,9 @@ async function store(opens: number): Promise<KnowledgeStoreStorage[]> {
   }
   return handles;
 }
+
+/** Where the specification keeps a store's ledger fold: `ledger/fold.json` in its directory. */
+const keptFoldPath = (storeDirectory: string) => resolve(storeDirectory, "ledger", "fold.json");
 
 /** A directory the store's files are kept in, as the host store keeps them beside its events. */
 async function directory(): Promise<string> {
@@ -110,7 +112,7 @@ it("folds a new process on from the fold kept beside the store, to the ledger a 
   const [writer, reader] = await store(2);
   const kept = { ...writer!, directory: await directory() };
   for (let session = 1; session <= 300; session += 1) acknowledge(kept, session);
-  expect(existsSync(ledgerFoldPath(kept.directory))).toBe(true);
+  expect(existsSync(keptFoldPath(kept.directory))).toBe(true);
 
   const read = await readInNewProcess({ ...reader!, directory: kept.directory });
   // The fold is replaced once a read folds 256 past it, so at most that many and the one it ends
@@ -125,7 +127,7 @@ it("keeps no fold for a store with fewer ledger events than one replacement cove
   const [writer] = await store(1);
   const kept = { ...writer!, directory: await directory() };
   for (let session = 1; session <= 20; session += 1) acknowledge(kept, session);
-  expect(existsSync(ledgerFoldPath(kept.directory))).toBe(false);
+  expect(existsSync(keptFoldPath(kept.directory))).toBe(false);
 });
 
 /** A store with a fold kept beside it and its ledger events' count. */
@@ -141,7 +143,7 @@ async function keptStore(): Promise<{ storage: KnowledgeStoreStorage; directory:
 // differently, so a fold its code did not make is folded again from the store's first event.
 it("folds from the start when the kept fold was made by other code", async () => {
   const { storage, directory: storeDirectory } = await keptStore();
-  const path = ledgerFoldPath(storeDirectory);
+  const path = keptFoldPath(storeDirectory);
   const file = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
   writeFileSync(path, JSON.stringify({ ...file, code: `sha256:${"0".repeat(64)}` }));
   const read = await readInNewProcess({ ...storage, directory: storeDirectory });
@@ -151,7 +153,7 @@ it("folds from the start when the kept fold was made by other code", async () =>
 
 it("folds from the start when the kept fold is not a whole fold file", async () => {
   const { storage, directory: storeDirectory } = await keptStore();
-  const path = ledgerFoldPath(storeDirectory);
+  const path = keptFoldPath(storeDirectory);
   writeFileSync(path, readFileSync(path, "utf8").slice(0, 100));
   const read = await readInNewProcess({ ...storage, directory: storeDirectory });
   expect(read.rows).toBeGreaterThanOrEqual(300);

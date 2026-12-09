@@ -29,20 +29,20 @@ import {
 } from "@lervo/repository-knowledge";
 
 /** The file beside the store, private to this host's user. */
-export const LEDGER_FOLD_FILE = join("ledger", "fold.json");
+const LEDGER_FOLD_FILE = join("ledger", "fold.json");
 /** Bounds the read; a fold past this is folded from the store instead. */
 const MAXIMUM_BYTES = 64 * 1024 * 1024;
 /** A Map in the file, which JSON has no form for. */
 const MAP_TAG = "$map";
 
 /** A fold of a store's ledger events up to the one at `seq`, whose hash is `eventHash`. */
-export interface KeptLedgerFold {
+interface KeptLedgerFold {
   ledger: KnowledgeStoreLedger;
   seq: number;
   eventHash: string | null;
 }
 
-export function ledgerFoldPath(storeDirectory: string): string {
+function ledgerFoldPath(storeDirectory: string): string {
   return join(storeDirectory, LEDGER_FOLD_FILE);
 }
 
