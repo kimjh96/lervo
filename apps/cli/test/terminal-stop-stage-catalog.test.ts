@@ -191,9 +191,8 @@ it("records a Stop whose reconciliation a deadline cut while a write inside it r
   // The write goes on and ends after the record; that changes nothing recorded.
   finishWrite();
   await write;
-  expect(observation.finalize("tobs_stopcatalog0001", "Stop", "failed").payload.stages).toEqual(
-    event.payload.stages,
-  );
+  const later = observation.finalize("tobs_stopcatalog0001", "Stop", "failed");
+  expect(later?.payload.stages).toEqual(event.payload.stages);
 });
 
 it("runs the next Stop stage after a reconciliation operation fails", async () => {
