@@ -123,10 +123,27 @@ export function runPredatesSettle({ run, jobs, settleSince }) {
  * A rerun or unknown decision names in `reopen` the newest hold it left open. This job's own check
  * run was created when the job was queued, possibly after that hold, and GitHub admits a merge on
  * the newest check run of the name (ADR-0783). So the job opens that hold again, newer than itself.
+ *
+ * A run whose plan gave no tested base (`untested`) and that failed tested this head on no `main`
+ * at all, as when the head does not merge cleanly into `main` (#1553 on 899f78f65). Running it
+ * again fails the same way, so every hold takes that failure (`untested`) instead of staying open
+ * as unreadable. A cancelled run without a base gave no verdict and leaves the holds open.
  */
-export function settleDecision({ holds, covered, verification, superseded = "" }) {
+export function settleDecision({
+  holds,
+  covered,
+  verification,
+  superseded = "",
+  untested = false,
+}) {
   if (holds.length === 0) return { action: "none" };
   if (superseded) return { action: "superseded" };
+  if (untested && verification === "failure")
+    return {
+      action: "untested",
+      conclusion: "failure",
+      holds: holds.filter((hold) => hold.status !== "completed" || hold.conclusion !== "failure"),
+    };
   const newest = (test) =>
     holds.filter((hold) => test(covered.get(hold.id))).sort((left, right) => right.id - left.id)[0];
   if (holds.some((hold) => covered.get(hold.id) === false))
@@ -148,4 +165,21 @@ export function settleDecision({ holds, covered, verification, superseded = "" }
  */
 export function waitDecision(holds) {
   return holds.some((hold) => hold.status !== "completed") ? "rerun" : "settled";
+}
+
+/**
+ * Whether a push moved the open pull request of `run` past the run's head. GitHub lists in
+ * `pull_requests` the open pull requests of the run's branch with their current heads. When none
+ * of them is at the run's head, a rerun verifies a commit no pull request carries, and it joins that
+ * pull request's Code quality group, where it cancels the run of the current head: on 2026-12-08
+ * a wait reran #1564's caedbc89a at 19:49:15Z and cancelled 7b83c1dd3's run three seconds later.
+ * An empty list proves nothing (it is empty once the pull request merges), so the run counts as
+ * current.
+ */
+export function headSuperseded(run) {
+  const pullRequests = run?.pull_requests ?? [];
+  return (
+    pullRequests.length > 0 &&
+    !pullRequests.some((pullRequest) => pullRequest.head?.sha === run.head_sha)
+  );
 }

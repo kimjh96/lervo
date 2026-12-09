@@ -259,6 +259,37 @@ describe("what a verification does with the holds", () => {
     );
   });
 
+  it("fails every hold when a failed run tested the head on no main", () => {
+    const unread = all(null);
+    // Only the open hold is written again; the one already failed keeps its state.
+    assert.deepEqual(
+      settleDecision({ holds: held, covered: unread, verification: "failure", untested: true }),
+      { action: "untested", conclusion: "failure", holds: [held[0]] },
+    );
+    // A cancelled or passing run without a base gave no verdict on any main, so the holds stay open.
+    for (const verification of ["cancelled", "success"])
+      assert.equal(
+        settleDecision({ holds: held, covered: unread, verification, untested: true }).action,
+        "unknown",
+        verification,
+      );
+    // A run that had a base but could not read a hold's main still leaves it open.
+    assert.equal(
+      settleDecision({ holds: held, covered: unread, verification: "failure" }).action,
+      "unknown",
+    );
+    assert.equal(
+      settleDecision({
+        holds: held,
+        covered: unread,
+        verification: "failure",
+        untested: true,
+        superseded: "base_change",
+      }).action,
+      "superseded",
+    );
+  });
+
   it("settles nothing from a run that gave way without a verdict", () => {
     assert.deepEqual(
       settleDecision({
@@ -502,6 +533,24 @@ describe("holding on a push", () => {
     });
     assert.equal(old.outcomes[0].outcome, "predates");
     assert.equal(old.posted("/check-runs").length, 0);
+  });
+
+  it("neither reruns nor holds a head its pull request left after it was listed (Orin, #1577)", async () => {
+    // The list showed #7 at head1391; a push then moved #7 to otherHead before its runs were read.
+    // A rerun of head1391's run would join #7's Code quality group and cancel otherHead's run.
+    const moved = await holdWith({
+      run: prRun({ pull_requests: [{ number: 7, head: { sha: otherHead } }] }),
+    });
+    assert.equal(moved.outcomes[0].outcome, "superseded");
+    assert.equal(
+      moved.calls.some(({ method }) => method !== "GET"),
+      false,
+    );
+    const current = await holdWith({
+      run: prRun({ pull_requests: [{ number: 7, head: { sha: head1391 } }] }),
+    });
+    assert.equal(current.outcomes[0].outcome, "rerun");
+    assert.equal(current.posted("/check-runs").length, 1);
   });
 
   it("holds every pull request when the push's changes cannot be read", async () => {
@@ -755,6 +804,35 @@ describe("settling in the verification job", () => {
     assert.equal(invalid.action, "failed");
   });
 
+  // #1553 31dcc616b on 899f78f65: run 48105603891 attempt 3 failed its plan with
+  // ci_current_merge_conflict, and the hold reopened as "Whether `main` at  contains" and stayed open.
+  it("fails the holds of a run whose plan chose no base", async () => {
+    const { action, calls, logs } = await settleWith(
+      {},
+      { testedBase: "", verification: "failure" },
+    );
+    assert.equal(action, "untested");
+    assert.deepEqual(
+      calls.map(({ method, path }) => `${method} ${path.split("?")[0]}`),
+      [
+        `GET repos/${repository}/commits/${head1391}/check-runs`,
+        `PATCH repos/${repository}/check-runs/31`,
+      ],
+    );
+    const { body } = calls.at(-1);
+    assert.equal(body.conclusion, "failure");
+    assert.equal(body.details_url, runUrl);
+    assert.match(body.output.summary, new RegExp(`for \`main\` at ${mainSha} fails`, "u"));
+    assert.match(body.output.summary, /does not merge cleanly into `main`/u);
+    assert.match(logs.at(-1), /^Failed 1 of 1 holds/u);
+    // A cancelled one reopens the hold and names that it tested no main, not an empty base.
+    const cancelled = await settleWith({}, { testedBase: "", verification: "cancelled" });
+    assert.equal(cancelled.action, "unknown");
+    const summary = cancelled.calls.find(({ method }) => method === "POST").body.output.summary;
+    assert.match(summary, /^This run \(cancelled\) tested this head on no `main`/u);
+    assert.doesNotMatch(summary, /at {2}/u);
+  });
+
   it("settles nothing for a run that gave way to a base change", async () => {
     const { action, calls } = await settleWith(
       { [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "ahead" } },
@@ -824,6 +902,35 @@ describe("waiting for a run to end", () => {
       ".github/workflows/code-quality-base-change.yml",
     );
     assert.equal(await baseChange.run(), "rerun");
+  });
+
+  it("does not rerun a run whose pull request a push moved to another head (#1564)", async () => {
+    // 2026-12-08: a push moved #1564 from caedbc89a to 7b83c1dd3 at 19:47:27Z. The wait for
+    // caedbc89a's run 48143295890 reran it at 19:49:15Z with its hold still open, and the rerun
+    // took #1564's Code quality group and cancelled 7b83c1dd3's run 48145932604 at 19:49:18Z.
+    const old = "caedbc89a73a1577d39acda8f72190056a278815";
+    const current = "7b83c1dd3886dc2cf9e3fa6ec0bf367452cf4367";
+    const pullRequest = (sha) => [{ number: 1564, head: { sha } }];
+    const runOf = (head, pullRequests) => ({
+      [`GET repos/${repository}/actions/runs/501`]: prRun({
+        head_sha: head,
+        pull_requests: pullRequests,
+      }),
+      [`GET repos/${repository}/commits/${head}/check-runs`]: { check_runs: open },
+    });
+    const moved = waitWith(["completed"], open, undefined, runOf(old, pullRequest(current)));
+    assert.equal(await moved.run(), "superseded");
+    assert.equal(
+      moved.calls.some(({ method }) => method !== "GET"),
+      false,
+    );
+    // A run can list more than one pull request, such as one from a fork with the same branch
+    // name; it is current while any of them is at its head.
+    const another = [{ number: 1499, head: { sha: otherHead } }, ...pullRequest(current)];
+    for (const pullRequests of [pullRequest(current), another, []]) {
+      const kept = waitWith(["completed"], open, undefined, runOf(current, pullRequests));
+      assert.equal(await kept.run(), "rerun");
+    }
   });
 
   it("fails the holds of a run GitHub will not run again, so they wait for a push", async () => {
@@ -974,7 +1081,10 @@ describe("GitHub calls", () => {
   // A base-change run publishes the job's verdict output as the required check, so the step also
   // reports a hold it left open: a pass published over it would be newest and admit the merge.
   it("fails the settle step's process only when the holds cannot be settled", async () => {
-    async function settleProcess(holdsStatus, { holds = [], compare = "ahead" } = {}) {
+    async function settleProcess(
+      holdsStatus,
+      { holds = [], compare = "ahead", testedBase = "d".repeat(40), verification = "success" } = {},
+    ) {
       const seen = [];
       const server = createServer((request, response) => {
         const route = `${request.method} ${request.url.split("?")[0]}`;
@@ -1006,8 +1116,8 @@ describe("GitHub calls", () => {
               GITHUB_RUN_ID: "77",
               GH_TOKEN: "t",
               HEAD_SHA: head1391,
-              TESTED_BASE: "d".repeat(40),
-              VERIFICATION: "success",
+              TESTED_BASE: testedBase,
+              VERIFICATION: verification,
               SUPERSEDED: "",
               RUN_URL: runUrl,
               GITHUB_OUTPUT: outputFile,
@@ -1074,6 +1184,25 @@ describe("GitHub calls", () => {
     assert.equal(unknown.code, 0, unknown.stdout);
     assert.deepEqual(unknown.seen, [holdsPath, openHoldPath]);
     assert.equal(unknown.output, "hold-open=true\n");
+    // A failed run whose plan chose no base (#1553: ci_current_merge_conflict) fails its hold and
+    // leaves nothing open; the job's own check run fails with the run.
+    const conflict = await settleProcess(200, {
+      holds: [hold(mainSha)],
+      testedBase: "",
+      verification: "failure",
+    });
+    assert.equal(conflict.code, 0, conflict.stdout);
+    assert.deepEqual(conflict.seen, [holdsPath, `PATCH /repos/${repository}/check-runs/31`]);
+    assert.equal(conflict.output, "");
+    // A cancelled run without a base gave no verdict: the hold opens again for a later run.
+    const cancelled = await settleProcess(200, {
+      holds: [hold(mainSha)],
+      testedBase: "",
+      verification: "cancelled",
+    });
+    assert.equal(cancelled.code, 0, cancelled.stdout);
+    assert.deepEqual(cancelled.seen, [holdsPath, openHoldPath]);
+    assert.equal(cancelled.output, "hold-open=true\n");
   });
 });
 

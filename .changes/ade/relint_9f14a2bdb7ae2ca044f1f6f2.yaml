@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9f14a2bdb7ae2ca044f1f6f2"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A sidebar footer notice now darkens only when you press the part that opens it, not when you press its Restart or Try again button."
