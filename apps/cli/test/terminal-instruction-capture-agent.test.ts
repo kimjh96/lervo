@@ -242,20 +242,17 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
   it.each([
     ["kept but too long to assess", 21 * 1024, "unassessed"],
     ["too long to keep", 1024 * 1024, "unkept"],
-  ] as const)(
-    "are counted once, by the queue, when they are %s",
-    async (_case, bytes, kind) => {
-      const root = await registered();
-      await words("x".repeat(bytes));
-      expect(await listQueuedInstructionCaptures(root)).toEqual([]);
-      expect(await heldOwnerWordsOf(heldOwnerWordsPath(), number)).toBeNull();
-      // The agent got them, so they are not among the words Lervo could not place.
-      expect(await readDroppedOwnerWords(root, new Date())).toBeNull();
-      const long = await readLongOwnerTurns(root, new Date());
-      expect(long?.[kind]).toMatchObject({ count: 1, largestBytes: bytes });
-      expect(long?.[kind === "unkept" ? "unassessed" : "unkept"]).toBeNull();
-    },
-  );
+  ] as const)("are counted once, by the queue, when they are %s", async (_case, bytes, kind) => {
+    const root = await registered();
+    await words("x".repeat(bytes));
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    expect(await heldOwnerWordsOf(heldOwnerWordsPath(), number)).toBeNull();
+    // The agent got them, so they are not among the words Lervo could not place.
+    expect(await readDroppedOwnerWords(root, new Date())).toBeNull();
+    const long = await readLongOwnerTurns(root, new Date());
+    expect(long?.[kind]).toMatchObject({ count: 1, largestBytes: bytes });
+    expect(long?.[kind === "unkept" ? "unassessed" : "unkept"]).toBeNull();
+  });
 
   it("are counted for the owner's list when they are given up unqueued", async () => {
     const root = await registered();
