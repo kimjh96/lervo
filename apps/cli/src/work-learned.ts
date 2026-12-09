@@ -1,13 +1,12 @@
 // What an agent learned, kept with the work command that ends or changes its work (ADR-0726
-// decision 1): `--learned <text>` on `lervo work done`, `return`, and `ask`. Lervo, not
-// the agent, chooses the subject, so lessons join instead of scattering; filler is refused; and a
+// decision 1): `--learned <text>` on `lervo work done`, `return`, and `ask`. Lervo names a new
+// subject from the paths, and only the agent replaces a lesson (pli_c7f6360a); filler is refused; and a
 // new version starts from the text the session saw, or keeps the text it did not see beside its own
 // (decision 5). Nothing here calls an AI, and a lesson that is refused never undoes the work change
 // it came with.
 import {
   agentMemoryEntryProblem,
   agentMemoryKeptBeside,
-  agentMemoryPathsSubject,
   type AgentMemoryEntry,
   type AgentMemoryKind,
 } from "@lervo/repository-knowledge";
@@ -22,6 +21,7 @@ import {
 
 import { unmergedLines, writeBase, type SeenMemory } from "./agent-memory-seen.js";
 import { learnedPaths } from "./work-learned-paths.js";
+import { chooseLearnedSubject, lessonWords, type LearnedSubject } from "./work-learned-subject.js";
 
 /** `--learned none`: the agent says it learned nothing worth keeping. Always accepted. */
 export const LEARNED_NONE = "none";
@@ -30,12 +30,6 @@ const LEARNED_MINIMUM_CHARACTERS = 40;
 const RESTATED_SHARE = 0.6;
 export const LEARNED_KINDS = ["result", "decision", "feedback"] as const;
 
-function words(text: string): string[] {
-  return (text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []).filter(
-    (word) => !/^[0-9a-f]{7,40}$/u.test(word) && !/^\d+$/u.test(word),
-  );
-}
-
 /** Why a lesson is filler, or null when it says something. */
 export function learnedFillerReason(
   text: string,
@@ -43,112 +37,14 @@ export function learnedFillerReason(
 ): string | null {
   if ([...text.trim()].length < LEARNED_MINIMUM_CHARACTERS)
     return `it is under ${LEARNED_MINIMUM_CHARACTERS} characters, too short to say what was learned`;
-  const said = words(
+  const said = lessonWords(
     text.replace(/(?:commit:|pr:|plan:)?(?:\bpli_[0-9a-f]+\b|#\d+\b|\b[0-9a-f]{7,40}\b)/gu, " "),
   );
   if (said.length === 0) return "it only names a reference";
-  const record_ = new Set(words(`${record.title} ${record.doneWhen}`));
+  const record_ = new Set(lessonWords(`${record.title} ${record.doneWhen}`));
   const restated = said.filter((word) => record_.has(word)).length / said.length;
   if (restated > RESTATED_SHARE) return "it restates the work's title and finished-when condition";
   return null;
-}
-
-/**
- * Whether a lesson's path holds `path`. A glob matches any text from its first `*`; a plain path
- * holds only itself and what lies under it as a directory, so `packages/repository-knowledge`, as
- * an entry kept before directories ended in `/`, never holds `packages/repository-knowledge-runtime`.
- */
-function overlaps(entryPath: string, path: string): boolean {
-  const glob = entryPath.indexOf("*");
-  if (glob !== -1) return glob > 0 && path.startsWith(entryPath.slice(0, glob));
-  return (
-    entryPath === path || path.startsWith(entryPath.endsWith("/") ? entryPath : `${entryPath}/`)
-  );
-}
-
-export type LearnedSubject =
-  | {
-      readonly subject: string;
-      readonly joins: StoredAgentMemory | null;
-      /** Set when Lervo named the subject from the lesson's paths. */
-      readonly fromPaths?: true;
-    }
-  | { readonly refusal: string };
-
-/** The subject a lesson joins or starts: Lervo's choice, from the paths it is about. */
-export function chooseLearnedSubject(input: {
-  readonly paths: readonly string[];
-  readonly entries: readonly StoredAgentMemory[];
-  readonly subject?: string;
-  readonly newSubject?: string;
-  /** Every lesson of the agent's own, resting ones too, which `subject` may name (Bora, #1276). */
-  readonly named?: readonly StoredAgentMemory[];
-}): LearnedSubject {
-  const bySubject = (subject: string) =>
-    input.entries.find((stored) => stored.entry.subject === subject) ?? null;
-  if (input.newSubject !== undefined)
-    return { subject: input.newSubject, joins: bySubject(input.newSubject) };
-  if (input.subject !== undefined) {
-    const joins = bySubject(input.subject);
-    if (joins !== null) return { subject: input.subject, joins };
-    // A lesson of the agent's that rests is still its own: naming it is not a miss.
-    if ((input.named ?? []).some((stored) => stored.entry.subject === input.subject))
-      return { subject: input.subject, joins: null };
-    const near = input.entries
-      .map((stored) => stored.entry.subject)
-      .filter((subject) => words(subject).some((word) => words(input.subject!).includes(word)));
-    return {
-      refusal: `you have no lesson on "${input.subject}"${near.length === 0 ? "" : `; near: ${near.join(", ")}`}. Name one of yours, or start one with --learned-new-subject.`,
-    };
-  }
-  if (input.paths.length === 0)
-    return {
-      refusal:
-        "it names no path and no subject. Add --learned-path, --learned-subject for one of your lessons, or --learned-new-subject.",
-    };
-  // Paths alone join only a lesson whose subject Lervo named from paths, as the entry records. A
-  // topic the agent named keeps its text until the agent names it: overlapping paths, often globs
-  // on a whole package, say where a lesson is delivered, not that a new one is about the same thing
-  // (pli_16fa3fdf). A subject's shape says nothing of who named it (#1381).
-  const scored = input.entries
-    .filter((stored) => stored.entry.subjectFrom === "paths")
-    .map((stored) => ({
-      stored,
-      score: input.paths.filter((path) =>
-        stored.entry.scope.paths.some((entryPath) => overlaps(entryPath, path)),
-      ).length,
-    }))
-    .filter(({ score }) => score > 0)
-    .sort((left, right) => right.score - left.score);
-  if (scored[0] !== undefined)
-    return { subject: scored[0].stored.entry.subject, joins: scored[0].stored };
-  const subject = agentMemoryPathsSubject(input.paths);
-  if (subject === null)
-    return {
-      refusal:
-        "its paths name no subject: a file at the repository root or under a directory such as .changes names none. Give --learned-new-subject <name>, or --learned-subject for one of your lessons.",
-    };
-  const named = [...(input.named ?? []), ...input.entries].find(
-    (stored) => stored.entry.subject === subject,
-  );
-  if (named !== undefined && named.entry.subjectFrom !== "paths")
-    return {
-      refusal: `your lesson "${subject}" is a topic you named, so a lesson by its paths alone does not replace it. Give --learned-subject ${subject} to write its whole new text, or --learned-new-subject <name> for another topic.`,
-    };
-  // The store keeps one item per subject, so the directory's lesson on other files would lose its
-  // text to this one: a lesson on terminal-context-serve.ts replaced memory_3c6f91c1 ("apps/cli/src",
-  // on work-room*.ts) (pli_c82764ba). Either side's path may hold the other's, as a large change
-  // names directories.
-  if (
-    named !== undefined &&
-    !named.entry.scope.paths.some((entryPath) =>
-      input.paths.some((path) => overlaps(entryPath, path) || overlaps(path, entryPath)),
-    )
-  )
-    return {
-      refusal: `your lesson "${subject}" is on other files (${named.entry.scope.paths.slice(0, 3).join(", ") || "no path"}), so a lesson by its paths alone does not replace it. Give --learned-new-subject <name> for this topic, or --learned-subject ${subject} to write that lesson's whole new text.`,
-    };
-  return { subject, joins: bySubject(subject), fromPaths: true };
 }
 
 /**
@@ -197,6 +93,8 @@ export type LearnedPlan =
       readonly refusal: string;
       /** A version the refusal showed in full, which the session's next write starts from. */
       readonly shown?: { readonly itemId: string; readonly contentHash: string };
+      /** Set when only naming a subject keeps the lesson: the same command is refused again. */
+      readonly names?: true;
     }
   | {
       readonly entry: AgentMemoryEntry;
@@ -226,7 +124,14 @@ export async function prepareLearned(request: LearnedRequest): Promise<LearnedPl
     ...(request.subject === undefined ? {} : { subject: request.subject }),
     ...(request.newSubject === undefined ? {} : { newSubject: request.newSubject }),
   });
-  if ("refusal" in chosen) return { refusal: chosen.refusal };
+  if ("refusal" in chosen)
+    return chosen.lesson === undefined
+      ? { refusal: chosen.refusal }
+      : {
+          refusal: `${chosen.refusal} Its text now:\n${chosen.lesson.entry.text}`,
+          shown: { itemId: chosen.lesson.itemId, contentHash: chosen.lesson.contentHash },
+          names: true,
+        };
   // The store keeps one item per agent and subject, whatever its state: a dormant entry or a
   // commitment on the subject is that item too (Orin, #1240). A text the session did not see is
   // kept beside the lesson; one that is not delivered, and so cannot be, is never replaced unseen.
@@ -322,8 +227,10 @@ function unseenLine(subject: string, existing: StoredAgentMemory): string {
   ].join("\n");
 }
 
-/** What a refusal before any change says: run the same command again, now that it was shown. */
+/** What a refusal before any change says: what to add or change before running the command again. */
 export function refusedFirstText(plan: Extract<LearnedPlan, { refusal: string }>): string {
+  if (plan.names === true)
+    return `Nothing was changed: what you learned was not kept: ${plan.refusal}\nRun the command again with one of those, or with --learned none.`;
   return plan.shown === undefined
     ? `Nothing was changed: what you learned cannot be kept: ${plan.refusal} Fix --learned, or give --learned none, and run the same command again.`
     : `Nothing was changed: ${plan.refusal}\nRun the same command again to replace it with your lesson, which then must say all of it; or give --learned none.`;

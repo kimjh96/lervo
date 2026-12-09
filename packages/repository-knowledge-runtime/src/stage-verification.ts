@@ -44,6 +44,7 @@ export async function verifyConvergenceEffect(
             signal: context.signal,
           },
           environment,
+          context,
         ),
     );
     assertConvergenceVerificationPassed(

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a8189dacb3636adfd6a56a3f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A record lands only by a push that reached its remote and was not already on the default branch, reads earlier claims in the order they were claimed, and calls each landing once."

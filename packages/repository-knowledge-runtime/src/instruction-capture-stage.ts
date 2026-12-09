@@ -332,7 +332,7 @@ export async function runInstructionCaptureCycle(
   const review =
     deferred === null
       ? await reviewKeptRules(context, state, now, {
-          catalog: catalog.current(),
+          readCatalog: () => catalog.read(),
           heldRoom: attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE,
         })
       : { deferred: null, closedCount: 0 };

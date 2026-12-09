@@ -38,8 +38,6 @@ async function pendingOwnerRules(
 /** The instruction catalog a cycle reads at its first admitted call, then shares. */
 export interface CycleInstructionCatalog {
   read(): Promise<DurableInstructionCatalogInspection>;
-  /** The catalog if a call of this cycle has read it; null if none has. */
-  current(): DurableInstructionCatalogInspection | null;
 }
 
 export function cycleInstructionCatalog(root: string): CycleInstructionCatalog {
@@ -49,7 +47,6 @@ export function cycleInstructionCatalog(root: string): CycleInstructionCatalog {
       catalog ??= await inspectStoreAwareInstructionCatalog(root);
       return catalog;
     },
-    current: () => catalog,
   };
 }
 

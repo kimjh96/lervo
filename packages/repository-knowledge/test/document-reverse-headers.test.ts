@@ -85,6 +85,31 @@ describe("reverse header declarations", () => {
     expect(of("docs/decisions/0006-old.md")).toEqual([]);
   });
 
+  it("lists the lines a specification an ADR amends lacks, and writes them after As of", () => {
+    const spec =
+      "# Rooms\n\nStatus: `proposed`\nAs of: 2026-12-07\n\nThis specification implements [ADR-0001](../decisions/0001-base.md).\n\n## Delivery\n";
+    const amending =
+      "# ADR-0008: Rooms\n\nStatus: `accepted`\nAmends: [rooms](../specifications/rooms.md) (Delivery)\n";
+    const overrides = {
+      "docs/specifications/rooms.md": spec,
+      "docs/decisions/0008-rooms.md": amending,
+    };
+    const relation = web(overrides);
+    const declarations = reverseHeaderDeclarations(
+      relation,
+      relation.documents.get("docs/specifications/rooms.md")!,
+    );
+    expect(declarations).toEqual([declare("amended", "docs/decisions/0008-rooms.md", "0008")]);
+    const output = planned("docs/specifications/rooms.md", spec, declarations);
+    expect(output).toBe(
+      "# Rooms\n\nStatus: `proposed`\nAs of: 2026-12-07\nAmended by: [ADR-0008](../decisions/0008-rooms.md)\n\nThis specification implements [ADR-0001](../decisions/0001-base.md).\n\n## Delivery\n",
+    );
+    const after = web({ ...overrides, "docs/specifications/rooms.md": output });
+    const document = after.documents.get("docs/specifications/rooms.md")!;
+    expect(missingReverseHeaders(after, document)).toEqual([]);
+    expect(reverseHeaderDeclarations(after, document)).toEqual([]);
+  });
+
   it("writes lines that settle the mechanical reasons and plans nothing a second time", () => {
     const relation = web();
     const output = planned(
@@ -213,7 +238,8 @@ describe("reverse header edit plan", () => {
       }),
     ).toEqual({ status: "skipped", reason: "self_check_failed" });
     // A line that would push the record past the documentation bound is not written.
-    const long = `# ADR-0009\n\nStatus: \`accepted\`\n\n## Context\n\n${"y".repeat(16_340)}\n`;
+    const long = `# ADR-0009\n\nStatus: \`accepted\`\n\n## Context\n\n${"y".repeat(16_330)}\n`;
+    expect(Buffer.byteLength(long)).toBeLessThanOrEqual(16_384);
     expect(
       planReverseHeaderEdit({ path: "docs/decisions/0009-loose.md", content: long, declarations }),
     ).toEqual({ status: "skipped", reason: "document_bound" });
@@ -221,6 +247,21 @@ describe("reverse header edit plan", () => {
     expect(
       planReverseHeaderEdit({ path: "docs/decisions/0009-loose.md", content: tall, declarations }),
     ).toEqual({ status: "skipped", reason: "document_bound" });
+  });
+
+  it("writes into a document already past the bound, which the documentation check does not bound", () => {
+    const declarations = [declare("amended", "docs/decisions/0003-amend.md", "0003")];
+    const body = "A long specification line that the documentation check never bounds.\n".repeat(
+      400,
+    );
+    const spec = `# Sessions\n\nStatus: \`proposed\`\nAs of: 2026-12-05\n\n## Kinds\n\n${body}`;
+    expect(Buffer.byteLength(spec)).toBeGreaterThan(16_384);
+    expect(planned("docs/specifications/sessions.md", spec, declarations)).toBe(
+      spec.replace(
+        "As of: 2026-12-05\n",
+        "As of: 2026-12-05\nAmended by: [ADR-0003](../decisions/0003-amend.md)\n",
+      ),
+    );
   });
 });
 

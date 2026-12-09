@@ -51,6 +51,7 @@ export type InstructionCaptureEnqueueResult =
   | { status: "queued"; captureId: string }
   /** `waitsForRoom`: it was assessed, and only waits until there is room to hold it. */
   | { status: "already_queued"; captureId: string; waitsForRoom?: true }
+  /** `turn_too_large` is counted here for the owner (unless retained); no caller counts it again. */
   | { status: "skipped"; reason: "empty_turn" | "turn_too_large" | "retained_queue_full" };
 
 /**
