@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_df62e15fa5cdf7ad5b901ff5"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A message that arrives as a conversation opens fades in to its end instead of jumping to its place partway through"
