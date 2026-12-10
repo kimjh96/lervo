@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "@lervo/design-tokens";
 
+import { startMotion } from "./first-frame";
 import { fadeItem } from "./item-fade";
 import { markLeaving, unmarkLeaving } from "./leaving";
 import { reducedMotion } from "./reduced-motion";
@@ -128,7 +129,8 @@ export function moveSpace(
   // mark's ring, stays whole while an inline place closes.
   const clipped = block ? "overflow-y" : "overflow-x";
   element.style.setProperty(clipped, "clip");
-  const animation = element.animate(
+  const animation = startMotion(
+    element,
     [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)],
     {
       duration: move.duration,

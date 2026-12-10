@@ -15,7 +15,7 @@
     "generate": "pnpm --filter @lervo/design-tokens generate && node scripts/build-catalog.mjs",
     "test": "vitest run --root ../.. apps/ade packages/ui packages/design-tokens",
     "test:layout": "node scripts/run-checks.mjs check-layout.mjs check-views.mjs check-image-viewer.mjs check-main-area.mjs check-questions.mjs check-popovers.mjs",
-    "test:motion": "node scripts/run-checks.mjs check-status-line.mjs check-motion-rules.mjs",
+    "test:motion": "node scripts/run-checks.mjs check-status-line.mjs check-motion-rules.mjs check-fade-clocks.mjs",
     "check:real-app": "node scripts/check-real-app.mjs",
     "install:app": "node scripts/install-app.mjs",
     "prune:shared-target": "node scripts/prune-shared-target.mjs"
