@@ -290,30 +290,7 @@ export async function processKnowledgeConvergence(
           }),
         ),
       );
-      const exhausted = attempts >= MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS;
-      result = {
-        state:
-          code === "source_bytes_changed" && !exhausted
-            ? "stale"
-            : [
-                  "knowledge_effect_uncertain",
-                  "host_effect_uncertain",
-                  "knowledge_recovery_required",
-                  "knowledge_recovery_busy",
-                  "knowledge_recovery_invalid",
-                  "knowledge_rollback_failed",
-                ].includes(code)
-              ? "recovery_required"
-              : WAITING_AUTHORITY_CODES.has(code)
-                ? "waiting_authority"
-                : "attention_required",
-        input: state,
-        assignmentId: null,
-        leaseGeneration: null,
-        failureCode: exhausted ? "knowledge_retry_exhausted" : code,
-        dependencyHash: dependency.contentHash,
-        nextStage: null,
-      };
+      result = failedStageResult(code, attempts, state, dependency.contentHash);
     }
     const stored = await putConvergenceInput(input.artifacts, result.input);
     assertLease();
@@ -343,6 +320,39 @@ export async function processKnowledgeConvergence(
     "ready",
     replay(),
   );
+}
+
+/** Decides how a stage that will not be retried settles: what its failure code says it waits for. */
+function failedStageResult(
+  code: string,
+  attempts: number,
+  input: KnowledgeConvergenceStageResult["input"],
+  dependencyHash: string,
+): KnowledgeConvergenceStageResult {
+  const exhausted = attempts >= MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS;
+  return {
+    state:
+      code === "source_bytes_changed" && !exhausted
+        ? "stale"
+        : [
+              "knowledge_effect_uncertain",
+              "host_effect_uncertain",
+              "knowledge_recovery_required",
+              "knowledge_recovery_busy",
+              "knowledge_recovery_invalid",
+              "knowledge_rollback_failed",
+            ].includes(code)
+          ? "recovery_required"
+          : WAITING_AUTHORITY_CODES.has(code)
+            ? "waiting_authority"
+            : "attention_required",
+    input,
+    assignmentId: null,
+    leaseGeneration: null,
+    failureCode: exhausted ? "knowledge_retry_exhausted" : code,
+    dependencyHash,
+    nextStage: null,
+  };
 }
 
 /** ADR-0485 yields only between stages; ADR-0752 admits every stage, the first included. */

@@ -121,7 +121,7 @@
     "packages/repository-knowledge/src/document-structure-split.ts:createKnowledgeDocumentSplitPlan": 277,
     "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 266,
     "packages/repository-knowledge/src/instruction-bridge.ts:createKnowledgeInstructionBridgePlan": 313,
-    "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 190,
+    "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 169,
     "packages/repository-knowledge/src/lint-query.ts:lintRepositoryKnowledge": 384,
     "packages/repository-knowledge/src/scanner-intake.ts:readRepositoryKnowledgeSources": 275,
     "packages/repository-knowledge/src/workstream.ts:createContinuationWorkstreamMigrationPlan": 216,
