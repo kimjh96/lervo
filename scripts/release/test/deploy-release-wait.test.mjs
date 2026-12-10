@@ -94,7 +94,12 @@ esac
 // The jobs of CLI release matrix run 48612698907's first attempt on 2026-12-10, as the jobs API
 // answers them: no macOS runner took its job within about 15 minutes, so GitHub cancelled it before
 // any step ran, while the other jobs succeeded and the publishing jobs were skipped.
-function matrixJobs({ failed = false, macosRunner = "", macosSteps = [] } = {}) {
+function matrixJobs({
+  failed = false,
+  macosConclusion = "cancelled",
+  macosRunner = "",
+  macosSteps = [],
+} = {}) {
   const ran = (name, conclusion = "success") => ({
     name,
     status: "completed",
@@ -117,7 +122,7 @@ function matrixJobs({ failed = false, macosRunner = "", macosSteps = [] } = {}) 
       {
         name: "Packed CLI (macos-15)",
         status: "completed",
-        conclusion: "cancelled",
+        conclusion: macosConclusion,
         runner_name: macosRunner,
         steps: macosSteps,
       },
@@ -129,10 +134,11 @@ function matrixJobs({ failed = false, macosRunner = "", macosSteps = [] } = {}) 
   });
 }
 const starvedJobs = matrixJobs();
-// Runs that are not rerun: another job failed, the cancelled job ran a step, or it got a runner.
-// The last answer has no jobs at all.
+// Runs that are not rerun: another job failed, the job without a runner failed rather than being
+// cancelled, the cancelled job ran a step, or it got a runner. The last answer has no jobs at all.
 const unstarvedJobs = [
   matrixJobs({ failed: true }),
+  matrixJobs({ macosConclusion: "failure" }),
   matrixJobs({ macosSteps: [{ name: "Set up job", conclusion: "cancelled" }] }),
   matrixJobs({ macosRunner: "GitHub Actions 1000084250" }),
   "",
@@ -578,6 +584,10 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.equal(rerun.status, 0, rerun.stdout);
     assert.match(rerun.trace, /actions\/runs\/21\/jobs/u);
     assert.match(rerun.trace, /run rerun 21 --failed/u);
+    assert.match(
+      rerun.stderr,
+      /pr 7: reran run 21 \(1 of 3\): its unsuccessful jobs \(1\) never got a runner/u,
+    );
     for (const jobs of unstarvedJobs) {
       const failed = await wait({ ...starved, FAKE_JOBS_JSON: jobs });
       assert.equal(failed.status, 1, failed.stdout);
@@ -657,6 +667,7 @@ describe("deploy-lervo-release tag wait", () => {
       assert.equal(rerun.status, 0, rerun.stdout);
       assert.match(rerun.trace, /run rerun 31 --failed/u);
       assert.match(rerun.trace, /actions\/runs\/31\/jobs/u);
+      assert.match(rerun.stderr, /tag \S+: reran run 31 \(1 of 3\)/u);
     }
     for (const jobs of unstarvedJobs) {
       const failed = await tag({ FAKE_JOBS_JSON: jobs });
@@ -782,6 +793,7 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     assert.match(rerun.stdout, /candidate passed/u);
     assert.match(rerun.trace, /actions\/runs\/61\/jobs/u);
     assert.match(rerun.trace, /run rerun 61 --failed/u);
+    assert.match(rerun.stderr, /release-pr: reran run 61 \(1 of 3\)/u);
     for (const jobs of unstarvedJobs) {
       const failed = await wait({ ...starved, FAKE_JOBS_JSON: jobs }, "10", ["release-pr"]);
       assert.equal(failed.status, 1, failed.stdout);

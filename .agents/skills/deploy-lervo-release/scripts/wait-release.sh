@@ -92,6 +92,8 @@ starved_rerun() {
   [[ "${unsuccessful:-}" =~ ^[1-9][0-9]*$ ]] && [ "$unsuccessful" = "${unassigned:-}" ] || return 1
   gh run rerun "$run_id" --failed >/dev/null 2>&1 || finish "run $run_id: rerun failed" 1
   reruns=$((reruns + 1))
+  # The rerun leaves no other trace of this wait, so say what was rerun and why.
+  echo "$stage${target:+ $target}: reran run $run_id ($reruns of ${WAIT_RELEASE_RERUNS:-3}): its unsuccessful jobs ($unsuccessful) never got a runner" >&2
 }
 
 pr_checks() {
