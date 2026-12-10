@@ -144,7 +144,40 @@ export type ContextPreparationErrorCode =
   | "shared_context_document_missing"
   | "unsafe_document_path";
 
+/**
+ * ADR-0820: whether each failure follows from the repository's bytes or the caller's input, so it
+ * repeats on every attempt at the same snapshot. A read that failed or raced a write may not.
+ */
+const CONTENT_BOUND_FAILURES: Readonly<Record<ContextPreparationErrorCode, boolean>> = {
+  content_expectation_conflict: true,
+  content_hash_mismatch: true,
+  document_changed_during_read: false,
+  duplicate_document_path: true,
+  duplicate_handoff_id: true,
+  duplicate_shared_context_id: true,
+  document_missing: true,
+  document_not_registered: true,
+  // One code covers an I/O failure and an oversized document, so it is not known to repeat.
+  document_read_failed: false,
+  handoff_invalid: true,
+  handoff_recipient_mismatch: true,
+  invalid_expected_path: true,
+  invalid_context_evidence: true,
+  invalid_loaded_context: true,
+  invalid_context_plan: true,
+  invalid_path_rule: true,
+  invalid_search_recommendation: true,
+  receipt_id_conflict: true,
+  instruction_catalog_overflow: true,
+  required_rule_unresolved: true,
+  shared_context_document_missing: true,
+  unsafe_document_path: true,
+};
+
 export class ContextPreparationError extends Error {
+  /** ADR-0820: retrying at the same snapshot repeats this failure. */
+  readonly contentBound: boolean;
+
   constructor(
     readonly code: ContextPreparationErrorCode,
     message: string,
@@ -152,5 +185,6 @@ export class ContextPreparationError extends Error {
   ) {
     super(message, options);
     this.name = "ContextPreparationError";
+    this.contentBound = CONTENT_BOUND_FAILURES[code];
   }
 }

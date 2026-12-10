@@ -29,6 +29,7 @@ import { discoverKnowledgeConvergenceObligation } from "./knowledge-convergence-
 import { costScopedConvergenceHost } from "./knowledge-convergence-cost-scope.js";
 import { putConvergenceInput, resolveConvergenceInput } from "./knowledge-convergence-artifact.js";
 import {
+  carriedAttempts,
   convergenceEventId,
   queuedConvergenceStage,
   settleKnowledgeConvergenceStage,
@@ -91,6 +92,9 @@ async function resumeDependencies(
     // was bound to. At any other snapshot it would fail the same way, so discovery either opens a
     // successor or rewinds an obligation whose own effects were undone.
     const stale = row.latest.payload.state === "stale";
+    // ADR-0820: a stage that waited for admission resumes with the attempts it had already failed,
+    // so a failure that keeps returning between foreground turns still reaches its retry limit.
+    const carries = stale || row.latest.payload.state === "waiting_authority";
     if (stale) {
       if (row.latest.payload.snapshotHash !== discoveredSnapshotHash) continue;
     } else if (await input.host.dependencyCurrent(row.latest.payload.dependencyHash)) continue;
@@ -103,7 +107,7 @@ async function resumeDependencies(
       snapshotHash: row.latest.payload.snapshotHash,
       inputArtifactHash: hash,
       occurredAt: now.toISOString(),
-      ...(stale ? { priorAttempts: row.latest.payload.attemptCount } : {}),
+      ...(carries ? { priorAttempts: row.latest.payload.attemptCount } : {}),
     });
     input.events.transact((transaction) => {
       transaction.append(draft);
@@ -261,8 +265,9 @@ export async function processKnowledgeConvergence(
       assertLease();
       const code = normalizedConvergenceFailure(error);
       const retryLimit = convergenceRetryLimit(code);
-      if (retryLimit !== null && delivery.attemptCount < retryLimit) {
-        const delay = Math.min(60 * 60_000, 60_000 * 2 ** (delivery.attemptCount - 1));
+      // ADR-0820: the limit counts the attempts the queued record carried, not only this delivery's.
+      if (retryLimit !== null && attempts < retryLimit) {
+        const delay = Math.min(60 * 60_000, 60_000 * 2 ** (attempts - 1));
         input.events.reschedule({
           eventId: delivery.event.eventId,
           destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
@@ -323,7 +328,8 @@ export async function processKnowledgeConvergence(
       result,
       resultArtifactHash: stored.contentHash,
       now: now(),
-      attempts,
+      // ADR-0820: a wait for admission proves nothing about the stage, so it spends no attempt.
+      attempts: result.state === "waiting_authority" ? attempts - 1 : attempts,
       assertSettlement: () => input.host.assertSettlement(result.input),
     });
   }
@@ -343,12 +349,6 @@ export async function processKnowledgeConvergence(
 async function stopsBeforeStage(input: OwnerInput, index: number): Promise<boolean> {
   if (index > 0 && (await input.shouldYield?.()) === true) return true;
   return (await input.stageAdmitted?.()) === false;
-}
-
-function carriedAttempts(event: { type: string; payload: unknown }): number {
-  if (event.type !== "repository.knowledge.stage.recorded") return 0;
-  const count = (event.payload as { attemptCount?: unknown }).attemptCount;
-  return Number.isSafeInteger(count) && (count as number) > 0 ? (count as number) : 0;
 }
 
 /** Read-only status never creates a baseline, a provider call or document effect. */

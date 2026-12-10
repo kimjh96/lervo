@@ -5,6 +5,7 @@ import type {
   KnowledgeConvergenceStatus,
 } from "./knowledge-convergence-contract.js";
 import { convergenceRetryLimit } from "./knowledge-convergence-failure.js";
+import { carriedAttempts } from "./knowledge-convergence-settlement.js";
 import {
   replayKnowledgeConvergence,
   type KnowledgeConvergenceProjection,
@@ -51,7 +52,8 @@ export function convergenceStatus(
     ...(state === "retry_scheduled" && delivery !== null
       ? {
           retry: {
-            attemptCount: delivery.attemptCount,
+            // ADR-0820: the count the retry limit is checked against.
+            attemptCount: delivery.attemptCount + carriedAttempts(delivery.event),
             attemptLimit: convergenceRetryLimit(delivery.lastFailure!.code),
             nextAttemptAt: delivery.availableAt,
           },

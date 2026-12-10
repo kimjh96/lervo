@@ -762,3 +762,74 @@ it("settles an obligation whose effects keep being undone as attention after thr
     f.events.close();
   }
 });
+
+// ADR-0820: a foreground turn settles the stage as a wait, and the resumed stage used to start its
+// count again, so a failure that kept returning between turns never reached attention.
+it("keeps a failure's attempts across a foreground yield, so its repeats reach attention", async () => {
+  const f = await fixture();
+  let clock = Date.parse("2026-12-10T19:00:00.000Z");
+  const outcomes = ["load", "load", "yield", "load", "load"];
+  f.host.runStage = async () => {
+    const outcome = outcomes.shift();
+    if (outcome === "yield")
+      throw Object.assign(new Error("A turn is running."), { code: "knowledge_foreground_yield" });
+    throw Object.assign(new Error("The review context could not be loaded."), {
+      code: "review_context_unavailable",
+      cause: Object.assign(new Error("private /path detail"), { code: "EBUSY" }),
+    });
+  };
+  // The yield's wait is over by the next cycle.
+  f.host.dependencyCurrent = async () => false;
+  const cycle = () => f.cycle(1, 4, () => new Date(clock));
+  try {
+    expect(await cycle()).toMatchObject({ retry: { attemptCount: 1, attemptLimit: 4 } });
+    clock += 60_000;
+    expect(await cycle()).toMatchObject({ retry: { attemptCount: 2 } });
+    clock += 120_000;
+    expect(await cycle()).toMatchObject({
+      state: "waiting_authority",
+      reason: "knowledge_foreground_yield",
+    });
+    const wait = f.events
+      .list({ limit: 100 })
+      .findLast((event) => event.type === "repository.knowledge.stage.recorded")!;
+    // The yield spent no attempt: the wait keeps the two failures before it.
+    expect(wait.payload).toMatchObject({ state: "waiting_authority", attemptCount: 2 });
+    expect(await cycle()).toMatchObject({
+      state: "retry_scheduled",
+      reason: "review_context_load_failed",
+      retry: { attemptCount: 3, attemptLimit: 4 },
+    });
+    clock += 240_000;
+    expect(await cycle()).toMatchObject({
+      state: "attention_required",
+      reason: "review_context_load_failed",
+    });
+    expect(outcomes).toHaveLength(0);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("spends no attempt on a foreground yield, so turns that keep running never exhaust a stage", async () => {
+  const f = await fixture();
+  const run = f.host.runStage;
+  let yields = 20;
+  f.host.runStage = async (...args) => {
+    if (yields-- > 0)
+      throw Object.assign(new Error("A turn is running."), { code: "knowledge_foreground_yield" });
+    return run(...args);
+  };
+  f.host.dependencyCurrent = async () => false;
+  try {
+    for (let index = 0; index < 20; index++)
+      expect(await f.cycle()).toMatchObject({
+        state: "waiting_authority",
+        reason: "knowledge_foreground_yield",
+      });
+    expect(await f.cycle(8)).toMatchObject({ state: "idle", outstanding: 0 });
+    expect(f.calls[0]).toBe("assessment");
+  } finally {
+    f.events.close();
+  }
+});

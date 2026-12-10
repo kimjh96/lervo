@@ -38,8 +38,8 @@ export const VERIFICATION_FAILURE_CODES: ReadonlySet<string> = new Set([
  * ADR-0818: a review could not load its required context (the document registry, the instruction
  * set, the knowledge policy, or a knowledge query) and no single repository document is named. No
  * source byte is known to cause it, so it retries a few times, then holds until reevaluation, like
- * any failure the host may have caused. A failure that names its document stays content-bound as
- * `review_context_unavailable`.
+ * any failure the host may have caused. A failure that names its document, or whose original cause
+ * declares itself content-bound (ADR-0820), stays content-bound as `review_context_unavailable`.
  */
 export const REVIEW_CONTEXT_LOAD_FAILED = "review_context_load_failed";
 /** Loading a review context makes no provider call, so a few backoff attempts cost only local reads. */
@@ -74,13 +74,22 @@ function causeChain(error: unknown): unknown[] {
  * Whether the review context failed while loading: it wraps the failure that stopped the load,
  * and neither it nor a cause under it names a repository document. A failure that wraps nothing,
  * such as an empty instruction set, comes from the repository's state and stays content-bound.
+ * ADR-0820: so does one whose original cause, the deepest, says it repeats at the same snapshot;
+ * only the module that raised it knows, so the classifier reads its declaration, not its code.
  */
 function reviewContextLoadFailed(error: unknown): boolean {
   const chain = causeChain(error);
   return (
     chain.length > 1 &&
-    !chain.some((item) => typeof (item as { documentPath?: unknown }).documentPath === "string")
+    !chain.some((item) => typeof (item as { documentPath?: unknown }).documentPath === "string") &&
+    (chain.at(-1) as { contentBound?: unknown }).contentBound !== true
   );
+}
+
+/** The identifiers of a review context failure's original cause, or nulls when it wraps nothing. */
+function reviewContextCause(error: unknown): { code: string | null; name: string | null } {
+  const chain = causeChain(error);
+  return chain.length > 1 ? unclassifiedFailureCause(chain.at(-1)) : { code: null, name: null };
 }
 
 /**
@@ -256,9 +265,10 @@ export function convergenceStageFailureRecord(input: {
     ...(code === "knowledge_stage_failure_unclassified"
       ? { cause: unclassifiedFailureCause(error) }
       : {}),
-    // The review context error only wraps it: the original cause is the deepest one.
-    ...(code === REVIEW_CONTEXT_LOAD_FAILED
-      ? { cause: unclassifiedFailureCause(causeChain(error).at(-1)) }
+    // The review context error only wraps it: the original cause is the deepest one. ADR-0820: a
+    // content-bound review context failure keeps it too, so attention names what to fix.
+    ...(code === REVIEW_CONTEXT_LOAD_FAILED || code === "review_context_unavailable"
+      ? { cause: reviewContextCause(error) }
       : {}),
     ...(code === "knowledge_lint_failed" ? lintFailureDetail(error) : {}),
     // A refused claim waits only while a holder overlaps this stage's own paths.
