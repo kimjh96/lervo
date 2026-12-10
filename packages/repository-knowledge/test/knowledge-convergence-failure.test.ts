@@ -1,3 +1,12 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import {
+  ContextPreparationError,
+  instructionSourceFromBytes,
+  readRepositoryFile,
+} from "@lervo/context";
+import { LervoProjectError, loadDocumentRegistry } from "@lervo/project";
 import { expect, it } from "vitest";
 import {
   convergenceRetryLimit,
@@ -14,6 +23,19 @@ const stopped = () =>
   new KnowledgeStageLintError("Deterministic lint failed after canonical integration.", [
     { code: "publication_missing", severity: "error", path: RULE, message: "missing" },
   ]);
+const failureRecord = (code: string, error: unknown) =>
+  convergenceStageFailureRecord({
+    code,
+    error,
+    evaluationContract: undefined,
+    state: {
+      snapshotHash: "sha256:s",
+      obligationId: "kconv_1",
+      baseline: { delegationHash: "sha256:d" },
+    } as never,
+    stage: "assessment",
+    now: new Date("2026-12-09T15:17:47.000Z"),
+  });
 
 it("normalizes managed verification cancellation without retrying it as a transient error", () => {
   expect(normalizedConvergenceFailure({ code: "cancelled" })).toBe("knowledge_cancelled");
@@ -230,29 +252,117 @@ it("retries a review context that could not load and names no document, keeping 
   expect(reevaluatedConvergenceFailure("review_context_unavailable")).toBe(false);
 });
 
-it("retries a review context that wraps one cause with nothing under it, as a layout conflict does", () => {
-  // The chain a real layout conflict throws: document storage's failure carries no cause, so the
-  // registry error wraps exactly one error, and that error is the original cause.
+it("retries a review context that wraps one I/O error with nothing under it", () => {
+  // The bound itself: the review context error wraps exactly one error, which is the original cause.
   const wrapped = Object.assign(new Error("The review context could not be loaded."), {
     code: "review_context_unavailable",
-    cause: Object.assign(new Error("private /path detail"), { code: "document_layout_conflict" }),
+    cause: Object.assign(new Error("private /path detail"), { code: "EBUSY" }),
   });
   const code = normalizedConvergenceFailure(wrapped);
   expect(code).toBe("review_context_load_failed");
-  const record = convergenceStageFailureRecord({
-    code,
-    error: wrapped,
-    evaluationContract: undefined,
-    state: {
-      snapshotHash: "sha256:s",
-      obligationId: "kconv_1",
-      baseline: { delegationHash: "sha256:d" },
-    } as never,
-    stage: "assessment",
-    now: new Date("2026-12-09T15:17:47.000Z"),
-  });
-  expect(record).toMatchObject({
+  expect(failureRecord(code, wrapped)).toMatchObject({
     code: "review_context_load_failed",
-    cause: { code: "document_layout_conflict", name: "Error" },
+    cause: { code: "EBUSY", name: "Error" },
   });
+});
+
+// ADR-0820: the Mac's 12-10 stall. The catalog held more owner rules than it supports, the review
+// context wrapped that, and four retries and a reevaluation every six hours could not change it.
+it("never retries a review context whose deciding cause says it repeats at the same snapshot", () => {
+  const review = (cause: Error) =>
+    Object.assign(new Error("The review context could not be loaded."), {
+      code: "review_context_unavailable",
+      cause,
+    });
+  const overflow = review(
+    new ContextPreparationError(
+      "instruction_catalog_overflow",
+      "Instruction catalog exceeds its supported capacity.",
+    ),
+  );
+  for (const error of [
+    overflow,
+    review(new ContextPreparationError("required_rule_unresolved", "Unresolved.")),
+    // The chain a real layout conflict throws: document storage's failure carries no cause.
+    review(new LervoProjectError("document_layout_conflict", "private /path detail")),
+  ]) {
+    const code = normalizedConvergenceFailure(error);
+    expect(code).toBe("review_context_unavailable");
+    expect(convergenceRetryLimit(code)).toBeNull();
+    expect(reevaluatedConvergenceFailure(code)).toBe(false);
+  }
+  // The settled record names the deciding cause, so attention says what to fix.
+  const record = failureRecord("review_context_unavailable", overflow);
+  expect(record).toMatchObject({
+    code: "review_context_unavailable",
+    cause: { code: "instruction_catalog_overflow", name: "ContextPreparationError" },
+  });
+  expect(record).not.toHaveProperty("reevaluateAt");
+  // A failure that wraps nothing has no cause to name.
+  expect(
+    failureRecord(
+      "review_context_unavailable",
+      Object.assign(new Error("No instruction applies."), { code: "review_context_unavailable" }),
+    ),
+  ).toMatchObject({ cause: { code: null, name: null } });
+  // A read that raced a write, or a manifest `lervo upgrade` is rewriting, may clear on a retry.
+  for (const cause of [
+    new ContextPreparationError("document_changed_during_read", "Changed."),
+    new LervoProjectError("not_initialized", "Manifest."),
+  ])
+    expect(normalizedConvergenceFailure(review(cause))).toBe("review_context_load_failed");
+});
+
+// Orin's review of #1658: content-bound errors often wrap a library error that declares nothing,
+// so the deepest cause alone retried them. These are the chains the real readers throw.
+it("lets the nearest declaring cause decide in the chains the real readers throw", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-review-context-cause-"));
+  const review = (cause: unknown) =>
+    Object.assign(new Error("The review context could not be loaded."), {
+      code: "review_context_unavailable",
+      cause,
+    });
+  const thrown = async (load: () => unknown) => {
+    try {
+      await load();
+    } catch (error) {
+      return review(error);
+    }
+    throw new Error("The reader did not fail.");
+  };
+  try {
+    await mkdir(resolve(root, ".lervo"));
+    await writeFile(resolve(root, ".lervo/documents.yaml"), "documents: [unclosed\n");
+    await writeFile(resolve(root, "large.md"), "12345");
+    const settled = [
+      // A broken registry: invalid_yaml wraps the YAML parser's error.
+      [await thrown(() => loadDocumentRegistry(root)), "invalid_yaml", "LervoProjectError"],
+      // A rule that is not UTF-8: required_rule_unresolved wraps the decoder's error.
+      [
+        await thrown(() => instructionSourceFromBytes("AGENTS.md", Uint8Array.of(0xff), null)),
+        "required_rule_unresolved",
+        "ContextPreparationError",
+      ],
+      // A file over the byte bound wraps nothing and repeats at the same snapshot.
+      [
+        await thrown(() => readRepositoryFile(root, "large.md", 4)),
+        "document_too_large",
+        "ContextPreparationError",
+      ],
+    ] as const;
+    for (const [error, cause, name] of settled) {
+      const code = normalizedConvergenceFailure(error);
+      expect(code).toBe("review_context_unavailable");
+      expect(failureRecord(code, error)).toMatchObject({ cause: { code: cause, name } });
+    }
+    // A file system call that failed may succeed next time: the nearest declaration says so.
+    const failedRead = await thrown(() => readRepositoryFile(resolve(root, "large.md/x"), "a.md"));
+    const code = normalizedConvergenceFailure(failedRead);
+    expect(code).toBe("review_context_load_failed");
+    expect(failureRecord(code, failedRead)).toMatchObject({
+      cause: { code: "document_read_failed", name: "ContextPreparationError" },
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

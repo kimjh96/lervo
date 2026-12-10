@@ -308,7 +308,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/grounding/0239-unmanaged-terminal-grounding-failure-abstention.md
 # sha256:b4f3316fc4910a3904bfb75b93436f678cfe6feaf3bec29096061eb4668f008e
 /docs/decisions/execution/grounding/0305-bind-terminal-grounding-to-native-structured-output.md
-# sha256:b91ac185c420d5a042fcee0188d95e97d814972143f4f35c6d7f7908213444d1
+# sha256:805aba7a8ba8482bec4c031d821040ac33c857ed9d030ceef402d01b4b6ca21f
 /docs/decisions/execution/orchestration/0006-deterministic-context-preparation.md
 # sha256:7a644128e5382d03b741b5d1c7514b875dcaacc2a136ad86f8f22b79d235a327
 /docs/decisions/execution/orchestration/0008-managed-context-gate-orchestration.md

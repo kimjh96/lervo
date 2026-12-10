@@ -19,6 +19,13 @@ export function convergenceEventId(material: unknown): string {
   return stableId("evt", material, 32);
 }
 
+/** ADR-0600: the attempts a queued stage record carried forward from the stage it requeued. */
+export function carriedAttempts(event: { type: string; payload: unknown }): number {
+  if (event.type !== "repository.knowledge.stage.recorded") return 0;
+  const count = (event.payload as { attemptCount?: unknown }).attemptCount;
+  return Number.isSafeInteger(count) && (count as number) > 0 ? (count as number) : 0;
+}
+
 export function queuedConvergenceStage(input: {
   predecessor: OutboxDelivery["event"];
   obligationId: string;
