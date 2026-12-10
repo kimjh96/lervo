@@ -70,8 +70,14 @@ describe("motion of the row's and the header's marks", () => {
     ]))
       if (/margin/u.test(body)) expect(selector.trim()).toBe(".mark");
     // A mark keeps its cut while any mark after it stays, so the cut holds through a change in
-    // between; only a mark with nothing staying after it is whole.
-    expect(css).toContain(".mark:has(~ .mark:not([data-leaving]))");
+    // between; only a mark with nothing staying after it is whole. The group marks each cut mark,
+    // and moves the cut itself on its place's clock (pli_15a486e7).
+    expect(rule("\\.mark\\[data-cut\\]")).toContain("--mark-cut:");
+    const stack = await readFile(
+      new URL("../src/features/agents/view/MarkStack.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(stack).toContain("cut={shown.slice(index + 1).some((later) => !later.leaving)}");
   });
 
   it("gives a folded parent's row its own work and the work its fold hides (owner, 2026-12-02)", async () => {

@@ -1,3 +1,4 @@
+export { useArrivals } from "./arrivals";
 export { Arriving, useArrivesOnMount } from "./arriving";
 export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
 export { useItemFade } from "./item-fade";

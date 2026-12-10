@@ -16,16 +16,29 @@
   margin-inline: calc(var(--space-4) / -2);
 }
 
+/* The radius of the cut around the mark after this one, registered so it can move. */
+@property --mark-cut {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* A mark is cut away around the mark after it, a transparent gap rather than a painted ring, so
    the marks part cleanly on any surface, the glass included. It is cut while any mark after it
    stays, not only the next one: when the marks in between leave, the cut holds where the staying
    mark comes to stand, so the leaving ones fade inside it and no gap fills or appears in one
-   frame. Only a mark with nothing staying after it is whole: the last mark fades out over it. */
-.mark:has(~ .mark:not([data-leaving])) {
+   frame. Only a mark with nothing staying after it is whole. The cut opens as the mark after it
+   fades in and closes as that mark fades out, on the clock of that mark's place, so neither the
+   gap nor the mark's edge changes in one frame (pli_5b07fe70). `MarkStack` marks a cut mark
+   `data-cut` and moves the radius itself, from where it is, as the place moves. */
+.mark {
   mask-image: radial-gradient(
-    circle calc(var(--size-mark-sm) / 2 + var(--border-width-strong)) at
-      calc(var(--size-mark-sm) * 1.5 - var(--space-4)) 50%,
+    circle var(--mark-cut) at calc(var(--size-mark-sm) * 1.5 - var(--space-4)) 50%,
     transparent 99%,
     currentcolor 100%
   );
+}
+
+.mark[data-cut] {
+  --mark-cut: calc(var(--size-mark-sm) / 2 + var(--border-width-strong));
 }
