@@ -8,7 +8,9 @@
 // plays each kind of motion shown, hidden, and shown again, each change inside a task that runs
 // `LONG_TASK_MS` after it. Every motion the change starts must read at most one frame on the first
 // frame that shows it. A change that should show something and starts no motion fails too, so a
-// scene that stops moving never passes unread.
+// scene that stops moving never passes unread, and showing a scene again must start the same
+// motions its first showing did: a place whose content left and came back skipped its space move
+// on every showing after the first, so the project list's space jumped open (pli_e6e01cfe).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-fade-clocks.mjs
@@ -60,12 +62,23 @@ try {
     await openServed(page, site);
     const scenes = await page.evaluate(() => globalThis.__fades.scenes);
     for (const name of scenes) {
+      /** The motions the scene's first showing started, which every later showing must start too. */
+      let first = null;
       await page.evaluate((name) => globalThis.__fades.show(name, false), name);
       await page.waitForTimeout(STAY_MS);
       for (const [index, shown] of CHANGES.entries()) {
         const motions = await change(page, name, shown);
         const at = `${name}, change ${index + 1} (${shown ? "shown" : "hidden"})`;
         if (shown && motions.length === 0) failures.push(`${at}: started no motion`);
+        if (shown) {
+          const started = motions
+            .map(({ motion }) => motion)
+            .sort()
+            .join(", ");
+          first ??= started;
+          if (started !== first)
+            failures.push(`${at}: started ${started || "nothing"}, not ${first} as it first did`);
+        }
         for (const { motion, ms } of motions) {
           read += 1;
           const time = typeof ms === "number" ? `${ms.toFixed(1)} ms` : String(ms);

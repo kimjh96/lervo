@@ -34,6 +34,19 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
     previous.current = structure;
     const place = element.current;
     if (before === null || place === null) return;
+    // A move belongs to the element it moved. A place that empties unmounts with its closing move
+    // held, and the place that mounts when content comes back is a new element: read as still
+    // moving, it opened from its own full size, so its space jumped open on every showing after
+    // the first (pli_e6e01cfe).
+    if (
+      animation.current !== null &&
+      (animation.current.effect as KeyframeEffect | null)?.target !== place
+    ) {
+      awaiting.current?.();
+      awaiting.current = null;
+      animation.current.cancel();
+      animation.current = null;
+    }
     const step = spaceStep(before, structure);
     if (step === "none") return;
     // Content that waits for its size keeps the hold while the old content finishes leaving.
