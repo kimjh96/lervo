@@ -1,7 +1,7 @@
 import type { EventEnvelope } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
-import { summarizeSessionTurns } from "../src/turn-summary-service.js";
+import { summarizeSessionTurns, summarizeWorkspaceTurns } from "../src/turn-summary-service.js";
 
 const digest = `sha256:${"a".repeat(64)}`;
 const other = `sha256:${"b".repeat(64)}`;
@@ -149,14 +149,74 @@ describe("turn summaries from a session's records", () => {
     const [turn] = summarizeSessionTurns(
       {
         session: [context],
-        usage: [usage(2_000, digest, 0.1), usage(9_000, digest, 0.2)],
+        usage: [usage(2_000, digest, 0.1), usage(12_500, digest, 0.2), usage(13_000, digest, 0.4)],
         changes: [],
       },
       digest,
       [{ startedAtMs: 1_000, endedAtMs: 13_000 }],
     ).turns;
-    // The turn ends 5 s before the next message, for the clock skew the context may have.
-    expect(turn?.usage?.costUsd).toBeCloseTo(0.1);
+    // The turn's own records reach its end; the clock skew applies only before its message.
+    expect(turn?.usage?.costUsd).toBeCloseTo(0.3);
+  });
+
+  it("finds the context of a turn shorter than the clock skew", () => {
+    const context = event("terminal.context.prepared", 1_400, { providerSessionDigest: digest });
+    const [turn] = summarizeSessionTurns({ session: [context], usage: [], changes: [] }, digest, [
+      { startedAtMs: 1_000, endedAtMs: 4_800 },
+    ]).turns;
+    expect(turn).not.toBeNull();
+  });
+
+  it("takes a context before the message only when none follows, and then the latest", () => {
+    const context = (atMs: number, workstreamRevision: number) =>
+      event("terminal.context.prepared", atMs, {
+        providerSessionDigest: digest,
+        workstreamRevision,
+      });
+    const [following, preceding] = summarizeSessionTurns(
+      {
+        session: [context(8_000, 1), context(10_300, 2), context(16_000, 3), context(19_000, 4)],
+        usage: [],
+        changes: [],
+      },
+      digest,
+      [
+        // The previous turn's context falls within the skew, but this turn's own follows.
+        { startedAtMs: 10_000, endedAtMs: 18_000 },
+        // The interface shows this message after the prompt's context was recorded.
+        { startedAtMs: 20_000, endedAtMs: 30_000 },
+      ],
+    ).turns;
+    expect(following?.given.workstreamRevision).toBe(2);
+    expect(preceding?.given.workstreamRevision).toBe(4);
+  });
+
+  it("reaches back to the previous turn's end when the interface names it", () => {
+    const hidden = event("terminal.context.prepared", 12_000, {
+      providerSessionDigest: digest,
+      workstreamRevision: 4,
+    });
+    const session = { session: [hidden], usage: [], changes: [] };
+    // A prompt the timeline does not show started the turn 8 s before its visible message.
+    expect(
+      summarizeSessionTurns(session, digest, [{ startedAtMs: 20_000, endedAtMs: 30_000 }]).turns,
+    ).toEqual([null]);
+    const [turn] = summarizeSessionTurns(session, digest, [
+      { startedAtMs: 20_000, endedAtMs: 30_000, previousEndedAtMs: 11_000 },
+    ]).turns;
+    expect(turn?.given.workstreamRevision).toBe(4);
+  });
+
+  it.each([
+    ["after the message", 20_001],
+    ["not an instant", -1],
+  ])("refuses a previous turn's end %s", async (_, previousEndedAtMs) => {
+    await expect(
+      summarizeWorkspaceTurns({
+        workspaceId: "wsp_one",
+        turns: [{ startedAtMs: 20_000, previousEndedAtMs }],
+      }),
+    ).rejects.toMatchObject({ code: "turn_summary_invalid" });
   });
 
   it("counts the owner rules delivered and reached in each turn, not rules not yet due", () => {
