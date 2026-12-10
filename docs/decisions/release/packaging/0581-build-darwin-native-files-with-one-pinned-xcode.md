@@ -78,7 +78,7 @@ A new Xcode changes the native bytes. To change it, update the pin, the four `DE
 
 ### Waiting for a release matrix that never got a runner
 
-`wait-release.sh tag` used to report a matrix run as failed when GitHub cancelled its jobs for lack of a runner. It now reruns that run's failed and cancelled jobs with `gh run rerun --failed` when every cancelled job has no runner name and no steps. It does this at most `WAIT_RELEASE_RERUNS` times (default 3). Any other cancellation still fails the wait.
+`wait-release.sh` used to report a matrix run as failed when GitHub cancelled its jobs for lack of a runner. GitHub cancels a job that waited about 15 minutes for a hosted runner, and the run then concludes `failure` when other jobs succeeded, so a check on `cancelled` runs alone missed it. On 2026-12-10, candidate #1651 failed this way in matrix run 48612698907. Every stage (`pr`, `release-pr`, and `tag`) now reruns a finished run's failed and cancelled jobs with `gh run rerun --failed` when every job that did not succeed or skip is a cancel with no runner name and no steps. It does this at most `WAIT_RELEASE_RERUNS` times (default 3) per wait. Any other failure, including a cancel that ran steps, still fails the wait. A `pr` head whose Code quality failed is not rerun. When the jobs cannot be read, the wait keeps polling and names that.
 
 ## States, failures, and privacy
 
