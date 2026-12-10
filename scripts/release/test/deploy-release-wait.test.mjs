@@ -33,11 +33,11 @@ case "$1 $2" in
     case "$*" in
       *release-pull-request.yml*) echo "$FAKE_PREPARATION" ;;
       *code-quality.yml*) echo "$FAKE_DISPATCH" ;;
-      *cli-release-matrix.yml*) echo "$FAKE_MATRIX" ;;
-      # A rerun replaces the matrix state the next poll reads.
+      # A rerun replaces the run state the next poll reads.
+      *cli-release-matrix.yml*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_MATRIX" ;;
       *"CLI release matrix"*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_TAG_MATRIX" ;;
       *"CLI release preparation"*) echo "$FAKE_RELEASE_PREPARATION" ;;
-      *name,status,conclusion,createdAt*) echo "$FAKE_CANDIDATE" ;;
+      *name,status,conclusion,createdAt*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_CANDIDATE" ;;
     esac ;;
   'pr list') echo "$FAKE_RELEASE_PR" ;;
   'release view') echo "$FAKE_RELEASE" ;;
@@ -58,7 +58,7 @@ case "$1 $2" in
       printf '%s' "$FAKE_CHECKS_JSON" | jq -r "$2"
     else echo "$FAKE_CHECKS"; fi
     exit "\${FAKE_CHECKS_STATUS:-0}" ;;
-  'run rerun') echo "$FAKE_TAG_MATRIX_AFTER_RERUN" >"$FAKE_TRACE.rerun" ;;
+  'run rerun') echo "$FAKE_AFTER_RERUN" >"$FAKE_TRACE.rerun" ;;
   api\\ *compare*)
     # FAKE_COMPARE_JSON is a compare response; jq then evaluates the script's own filter on it.
     if [ -n "\${FAKE_COMPARE_JSON:-}" ]; then
@@ -73,8 +73,12 @@ case "$1 $2" in
     [ -n "\${FAKE_PROTECTION_STATUS:-}" ] && { echo 'HTTP 403: Forbidden' >&2; exit "$FAKE_PROTECTION_STATUS"; }
     echo "\${FAKE_PROTECTION_REQUIRED:-}" ;;
   api\\ */jobs*)
+    # FAKE_JOBS_JSON is a jobs response, no jobs by default; jq evaluates the script's own filter on it.
     [ -n "\${FAKE_JOBS_STATUS:-}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit "$FAKE_JOBS_STATUS"; }
-    echo "$FAKE_JOBS" ;;
+    jobs=\${FAKE_JOBS_JSON:-}
+    [ -n "$jobs" ] || jobs='{"jobs":[]}'
+    while [ "$1" != --jq ]; do shift; done
+    printf '%s' "$jobs" | jq -r "$2" ;;
   api\\ *commits*)
     # The first FAKE_COMMITS_FAILURES commit reads fail as a flaky API would.
     reads=$(( $(cat "$FAKE_TRACE.commits" 2>/dev/null || echo 0) + 1 ))
@@ -86,6 +90,53 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 `;
+
+// The jobs of CLI release matrix run 48612698907's first attempt on 2026-12-10, as the jobs API
+// answers them: no macOS runner took its job within about 15 minutes, so GitHub cancelled it before
+// any step ran, while the other jobs succeeded and the publishing jobs were skipped.
+function matrixJobs({ failed = false, macosRunner = "", macosSteps = [] } = {}) {
+  const ran = (name, conclusion = "success") => ({
+    name,
+    status: "completed",
+    conclusion,
+    runner_name: "GitHub Actions 1000084245",
+    steps: [{ name: "Set up job", conclusion: "success" }],
+  });
+  const skipped = (name) => ({
+    name,
+    status: "completed",
+    conclusion: "skipped",
+    runner_name: null,
+    steps: [],
+  });
+  return JSON.stringify({
+    total_count: 7,
+    jobs: [
+      ran("Plan release verification"),
+      ran("Native runtime artifacts"),
+      {
+        name: "Packed CLI (macos-15)",
+        status: "completed",
+        conclusion: "cancelled",
+        runner_name: macosRunner,
+        steps: macosSteps,
+      },
+      ran("Packed CLI (windows-latest)", failed ? "failure" : "success"),
+      ran("Packed CLI (ubuntu-latest)"),
+      skipped("Attested CLI release"),
+      skipped("GitHub release"),
+    ],
+  });
+}
+const starvedJobs = matrixJobs();
+// Runs that are not rerun: another job failed, the cancelled job ran a step, or it got a runner.
+// The last answer has no jobs at all.
+const unstarvedJobs = [
+  matrixJobs({ failed: true }),
+  matrixJobs({ macosSteps: [{ name: "Set up job", conclusion: "cancelled" }] }),
+  matrixJobs({ macosRunner: "GitHub Actions 1000084250" }),
+  "",
+];
 
 // A concluding wait exits at once, so the default deadline only bounds a broken run. Cases that
 // expect a timeout pass "0", which judges the head exactly once and never depends on the clock.
@@ -517,6 +568,43 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.doesNotMatch(prepared.trace, /contents\/apps/u);
   });
 
+  it("reruns a prepared head's matrix only when its unsuccessful jobs never got a runner", async () => {
+    const starved = {
+      FAKE_DISPATCH: "11 completed success",
+      FAKE_MATRIX: "21 completed failure",
+      FAKE_AFTER_RERUN: "21 completed success",
+    };
+    const rerun = await wait({ ...starved, FAKE_JOBS_JSON: starvedJobs });
+    assert.equal(rerun.status, 0, rerun.stdout);
+    assert.match(rerun.trace, /actions\/runs\/21\/jobs/u);
+    assert.match(rerun.trace, /run rerun 21 --failed/u);
+    for (const jobs of unstarvedJobs) {
+      const failed = await wait({ ...starved, FAKE_JOBS_JSON: jobs });
+      assert.equal(failed.status, 1, failed.stdout);
+      assert.doesNotMatch(failed.trace, /run rerun/u);
+    }
+    // A failed Code quality fails the head, so its matrix is never rerun.
+    const verification = await wait({
+      ...starved,
+      FAKE_DISPATCH: "11 completed failure",
+      FAKE_JOBS_JSON: starvedJobs,
+    });
+    assert.equal(verification.status, 1, verification.stdout);
+    assert.doesNotMatch(verification.trace, /run rerun|\/jobs/u);
+    const bounded = await wait({
+      ...starved,
+      FAKE_JOBS_JSON: starvedJobs,
+      FAKE_AFTER_RERUN: "21 completed failure",
+      WAIT_RELEASE_RERUNS: "1",
+    });
+    assert.equal(bounded.status, 1, bounded.stdout);
+    assert.equal(bounded.trace.match(/run rerun 21/gu).length, 1);
+    const unread = await wait({ ...starved, FAKE_JOBS_STATUS: "1" }, "0");
+    assert.equal(unread.status, 2, unread.stdout);
+    assert.match(unread.stdout, /its jobs could not be read/u);
+    assert.doesNotMatch(unread.trace, /run rerun/u);
+  });
+
   it("does not require a release matrix for an unprepared head", async () => {
     const result = await wait({
       FAKE_AUTHOR: "Owner|feat: add capability",
@@ -550,31 +638,35 @@ describe("deploy-lervo-release tag wait", () => {
     assert.equal(failed.status, 1, failed.stdout);
   });
 
-  it("reruns a matrix only when its cancelled jobs never got a runner", async () => {
+  // One starved job fails its run while the other jobs succeed, as in run 48612698907 on
+  // 2026-12-10, and cancels it otherwise, so both conclusions are rerun.
+  it("reruns a matrix only when its unsuccessful jobs never got a runner", async () => {
     const tag = (state) =>
       wait(
         {
           FAKE_TAG_MATRIX: "completed/cancelled 31",
-          FAKE_TAG_MATRIX_AFTER_RERUN: "completed/success 31",
+          FAKE_AFTER_RERUN: "completed/success 31",
           FAKE_RELEASE: `false ${subjects}`,
           ...state,
         },
         "10",
         ["tag", "1.2.3"],
       );
-    const rerun = await tag({ FAKE_JOBS: "2 2" });
-    assert.equal(rerun.status, 0, rerun.stdout);
-    assert.match(rerun.trace, /run rerun 31 --failed/u);
-    assert.match(rerun.trace, /actions\/runs\/31\/jobs/u);
-    for (const jobs of ["2 1", "0 0", ""]) {
-      const failed = await tag({ FAKE_JOBS: jobs });
+    for (const matrix of ["completed/cancelled 31", "completed/failure 31"]) {
+      const rerun = await tag({ FAKE_TAG_MATRIX: matrix, FAKE_JOBS_JSON: starvedJobs });
+      assert.equal(rerun.status, 0, rerun.stdout);
+      assert.match(rerun.trace, /run rerun 31 --failed/u);
+      assert.match(rerun.trace, /actions\/runs\/31\/jobs/u);
+    }
+    for (const jobs of unstarvedJobs) {
+      const failed = await tag({ FAKE_JOBS_JSON: jobs });
       assert.equal(failed.status, 1, failed.stdout);
       assert.match(failed.stdout, /matrix failed: completed\/cancelled/u);
       assert.doesNotMatch(failed.trace, /run rerun/u);
     }
     const bounded = await tag({
-      FAKE_JOBS: "1 1",
-      FAKE_TAG_MATRIX_AFTER_RERUN: "completed/cancelled 31",
+      FAKE_JOBS_JSON: starvedJobs,
+      FAKE_AFTER_RERUN: "completed/cancelled 31",
       WAIT_RELEASE_RERUNS: "2",
     });
     assert.equal(bounded.status, 1, bounded.stdout);
@@ -592,7 +684,7 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
       {
         FAKE_RELEASE_PR: "41",
         FAKE_CANDIDATE:
-          "2 0 0 Code quality=completed/success, CLI release matrix=completed/success",
+          "2 0 0 - Code quality=completed/success, CLI release matrix=completed/success",
       },
       ["release-pr"],
     ],
@@ -649,7 +741,8 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
   it("judges a release candidate as it is, without reading or refreshing main", async () => {
     const candidate = {
       FAKE_RELEASE_PR: "41",
-      FAKE_CANDIDATE: "2 0 0 Code quality=completed/success, CLI release matrix=completed/success",
+      FAKE_CANDIDATE:
+        "2 0 0 - Code quality=completed/success, CLI release matrix=completed/success",
     };
     const passed = await wait({ ...candidate, FAKE_COMPARE: "behind" }, "0", ["release-pr"]);
     assert.equal(passed.status, 0, passed.stdout);
@@ -666,11 +759,35 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     );
     assert.doesNotMatch(passed.trace, /compare|workflow run|code-quality\.yml/u);
     const failed = await wait(
-      { ...candidate, FAKE_CANDIDATE: "2 0 1 Code quality=completed/failure" },
+      { ...candidate, FAKE_CANDIDATE: "2 0 1 61 Code quality=completed/failure" },
       "0",
       ["release-pr"],
     );
     assert.equal(failed.status, 1, failed.stdout);
+    assert.doesNotMatch(failed.trace, /run rerun/u);
+  });
+
+  // PR #1651 on 2026-12-10: the candidate's matrix run 48612698907 failed only because no macOS
+  // runner took its job within about 15 minutes.
+  it("reruns a candidate run whose unsuccessful jobs never got a runner", async () => {
+    const starved = {
+      FAKE_RELEASE_PR: "41",
+      FAKE_CANDIDATE:
+        "2 0 1 61 CLI release matrix=completed/failure, Code quality=completed/success",
+      FAKE_AFTER_RERUN:
+        "2 0 0 - CLI release matrix=completed/success, Code quality=completed/success",
+    };
+    const rerun = await wait({ ...starved, FAKE_JOBS_JSON: starvedJobs }, "10", ["release-pr"]);
+    assert.equal(rerun.status, 0, rerun.stdout);
+    assert.match(rerun.stdout, /candidate passed/u);
+    assert.match(rerun.trace, /actions\/runs\/61\/jobs/u);
+    assert.match(rerun.trace, /run rerun 61 --failed/u);
+    for (const jobs of unstarvedJobs) {
+      const failed = await wait({ ...starved, FAKE_JOBS_JSON: jobs }, "10", ["release-pr"]);
+      assert.equal(failed.status, 1, failed.stdout);
+      assert.match(failed.stdout, /candidate failed/u);
+      assert.doesNotMatch(failed.trace, /run rerun/u);
+    }
   });
 
   it("reads an empty answer as empty, not as unavailable", async () => {

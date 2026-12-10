@@ -10,9 +10,9 @@
 #   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI,
 #                                                   judged as it is and tagged before it merges
 #   wait-release.sh tag <version> [timeout-seconds]  tag v<version>, its CLI release matrix (any event), and the GitHub Release
-#                                                   with its verified release subjects attached; a matrix
-#                                                   whose jobs GitHub cancelled before any runner took
-#                                                   them is rerun up to WAIT_RELEASE_RERUNS (default 3) times
+#                                                   with its verified release subjects attached
+# In every stage, a run whose only unsuccessful jobs are ones GitHub cancelled before any runner took
+# them is rerun up to WAIT_RELEASE_RERUNS (default 3) times per wait instead of failing it.
 # Every stage is judged at least once, so a timeout of 0 judges it exactly once.
 # A gh or git query that fails is reported as unavailable, never read as an empty answer: the round
 # concludes nothing, repeated failures print `gh_unavailable: <first stderr line>` to stderr and back
@@ -77,15 +77,21 @@ pause() {
   done
 }
 
-never_started() {
+starved_rerun() {
   # GitHub cancels a job that waited about 15 minutes for a runner. Such a job has no runner and no
-  # steps, which says nothing about the release, so it is rerun instead of judged. 0 when every
-  # cancelled job of the run never started, 2 when the jobs could not be read.
-  local counts cancelled unassigned
-  counts=$(gh_query api "repos/{owner}/{repo}/actions/runs/$1/jobs?per_page=100" \
-    --jq '[.jobs[] | select(.conclusion == "cancelled")] | "\(length) \([.[] | select((.runner_name // "") == "" and (.steps | length) == 0)] | length)"') || return 2
-  read -r cancelled unassigned <<<"$counts"
-  [[ "${cancelled:-}" =~ ^[1-9][0-9]*$ ]] && [ "$cancelled" = "${unassigned:-}" ]
+  # steps, which says nothing about the release, yet its run concludes `failure` when other jobs
+  # succeeded and `cancelled` otherwise. So a completed run that did not succeed is rerun instead
+  # of judged when every job of its latest attempt that neither succeeded nor was skipped is such a
+  # cancel, at most WAIT_RELEASE_RERUNS (default 3) times per wait. 0 rerun, 1 judged as failed
+  # (another job failed, or the reruns are spent), 2 the jobs could not be read.
+  local run_id="${1:-}" counts unsuccessful unassigned
+  [[ "$run_id" =~ ^[0-9]+$ ]] && [ "$reruns" -lt "${WAIT_RELEASE_RERUNS:-3}" ] || return 1
+  counts=$(gh_query api "repos/{owner}/{repo}/actions/runs/$run_id/jobs?per_page=100" \
+    --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | "\(length) \([.[] | select(.conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0)] | length)"') || return 2
+  read -r unsuccessful unassigned <<<"$counts"
+  [[ "${unsuccessful:-}" =~ ^[1-9][0-9]*$ ]] && [ "$unsuccessful" = "${unassigned:-}" ] || return 1
+  gh run rerun "$run_id" --failed >/dev/null 2>&1 || finish "run $run_id: rerun failed" 1
+  reruns=$((reruns + 1))
 }
 
 pr_checks() {
@@ -223,7 +229,8 @@ pr_dispatched() {
 
 pr_matrix() {
   # A prepared head also needs its own dispatched CLI release matrix, because the tag publishes the
-  # release subjects that run verified. 0 passed, 1 failed, 3 pending or not dispatched yet.
+  # release subjects that run verified. 0 passed, 1 failed, 3 pending, not dispatched yet, or rerun
+  # because no runner took its jobs.
   local sha="$1" run id status conclusion
   run=$(gh_query run list --workflow cli-release-matrix.yml --commit "$sha" --event workflow_dispatch \
     --json databaseId,headSha,status,conclusion,createdAt \
@@ -238,7 +245,13 @@ pr_matrix() {
   [[ "${id:-}" =~ ^[0-9]+$ ]] || return 3
   last="$last; CLI release matrix run $id: $status/${conclusion:-}"
   [ "$status" = completed ] || return 3
-  [ "$conclusion" = success ] && return 0 || return 1
+  [ "$conclusion" = success ] && return 0
+  starved_rerun "$id"
+  case $? in
+    0) last="$last; no runner took its unfinished jobs; rerun $reruns"; return 3;;
+    2) last="$last; its jobs could not be read"; return 3;;
+  esac
+  return 1
 }
 
 main_released() {
@@ -286,8 +299,10 @@ pr_verified() {
     1) [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
     *) last="head $head author unknown"; return 3;;
   esac
+  # A failed Code quality fails the head, so its matrix is neither judged nor rerun.
+  [ $code -eq 1 ] && return 1
   pr_matrix "$head"; matrix=$?
-  if [ $code -eq 1 ] || [ $matrix -eq 1 ]; then return 1; fi
+  [ $matrix -eq 1 ] && return 1
   if [ $code -eq 0 ] && [ $matrix -eq 0 ]; then return 0; fi
   return 3
 }
@@ -346,20 +361,13 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
             expected="false lervo-cli-$target.tgz,release-artifact-manifest.json,release-sbom.cdx.json,release-subjects.json"
             [ "$release" = "$expected" ] && finish "$tag released: matrix success, release published with verified subjects" 0
             last="$tag matrix success; release draft and assets: ${release:-unknown}";;
-          completed/cancelled)
-            started=1
-            if [ "$reruns" -lt "${WAIT_RELEASE_RERUNS:-3}" ] && [[ "${run_id:-}" =~ ^[0-9]+$ ]]; then
-              never_started "$run_id"; started=$?
-            fi
-            case $started in
-              0)
-                gh run rerun "$run_id" --failed >/dev/null 2>&1 || finish "$tag matrix run $run_id: rerun failed" 1
-                reruns=$((reruns + 1))
-                last="$tag matrix run $run_id cancelled before any runner took its jobs; rerun $reruns";;
-              2) last="$tag matrix run $run_id cancelled; its jobs could not be read";;
+          completed/*)
+            starved_rerun "${run_id:-}"
+            case $? in
+              0) last="$tag matrix run $run_id $run: no runner took its unfinished jobs; rerun $reruns";;
+              2) last="$tag matrix run $run_id $run; its jobs could not be read";;
               *) finish "$tag matrix failed: $run" 1;;
             esac;;
-          completed/*) finish "$tag matrix failed: $run" 1;;
         esac
       elif [ $code -eq 2 ]; then
         last="$tag not pushed yet"
