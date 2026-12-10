@@ -1,6 +1,6 @@
 import { packInstructionSources } from "../src/instruction-packing.js";
 import { describe, expect, it } from "vitest";
-import { validateSchema } from "@lervo/schemas";
+import { MAXIMUM_INSTRUCTION_CATALOG_ENTRIES, validateSchema } from "@lervo/schemas";
 
 import {
   isContextPreparationReport,
@@ -206,5 +206,40 @@ it("rejects fabricated complete or empty owner-rule diagnostics", () => {
       ...report,
       instructions: { ...instructions, unresolvedCount: 1, observedCount: 1, omittedCount: 1 },
     }),
+  ).toBe(false);
+});
+
+// ADR-0819: a report counts every owner rule up to the catalog's entry bound, not 64.
+it("accepts owner-rule counts up to the catalog's entry bound and rejects one past it", () => {
+  const packed = (count: number) =>
+    packInstructionSources({
+      sources: Array.from({ length: count }, (_, index) => ({
+        path: `docs/instructions/generated/rule_${index.toString(16).padStart(24, "0")}.md`,
+        contentHash: hash,
+        paths: [],
+        applicability: "applicable" as const,
+        content: `Rule ${index}.`,
+      })),
+      targetDigest: hash,
+      maximumBytes: 1048576,
+    }).report;
+  const withRules = (instructions: ReturnType<typeof packed>) => ({
+    ...observeContextPreparation(input()),
+    instructions,
+  });
+  expect(isContextPreparationReport(withRules(packed(65)))).toBe(true);
+  const atBound = packed(MAXIMUM_INSTRUCTION_CATALOG_ENTRIES);
+  expect(atBound.preparedCount).toBe(MAXIMUM_INSTRUCTION_CATALOG_ENTRIES);
+  expect(isContextPreparationReport(withRules(atBound))).toBe(true);
+  const pastBound = MAXIMUM_INSTRUCTION_CATALOG_ENTRIES + 1;
+  expect(
+    isContextPreparationReport(
+      withRules({
+        ...atBound,
+        observedCount: pastBound,
+        applicableCount: pastBound,
+        preparedCount: pastBound,
+      }),
+    ),
   ).toBe(false);
 });

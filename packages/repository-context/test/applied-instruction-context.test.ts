@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { MAXIMUM_INSTRUCTION_CATALOG_ENTRIES } from "@lervo/schemas";
 import { prepareAppliedInstructionContext } from "../src/applied-instruction-context.js";
 
 const roots: string[] = [];
@@ -62,12 +63,45 @@ describe("applied owner rule preparation", () => {
     expect(unknown.context).toContain('paths: ["src/**"]');
     expect((await prepare(root, [])).report).toEqual(unknown.report);
   });
-  it("reports too many rules without returning a partial successful catalog", async () => {
+  // ADR-0819: the 65th rule once failed discovery of every rule; now bytes bound the delivery.
+  it("delivers rule 65 and every rule after it while they fit the byte bound", async () => {
     const root = await fixture();
-    for (let i = 0; i < 65; i++) await writeFile(resolve(root, path(i)), "# Rule\nBody.");
+    for (let i = 0; i < 65; i++) await writeFile(resolve(root, path(i)), `# Rule\nBody ${i}.`);
+    const result = await prepare(root);
+    expect(result.report).toMatchObject({
+      status: "complete",
+      observedCount: 65,
+      preparedCount: 65,
+      omittedCount: 0,
+    });
+    expect(result.context).toContain("Body 64.");
+  });
+  it("reports rules past the byte bound as omitted, never as delivered", async () => {
+    const root = await fixture();
+    for (let i = 0; i < 65; i++) await writeFile(resolve(root, path(i)), `# Rule\nBody ${i}.`);
+    const result = await prepare(root, ["src/file.ts"], 2048);
+    expect(result.report).toMatchObject({
+      status: "incomplete",
+      observedCount: 65,
+      reasonCodes: ["instruction_capacity_insufficient"],
+    });
+    expect(result.report.preparedCount + (result.report.omittedCount ?? 0)).toBe(65);
+    expect(result.report.omittedCount).toBeGreaterThan(0);
+  });
+  it("reports a catalog past its entry bound without returning a partial successful catalog", async () => {
+    const root = await fixture();
+    await Promise.all(
+      Array.from({ length: MAXIMUM_INSTRUCTION_CATALOG_ENTRIES + 1 }, (_, i) =>
+        writeFile(resolve(root, path(i)), "# Rule\nBody."),
+      ),
+    );
     expect(await prepare(root)).toMatchObject({
       context: "",
-      report: { status: "unavailable", observedCount: null },
+      report: {
+        status: "unavailable",
+        observedCount: null,
+        reasonCodes: ["instruction_catalog_overflow"],
+      },
     });
   });
   it("does not turn malformed rules or ancestor symlinks into absent instructions", async () => {
@@ -124,6 +158,39 @@ describe("applied owner rules the Lervo store holds (pli_6b330fb9)", () => {
     ]);
     expect(result.context).toContain("Full action 1.");
     expect(result.context).not.toContain("docs/instructions/generated");
+  });
+
+  // The Mac's store held 67 active rules on 2026-12-10; every count past 64 used to be refused.
+  it("delivers the store's rules past 64", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-applied-store-"));
+    roots.push(root);
+    const result = await prepareAppliedInstructionContext({
+      repositoryRoot: root,
+      expectedPaths: null,
+      maximumBytes: 16000,
+      storeRules: async () => Array.from({ length: 67 }, (_, index) => rule(index)),
+    });
+    expect(result.report).toMatchObject({
+      status: "complete",
+      observedCount: 67,
+      preparedCount: 67,
+    });
+  });
+
+  it("refuses a store catalog past its entry bound as an overflow", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-applied-store-"));
+    roots.push(root);
+    const result = await prepareAppliedInstructionContext({
+      repositoryRoot: root,
+      expectedPaths: null,
+      maximumBytes: 16000,
+      storeRules: async () =>
+        Array.from({ length: MAXIMUM_INSTRUCTION_CATALOG_ENTRIES + 1 }, (_, index) => rule(index)),
+    });
+    expect(result.report).toMatchObject({
+      status: "unavailable",
+      reasonCodes: ["instruction_catalog_overflow"],
+    });
   });
 
   it("reports unavailable, never complete with no rule, when the store cannot say", async () => {

@@ -1,3 +1,4 @@
+import { MAXIMUM_INSTRUCTION_CATALOG_ENTRIES } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 import { resolveInstructionScope } from "../src/instruction-scope.js";
 import { packInstructionSources } from "../src/instruction-packing.js";
@@ -94,4 +95,39 @@ it("records packed identities independently of marker-like source prose", () => 
   expect(result.context).toContain(secondPath);
   expect(result.preparedPaths).toEqual([firstPath]);
   expect(result.report.omittedCount).toBe(1);
+});
+
+// ADR-0819: bytes, not a count of 64, bound packing; only the catalog's entry bound is refused.
+it("packs every rule up to the catalog's entry bound and refuses one past it", () => {
+  const rules = (count: number): InstructionSource[] =>
+    Array.from({ length: count }, (_, index) => ({
+      path: `docs/instructions/generated/rule_${index.toString(16).padStart(24, "0")}.md`,
+      contentHash: digest,
+      paths: [],
+      applicability: "applicable",
+      content: `Rule ${index}.`,
+    }));
+  const sixtyFive = packInstructionSources({
+    sources: rules(65),
+    targetDigest: digest,
+    maximumBytes: 1048576,
+  });
+  expect(sixtyFive.report).toMatchObject({
+    status: "complete",
+    observedCount: 65,
+    preparedCount: 65,
+  });
+  const atBound = packInstructionSources({
+    sources: rules(MAXIMUM_INSTRUCTION_CATALOG_ENTRIES),
+    targetDigest: digest,
+    maximumBytes: 1048576,
+  });
+  expect(atBound.report.observedCount).toBe(MAXIMUM_INSTRUCTION_CATALOG_ENTRIES);
+  expect(() =>
+    packInstructionSources({
+      sources: rules(MAXIMUM_INSTRUCTION_CATALOG_ENTRIES + 1),
+      targetDigest: digest,
+      maximumBytes: 1048576,
+    }),
+  ).toThrow("Instruction preparation bounds are invalid.");
 });
