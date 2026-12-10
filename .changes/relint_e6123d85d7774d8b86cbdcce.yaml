@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e6123d85d7774d8b86cbdcce"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A background review whose instructions could not load, naming no document, now retries and then reevaluates every six hours; before, it stopped convergence until the next source change. Private evidence keeps the original cause."

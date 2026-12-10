@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c11f1d470db9a710949be711"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Restate an owner rule whose cited section changed: the knowledge resident states it again from the owner's words and the sections as they are now, replaces the old rule only when the cross-check agrees, and otherwise holds it with a reason while the old rule stays in force."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_adee4b307cb6d05ea6a68bfa"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An agent answers, with lervo work return --answer, a question its own other conversation asked it on the record, and the asking conversation reads the answer. Before, the answer was refused as the asker's own change."
