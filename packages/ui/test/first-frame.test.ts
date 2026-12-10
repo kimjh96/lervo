@@ -95,15 +95,19 @@ describe("a script motion's first frame", () => {
   function element(playState = "running") {
     const callbacks: (() => void)[] = [];
     const animation = { playState, playbackRate: 1, currentTime: 0 as number, effect: {} };
+    const played: KeyframeAnimationOptions[] = [];
     const target = {
       ownerDocument: {
         defaultView: { requestAnimationFrame: (done: () => void) => callbacks.push(done) },
       },
-      animate: () => animation,
+      animate: (_keyframes: unknown, options: KeyframeAnimationOptions) => {
+        played.push(options);
+        return animation;
+      },
     };
     animation.effect = { target };
     const frame = () => callbacks.splice(0).forEach((done) => done());
-    return { animation, target: target as unknown as Element, frame };
+    return { animation, target: target as unknown as Element, frame, played };
   }
 
   it("starts again from its start on the next frame, the first that shows it", () => {
@@ -120,5 +124,12 @@ describe("a script motion's first frame", () => {
     animation.currentTime = 160;
     frame();
     expect(animation.currentTime).toBe(160);
+  });
+
+  it("ends at once under reduced motion", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") }));
+    const { target, played } = element();
+    startMotion(target, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+    expect(played).toEqual([{ duration: 0, easing: "ease-out" }]);
   });
 });

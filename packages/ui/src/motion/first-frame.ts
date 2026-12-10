@@ -1,3 +1,5 @@
+import { reducedMotion } from "./reduced-motion";
+
 /**
  * Every motion starts on the frame that first shows it (ADE motion, "Coming and going"). WebKit
  * starts an animation that a task begins at the time that task began, not at the frame the task
@@ -74,13 +76,19 @@ export function startOnItsFrame(animation: Animation, at = 0): void {
   });
 }
 
-/** Starts a script's motion on an element, as `element.animate` does, on the frame that first shows it. */
+/**
+ * Starts a script's motion on an element, as `element.animate` does, on the frame that first shows
+ * it. Under reduced motion it ends at once, so no script motion moves (ADE motion, principle 9).
+ */
 export function startMotion(
   element: Element,
   keyframes: Keyframe[] | PropertyIndexedKeyframes,
   options: KeyframeAnimationOptions,
 ): Animation {
-  const animation = element.animate(keyframes, options);
+  const animation = element.animate(
+    keyframes,
+    reducedMotion() ? { ...options, duration: 0 } : options,
+  );
   startOnItsFrame(animation);
   return animation;
 }
