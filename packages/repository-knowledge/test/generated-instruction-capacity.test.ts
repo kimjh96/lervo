@@ -1,4 +1,4 @@
-import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
+import { MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS } from "@lervo/schemas";
 import { evaluateDocumentLayout } from "@lervo/documents";
 import {
   defaultRepositoryDocumentPolicy,
@@ -15,7 +15,7 @@ const base = defaultRepositoryDocumentPolicy.capacity;
 /** The layout verdict for writing rule 65 beside 64 stored rules under `policy`. */
 function sixtyFifth(policy: RepositoryDocumentCapacityPolicy) {
   return evaluateDocumentLayout({
-    snapshot: Array.from({ length: MAXIMUM_GENERATED_INSTRUCTIONS }, (_, index) => ({
+    snapshot: Array.from({ length: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS }, (_, index) => ({
       path: rule(index),
       contentHash: `sha256:${String(index).padStart(64, "0")}`,
       ownership: "lervo_generated" as const,
@@ -24,7 +24,7 @@ function sixtyFifth(policy: RepositoryDocumentCapacityPolicy) {
       {
         operationId: "rule-65",
         action: "create",
-        path: rule(MAXIMUM_GENERATED_INSTRUCTIONS),
+        path: rule(MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS),
         contentHash: `sha256:${"f".repeat(64)}`,
       },
     ],
@@ -36,8 +36,8 @@ function sixtyFifth(policy: RepositoryDocumentCapacityPolicy) {
 const refusal = expect.objectContaining({
   code: "document_directory_file_capacity_exceeded",
   directory: folder,
-  projected: MAXIMUM_GENERATED_INSTRUCTIONS + 1,
-  limit: MAXIMUM_GENERATED_INSTRUCTIONS,
+  projected: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS + 1,
+  limit: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS,
 });
 
 describe("owner-rule folder capacity (ADR-0684)", () => {

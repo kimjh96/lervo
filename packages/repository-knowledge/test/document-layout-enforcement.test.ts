@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
+import { MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS } from "@lervo/schemas";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -174,7 +174,7 @@ describe("repository document layout enforcement", () => {
     await expect(
       authorizeCurrentRepositoryDocumentLayout({ repositoryRoot: root, operations: past }),
     ).rejects.toThrow(
-      `blocked by document_directory_file_capacity_exceeded in docs/instructions/generated (observed 32, projected 65, limit ${MAXIMUM_GENERATED_INSTRUCTIONS})`,
+      `blocked by document_directory_file_capacity_exceeded in docs/instructions/generated (observed 32, projected 65, limit ${MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS})`,
     );
     // A sibling authored folder keeps the ordinary bound.
     const authored = Array.from({ length: 33 }, (_, index) => ({

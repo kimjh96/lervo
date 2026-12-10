@@ -3,7 +3,6 @@ import {
   type PackedInstructionSection,
   generatedInstructionPaths,
   instructionSourceFromBytes,
-  MAXIMUM_GENERATED_INSTRUCTIONS,
   storeOwnerRulePath,
   normalizeRepositoryPath,
   packInstructionSources,
@@ -12,7 +11,10 @@ import {
   type InstructionTargets,
 } from "@lervo/context";
 import { canonicalHash } from "@lervo/search";
-import type { InstructionPreparationReport } from "@lervo/schemas";
+import {
+  MAXIMUM_INSTRUCTION_CATALOG_ENTRIES,
+  type InstructionPreparationReport,
+} from "@lervo/schemas";
 
 /** One owner rule as the Lervo store holds it. */
 export interface StoreOwnerRule {
@@ -33,7 +35,7 @@ export function storeOwnerRuleSources(
   expectedPaths: readonly string[] | null,
   targets?: InstructionTargets,
 ) {
-  if (rules.length > MAXIMUM_GENERATED_INSTRUCTIONS)
+  if (rules.length > MAXIMUM_INSTRUCTION_CATALOG_ENTRIES)
     throw new ContextPreparationError(
       "instruction_catalog_overflow",
       "Instruction catalog exceeds its supported capacity.",
@@ -44,9 +46,9 @@ export function storeOwnerRuleSources(
 }
 
 /**
- * ADR-0719: the byte room that holds every applicable owner rule in full, so preparation for an
- * agent never leaves a rule out by a byte budget or in path order. The packer accepts at most 64
- * rules; 512 KiB leaves room for evidence under the 1 MiB preparation bound.
+ * ADR-0719: the byte room that holds applicable owner rules in full, leaving room for evidence under
+ * the 1 MiB preparation bound. Rules past it are not dropped silently: the packer reports each one
+ * as omitted with `instruction_capacity_insufficient` (ADR-0819).
  */
 export const APPLIED_OWNER_RULES_MAXIMUM_BYTES = 512 * 1024;
 

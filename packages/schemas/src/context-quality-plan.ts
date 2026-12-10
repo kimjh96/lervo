@@ -86,11 +86,21 @@ export const contextQualitySectionSchema = {
   additionalProperties: false,
 } as const;
 
+/**
+ * The most obligations one context-quality observation carries. Every instruction source is one
+ * obligation, so this also bounds the owner rules a quality observation can cover (ADR-0819).
+ */
+export const MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS = 64;
+
 export const contextQualityEvidenceSchema = {
   type: "object",
   properties: {
     applicability: { enum: ["complete", "unobserved"] },
-    obligations: { type: "array", maxItems: 64, items: contextQualityObligationSchema },
+    obligations: {
+      type: "array",
+      maxItems: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS,
+      items: contextQualityObligationSchema,
+    },
     corpusCoverage: {
       type: "object",
       properties: {
