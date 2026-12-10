@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d05df47aa535751ddd459c22"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Find each ADE turn's summary from its own context: the turn window's end no longer loses the last 5 seconds, a context before the message is taken only when none follows, and turn.summary accepts the previous turn's end."

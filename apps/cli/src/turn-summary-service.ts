@@ -1,7 +1,7 @@
 // `turn.summary`: what the core recorded about each turn of a workspace's hosted session (Lervo ADE
 // sessions, "The turn summary"). A hosted turn has no provider turn ID, so a turn is the session's
-// first prepared prompt context at or after the time the interface sent its message, and before
-// the next turn's. Every field comes from the repository's records, read on demand.
+// first prepared prompt context between the time the interface sent its message and the turn's
+// end. Every field comes from the repository's records, read on demand.
 import {
   openKnowledgeStoreStorage,
   openProjectStorage,
@@ -36,14 +36,25 @@ const count = (value: unknown) =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
-/** A turn the interface names: when its message was sent, and when the next one was, if any. */
+/**
+ * A turn the interface names: when its message was sent, when the turn ended, if it did, and when
+ * the previous turn ended, if the interface knows. Nothing of this turn precedes the previous end.
+ */
 export interface TurnWindow {
   readonly startedAtMs: number;
   readonly endedAtMs?: number;
+  readonly previousEndedAtMs?: number;
 }
 
 const instant = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * Where a turn's prompt context may be recorded: from the previous turn's end when the interface
+ * names it, otherwise from 5 s before the turn's message, for a prompt the timeline shows late.
+ */
+const opensAt = (window: TurnWindow) =>
+  window.previousEndedAtMs ?? window.startedAtMs - CLOCK_SKEW_MS;
 
 function turnWindows(arguments_: Record<string, unknown>): {
   workspaceId: string;
@@ -52,17 +63,23 @@ function turnWindows(arguments_: Record<string, unknown>): {
   const { workspaceId, turns } = arguments_;
   const windows: TurnWindow[] = [];
   for (const turn of Array.isArray(turns) ? turns : []) {
-    const { startedAtMs, endedAtMs } = (turn ?? {}) as Record<string, unknown>;
+    const { startedAtMs, endedAtMs, previousEndedAtMs } = (turn ?? {}) as Record<string, unknown>;
     const previous = windows.at(-1);
     if (
       !instant(startedAtMs) ||
       (previous !== undefined && previous.startedAtMs > startedAtMs) ||
-      (endedAtMs !== undefined && (!instant(endedAtMs) || endedAtMs < startedAtMs))
+      (endedAtMs !== undefined && (!instant(endedAtMs) || endedAtMs < startedAtMs)) ||
+      (previousEndedAtMs !== undefined &&
+        (!instant(previousEndedAtMs) || previousEndedAtMs > startedAtMs))
     ) {
       windows.length = 0;
       break;
     }
-    windows.push({ startedAtMs, ...(endedAtMs === undefined ? {} : { endedAtMs }) });
+    windows.push({
+      startedAtMs,
+      ...(endedAtMs === undefined ? {} : { endedAtMs }),
+      ...(previousEndedAtMs === undefined ? {} : { previousEndedAtMs }),
+    });
   }
   if (
     typeof workspaceId !== "string" ||
@@ -73,7 +90,7 @@ function turnWindows(arguments_: Record<string, unknown>): {
   )
     throw new CommandFailure(
       "turn_summary_invalid",
-      "turn.summary takes workspaceId and 1 to 20 turns with ascending startedAtMs.",
+      "turn.summary takes workspaceId and 1 to 20 turns with ascending startedAtMs, any endedAtMs not before it, and any previousEndedAtMs not after it.",
     );
   return { workspaceId, windows };
 }
@@ -183,7 +200,7 @@ export function summarizeSessionTurns(
     (event) =>
       event.type === "terminal.context.prepared" &&
       payload(event).providerSessionDigest === digest &&
-      timeOf(event) >= windows[0]!.startedAtMs - CLOCK_SKEW_MS,
+      timeOf(event) >= opensAt(windows[0]!),
   );
   const first = contexts[0];
   const sessionFirst = records.session.find(
@@ -198,11 +215,17 @@ export function summarizeSessionTurns(
   const changes = later(records.changes);
   const turns = windows.map((window, index) => {
     const start = window.startedAtMs;
-    // A turn ends where the next one starts, as the interface or the request's order says.
-    const next = window.endedAtMs ?? windows[index + 1]?.startedAtMs;
-    const within = (time: number) =>
-      time >= start - CLOCK_SKEW_MS && (next === undefined || time < next - CLOCK_SKEW_MS);
-    const context = contexts.find((event) => within(timeOf(event)));
+    // A turn ends where it ended or where the next one starts, as the interface or the request's
+    // order says. Its own records reach that end: the skew applies only before its message.
+    const end = window.endedAtMs ?? windows[index + 1]?.startedAtMs ?? Number.POSITIVE_INFINITY;
+    const within = (time: number) => time >= opensAt(window) && time < end;
+    const context =
+      window.previousEndedAtMs === undefined
+        ? // A context at or after the message is this turn's; one in the skew before it is taken
+          // only when none follows, and the latest, as an earlier one is the previous turn's.
+          (contexts.find((event) => timeOf(event) >= start && timeOf(event) < end) ??
+          contexts.findLast((event) => within(timeOf(event)) && timeOf(event) < start))
+        : contexts.find((event) => within(timeOf(event)));
     if (context === undefined) return null;
     const observed = records.session.find(
       (event) =>
@@ -217,7 +240,6 @@ export function summarizeSessionTurns(
       observed === undefined
         ? undefined
         : changes.find((event) => payload(event).sourceEventId === observed.eventId);
-    const end = next === undefined ? Number.POSITIVE_INFINITY : next - CLOCK_SKEW_MS;
     const used = usage.filter((event) => timeOf(event) >= timeOf(context) && timeOf(event) < end);
     // The session start's delivery comes before any prompt: it belongs to the session's first turn.
     const opensSession = context.eventId === sessionFirst?.eventId;
@@ -260,8 +282,7 @@ export async function summarizeWorkspaceTurns(
     // Usage and changes are read only after the first context the request can name.
     const first = session.find(
       (event) =>
-        event.type === "terminal.context.prepared" &&
-        timeOf(event) >= windows[0]!.startedAtMs - CLOCK_SKEW_MS,
+        event.type === "terminal.context.prepared" && timeOf(event) >= opensAt(windows[0]!),
     );
     const after = first === undefined ? undefined : first.seq - 1;
     return summarizeSessionTurns(
