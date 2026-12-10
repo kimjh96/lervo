@@ -8,7 +8,7 @@ This roadmap delivers [ADR-0613](../decisions/execution/applications/0613-host-p
 ## How increments land
 
 - Each increment lands as its own pull request and leaves `main` releasable.
-- An increment is done when its completion check passes on the owner's Mac and in the ADE workflow on Linux CI. WSL shares the Linux build and runtime, so the Linux run stands for it.
+- An increment is done when its completion check passes on the owner's Mac and in the ADE jobs of Code quality on Linux CI. WSL shares the Linux build and runtime, so the Linux run stands for it.
 - An increment that changes WSL-specific behavior, such as the WSLg window or the transport between a Windows interface and a WSL session host, also passes its check in WSL, with the owner's permission for that run.
 - Continuous integration for the ADE runs on Linux only, filtered to the ADE paths and the protocol schema. Desktop bundles for macOS and Windows build at release.
 
