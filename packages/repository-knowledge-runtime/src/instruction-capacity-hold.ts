@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { loadDecisionTaxonomy, recordEffectNotice } from "@lervo/project";
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
-  withGeneratedInstructionCapacity,
+  generatedInstructionFolderLimit,
   type DurableInstructionCandidateInspection,
 } from "@lervo/repository-knowledge";
 
@@ -17,7 +17,7 @@ import type { InstructionApplyFailure } from "./instruction-apply-failures.js";
 export const INSTRUCTION_FOLDER_FULL_CODE = "document_directory_file_capacity_exceeded";
 
 export interface GeneratedInstructionCapacity {
-  /** The folder's direct-document limit: 64, or narrower by repository policy. */
+  /** The folder's direct-document limit: its bound, or narrower by repository policy (ADR-0684). */
   limit: number;
   /** Rule files the folder holds now. */
   ruleCount: number;
@@ -33,11 +33,8 @@ export async function generatedInstructionCapacity(
       withFileTypes: true,
     }).catch(() => []),
   ]);
-  const folder = withGeneratedInstructionCapacity(taxonomy.documentPolicy.capacity).overrides.find(
-    (item) => item.scopePath === GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
-  );
   return {
-    limit: folder?.maxDirectDocuments ?? 64,
+    limit: generatedInstructionFolderLimit(taxonomy.documentPolicy.capacity),
     ruleCount: entries.filter((entry) => entry.isFile() && /\.mdx?$/iu.test(entry.name)).length,
   };
 }

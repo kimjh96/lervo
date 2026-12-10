@@ -6,14 +6,17 @@ import {
 } from "@lervo/project";
 import { describe, expect, it } from "vitest";
 
-import { withGeneratedInstructionCapacity } from "../src/index.js";
+import { generatedInstructionFolderLimit, withGeneratedInstructionCapacity } from "../src/index.js";
 
 const folder = "docs/instructions/generated";
 const rule = (index: number) => `${folder}/rule_${String(index).padStart(24, "0")}.md`;
 const base = defaultRepositoryDocumentPolicy.capacity;
 
-/** The layout verdict for writing rule 65 beside 64 stored rules under `policy`. */
-function sixtyFifth(policy: RepositoryDocumentCapacityPolicy) {
+/**
+ * The layout verdict for writing one rule past a folder already at its bound under `policy`. The
+ * repository's own total is widened so only the folder's bound can refuse.
+ */
+function pastBound(policy: RepositoryDocumentCapacityPolicy) {
   return evaluateDocumentLayout({
     snapshot: Array.from({ length: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS }, (_, index) => ({
       path: rule(index),
@@ -22,13 +25,16 @@ function sixtyFifth(policy: RepositoryDocumentCapacityPolicy) {
     })),
     operations: [
       {
-        operationId: "rule-65",
+        operationId: "rule-past-bound",
         action: "create",
         path: rule(MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS),
         contentHash: `sha256:${"f".repeat(64)}`,
       },
     ],
-    policy: withGeneratedInstructionCapacity(policy),
+    policy: withGeneratedInstructionCapacity({
+      ...policy,
+      maxRepositoryDocuments: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS * 2,
+    }),
     roles: [],
   });
 }
@@ -41,19 +47,22 @@ const refusal = expect.objectContaining({
 });
 
 describe("owner-rule folder capacity (ADR-0684)", () => {
-  it("refuses rule 65 even when the repository default allows more", () => {
-    const evaluation = sixtyFifth({ ...base, maxDirectDocuments: 100 });
+  it("refuses the rule past the bound even when the repository default allows more", () => {
+    const evaluation = pastBound({
+      ...base,
+      maxDirectDocuments: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS + 100,
+    });
     expect(evaluation.blockers).toEqual([refusal]);
   });
 
-  it("refuses rule 65 even when the repository widens the folder itself", () => {
-    const evaluation = sixtyFifth({
+  it("refuses the rule past the bound even when the repository widens the folder itself", () => {
+    const evaluation = pastBound({
       ...base,
       overrides: [
         {
           scopePath: folder,
           role: "generated_reference",
-          maxDirectDocuments: 100,
+          maxDirectDocuments: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS + 100,
           maxDocumentBearingChildDirectories: 32,
         },
       ],
@@ -81,5 +90,7 @@ describe("owner-rule folder capacity (ADR-0684)", () => {
         maxDocumentBearingChildDirectories: 8,
       },
     ]);
+    expect(generatedInstructionFolderLimit(narrowed)).toBe(40);
+    expect(generatedInstructionFolderLimit(base)).toBe(MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS);
   });
 });

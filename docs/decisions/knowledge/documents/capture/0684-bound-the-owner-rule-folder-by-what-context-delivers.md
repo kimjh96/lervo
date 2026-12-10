@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-30
 Amends: [ADR-0620](../../repository/0620-bounded-role-based-document-layout.md) (capacity of a generated projection)
-Amended by: [ADR-0819](0819-bound-owner-rule-delivery-by-bytes-not-by-a-count-of-64.md) (context no longer refuses rule 65; the folder keeps 64 because one context-quality observation carries at most 64 obligations)
+Amended by: [ADR-0819](0819-bound-owner-rule-delivery-by-bytes-not-by-a-count-of-64.md) (context no longer refuses rule 65; the folder follows the context-quality obligation bound, which is the instruction catalog bound of 4096)
 Related: [ADR-0683](0683-park-an-owner-rule-the-document-layout-refuses.md), [issue #762](https://github.com/kimjh96/lervo/issues/762), [issue #755](https://github.com/kimjh96/lervo/issues/755)
 
 ## Context

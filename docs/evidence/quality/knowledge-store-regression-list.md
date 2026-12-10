@@ -66,7 +66,7 @@ Not affected: `code-convention:check`, `commit:lint`, `release:completion:check`
 
 1. `check-generated-instructions.mjs` treats a missing folder as zero rules, so after a move it would check nothing and pass.
 2. `format-ownership.mjs` treats a missing folder as no records, with the same effect.
-3. `repository-quality-snapshot.ts` counts the `AGENTS.md` chain together with the rules against 64, so above 63 rules the main path fails and falls back. This disagrees with the folder bound of 64 from #769; axli had 51 rules.
+3. `repository-quality-snapshot.ts` counted the `AGENTS.md` chain together with the rules against 64, so above 63 rules the main path failed and fell back. This disagreed with the folder bound of 64 from #769; axli had 51 rules. Fixed by ADR-0819: the snapshot, the quality plan, and the folder read the catalog bound of 4096, and `quality-observation-rule-count.test.ts` observes 67 rules.
 4. The link from `ade-coordination.md` to a generated rule is not checked, because `docs:check` does not read `docs/specifications` subfolders; it would break silently.
 5. No test covers Lervo find end to end or `instructionCapacityParking` directly. `applied-instruction-context.test.ts` covers `instruction_catalog_overflow` past 4096 entries since ADR-0819.
 

@@ -30,24 +30,28 @@ Bytes, not a count of 64, bound what context delivers.
   - the report schema's counts
 - **Delivery past the bound is reported.** A rule that does not fit the preparation byte bound is counted in `omittedCount` with `instruction_capacity_insufficient`, never shown as delivered.
 - **The review context is unchanged.** It already takes every applicable rule up to `MAXIMUM_INSTRUCTION_DOCUMENTS` (256) and `MAXIMUM_CONTEXT_BYTES`.
-- **The folder keeps 64, for a stated reason.** One context-quality observation carries at most `MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS` (64) obligations, one per instruction source, in `packages/schemas/src/context-quality-plan.ts`. `readRepositoryQualitySnapshot` refuses a larger catalog by that constant. `withGeneratedInstructionCapacity` holds the folder at that constant, so the layout does not admit a rule file that the quality observation would refuse. This replaces ADR-0684's reason, "context delivers at most 64". The limit and its layout behavior do not change.
+- **The context-quality observation reads the same bound.** It carries one obligation per instruction source, so `MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS`, in `packages/schemas/src/context-quality-plan.ts`, is `MAXIMUM_INSTRUCTION_CATALOG_ENTRIES`. Each of the following reads it:
+  - the plan schema's obligations, sections, coverage counts, and missing rule IDs
+  - `validateQualitySections`
+  - `readRepositoryQualitySnapshot`
+  - the evidence budget in `repository-quality-evidence.ts`
+
+  Quality events record counts and hashes, not plans, so the larger bound adds no stored bytes.
+
+- **The folder follows that bound.** `withGeneratedInstructionCapacity` holds the folder at `MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS`, so the layout never admits a rule file that the quality observation would refuse. `generatedInstructionFolderLimit` is the one place that computes the folder's limit, and the held-rule notice of #834 reads it too. A repository override can still only narrow the folder. This replaces ADR-0684's reason, "context delivers at most 64".
 
 ### Failure meaning
 
 - `instruction_catalog_overflow` now means more than 4096 entries in one catalog.
-- A repository folder or a store with 65 to 4096 rules is discovered, reviewed, and prepared.
+- A repository folder or a store with 65 to 4096 rules is discovered, reviewed, prepared, and observed for context quality.
 - A rule that does not fit the byte bound is reported as omitted.
 
 ## Consequences
 
 - Background assessment and canonical review load their instructions again on the Mac, with 67 rules in the view tree.
 - Applied owner-rule reports under store authority count every store rule, instead of reporting `unavailable`.
-- The context-quality observation still refuses more than 64 instructions. Under store authority with 67 rules, it fails before it records. Sizing that contract past 64 is a separate change, tracked as one follow-up plan item:
-  - obligations, sections, and coverage counts in `context-quality-plan.ts`
-  - `validateQualitySections`
-  - the evidence budget in `repository-quality-evidence.ts`
-
-  When it lands, the folder capacity follows the new bound.
+- The context-quality observation records with 67 store rules, instead of failing as `unavailable` before it records.
+- Under the default document policy, the repository total (`maxRepositoryDocuments`, 4096) binds before the folder does. An owner rule refused by that total is shown in capture attention with `document_repository_capacity_exceeded` and its attempts, but without the #834 held-rule wording, which names the folder's limit only.
 
 ## Verification
 
@@ -60,4 +64,6 @@ Bytes, not a count of 64, bound what context delivers.
   - 4097 store rules fail as `instruction_catalog_overflow`.
 - `packages/repository-context/test/knowledge-review-context.test.ts` gives the reviewer all 65 rules and the `AGENTS.md` chain.
 - Restoring the 64-file refusal in `generatedInstructionPaths` fails three of these tests.
-- `generated-instruction-capacity.test.ts`, `document-layout-enforcement.test.ts`, and `instruction-candidate-owner-apply.test.ts` still refuse rule 65 at the folder. They now read the limit from `MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS`.
+- `packages/repository-context/test/quality-observation-rule-count.test.ts` observes 67 store rules. They become 67 obligations, all loaded, when the bytes fit. When the bytes do not fit, more than 64 are reported missing. One rule past the bound leaves the observation `unavailable`. Restoring the bound of 64 fails the first two tests.
+- `generated-instruction-capacity.test.ts` and `document-layout-enforcement.test.ts` refuse the rule past `MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS` at the folder.
+- `instruction-candidate-owner-apply.test.ts` narrows the folder through a repository override and checks the hold, the retry, and the #834 notice at that narrowed limit.
