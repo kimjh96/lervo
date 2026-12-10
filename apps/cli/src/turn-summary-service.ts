@@ -56,6 +56,16 @@ const instant = (value: unknown): value is number =>
 const opensAt = (window: TurnWindow) =>
   window.previousEndedAtMs ?? window.startedAtMs - CLOCK_SKEW_MS;
 
+/**
+ * Whether `event` is a prompt context of the session that the request's turns can name. The first
+ * one bounds every read: no usage or change before it belongs to a requested turn.
+ */
+const nameableContext =
+  (digest: string, windows: readonly TurnWindow[]) => (event: EventEnvelope) =>
+    event.type === "terminal.context.prepared" &&
+    payload(event).providerSessionDigest === digest &&
+    timeOf(event) >= opensAt(windows[0]!);
+
 function turnWindows(arguments_: Record<string, unknown>): {
   workspaceId: string;
   windows: TurnWindow[];
@@ -196,12 +206,7 @@ export function summarizeSessionTurns(
   digest: string,
   windows: readonly TurnWindow[],
 ): TurnSummaryResult {
-  const contexts = records.session.filter(
-    (event) =>
-      event.type === "terminal.context.prepared" &&
-      payload(event).providerSessionDigest === digest &&
-      timeOf(event) >= opensAt(windows[0]!),
-  );
+  const contexts = records.session.filter(nameableContext(digest, windows));
   const first = contexts[0];
   const sessionFirst = records.session.find(
     (event) =>
@@ -280,10 +285,7 @@ export async function summarizeWorkspaceTurns(
       "context.selected",
     ]);
     // Usage and changes are read only after the first context the request can name.
-    const first = session.find(
-      (event) =>
-        event.type === "terminal.context.prepared" && timeOf(event) >= opensAt(windows[0]!),
-    );
+    const first = session.find(nameableContext(digest, windows));
     const after = first === undefined ? undefined : first.seq - 1;
     return summarizeSessionTurns(
       {
