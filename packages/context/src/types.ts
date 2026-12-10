@@ -130,6 +130,7 @@ export type ContextPreparationErrorCode =
   | "document_missing"
   | "document_not_registered"
   | "document_read_failed"
+  | "document_too_large"
   | "handoff_invalid"
   | "handoff_recipient_mismatch"
   | "invalid_expected_path"
@@ -157,8 +158,9 @@ const CONTENT_BOUND_FAILURES: Readonly<Record<ContextPreparationErrorCode, boole
   duplicate_shared_context_id: true,
   document_missing: true,
   document_not_registered: true,
-  // One code covers an I/O failure and an oversized document, so it is not known to repeat.
+  // A file system call failed; the same bytes may read on the next attempt.
   document_read_failed: false,
+  document_too_large: true,
   handoff_invalid: true,
   handoff_recipient_mismatch: true,
   invalid_expected_path: true,
