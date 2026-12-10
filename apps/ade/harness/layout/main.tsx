@@ -2,7 +2,8 @@
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
 // sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), and a finished
-// conversation to open lines in (`following.tsx`), and the reply card whose `@` offers agents
+// conversation to open lines in (`following.tsx`), the launch view over the sidebar's list,
+// whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
 // (`mentions.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
@@ -27,6 +28,7 @@ import { WholeMessages } from "../../src/features/conversation/view/whole-messag
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
 import { following, followingAppend } from "./following";
+import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { mentions } from "./mentions";
 import { speakers } from "./speakers";
 
@@ -246,6 +248,12 @@ function notice(): void {
       speakers: () => void;
       following: () => void;
       followingAppend: () => void;
+      marks: () => void;
+      marksLaunch: () => void;
+      marksPin: typeof marksPin;
+      marksUnfold: typeof marksUnfold;
+      marksArrive: typeof marksArrive;
+      marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       mentions: () => void;
     };
@@ -258,6 +266,12 @@ function notice(): void {
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,
+  marks: () => marks(root, intl),
+  marksLaunch: () => marksLaunch(root, intl),
+  marksPin,
+  marksUnfold,
+  marksArrive,
+  marksActive,
   arrivals: arrivals(root, intl),
   mentions: () => mentions(root, intl),
 };

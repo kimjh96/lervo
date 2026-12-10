@@ -5,9 +5,10 @@
 // tell the agent got, whose caret must stay while it is open (`layout-unsure.mjs`), keeps the opened
 // list within the line and the window (`layout-list-width.mjs`), keeps each tool line to one line
 // (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
-// keeps a line the person opens or closes where it stands (`layout-following.mjs`), and plays a
-// sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`), and
-// closes mention suggestions every way a person does (`layout-mentions.mjs`).
+// keeps a line the person opens or closes where it stands (`layout-following.mjs`). It lets the
+// launch view and the sidebar's moved and unfolded rows end on their own fades (`layout-marks.mjs`),
+// plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
+// and closes mention suggestions every way a person does (`layout-mentions.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -26,6 +27,7 @@ import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
+import { marksChecks } from "./layout-marks.mjs";
 import { mentionChecks } from "./layout-mentions.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
@@ -351,6 +353,7 @@ Object.assign(
   speakerChecks,
   footerNoticeChecks,
   followingChecks,
+  marksChecks,
   arrivalChecks,
   mentionChecks,
 );
