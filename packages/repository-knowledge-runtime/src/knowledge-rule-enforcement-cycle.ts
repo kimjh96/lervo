@@ -63,7 +63,7 @@ export type KnowledgeRuleEnforcementCycleResult =
 /**
  * The resident's call: governed by the delegation, the host admission, and the budget. A call
  * marked `placement` is admitted on intake's terms (ADR-0733, ADR-0769): outside the foreground share's
- * spacing and the cycle's quantum, one call at a time.
+ * class order and the cycle's quantum, one call at a time.
  */
 function governedAsk(
   context: InstructionCaptureContext,

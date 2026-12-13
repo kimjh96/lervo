@@ -22,6 +22,7 @@
     "@lervo/context": "workspace:*",
     "@lervo/event-contract": "workspace:*",
     "@lervo/execution-contract": "workspace:*",
+    "@lervo/node-work-admission": "workspace:*",
     "@lervo/orchestrator": "workspace:*",
     "@lervo/project": "workspace:*",
     "@lervo/project-storage": "workspace:*",

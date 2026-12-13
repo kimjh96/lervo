@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-20
 Amends: [ADR-0434](../repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md) (what discovery does when the observed baseline is an open obligation's own), [ADR-0594](0594-keep-knowledge-publication-moving-and-apply-owner-rules-on-every-host.md) (a supersession or publication reset can undo an open obligation's commits)
+Amended by: [ADR-0820](../semantics/0820-settle-a-review-context-failure-its-cause-says-will-repeat.md) (a stage that waited for admission also carries its attempts, and the retry limit counts them)
 Related: [ADR-0598](0598-keep-an-owner-resident-from-waking-itself.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
 
 ## Context

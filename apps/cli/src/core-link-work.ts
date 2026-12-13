@@ -38,15 +38,16 @@ export class CoreLinkWork {
   /** Absent, this core keeps no records and starts no turns. */
   private readonly link: WorkLink | undefined;
   /** What each session's conversation is still to be shown. */
-  private readonly notices = new WorkNotices();
+  private readonly notices: WorkNotices;
 
   constructor(
     private readonly handlers: Pick<
       CoreLinkHandlers,
-      "workLink" | "keepOwnerWords" | "settleOwnerWords"
+      "workLink" | "keepOwnerWords" | "settleOwnerWords" | "keptNotices"
     >,
     private readonly track: (task: Promise<void>) => void,
   ) {
+    this.notices = new WorkNotices(Date.now, handlers.keptNotices);
     this.link = handlers.workLink?.((sessionId, code, shown) => {
       // An app that does not read `work_next` would show it as an unknown warning (ADR-0731).
       if (code === "work_next" && !this.readsNextSteps) return;
@@ -85,7 +86,7 @@ export class CoreLinkWork {
     if (link === undefined) return undefined;
     return (push, sessions, write) => {
       // An app that does not say it reads them would drop the link on a message it does not know.
-      if (sessions.notices === true) this.notices.sendWith(write);
+      if (sessions.notices === true) this.track(this.notices.sendWith(write));
       this.readsNextSteps = sessions.notices === true && sessions.nextSteps === true;
       const watch = link.watch(push, sessions);
       return {

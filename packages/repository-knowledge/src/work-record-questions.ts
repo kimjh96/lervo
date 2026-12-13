@@ -113,15 +113,28 @@ export function answerQuestion(
 }
 
 /**
+ * pli_28b7e9eb: whether a change `by` makes to a question the record's worker asked answers it.
+ * Another agent answers. So does another conversation of the asking agent that the question was
+ * asked of, as when one conversation of an agent gave work to another and that one asked back
+ * (pli_3334b856). Any other session of the asking agent acts as the asker, which takes the
+ * question back or takes up the owner's answer (askingSession, pli_293d7c2c), and answers nothing.
+ */
+export function answersQuestion(record: WorkRecord, by: WorkParty): boolean {
+  if (sameParty(record.worker, by)) return false;
+  return !sameAgent(record.worker, by) || record.askedOf.some((asked) => sameParty(asked, by));
+}
+
+/**
  * pli_d1c21572: the agent whose answer is this record's last change, when that answer is to a
  * question the record's worker asked: a question record another agent ended, or a record asked of
- * another agent and sent back to its worker. Null for the asker's own change, such as taking a
- * question back or taking up the owner's answer, and once another change follows.
+ * another agent, or of another conversation of the asker, and sent back to its worker. Null for
+ * the asker's own change, such as taking a question back or taking up the owner's answer, and
+ * once another change follows.
  */
 export function answeredBy(ledger: WorkLedger, record: WorkRecord): WorkParty | null {
   if (ledger.causes.get(record.itemId) !== "answered") return null;
   const by = ledger.causedBy.get(record.itemId);
-  if (by === undefined || sameAgent(by, record.worker)) return null;
+  if (by === undefined || !answersQuestion(record, by)) return null;
   // An owner's answer taken up gives the record to whoever took it, not back to its worker.
   return sameParty(record.with, record.worker) ? by : null;
 }

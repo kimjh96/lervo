@@ -6,7 +6,7 @@ import {
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleEnforcementPointKind,
 } from "@lervo/repository-knowledge";
-import { turnJudgmentTriggers } from "@lervo/repository-knowledge-runtime";
+import { turnJudgmentScope } from "@lervo/repository-knowledge-runtime";
 
 import { languageRules } from "../src/turn-judgment-hold.js";
 import {
@@ -26,46 +26,59 @@ const profile = (ruleId: string, scope: string) =>
 const assign = profile("rule_assign", "      actions: [assign]");
 const pullRequest = profile("rule_pr", "      actions: [pull_request]");
 const docs = profile("rule_docs", "      paths: [docs/**]");
+const ade = profile("rule_ade", "      paths: [apps/ade/**]");
 const subject = (ruleId: string) => ({ ruleId, contentHash: `sha256:${ruleId}`, text: ruleId });
 
 describe("the rules a turn selected (ADR-0738)", () => {
-  it("selects a narrower rule by the turn's actions and writes, as delivery would", () => {
-    const shell = (command: string) =>
+  it("selects every narrower rule once the turn ran a command, and a path's rule by a file tool's writes (ADR-0808)", () => {
+    const call = (name: string, input: unknown) =>
       JSON.stringify({
         type: "assistant",
         message: {
-          id: command,
+          id: JSON.stringify(input),
           model: "m",
-          content: [{ type: "tool_use", name: "Bash", input: { command } }],
+          content: [{ type: "tool_use", name, input }],
         },
       });
-    const triggers = turnJudgmentTriggers({
-      reading: claudeKnowledge,
-      transcript: {
-        lines: [shell("lervo work assign --to agt_x --title t --done-when d")],
-        end: 0,
-        earlierNotRead: false,
-      },
-      executionRoot: "/repo",
-    });
-    expect(triggers).toContainEqual({ kind: "action", action: "assign" });
-    expect(
-      rulesSelectedBy([assign, pullRequest, docs], triggers).map((rule) => rule.ruleId),
-    ).toEqual(["rule_assign"]);
-    expect(
-      rulesSelectedBy([assign, pullRequest, docs], [{ kind: "write", paths: ["docs/a.md"] }]).map(
+    const scopeOf = (lines: string[]) =>
+      turnJudgmentScope({
+        reading: claudeKnowledge,
+        transcript: { lines, end: 0, earlierNotRead: false },
+        executionRoot: "/repo",
+      });
+    const selected = (scope: ReturnType<typeof scopeOf>) =>
+      rulesSelectedBy([assign, pullRequest, docs, ade], scope.triggers, scope.everyRule).map(
         (rule) => rule.ruleId,
-      ),
-    ).toEqual(["rule_docs"]);
+      );
+    // A command may run any action and write any path, whatever program it names; the judge reads
+    // whether it did. No path is read from its text, even one a program plainly writes.
+    const review = scopeOf([call("Bash", { command: "./post-review.sh 7 | tee docs/review.md" })]);
+    expect(review).toEqual({ everyRule: true, triggers: [] });
+    expect(selected(review)).toEqual(["rule_assign", "rule_pr", "rule_docs", "rule_ade"]);
+    const script = scopeOf([
+      call("Bash", { command: `python3 -c "open('apps/ade/src/a.ts','w').write('x')"` }),
+    ]);
+    expect(selected(script)).toContain("rule_ade");
+    // File tools run no action, so they select only by the paths they write.
+    const files = scopeOf([
+      call("Read", { file_path: "/repo/a.ts" }),
+      call("Write", { file_path: "/repo/docs/a.md", content: "x" }),
+    ]);
+    expect(files).toEqual({
+      everyRule: false,
+      triggers: [{ kind: "write", paths: ["docs/a.md"] }],
+    });
+    expect(selected(files)).toEqual(["rule_docs"]);
   });
 
   it("joins the rules for every action, the writes' rules, and the actions' rules, once each", async () => {
     const ports: TurnJudgmentRulePorts = {
       repositoryWide: async () => [subject("rule_c57d")],
       writesSelected: async () => ["rule_docs"],
-      named: async ({ ruleIds, triggers }) => ({
+      named: async ({ ruleIds, triggers, everyRule }) => ({
         named: ruleIds.map(subject),
-        scoped: triggers.length > 0 ? [subject("rule_assign"), subject("rule_docs")] : [],
+        scoped:
+          everyRule || triggers.length > 0 ? [subject("rule_assign"), subject("rule_docs")] : [],
       }),
       enforcement: async () => null,
     };
@@ -77,7 +90,7 @@ describe("the rules a turn selected (ADR-0738)", () => {
       now: new Date(),
     };
     const chosen = await turnJudgmentRules(
-      { ...input, triggers: [{ kind: "action", action: "assign" }], include: ["rule_earlier"] },
+      { ...input, triggers: [{ kind: "write", paths: ["docs/a.md"] }], include: ["rule_earlier"] },
       ports,
     );
     expect(chosen?.selected.map((rule) => rule.ruleId)).toEqual([
@@ -86,6 +99,16 @@ describe("the rules a turn selected (ADR-0738)", () => {
       "rule_docs",
     ]);
     expect(chosen?.byId.has("rule_earlier")).toBe(true);
+    // A command alone, with no write and no earlier rule named, still reads the narrower rules.
+    const command = await turnJudgmentRules(
+      { ...input, everyRule: true },
+      { ...ports, writesSelected: async () => [] },
+    );
+    expect(command?.selected.map((rule) => rule.ruleId)).toEqual([
+      "rule_assign",
+      "rule_c57d",
+      "rule_docs",
+    ]);
     // A turn is never judged against part of what it was given.
     expect(
       await turnJudgmentRules(input, { ...ports, repositoryWide: async () => null }),
@@ -137,7 +160,6 @@ describe("the rules the judge reads (ADR-0743)", () => {
         ["rule_scoped", enforced("tool_call")],
       ]),
   });
-  const push = [{ kind: "action" as const, action: "push" as const }];
 
   it("sends a turn_words rule every turn and a rule with only review, ci, or none never", async () => {
     const chosen = await turnJudgmentRules(input, ports([]));
@@ -147,9 +169,9 @@ describe("the rules the judge reads (ADR-0743)", () => {
   });
 
   it("sends a tool_call rule with no narrower scope in any turn that made a call", async () => {
-    // As rule_7f11, scoped to every action: delivery gave it to the push, so the judge reads it.
+    // As rule_7f11, scoped to every action: delivery gave it to the command, so the judge reads it.
     // rule_4506 also has turn_words, and goes the same way.
-    const chosen = await turnJudgmentRules({ ...input, triggers: push }, ports([]));
+    const chosen = await turnJudgmentRules({ ...input, everyRule: true }, ports([]));
     expect(chosen?.selected.map((rule) => rule.ruleId)).toEqual([
       "rule_3b62",
       "rule_4506",
@@ -169,10 +191,10 @@ describe("the rules the judge reads (ADR-0743)", () => {
   });
 
   it("sends a narrower tool_call rule only where a call or a checked write selected it", async () => {
-    const unselected = await turnJudgmentRules({ ...input, triggers: push }, ports([]));
+    const unselected = await turnJudgmentRules({ ...input, everyRule: true }, ports([]));
     expect(unselected?.byId.has("rule_scoped")).toBe(false);
     const selected = await turnJudgmentRules(
-      { ...input, triggers: push },
+      { ...input, everyRule: true },
       ports([], ["rule_scoped"]),
     );
     expect(selected?.selected.map((rule) => rule.ruleId)).toContain("rule_scoped");

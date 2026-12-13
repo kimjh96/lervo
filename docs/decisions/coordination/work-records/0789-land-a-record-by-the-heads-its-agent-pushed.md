@@ -4,6 +4,7 @@ Status: `proposed`
 Decision date: 2026-12-08
 Amends: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md) (section 4, landing)
 Supersedes: [ADR-0748](0748-hold-a-turn-that-merged-while-its-record-has-no-result-commit.md)
+Amended by: [ADR-0795](0795-keep-only-pushes-that-reached-the-remote-and-call-each-landing-once.md) (sections 1, 2, and 3, and the refused-push limit)
 Related: [ADR-0788](../../operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (decision 4), [ADR-0700](0700-call-agents-only-when-work-changes.md) (Lervo calls no forge), [ADR-0687](../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (Lervo's Git hooks), [what a record waits for](../../../specifications/knowledge/work-records/observed-waits.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#lervo-git-hooks), `pli_74f5686d`, `pli_90a4ef55`
 
 ## Context
@@ -18,11 +19,11 @@ What says that work landed is Git, not the command that merged it. Lervo calls n
 
 ### 1. The pre-push hook names each pushed head
 
-Lervo's `pre-push` hook (v3) keeps Git's input in a temporary file. Once the gate and any repository hook let the push run, it appends `<commit> <remote ref> <UTC time>` for each ref the push sends to `lervo/pushed` under the checkout's Git directory (`git rev-parse --git-path lervo/pushed`). A deletion, whose commit is all zeros, is skipped. A failure to write keeps no head and never refuses the push. The `pre-commit` hook is unchanged apart from its version line.
+Lervo's `pre-push` hook (v3) keeps Git's input in a temporary file. Once the gate and any repository hook let the push run, it appends `<commit> <remote ref> <UTC time>` for each ref the push sends to `lervo/pushed` under the checkout's Git directory (`git rev-parse --git-path lervo/pushed`). A deletion, whose commit is all zeros, is skipped. A failure to write keeps no head and never refuses the push. Both hooks now run the repository's own hook as a child and exit with its status, where v2 replaced itself with it through `exec`; the `pre-push` hook needs the child to write its lines after that hook let the push run. Since [ADR-0795](0795-keep-only-pushes-that-reached-the-remote-and-call-each-landing-once.md), the hook (v4) also names the remote, and a turn's end keeps a line only when Git's record of that remote says the push reached it.
 
 ### 2. A turn's end keeps the heads with its record
 
-A whole turn end, or the held part of a held end, claims the marker of the session's worktree. It renames the marker to a name of its own before reading, so a line a push appends meanwhile starts a new marker. A claim an earlier end left, because its move was refused or it stopped, is read with it. Only branch heads (`refs/heads/…`) with the hook's UTC time are read; tags, notes, and malformed lines are not. A marker over 64 KiB is not read. The heads are ordered by the time the hook wrote each line, not by the file that holds it, so an earlier end's claim never reads as newer than a later push. Within one second, a claim an earlier end left reads before the marker.
+A whole turn end, or the held part of a held end, claims the marker of the session's worktree. It renames the marker to a name of its own before reading, so a line a push appends meanwhile starts a new marker. A claim an earlier end left, because its move was refused or it stopped, is read with it. Only branch heads (`refs/heads/…`) with the hook's UTC time are read; tags, notes, and malformed lines are not. A marker over 64 KiB is not read. The heads are read in the order their files were claimed and, within a file, in the order the hook appended them, so an earlier end's claim never reads as newer than a later push, even within one second ([ADR-0795](0795-keep-only-pushes-that-reached-the-remote-and-call-each-landing-once.md)). Ordering by the second each line names, as this section first decided, read two claims left within one second by file name.
 
 The heads go with the record the turn was for, or with the record a review turn reviews. That record must be open, worked by the session's agent, not itself a review, and without a result commit. Each new head becomes a `plan.work.pushed` event with `landedRevision: null`, written in the same move as the turn's end. The claimed files are removed only once that move is written; a move that is refused leaves them for the next end. A names part of a held end claims nothing.
 
@@ -30,7 +31,7 @@ A record keeps at most 8 heads, the newest last. A head pushed again counts at i
 
 ### 3. A landing look calls the record once
 
-`landingCommits` adds the kept heads of each record that can still be called: open, not stopped, with no result commit, and with its worker's move. When Git says the default branch holds one of them, `resultsLanded` makes the record `ready` for its worker and writes a `plan.work.pushed` that names the newest such head with `landedRevision` set to the revision of that call. That event clears the record's heads, so the same landing never calls again, and a later push starts over.
+`landingCommits` adds the kept heads of each record that can still be called: open, not stopped, with no result commit, and with its worker's move. When Git says the default branch holds one of them, `resultsLanded` makes the record `ready` for its worker and writes a `plan.work.pushed` that names the newest such head with `landedRevision` set to the revision of that call. That event clears the record's heads, and a later push starts over. Clearing alone did not stop the same commit coming back, from a claim read again or a push to another ref, so since [ADR-0795](0795-keep-only-pushes-that-reached-the-remote-and-call-each-landing-once.md) the record never keeps a commit its landings cleared, and the same landing never calls again.
 
 The call says which push landed and how to name it: "Your push of `<ref>` at `<commit>` is on the default branch now, and this record has no result commit." It asks the agent to give the result with `lervo work done <item-id> --commit <commit> --branch main` when the push carried this work and the done-when is met, to go on when more remains, and to end when it carried other work. Only the call whose revision the event names says this.
 
@@ -66,7 +67,7 @@ The event's schema version stays 22, as it did for `plan.work.shown`. Readers se
 - **Squash and rebase merges.** The default branch then holds new commits, not the pushed head, so the landing is not seen. Lervo's repository merges with merge commits.
 - **No Lervo hook.** A checkout with a hook of the user's at `pre-push`, a foreign `core.hooksPath`, or a push with `--no-verify` writes no marker.
 - **No turn end.** A push from a plain terminal, or from a session no turn end reads, is kept by nobody; its marker waits for the next turn end in that worktree.
-- **A refused push.** The hook runs before the remote accepts the push, so a head the remote refused is kept. It lands only if the same commit later reaches the default branch some other way.
+- **A refused push.** The hook runs before the remote accepts the push, so a head the remote refused was kept. Since [ADR-0795](0795-keep-only-pushes-that-reached-the-remote-and-call-each-landing-once.md), a turn's end keeps a head only once the remote-tracking ref holds it, so a refused push and a dry run keep nothing.
 
 ## Verification
 

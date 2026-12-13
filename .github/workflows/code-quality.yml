@@ -871,8 +871,9 @@ jobs:
         if: always()
         env:
           CI_JOBS: ${{ toJSON(needs) }}
-          # A cancelled pull request run reads whether a base change holds the required check on
-          # this head; nothing else here calls the API (ADR-0783).
+          # A cancelled pull request run reads its own jobs, since `needs` hides a failed shard, and
+          # whether a base change holds the required check on this head; nothing else here calls
+          # the API (ADR-0783, ADR-0786).
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
@@ -930,7 +931,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
-          VERIFICATION: ${{ steps.outcome.outputs.result }}
+          # A run cancelled before any job failed is no failure: the holds stay open (ADR-0786).
+          VERIFICATION: ${{ steps.disposition.outputs.cancelled == 'true' && 'cancelled' || steps.outcome.outputs.result }}
           SUPERSEDED: ${{ steps.disposition.outputs.superseded-by }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/quality/ci-main-moved.mjs settle

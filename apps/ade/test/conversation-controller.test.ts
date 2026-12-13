@@ -199,6 +199,31 @@ describe("the conversation controller", () => {
     controller.close();
   });
 
+  // A reconnect, a resync, or a send that reopens the session loaded the newest page again and
+  // swapped it in for the whole window, so the earlier pages the reader loaded vanished and the
+  // view jumped (pli_8ba71878).
+  it("keeps the window it shows when it attaches to the same session again", async () => {
+    const host = await scriptedHost();
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    const earlier = item(0, "Read before");
+    const { window } = useConversationStore.getState();
+    useConversationStore.setState({
+      window: { ...window, items: [earlier, ...window.items], hasEarlier: true },
+    });
+    host.emit({ kind: "session.resync_required", sessionId: "ses_new" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const kept = useConversationStore.getState().window;
+    expect(kept.items.map((entry) => entry.itemId)).toEqual(["i0", "i1", "i2"]);
+    expect(kept.items[0]).toBe(earlier);
+    expect(kept.hasEarlier).toBe(true);
+    controller.close();
+  });
+
   it("names a session another session host runs, and opens nothing beside it", async () => {
     const host = await scriptedHost({ heldElsewhere: true });
     const controller = new ConversationController(

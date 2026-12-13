@@ -249,6 +249,10 @@ routes:
     path: execution/providers/resource-limits
     priority: 55
     description: "Scope carried from the legacy title terms: reserved tokens; token limit; resource limit."
+  - id: execution.verification.execution-evidence
+    path: execution/verification/execution-evidence
+    priority: 53
+    description: "How a knowledge collection verifies execution evidence without walking the whole event history: the recorded anchor, its daily audit, and the verified window carried forward between collections."
   - id: execution.verification
     path: execution/verification
     priority: 52

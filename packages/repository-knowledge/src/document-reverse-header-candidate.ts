@@ -23,8 +23,11 @@ import { canonicalJson, sha256, stableId } from "./integrity.js";
 /** The marker of a reverse header candidate (ADR-0631); absent on every other candidate. */
 export interface DocumentFreshnessMechanicalEdit {
   kind: "reverse_header";
-  /** The record's own ADR number; the commit subject names it instead of the long path. */
-  adr: string;
+  /**
+   * The record's own ADR number; the commit subject names it instead of the long path. Null for a
+   * document that is no decision record (ADR-0805), which the subject names by its file name.
+   */
+  adr: string | null;
   declarations: ReverseHeaderDeclaration[];
   /** Content hash of each declaring record, bound when the candidate was built. */
   declaringHashes: Record<string, string>;
@@ -69,8 +72,8 @@ export function reverseHeaderFindingDigest(
  */
 export function reverseHeaderCandidate(input: {
   documentPath: string;
-  /** The record's own ADR number, as the relation web records it. */
-  adr: string;
+  /** The document's own ADR number, as the relation web records it; null for a specification. */
+  adr: string | null;
   source: Uint8Array;
   declarations: readonly ReverseHeaderDeclaration[];
   declaringHashes: Readonly<Record<string, string>>;

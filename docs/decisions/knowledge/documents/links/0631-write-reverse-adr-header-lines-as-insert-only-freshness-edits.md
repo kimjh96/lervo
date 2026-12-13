@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-24
 Amends: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) (the mechanical edit class), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (freshness applies only Lervo-managed bytes), [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (freshness candidates)
+Amended by: [ADR-0805](0805-write-reverse-header-lines-into-amended-specifications.md)
 
 ## Context
 

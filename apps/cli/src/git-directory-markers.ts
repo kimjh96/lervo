@@ -33,20 +33,53 @@ export async function gitMarkerPath(directory: string, name: string): Promise<st
   return git === null ? null : resolve(git, "lervo", name);
 }
 
+/** Digits of a claim's place, milliseconds since the epoch, zero-padded; it reads as a number. */
+const CLAIM_PLACE_DIGITS = 13;
+
 /**
- * The marker files named `name` in `directory` to read, each claimed first: the marker itself is
- * renamed to a name of this reader's own, `<name>.<pid>.<16 hex>`. A claimed file a stopped reader
- * left behind is read as it is, before the marker, whose lines it was renamed before.
+ * The marker files named `name` in `directory` to read, in the order they were claimed, each
+ * claimed first: the marker itself is renamed to a name of this reader's own,
+ * `<name>.<place>.<pid>.<16 hex>`. Its place is the claim time in milliseconds, or one after the
+ * newest place a stopped reader left, so a later claim always reads after an earlier one, even in
+ * the same second (ADR-0795). Every line a file holds was appended before every line of a file
+ * claimed after it, so reading the files in this order reads the lines in the order they were
+ * written. A claim from before places, `<name>.<pid>.<16 hex>`, reads first, by the time it was
+ * last appended to, which is before every line of a later claim.
  */
 export async function claimMarkerFiles(directory: string, name: string): Promise<string[]> {
-  const pattern = new RegExp(`^${name}\\.\\d+\\.[a-f0-9]{16}$`, "u");
+  const pattern = new RegExp(
+    `^${name}\\.(?:(\\d{${CLAIM_PLACE_DIGITS},15})\\.)?\\d+\\.[a-f0-9]{16}$`,
+    "u",
+  );
   const names = await readdir(directory).catch(() => [] as string[]);
-  const claimed = names
-    .filter((found) => pattern.test(found))
-    .sort()
-    .map((found) => resolve(directory, found));
+  const left = await Promise.all(
+    names.flatMap((found) => {
+      const matched = pattern.exec(found);
+      if (matched === null) return [];
+      const place = matched[1] === undefined ? null : Number(matched[1]);
+      const path = resolve(directory, found);
+      return [
+        lstat(path).then(
+          (stats) => ({ path, place, appended: stats.mtimeMs }),
+          () => ({ path, place, appended: 0 }),
+        ),
+      ];
+    }),
+  );
+  left.sort(
+    (first, second) =>
+      Number(first.place !== null) - Number(second.place !== null) ||
+      (first.place ?? first.appended) - (second.place ?? second.appended) ||
+      first.path.localeCompare(second.path),
+  );
+  const claimed = left.map(({ path }) => path);
   if (!names.includes(name)) return claimed;
-  const own = resolve(directory, `${name}.${process.pid}.${randomBytes(8).toString("hex")}`);
+  const newest = left.at(-1)?.place ?? null;
+  const place = Math.max(Date.now(), newest === null ? 0 : newest + 1);
+  const own = resolve(
+    directory,
+    `${name}.${String(place).padStart(CLAIM_PLACE_DIGITS, "0")}.${process.pid}.${randomBytes(8).toString("hex")}`,
+  );
   const renamed = await rename(resolve(directory, name), own).then(
     () => true,
     () => false,

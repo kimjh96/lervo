@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { keptScroll } from "./kept-scroll";
 import { estimatedRowHeight } from "./row-estimate";
 import { exactRowHeight } from "./row-height";
 
@@ -58,16 +59,21 @@ export function useFollowLatest(input: {
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   live: boolean;
   placed: "now" | "arrive" | null;
+  /** How far the rows stand below the list's top, which keeps the conversation's end on a pixel. */
+  fraction: number;
   follow: () => void;
 } {
   const { scroller } = input;
   const { holding, settled, opened, judge } = useToggledLines(input.toggles, input.opens, scroller);
+  const [kept] = useState(keptScroll);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: input.items.length,
     getScrollElement: () => scroller.current,
+    observeElementOffset: kept.observeElementOffset,
+    scrollToFn: kept.scrollToFn,
     estimateSize: (index) => estimatedRowHeight(input.items[index]),
     // The conversation's first item keeps one key, so the session's copy of the first message
     // replaces the stand-in of work just sent in place instead of mounting its row again.
@@ -92,18 +98,22 @@ export function useFollowLatest(input: {
   const loaders = useRef(input);
   loaders.current = input;
   const [following, setFollowing] = useState(true);
-  const [placed, setPlaced] = useState<"now" | "arrive" | null>(null);
-  const placedNow = useRef(placed);
-  placedNow.current = placed;
-  const hasItems = input.items.length > 0;
+  /** Whether the list is placed yet, which the effect that follows the end reads as it runs. */
+  const placedNow = useRef<"now" | "arrive" | null>(null);
   const live = following && !input.hasLater;
-  const liveNow = useRef(live);
-  liveNow.current = live;
-  const arrivingNow = useRef(input.arriving);
-  arrivingNow.current = input.arriving;
   const last = input.items.at(-1);
   const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
   const totalSize = virtualizer.getTotalSize();
+  // The browser rounds the scroll height to a whole pixel, so a list and dock whose heights add up
+  // to a fraction leave the conversation's end that fraction off the working line's room (19.52
+  // and 19.88 px for a room of 20, pli_ddb19275). The fraction goes above the first row instead.
+  // It moves every row, which at the live end stays out of sight because the view keeps the end;
+  // a reader holding a place keeps the fraction they had, or each row measured above them moved
+  // the rows they read by up to a pixel (pli_8ba71878).
+  const [fraction, setFraction] = useState(0);
+  const endFraction =
+    Math.ceil(totalSize + input.dockHeight - 0.001) - totalSize - input.dockHeight;
+  if (live && endFraction !== fraction) setFraction(endFraction);
   // While following, the newest text stays in view as items arrive and heights are measured.
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -144,15 +154,54 @@ export function useFollowLatest(input: {
     input.opens,
   ]);
 
-  // The list shows once its items are measured and it rests at its end, so the estimated first
-  // layout and the scroll to the end never show; it then fades in. A list placed while its view
-  // still arrives shows at once and fades on the view's clock alone, never again inside it. A list
-  // that continues one already on screen, such as new work's first message, shows at once.
+  const placed = usePlacement({
+    scroller,
+    selfScrolled,
+    hasItems: input.items.length > 0,
+    continues: input.continues,
+    arriving: input.arriving,
+    live,
+  });
+  placedNow.current = placed;
+
+  useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
+
+  return { virtualizer, live, placed, fraction, follow: () => setFollowing(true) };
+}
+
+/**
+ * When the list first shows: once its items are measured and it rests at its end, so the estimated
+ * first layout and the scroll to the end never show; it then fades in. A list placed while its view
+ * still arrives shows at once and fades on the view's clock alone, never again inside it. A list
+ * that continues one already on screen, such as new work's first message, shows at once.
+ */
+function usePlacement(input: {
+  scroller: RefObject<HTMLDivElement | null>;
+  /** The position the view last scrolled to itself, whose scroll event is not the user's. */
+  selfScrolled: RefObject<number | null>;
+  hasItems: boolean;
+  continues: boolean;
+  arriving: boolean;
+  live: boolean;
+}): "now" | "arrive" | null {
+  const { scroller, selfScrolled: selfScrolledRef, hasItems, continues } = input;
+  const [placed, setPlaced] = useState<"now" | "arrive" | null>(null);
+  // While it settles, the list follows the end only as long as the view is live, and is placed by
+  // whether its view still arrives at that frame, not when settling began.
+  const followEnd = useEffectEvent((element: HTMLDivElement) => {
+    if (!input.live) return;
+    element.scrollTop = element.scrollHeight;
+    selfScrolledRef.current = element.scrollTop;
+  });
+  const place = useEffectEvent(() => setPlaced(input.arriving ? "now" : "arrive"));
   useLayoutEffect(() => {
     if (placed !== null || !hasItems) return;
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-rows");
-    if (input.continues) {
+    if (continues) {
+      // A list that continues one on screen is placed in the commit that first has its rows,
+      // after their mark above; placing it during render would skip that mark.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setPlaced("now");
       return;
     }
@@ -164,24 +213,18 @@ export function useFollowLatest(input: {
     const settle = () => {
       const element = scroller.current;
       if (element === null) return;
-      if (liveNow.current) {
-        element.scrollTop = element.scrollHeight;
-        selfScrolled.current = element.scrollTop;
-      }
+      followEnd(element);
       frames += 1;
       if (element.scrollHeight === previous || frames >= PLACE_FRAMES) {
         performance.mark("lervo:conversation-placed");
-        setPlaced(arrivingNow.current ? "now" : "arrive");
+        place();
       } else frame = requestAnimationFrame(settle);
       previous = element.scrollHeight;
     };
     frame = requestAnimationFrame(settle);
     return () => cancelAnimationFrame(frame);
-  }, [scroller, placed, hasItems, input.continues]);
-
-  useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
-
-  return { virtualizer, live, placed, follow: () => setFollowing(true) };
+  }, [scroller, placed, hasItems, continues]);
+  return placed;
 }
 
 /**

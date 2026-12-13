@@ -46,10 +46,14 @@ export async function writePrivate(root: string, directory: string, name: string
   }
 }
 
-export async function readPrivate(path: string): Promise<unknown> {
+/** Reads one record; a record larger than `maximumBytes` reads as absent. */
+export async function readPrivate(
+  path: string,
+  maximumBytes = MAXIMUM_RECORD_BYTES,
+): Promise<unknown> {
   try {
     const observed = await lstat(path);
-    if (!observed.isFile() || observed.size > MAXIMUM_RECORD_BYTES) return null;
+    if (!observed.isFile() || observed.size > maximumBytes) return null;
     return JSON.parse(await readFile(path, "utf8")) as unknown;
   } catch {
     return null;

@@ -15,7 +15,12 @@ import {
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
 
+import { applyDurableInstructionCandidate } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-apply.js";
 import { applyDurableInstructionByRoute } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-store-apply.js";
+import {
+  readRuleSource,
+  recordRuleSource,
+} from "../../../packages/repository-knowledge-runtime/src/instruction-capture-rule-source.js";
 import { enqueueInstructionCapture } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
 import { runInstructionCaptureCycle } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-stage.js";
 import { fixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
@@ -230,6 +235,50 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
           (event.payload as { stage?: unknown }).stage === "owner_rule_conflict_check",
       );
     expect(usage).toHaveLength(1);
+  });
+
+  it("forgets the superseded rule's source when the statement is applied to the store", async () => {
+    const f = await storeCaptureFixture();
+    await f.conflictAnswer({
+      schemaVersion: 1,
+      sharedScope: true,
+      relation: "contradict",
+      citations: [
+        { rule: "older", sentence: "Run Lervo on the Mac only." },
+        { rule: "newer", sentence: statement },
+      ],
+    });
+    expect(await f.capture()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    // The old rule cites a section, so a later change of it would judge the rule again.
+    await recordRuleSource(f.root, {
+      ruleId: oldRuleId,
+      statement: "Run Lervo on the Mac only.",
+      exceptions: [],
+      turns: [
+        {
+          turn: "Run Lervo on the Mac only.",
+          precedingAgentTurn: null,
+          messageId: null,
+          saidAt: "2026-11-30T07:00:00.000Z",
+          via: "terminal",
+        },
+      ],
+      quotes: [],
+      citedSections: [{ path: "docs/hosts.md", heading: "Hosts", contentHash: sha256("hosts") }],
+      now: new Date(),
+    });
+    const kept = await readRuleSource(f.root, candidate!.ruleId);
+    expect(kept).not.toBeNull();
+    const applied = await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: candidate!.candidateId,
+      now: new Date(),
+    });
+    expect(applied).toMatchObject({ status: "applied", replacedPaths: [oldPath] });
+    // The superseded rule is out of force, so nothing of it is kept; the statement keeps its own.
+    expect(await readRuleSource(f.root, oldRuleId)).toBeNull();
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toEqual(kept);
   });
 
   it("stores the statement with why the check kept the held rule, which its version then records", async () => {

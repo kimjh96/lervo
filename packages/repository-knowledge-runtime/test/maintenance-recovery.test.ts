@@ -223,15 +223,14 @@ it("records no cycle event for a review deferred without progress", async () => 
   expect((await listFreshnessCandidates(f.root))[0]!.state).toBe("generated");
   const events = f.eventsOf("document.freshness.cycle.completed").length;
   const calls = (await f.providerCalls()).length;
-  // ADR-0675: another repository's call spent the host's foreground share, so while a turn
-  // runs the review defers before any provider call; the stage stays open and retries.
+  // ADR-0810: another repository's call still holds the host's foreground share, so while a
+  // turn runs the review defers before any provider call; the stage stays open and retries.
   const share = await acquireKnowledgeProviderAdmission({
     repositoryRoot: `${f.root}-other`,
     provider: "claude",
     directory: f.admissionDirectory,
     liveWorkPending: async () => true,
   });
-  await share!.release();
   const busy = () =>
     runDocumentFreshnessCycle({
       context: {
@@ -252,6 +251,7 @@ it("records no cycle event for a review deferred without progress", async () => 
   // ADR-0580: a deferral that spent and settled nothing moves no event head.
   expect(f.eventsOf("document.freshness.cycle.completed")).toHaveLength(events);
   expect(await f.providerCalls()).toHaveLength(calls);
+  await share!.release();
   await f.cycle();
   expect(f.eventsOf("document.freshness.cycle.completed")).toHaveLength(events + 1);
   expect((await f.providerCalls()).slice(calls).map((call) => call.task)).toEqual([

@@ -313,13 +313,17 @@ describe("release effect CI admission", () => {
         "u",
       ),
     );
-    expect(dispatched.annotation).toContain("Close a stale lervo/release-cli candidate");
+    expect(dispatched.annotation).toContain(
+      "Close a stale lervo/release-cli or lervo/release-ade candidate",
+    );
     const superseded = blockedPreparationNotice({
       result: { status: "blocked", reason: "release_tests_superseded" },
       revision,
       eventName: "workflow_dispatch",
     });
-    expect(superseded.annotation).toContain("Close a stale lervo/release-cli candidate");
+    expect(superseded.annotation).toContain(
+      "Close a stale lervo/release-cli or lervo/release-ade candidate",
+    );
     // Another reason has no busy-main way back to name.
     const offMain = blockedPreparationNotice({
       result: { status: "blocked", reason: "release_revision_not_on_main" },

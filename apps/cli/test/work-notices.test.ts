@@ -19,7 +19,8 @@ const validateCoreLinkResponse = ajv.getSchema(`${String(document.$id)}#/$defs/C
 function notices() {
   const written: Record<string, unknown>[] = [];
   const made = new WorkNotices(() => 1);
-  return { made, written, write: (line: string) => written.push(JSON.parse(line) as never) };
+  const write = (line: string) => written.push(JSON.parse(line) as never) > 0;
+  return { made, written, write };
 }
 
 describe("lines for a conversation (ADR-0700)", () => {

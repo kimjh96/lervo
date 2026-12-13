@@ -20,7 +20,6 @@ export * from "./quality-readiness.js";
 
 export {
   GENERATED_INSTRUCTION_DIRECTORY,
-  MAXIMUM_GENERATED_INSTRUCTIONS,
   generatedInstructionPaths,
   readInstructionSource,
   instructionSourceFromBytes,

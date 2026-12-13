@@ -66,15 +66,8 @@
       "disposition": "cohesive"
     },
     {
-      "path": "packages/adapter-contract/src/shell-execution.ts",
-      "contentHash": "sha256:c29821165635d1160d22ba3b6013f52e53b81c1f858e5a0eb801333eea493f85",
-      "responsibility": "Recursive reading of what one shell command runs",
-      "rationale": "The read functions call each other through every way one command runs another and share one Reading state and one depth bound, so splitting them would make modules import each other. Options, fixed files, assignments, wrappers, statements, substitutions, GitHub commands, program kinds, and written files are in the shell-* modules; this one keeps the recursive dispatch, the interpreter reading, and the reading of a file an earlier call wrote, which add to the same state.",
-      "disposition": "cohesive"
-    },
-    {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:28c01e2f993cec6bcf1ff7999fed7cd81d914ae0def9ce539e975645c8a322f8",
+      "contentHash": "sha256:dc1120323581ed9513111474973507f17533524baf691f5d67e9b5f62e0f12d9",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), and the agent memory items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -193,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:01c30d7d80acaa5bbae107643672fa94a6995ab195125d9d4ba50ace22480759",
+      "contentHash": "sha256:bc8ef9ca7dfac28059bdef369be002fe371713a41d785c13306e1d8d9c82e49c",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"

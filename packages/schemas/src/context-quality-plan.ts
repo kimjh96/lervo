@@ -2,6 +2,7 @@ import type { FromSchema } from "json-schema-to-ts";
 
 import { sha256Schema } from "./common.js";
 import { contextQualityIdentifierSchema as id } from "./context-quality-request.js";
+import { MAXIMUM_INSTRUCTION_CATALOG_ENTRIES } from "./instruction-preparation-report.js";
 
 export const contextQualityReasonCodes = [
   "context_binding_unavailable",
@@ -20,6 +21,18 @@ export const contextQualityReasonCodes = [
 const count = { type: "integer", minimum: 0, maximum: 2147483647 } as const;
 const nullableCount = { anyOf: [count, { type: "null" }] } as const;
 const ids = { type: "array", maxItems: 64, uniqueItems: true, items: id } as const;
+
+/**
+ * The most sources one context-quality observation covers: its obligations, its sections, and the
+ * rule counts of its coverage. Every instruction source is one obligation, so the bound is the
+ * instruction catalog's own; bytes, not this count, bound what is loaded (ADR-0819).
+ */
+export const MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS = MAXIMUM_INSTRUCTION_CATALOG_ENTRIES;
+const ruleCount = {
+  type: "integer",
+  minimum: 0,
+  maximum: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS,
+} as const;
 const reasonCodes = {
   type: "array",
   maxItems: 32,
@@ -90,7 +103,11 @@ export const contextQualityEvidenceSchema = {
   type: "object",
   properties: {
     applicability: { enum: ["complete", "unobserved"] },
-    obligations: { type: "array", maxItems: 64, items: contextQualityObligationSchema },
+    obligations: {
+      type: "array",
+      maxItems: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS,
+      items: contextQualityObligationSchema,
+    },
     corpusCoverage: {
       type: "object",
       properties: {
@@ -124,7 +141,11 @@ export const contextQualityEvidenceSchema = {
       required: ["disposition", "resultDigest"],
       additionalProperties: false,
     },
-    sections: { type: "array", maxItems: 64, items: contextQualitySectionSchema },
+    sections: {
+      type: "array",
+      maxItems: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS,
+      items: contextQualitySectionSchema,
+    },
     selectedEvidenceCount: { type: "integer", minimum: 0, maximum: 50 },
     tokenCount: nullableCount,
     retrievalReceiptRefs: { type: "array", maxItems: 16, uniqueItems: true, items: id },
@@ -156,10 +177,10 @@ export const contextQualityPlanSchema = {
     coverage: {
       type: "object",
       properties: {
-        required: { type: "integer", minimum: 0, maximum: 64 },
-        resolved: { type: "integer", minimum: 0, maximum: 64 },
-        loaded: { type: "integer", minimum: 0, maximum: 64 },
-        missingRuleIds: ids,
+        required: ruleCount,
+        resolved: ruleCount,
+        loaded: ruleCount,
+        missingRuleIds: { ...ids, maxItems: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS },
         packedEvidenceCount: { type: "integer", minimum: 0, maximum: 50 },
         omittedOptionalEvidenceCount: { type: "integer", minimum: 0, maximum: 50 },
         preparedByteCount: count,

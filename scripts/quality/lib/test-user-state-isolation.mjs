@@ -28,6 +28,10 @@ isolate("LERVO_USER_STATE_DIRECTORY", "lervo-test-user-state-");
 // User capability discovery (ADR-0565) otherwise probes `~/.lervo/capabilities/packages`, so a
 // developer's installed capabilities could change results and the CI ledger records host state.
 isolate("LERVO_USER_CAPABILITY_ROOT", "lervo-test-user-capabilities-");
+// The host's check slots (ADR-0793): a test that runs a verification suite takes a slot. In the
+// host's line it would wait behind every agent's checks, and the vitest run that started it may
+// already hold one of them.
+isolate("LERVO_CHECK_SLOT_DIRECTORY", "lervo-test-check-slots-");
 // A hosted agent's session names its agent and conversation in the environment. A test run there
 // would act as that agent in its own fixture, which does not know it: hiring in a new repository
 // then failed only in an agent's session, never in CI. A test that needs an identity sets its own.

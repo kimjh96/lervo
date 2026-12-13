@@ -22,7 +22,7 @@ import {
   findClaimingConversation,
   type ClaimingConversationPorts,
 } from "./claim-conversation.js";
-import { describeHolder } from "./claim-holder.js";
+import { describeHolder, workspaceWriter } from "./claim-holder.js";
 import { deferralCode } from "./claim-deferral.js";
 import { ClaimLog, claimLogPath, type ClaimLogEntry } from "./claim-log.js";
 
@@ -145,12 +145,12 @@ async function judge(
   if (bases.has(name)) return { kind: "checked", finding: null };
   try {
     const workspaces = await listWorkspaces(claimant.repositoryRoot);
-    const holderOf = async (agentId: string, conversationId: string, worktree: string) =>
+    const holderOf = async (agentId: string, workspaceId: string, worktree: string) =>
       ({
         ...(await describeHolder({
           repositoryRoot: claimant.repositoryRoot,
           agentId,
-          workspaceId: conversationId,
+          workspaceId: (await workspaceWriter(workspaceId)).conversationId,
           workspaces,
         })),
         kind: "branch",

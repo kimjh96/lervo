@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a2402a9acc64913ff0c85554"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge no longer retries a review context failure whose cause repeats at the same snapshot, such as a catalog overflow or a broken registry; it settles at once and names the cause. A foreground yield keeps failed attempts, so a repeat reaches attention."

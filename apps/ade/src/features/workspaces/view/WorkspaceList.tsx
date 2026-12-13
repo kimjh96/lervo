@@ -2,7 +2,7 @@ import { conversationOrder, MAXIMUM_OWNER_TITLE_CHARACTERS } from "@lervo/sessio
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
-  enteringMs,
+  dropAfterShown,
   InlineAlert,
   Kbd,
   ListRow,
@@ -211,8 +211,8 @@ function WorkspaceRows(props: {
 
 /**
  * The rows the latest unfold showed, found in the render that unfolds, so they mount as arrivals,
- * and forgotten once they have entered, so a row that mounts later for another reason, such as a
- * project switch, does not open its space again.
+ * and forgotten once that render is shown, so a row that mounts later for another reason, such as
+ * a project switch, does not open its space again. Each row reads it once, when it mounts.
  */
 function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): ReadonlySet<string> {
   const [seen, setSeen] = useState(folded);
@@ -223,11 +223,7 @@ function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): R
     setSeen(folded);
     setRevealed(current);
   }
-  useEffect(() => {
-    if (revealed.size === 0) return;
-    const timer = setTimeout(() => setRevealed(new Set()), enteringMs());
-    return () => clearTimeout(timer);
-  }, [revealed]);
+  useEffect(() => dropAfterShown(revealed, setRevealed), [revealed]);
   return current;
 }
 

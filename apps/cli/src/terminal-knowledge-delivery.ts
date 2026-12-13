@@ -363,7 +363,6 @@ async function enforceAndTell(
     providerSessionId: input.providerSessionId,
     agent: enforcement.agent,
     rules: context.rules.rules,
-    calls: input.calls,
     call: enforcement.call,
     now: input.now,
   });

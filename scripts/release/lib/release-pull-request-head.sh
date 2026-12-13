@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The pull-request head that the CLI (ADR-0564) and ADE (ADR-0749) release-in-pull-request scripts
-# prepare: each checks out one same-repository head, replaces only its own tip commit, catches the
-# head up with main as the release bot, and pushes back with a lease on the observed head.
+# The pull-request head that the CLI release-in-pull-request script prepares (ADR-0564): it checks
+# out one same-repository head, replaces only its own tip commit, catches the head up with main as
+# the release bot, and pushes back with a lease on the observed head. The bot's fixed candidate
+# branches are never such a head; the ADE prepares only on its own (ADR-0803).
 # Source after release-preparation-commit.sh, from the pull request's worktree. It reads PR_NUMBER,
 # PR_HEAD_REF, PR_HEAD_SHA, GITHUB_REPOSITORY, and GITHUB_OUTPUT.
 
@@ -14,7 +15,7 @@ fail() {
 release_pull_request_checkout() {
   : "${PR_NUMBER:?}" "${PR_HEAD_REF:?}" "${PR_HEAD_SHA:?}" "${GITHUB_REPOSITORY:?}" "${GITHUB_OUTPUT:?}"
   git check-ref-format --branch "${PR_HEAD_REF}" >/dev/null || fail 'release_pull_request_ineligible'
-  case "${PR_HEAD_REF}" in main|lervo/release-cli) fail 'release_pull_request_ineligible' ;; esac
+  case "${PR_HEAD_REF}" in main|lervo/release-cli|lervo/release-ade) fail 'release_pull_request_ineligible' ;; esac
   test "$(git rev-parse HEAD)" = "${PR_HEAD_SHA}" || fail 'release_pull_request_superseded'
   git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
   main_sha="$(git rev-parse refs/remotes/origin/main)"
