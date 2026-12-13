@@ -23,7 +23,7 @@ import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
-import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
 import { readRepositoryReplicaDivergence } from "./repository-replica-divergence-source.js";

@@ -1,5 +1,12 @@
 // Taking a host check slot for a shell (ADR-0717): wait in line, say why, and hand the slot to a
 // detached holder that releases it when the shell exits. A wait that gives up runs nothing.
+import {
+  type CheckSlotPoll,
+  type CheckSlotStore,
+  CheckSlotStoreBusy,
+  type CheckSlotWaitOutcome,
+} from "@lervo/node-work-admission";
+
 import type { CheckSlotLine } from "./check-slot-format.js";
 import {
   checkSlotGaveUpText,
@@ -9,12 +16,6 @@ import {
   checkSlotUnavailableText,
   checkSlotWaitingText,
 } from "./check-slot-format.js";
-import {
-  type CheckSlotPoll,
-  type CheckSlotStore,
-  CheckSlotStoreBusy,
-  type CheckSlotWaitOutcome,
-} from "./check-slot-store.js";
 import { CHECK_SLOT_GAVE_UP_STATUS } from "./heavy-check-rewrite.js";
 
 /** How often a waiting process asks again, before its jitter. */

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d7297f9e0fbfbb79461edaec"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A pinned or unpinned conversation now leaves its place and arrives at its new one instead of jumping, and the launch view and moved or unfolded rows end on their own fades even when the first frame comes late"

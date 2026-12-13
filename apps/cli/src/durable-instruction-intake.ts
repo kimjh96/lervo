@@ -1,5 +1,6 @@
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  citedSectionsGroundingRequest,
   createDurableInstructionCandidate,
   createDurableInstructionPlan,
   durableInstructionCatalogDigest,
@@ -8,6 +9,7 @@ import {
   sha256,
   storeDurableInstructionCandidate,
   wholeReplacedRuleTexts,
+  type CitedSectionText,
   type DurableInstructionCandidateInspection,
 } from "@lervo/repository-knowledge";
 import {
@@ -54,6 +56,9 @@ export {
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake-outcomes.js";
 
+/** Intake with cited sections would have gone to the background queue, which cannot keep them. */
+export const CITED_SECTIONS_NOT_QUEUED = "cited_sections_not_queued";
+
 export function catalogDigest(
   catalog: Awaited<ReturnType<typeof inspectInstructionCatalog>>,
 ): string {
@@ -83,8 +88,13 @@ interface IntakeAttemptContext {
 async function groundPlanAndCheck(ctx: IntakeAttemptContext, refused: RefusedRestatement | null) {
   const { input, catalog, store, currentWorkstream, quoted } = ctx;
   const refusedFor = refused?.refusedFor ?? null;
+  const cited = input.cited ?? [];
   const grounding = await groundDurableInstructionRequest({
-    request: quoted ? input.owner.quotes.join("\n") : input.request,
+    // ADR-0809: the rule is what the owner's words and the sections they adopt state together.
+    request: citedSectionsGroundingRequest(
+      quoted ? input.owner.quotes.join("\n") : input.request,
+      cited,
+    ),
     ...(quoted ? { precedingAgentTurn: input.owner.precedingAgentTurn } : {}),
     ...(refusedFor === null ? {} : { refusedFor }),
     provider: input.provider,
@@ -102,11 +112,20 @@ async function groundPlanAndCheck(ctx: IntakeAttemptContext, refused: RefusedRes
   const proposed: ProposedOwnerRule =
     title === null || statement === null ? proposedOwnerRule(input.request) : { title, statement };
   const background = async (reasonIds: string[]) => ({
-    result: await queueForBackground({
-      ...input,
-      proposed,
-      reasonIds: [...new Set(reasonIds)].sort(),
-    }),
+    // The capture queue keeps the owner's words, not the sections they cite, so a rule that rests
+    // on sections is never retried without them: the agent submits it again instead (ADR-0809).
+    result:
+      cited.length > 0
+        ? {
+            ...EMPTY_INTAKE_RESULT,
+            status: "not_stored" as const,
+            reasonIds: [...new Set([...reasonIds, CITED_SECTIONS_NOT_QUEUED])].sort(),
+          }
+        : await queueForBackground({
+            ...input,
+            proposed,
+            reasonIds: [...new Set(reasonIds)].sort(),
+          }),
   });
   // The same text again would get the same answer, and words the first grounding called a rule do
   // not stop being one on the second: either way it is held as the check refused it, never dropped.
@@ -162,6 +181,7 @@ async function groundPlanAndCheck(ctx: IntakeAttemptContext, refused: RefusedRes
       catalogRuleTexts(catalog),
     ),
     laterRules: await laterRuleTexts(input, catalogRuleTexts(catalog)),
+    citedSections: cited,
     services: input.services,
   });
   if (!("reasonId" in fidelity)) return { grounding, plan, proposed, fidelity };
@@ -190,6 +210,8 @@ export async function intakeDurableInstruction(input: {
   request: string;
   /** The owner's own words the rule must match. */
   owner: OwnerRuleWords;
+  /** ADR-0809: canonical document sections the owner's words adopt, read from the repository. */
+  cited?: readonly CitedSectionText[];
   now: Date;
   services: IntakeServices;
 }): Promise<DurableInstructionIntakeResult> {
@@ -301,6 +323,11 @@ export async function intakeDurableInstruction(input: {
       exceptions: grounding.durableInstruction.exceptions,
       turns: input.owner.turns,
       quotes: input.owner.quotes,
+      citedSections: (input.cited ?? []).map(({ path, heading, contentHash }) => ({
+        path,
+        heading,
+        contentHash,
+      })),
       now: input.now,
     });
     // Only now is the rule kept elsewhere; a held item cleared before it could be lost with it.

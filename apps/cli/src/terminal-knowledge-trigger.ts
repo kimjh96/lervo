@@ -23,10 +23,6 @@ export type TerminalKnowledgeCall =
       targetUnknown?: true;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written. */
       repository?: string;
-      /** A review or comment the call posts to GitHub (ADR-0743, `deny github_review`). */
-      githubPost?: true;
-      /** The title a `gh pr create` or `gh pr edit` sets (ADR-0743, `deny pull_request_title`). */
-      title?: string;
     };
 
 /** The path with links resolved; one that does not exist yet resolves its nearest existing parent. */

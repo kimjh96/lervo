@@ -7,8 +7,8 @@
 // the answer without them, once). The asker reads them wherever it reads the record: its next tool
 // call, its list and turn context, and the call.
 import {
+  answersQuestion,
   questionClosed,
-  sameAgent,
   type QuestionClosed,
   type WorkAgent,
   type WorkLedger,
@@ -35,7 +35,7 @@ export function answerOfReturn(
   const text = answer === undefined ? null : answerTextOf(answer);
   if (record === undefined || record.state !== "open") return text;
   const asks = ledger.questions.has(itemId) || record.question;
-  const answers = asks && !sameAgent(record.worker, by);
+  const answers = asks && answersQuestion(record, by);
   if (answers && text === null)
     throw new WorkUsageError(
       `${itemId} is a question ${record.worker.kind === "agent" ? record.worker.agentId : "the owner"} asked: give your answer with --answer <text>, which the asker reads with the record at once.`,

@@ -7,6 +7,7 @@ import { workChangedElsewhere } from "../src/work-record-elsewhere.js";
 import { finishWork } from "../src/work-record-moves.js";
 import {
   answeredBy,
+  answersQuestion,
   askOwner,
   questionClosed,
   withdrawQuestion,
@@ -125,6 +126,42 @@ describe("a question another agent ended (pli_d1c21572)", () => {
     expect(room.record(question)).toMatchObject({ state: "done" });
     expect(questionClosed(room.ledger, room.record(work))).toBeNull();
     expect(answeredBy(room.ledger, room.record(question))).toBeNull();
+  });
+
+  // pli_28b7e9eb: replays pli_3334b856. Haru gave work to its own other conversation, which asked
+  // back on the record; the answer from the first conversation was read as Haru's own change.
+  it("names the answer another conversation of the asker gives to the question asked of it", () => {
+    const room = new Room();
+    const haru = agent("haru", "wsp_main");
+    const other = agent("haru", "wsp_release");
+    const root = room.owner(haru);
+    const work = room.given(haru, other, root, "Free the release branch");
+    room.calls();
+    expect(room.ask(other, work, haru).ok).toBe(true);
+    expect(room.record(work)).toMatchObject({ with: haru, question: true });
+    // Only the conversation the question was asked of answers: agent and conversation both match.
+    expect(answersQuestion(room.record(work), haru)).toBe(true);
+    expect(answersQuestion(room.record(work), agent("haru", "wsp_third"))).toBe(false);
+    room.apply(written(returnWork(room.ledger, { itemId: work, by: haru }), "t1"));
+    expect(room.record(work)).toMatchObject({ with: other, question: false });
+    expect(answeredBy(room.ledger, room.record(work))).toEqual(haru);
+    expect(questionClosed(room.ledger, room.record(work))).toEqual({
+      itemId: work,
+      questionId: work,
+      how: "answered",
+      by: haru,
+    });
+  });
+
+  // A question for the owner is its asking agent's in every session (pli_293d7c2c): another
+  // session of that agent takes it back, as the session that asked would.
+  it("names nothing when another session of the asker takes its question for the owner back", () => {
+    const { room, work, question } = asking();
+    const elsewhere = agent("sena", "wsp_main");
+    room.apply(written(returnWork(room.ledger, { itemId: question, by: elsewhere }), "t1"));
+    expect(room.record(question)).toMatchObject({ state: "done" });
+    expect(answeredBy(room.ledger, room.record(question))).toBeNull();
+    expect(questionClosed(room.ledger, room.record(work))).toBeNull();
   });
 
   it("names nothing when the asker takes up the owner's answer in its own turn", () => {

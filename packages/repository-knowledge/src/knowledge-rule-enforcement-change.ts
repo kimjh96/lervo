@@ -33,7 +33,7 @@ export function knowledgeRuleEnforcementChangeProblem(
 ): string | null {
   for (const point of next.points) {
     if (point.point === "tool_call" && point.check.trim() === "")
-      return "point tool_call names no check: name a denial such as `deny github_review`, or what the turn judge reads in a turn a call delivered the rule";
+      return "point tool_call names no check: name a denial such as `deny path ~/orca`, or what the turn judge reads in a turn a call delivered the rule";
     if (point.point === "work_record" && !knowledgeRuleEnforcementDenies(point))
       return "point work_record names no denial, and refuses no move without one: name one such as `deny codex_implementation`";
   }

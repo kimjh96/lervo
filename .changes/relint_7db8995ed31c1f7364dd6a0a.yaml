@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7db8995ed31c1f7364dd6a0a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Document freshness asks and reviews a finding whose pages cost more than a day budget over several days, keeping answered and agreed pages."

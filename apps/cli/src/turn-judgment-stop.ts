@@ -1,14 +1,15 @@
 // ADR-0738, "The turn end judges the turn": at a turn's first `Stop`, Lervo judges what the turn
 // said and did against the owner rules it selected, beside the other turn-end checks. The entry is
 // written `pending` before the first call; the calls take the time the handler has left; a
-// confirmed violation keeps the turn open once. The session's unchecked turns are judged again
-// with it, oldest first. The second `Stop` judges what the turn wrote after its first, and records
-// it without holding the turn again. Lervo's own failure never holds a turn.
+// confirmed violation keeps the turn open once. A `Stop` judges only its own turn: the session's
+// earlier unchecked turns are the resident's (ADR-0796), and what it confirms there the next `Stop`
+// holds (ADR-0753). The second `Stop` judges what the turn wrote after its first, and records it
+// without holding the turn again. Lervo's own failure never holds a turn.
 import { SQLITE_FILE_LOCK_WAIT_MS } from "@lervo/sqlite-connection";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   judgedTurnEntry,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -22,7 +23,7 @@ import {
 import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
-import { judgeTurnRange, type TurnJudgmentJob } from "./turn-judgment-run.js";
+import { judgeTurnRange } from "./turn-judgment-run.js";
 
 /** Claude Code ends a `Stop` handler at 30 seconds (ADR-0738, "Budget from the time left"). */
 const PROVIDER_STOP_LIMIT_MS = 30_000;
@@ -38,8 +39,6 @@ export const TURN_JUDGMENT_HANDLER_LIMIT_MS = Math.min(
 export const TURN_JUDGMENT_MARGIN_MS = 3_000;
 /** Below this much time left, no call is made and the turn is `unchecked` (`budget`). */
 export const TURN_JUDGMENT_MINIMUM_MS = 8_000;
-/** Earlier unchecked turns of the session judged again with this one, oldest first. */
-const EARLIER_TURNS = 2;
 
 export interface TurnJudgmentStopInput {
   evidenceRoot: string;
@@ -181,9 +180,8 @@ export async function noteUnrecorded(
 }
 
 /**
- * Judges the turn its first `Stop` ends, and the session's earlier unchecked turns with it: the
- * reason that keeps the turn open once, or null. It never throws, and a judgment that could not
- * finish lets the turn end and stays `unchecked`.
+ * Judges the turn its first `Stop` ends: the reason that keeps the turn open once, or null. It
+ * never throws, and a judgment that could not finish lets the turn end and stays `unchecked`.
  */
 export async function turnJudgmentAtStop(
   input: TurnJudgmentStopInput,
@@ -194,42 +192,6 @@ export async function turnJudgmentAtStop(
   } catch {
     return null;
   }
-}
-
-/**
- * The earlier turns' stretches, read once, and for each that never recorded its rules, such as one
- * left `pending`, the rules its own actions and writes select; null where they cannot be read.
- */
-async function earlierTurnRules(
-  input: TurnJudgmentStopInput,
-  ports: TurnJudgmentStopPorts,
-  earlier: readonly TurnJudgmentEntry[],
-  selection: Omit<Parameters<TurnJudgmentStopPorts["rules"]>[0], "triggers" | "include">,
-) {
-  const reading = ports.reading(input.provider);
-  const earlierReads = await Promise.all(
-    earlier.map((item) =>
-      reading?.turnMessages === undefined
-        ? null
-        : ports.transcript(item.transcript!.path, item.transcript!.start, item.transcript!.end),
-    ),
-  );
-  const earlierRules = await Promise.all(
-    earlier.map((item, at) =>
-      item.rules.length > 0
-        ? null
-        : ports.rules({
-            ...selection,
-            earlierTurn: true,
-            triggers: turnJudgmentTriggers({
-              reading,
-              transcript: earlierReads[at] ?? null,
-              executionRoot: input.executionRoot,
-            }),
-          }),
-    ),
-  );
-  return { earlierReads, earlierRules };
 }
 
 /** `hold`: the reason is returned and the held entries are marked; otherwise both are not. */
@@ -268,20 +230,11 @@ export async function judgeWholeTurn(
     await noteUnrecorded(input, ports, turn, now);
     return null;
   }
-  const recorded = held.entries;
-  const earlier = recorded
-    .filter(
-      (item) =>
-        item.sessionDigest === turn.sessionDigest &&
-        item.turnKey !== turn.turnKey &&
-        item.status === "unchecked" &&
-        item.transcript !== null,
-    )
-    .slice(0, EARLIER_TURNS);
-  // What no hold reached is held now, with the turn's own and earlier violations (ADR-0753); a
-  // second `Stop` that judges its turn again holds nothing, so it takes none. Which candidates a
-  // hold may name is known once their rules are read (ADR-0770).
-  const candidates = hold ? unheldCandidates(recorded, turn, earlier, now) : [];
+  // What no hold reached is held now, with the turn's own violations (ADR-0753): an earlier turn
+  // the resident judged is held here (ADR-0796). A second `Stop` that judges its turn again holds
+  // nothing, so it takes none. Which candidates a hold may name is known once their rules are read
+  // (ADR-0770).
+  const candidates = hold ? unheldCandidates(held.entries, turn, now) : [];
   // Read once: its actions and writes select narrower rules, and the judgment reads its words.
   const reading = ports.reading(input.provider);
   const read =
@@ -295,87 +248,35 @@ export async function judgeWholeTurn(
     providerSessionId: input.providerSessionId,
     now,
   };
-  const { earlierReads, earlierRules } = await earlierTurnRules(input, ports, earlier, selection);
   const [rules, work] = await Promise.all([
     ports.rules({
       ...selection,
-      triggers: turnJudgmentTriggers({
-        reading,
-        transcript: read,
-        executionRoot: input.executionRoot,
-      }),
-      include: [
-        ...earlier.flatMap((item) => item.rules.map((rule) => rule.ruleId)),
-        ...candidates.flatMap((item) => [
-          ...item.violations.map((violation) => violation.ruleId),
-          ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),
-        ]),
-      ],
+      ...turnJudgmentScope({ reading, transcript: read, executionRoot: input.executionRoot }),
+      include: candidates.flatMap((item) => [
+        ...item.violations.map((violation) => violation.ruleId),
+        ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),
+      ]),
     }),
-    // Earlier turns are judged against the records open when each ended, so a record closed
-    // since then is read too.
-    turnPromiseWork(
-      ports,
-      input.evidenceRoot,
-      turn.agent,
-      earlier.reduce<string | null>(
-        (since, item) =>
-          since === null || Date.parse(item.at) < Date.parse(since) ? item.at : since,
-        null,
-      ),
-    ),
+    turnPromiseWork(ports, input.evidenceRoot, turn.agent),
   ]);
   if (rules === null) {
     await record(input, ports, [uncheckedEntry(entry, "rules_unreadable", ports.now())]);
     return null;
   }
-  for (const chosen of earlierRules)
-    for (const [ruleId, rule] of chosen?.byId ?? [])
-      if (!rules.byId.has(ruleId)) rules.byId.set(ruleId, rule);
   addPromiseRequirement(rules.byId, work);
   const countedOnly = languageRules(rules.byId);
   const unheld = unheldTurns(candidates, countedOnly);
-  const jobs: TurnJudgmentJob[] = [
-    // An earlier turn whose rules cannot be read now stays unchecked for a later judgment.
-    ...earlier.flatMap((item, at): TurnJudgmentJob[] => {
-      const own = earlierRules[at];
-      if (item.rules.length === 0 && own === null) return [];
-      return [
-        {
-          entry: item,
-          range: item.transcript,
-          lastMessage: null,
-          ...promiseJudged(
-            item.rules.length === 0
-              ? own!.selected
-              : item.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []),
-            work,
-            item.rules.length === 0,
-            item.at,
-          ),
-          read: earlierReads[at] ?? null,
-        },
-      ];
-    }),
-    {
-      entry,
-      range: turn.transcript,
-      lastMessage: input.lastAssistantMessage,
-      ...promiseJudged(rules.selected, work, true),
-      read,
-    },
-  ];
+  const job = {
+    entry,
+    range: turn.transcript,
+    lastMessage: input.lastAssistantMessage,
+    ...promiseJudged(rules.selected, work, true),
+    read,
+  };
   const bound = await ports.openAsk(input.provider, deadline);
-  const results = await Promise.all(
-    jobs.map((job) => judgeTurnRange(job, input.provider, input.executionRoot, ports, bound.ask)),
-  );
-  const finished = ports.now();
+  const result = await judgeTurnRange(job, input.provider, input.executionRoot, ports, bound.ask);
   return recordAndHold((entries, guard) => record(input, ports, entries, guard), {
-    jobs,
-    entries: jobs.map((job, at) =>
-      judgedTurnEntry(job.entry, job.rules, results[at]!, bound.judge, finished),
-    ),
-    earlier,
+    own: judgedTurnEntry(entry, job.rules, result, bound.judge, ports.now()),
     unheld,
     ruleText: rules.byId,
     countedOnly,

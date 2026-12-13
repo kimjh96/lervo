@@ -25,6 +25,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { workChangeBeforeTool } from "../src/terminal-work-change.js";
+import { questionEnded } from "../src/work-answer-words.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { readWorkWords } from "../src/work-words-store.js";
 import { withLearned } from "./work-learned-fixture.js";
@@ -316,6 +317,38 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
     expect((await at.run(at.mira, "return", work, "--answer", "Never mind.")).code).toBe(
       "work_usage",
     );
+  });
+
+  // pli_28b7e9eb: replays pli_3334b856. Haru gave work to its own other conversation, which asked
+  // back on the record; `return --answer` from the first conversation was refused as no answer.
+  it("is given by another conversation of the asker that the question was asked of", async () => {
+    const at = await team();
+    const main = party(at.yuna);
+    const other: WorkAgent = { ...main, workspaceId: `wsp_${"e".repeat(24)}` };
+    const work = `pli_${"3334b856".padEnd(24, "0")}`;
+    await at.move((current) =>
+      assignWork(current, {
+        itemId: work,
+        by: main,
+        to: other,
+        title: "Free the release branch",
+        doneWhen: "Both pushes go through",
+        after: [],
+        now: new Date().toISOString(),
+      }),
+    );
+    await at.move((current) => askWork(current, { itemId: work, by: other }));
+    expect((await at.ledger()).records.get(work)).toMatchObject({ question: true, with: main });
+    const answer = "The local branch is deleted.\nPush again.";
+    expect((await at.run(at.yuna, "return", work, "--answer", answer)).code).toBe("ok");
+    const ledger = await at.ledger();
+    expect(ledger.records.get(work)).toMatchObject({ question: false, with: other });
+    // The asking conversation reads the answer, with its words, wherever it reads the record.
+    expect(await questionEnded(ledger, { itemId: work })).toMatchObject({
+      how: "answered",
+      by: main,
+      words: answer,
+    });
   });
 
   /** The asker's pre-tool hook, told into its own file. */

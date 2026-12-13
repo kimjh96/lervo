@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
 import { CheckIcon } from "../icons";
-import { overlayStyles } from "../Overlay";
+import { overlayStyles, useOverlayClosing } from "../Overlay";
 import {
   keepInView,
   type MenuAnchor,
@@ -110,6 +110,7 @@ export function PopoverMenu(props: {
   const itemId = (index: number) => `${menuId}-${String(index)}`;
   useFocusReturn(menu);
   const { onClose } = props;
+  const closed = useOverlayClosing(closing, onClose);
   const close = (then?: () => void) => {
     then?.();
     if (reducedMotion()) onClose();
@@ -158,9 +159,7 @@ export function PopoverMenu(props: {
       style={{ width: anchor.width }}
       // Only the menu's own closing ends it: an item's fade that ends meanwhile, as when the menu
       // closes while it still opens, bubbles here too and cut the closing short.
-      onAnimationEnd={(event) => {
-        if (closing && event.target === event.currentTarget) onClose();
-      }}
+      onAnimationEnd={closed.onAnimationEnd}
       onPointerLeave={() => setActive(-1)}
       onKeyDown={(event) => {
         const count = items.length;

@@ -5,6 +5,7 @@ Decision date: 2026-10-06
 Amends: [ADR-0449](../repository/canonicalization/0449-synchronize-integration-target-with-working-branch.md) and [ADR-0469](../../coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md)
 Amended by: [ADR-0482](../semantics/0482-absorb-squash-merged-semantic-candidates-and-type-verification-source-changes.md) (verification source changes have a typed code)
 Amended by: [ADR-0474](0474-name-normalization-documents-outside-the-delegation.md)
+Amended by: [ADR-0818](../semantics/0818-retry-a-review-context-that-could-not-load-and-names-no-document.md) (a review context that could not load and names no document retries, then reevaluates)
 
 ## Context
 
@@ -36,10 +37,10 @@ For `state: retry_scheduled`, status includes `retry` with `attemptCount`, `atte
 
 This decision adds no event type or state. It adds two failure codes:
 
-| Code | State | Meaning | Recovery |
-| --- | --- | --- | --- |
-| `knowledge_integration_target_unavailable` | `attention_required` | The delegated integration ref is absent and could not start at `HEAD`. | Create the delegated ref or change the delegation. |
-| `knowledge_stage_failure_unclassified` | `retry_scheduled`, then `attention_required` | A stage failed without a typed convergence code. | Automatic reevaluation at `reevaluateAt`, or any source or delegation change. Inspect the private failure evidence named by the dependency. |
+| Code                                       | State                                        | Meaning                                                                | Recovery                                                                                                                                    |
+| ------------------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `knowledge_integration_target_unavailable` | `attention_required`                         | The delegated integration ref is absent and could not start at `HEAD`. | Create the delegated ref or change the delegation.                                                                                          |
+| `knowledge_stage_failure_unclassified`     | `retry_scheduled`, then `attention_required` | A stage failed without a typed convergence code.                       | Automatic reevaluation at `reevaluateAt`, or any source or delegation change. Inspect the private failure evidence named by the dependency. |
 
 Native messages, commands, paths, and stacks remain in private stage failure proof in the CAS. Public events and status carry only the normalized code, attempt count, limit, and timestamps.
 

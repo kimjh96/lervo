@@ -307,3 +307,30 @@ it(
     expect(await compactConvergenceWorkspaces(f.storage)).toBe(0);
   },
 );
+
+it(
+  "retires from the checkout the checkouts convergence made in its view under store authority",
+  { timeout: 60_000 },
+  async () => {
+    const { f, context, converge } = await harness({ inView: true });
+    expect(await converge()).toMatchObject({ state: "idle", outstanding: 0 });
+    const viewState = resolve(
+      context.storage.paths.repositoryRoot,
+      ".lervo/state/knowledge/convergence-workspaces",
+    );
+    const integrated = await listWorkspaces(f.root);
+    expect(integrated.length).toBeGreaterThan(0);
+    expect(
+      integrated.every(
+        (item) => item.state === "integrated" && item.ownerWorkspacePath!.startsWith(viewState),
+      ),
+    ).toBe(true);
+    // Retention runs with the checkout's storage, as the worker cycle does, not the view's.
+    expect(await compactConvergenceWorkspaces(f.storage)).toBe(integrated.length);
+    expect((await listWorkspaces(f.root)).every((item) => item.state === "removed")).toBe(true);
+    expect(integrated.every((item) => !existsSync(item.ownerWorkspacePath!))).toBe(true);
+    const registered = git(f.root, "worktree", "list", "--porcelain");
+    expect(integrated.some((item) => registered.includes(item.ownerWorkspacePath!))).toBe(false);
+    expect(await compactConvergenceWorkspaces(f.storage)).toBe(0);
+  },
+);

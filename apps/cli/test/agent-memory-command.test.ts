@@ -673,12 +673,25 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
         text: first,
         scope: { paths: ["apps/cli/src/work-words-store.ts"] },
       });
-      // Another session never saw that lesson: its text is kept beside, and the reply shows both.
+      // Paths alone never replace it, even in a session that saw it, as a hook delivers it: the
+      // reply shows its text and asks for a subject (pli_c7f6360a).
       const second =
         "Count bytes in UTF-8: Korean takes three bytes a character, so bound files in bytes.";
+      const byPaths = await keepLearned({
+        ...base,
+        text: second,
+        seen: { shown: {}, delivered: { [kept!.itemId]: kept!.contentHash } },
+      });
+      expect(byPaths.line).toContain(
+        'your lesson "apps/cli/src" is on the same files (apps/cli/src/work-words-store.ts)',
+      );
+      expect(byPaths.line).toContain(`Its text now:\n${first}`);
+      expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.text).toBe(first);
+      // Another session never saw that lesson: named, its text is kept beside, and the reply shows both.
       const unseen = await keepLearned({
         ...base,
         text: second,
+        subject: "apps/cli/src",
         sessionDigest: sha256("claude\0other"),
       });
       expect(unseen.line).toContain(
@@ -697,7 +710,7 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
       // beside, and the reply says how to write them as one (#1243's real run; Bora, #1370).
       const seen = { shown: { [both[0]!.itemId]: both[0]!.contentHash }, delivered: {} };
       const third = "Bound each state file by bytes before it is written, never after.";
-      const lesson = await keepLearned({ ...base, text: third, seen });
+      const lesson = await keepLearned({ ...base, text: third, subject: "apps/cli/src", seen });
       expect(lesson.line).toContain(`- yours: ${third}`);
       expect(lesson.line).toContain(second);
       expect(lesson.line).not.toContain(first);
@@ -753,7 +766,7 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
       };
       const check = () => Promise.resolve(null) as never;
       await recordAgentMemory(storage, { entry, checkEvidence: check });
-      const said = await keepLearned({
+      const request = {
         text: "Measure the bytes you write, never a compact copy of what you write.",
         paths: ["apps/cli/src/work-words-store.ts"],
         commit: null,
@@ -765,7 +778,13 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
         storage,
         readPlanLedger: (() => undefined) as never,
         now: new Date("2026-12-06T03:00:00.000Z"),
-      });
+      };
+      // By its paths, the resting lesson is refused as the subject they name (pli_c7f6360a).
+      expect((await keepLearned(request)).line).toContain(
+        'your lesson "apps/cli/src" is on the same files',
+      );
+      // Named, it is still never replaced unseen.
+      const said = await keepLearned({ ...request, subject: "apps/cli/src" });
       expect(said.line).toContain(
         'your lesson "apps/cli/src" (dormant) holds text this session had not seen',
       );

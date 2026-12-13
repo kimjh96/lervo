@@ -13,19 +13,17 @@ import { followedPath, recordOwnerRulePointResult } from "@lervo/repository-know
 
 import type { SessionAgentLookup } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
-import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 
 /** The longest the hook waits on the record; the call is refused whether or not it is written. */
 const RECORD_BUDGET_MS = 1000;
 
-/** What the hook read of one call for the denials: where it reaches, or null when that failed. */
+/**
+ * What the hook read of one call for the denials: the paths its structured fields name, or null
+ * when that failed. No denial reads the call's command text (ADR-0808).
+ */
 export interface TerminalRuleCallInput {
-  /** Every absolute path the call reaches, from the provider's reading, or null when it failed. */
+  /** Every absolute path the call names, from the provider's reading, or null when it failed. */
   namedPaths: readonly string[] | null;
-  /** Whether the provider's reading classified the call; one it could not is refused by a denial. */
-  classified: boolean;
-  /** Code the call runs that the reading cannot see, or cannot read and names GitHub (ADR-0743). */
-  githubUnread: string | null;
   home: string;
 }
 
@@ -41,16 +39,11 @@ export async function refuseRuleDeniedCall(input: {
   providerSessionId: string;
   agent: SessionAgentLookup;
   rules: readonly KnowledgeRuleCallDenialRule[];
-  calls: readonly TerminalKnowledgeCall[];
   call: TerminalRuleCallInput;
   now: Date;
 }): Promise<string | null> {
   if (input.agent.status !== "agent") return null;
   const refusal = knowledgeRuleCallRefusal(input.rules, {
-    actions: input.call.classified
-      ? input.calls.flatMap((call) => (call.kind === "action" ? [call] : []))
-      : null,
-    githubUnread: input.call.githubUnread,
     namedPaths: input.call.namedPaths,
     home: input.call.home,
     realPath: followedPath,

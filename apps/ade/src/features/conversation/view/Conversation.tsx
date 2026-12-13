@@ -244,7 +244,7 @@ export function Conversation(props: {
     [window.items, queuedSince],
   );
 
-  const { virtualizer, live, placed, follow } = useFollowLatest({
+  const { virtualizer, live, placed, fraction, follow } = useFollowLatest({
     scroller,
     items: shown,
     hasEarlier: window.hasEarlier,
@@ -258,10 +258,6 @@ export function Conversation(props: {
     onLoadLater: () => props.onLoadLater(),
   });
   const totalSize = virtualizer.getTotalSize();
-  // The browser rounds the scroll height to a whole pixel, so a list and dock whose heights add up
-  // to a fraction leave the conversation's end that fraction off the working line's room (19.52
-  // and 19.88 px for a room of 20, pli_ddb19275). The fraction goes above the first row instead.
-  const fraction = Math.ceil(totalSize + dockHeight - 0.001) - totalSize - dockHeight;
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);

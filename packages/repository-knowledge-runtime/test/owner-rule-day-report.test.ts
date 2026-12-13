@@ -91,7 +91,7 @@ const rules: ReportedRule[] = [
     ruleId: "rule_reviews",
     title: "Reviews stay in the Lervo record",
     state: "active",
-    enforcement: profile([{ point: "tool_call", check: "deny github_review" }]),
+    enforcement: profile([{ point: "tool_call", check: "deny path ~/orca" }]),
   },
   {
     ruleId: "rule_codex",
@@ -131,7 +131,7 @@ const rules: ReportedRule[] = [
 const refused = (
   ruleId: string,
   at: string,
-  check = "deny github_review",
+  check = "deny path ~/orca",
   point: OwnerRulePointResult["point"] = "tool_call",
   outcome: OwnerRulePointResult["outcome"] = "refused",
 ): OwnerRulePointResult => ({
@@ -181,7 +181,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
           refused("rule_reviews", "2026-12-06T01:00:00.000Z"),
           refused("rule_reviews", "2026-12-06T02:00:00.000Z"),
           // A refusal by a check the profile no longer names is not this point's.
-          refused("rule_reviews", "2026-12-06T03:00:00.000Z", "deny pull_request_title"),
+          refused("rule_reviews", "2026-12-06T03:00:00.000Z", "deny path ~/old"),
           refused("rule_told", "2026-12-06T04:00:00.000Z", "before gh pr create"),
           refused(
             "rule_codex",
@@ -335,7 +335,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(report.rules.find((row) => row.ruleId === "rule_reviews")?.points).toEqual([
       {
         point: "tool_call",
-        check: "deny github_review",
+        check: "deny path ~/orca",
         counted: false,
         refused: null,
         note: "results could not be read",

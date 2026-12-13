@@ -1,39 +1,42 @@
 import {
   catalogRuleTexts,
   canonicalJson,
-  createDurableInstructionCandidate,
   createDurableInstructionPlan,
-  durableInstructionCatalogDigest,
   generatedRuleReader,
   instructionCaptureRoute,
   sha256,
-  storeDurableInstructionCandidate,
   type DurableInstructionCatalogInspection,
   type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-store-planning.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
-import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
-import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
-import { findOwnerTurnByMessageId } from "./instruction-capture-owner-turn.js";
 import { holdOwnerRule } from "./instruction-capture-held-rule.js";
 import {
   LATER_WORDS_CONFLICT,
   newestSaidAt,
-  recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
-  type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
+import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
+import { sourceTurns } from "./instruction-capture-source-turns.js";
+import {
+  recordConversationCandidate,
+  storeCheckedInstruction,
+} from "./instruction-capture-stored-candidate.js";
 import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
-import { exchangeOf } from "./instruction-capture-exchange.js";
 import type { HeldCapture, InstructionCaptureState } from "./instruction-capture-state.js";
 import { routeOwnerFeedbackToAgent } from "./instruction-capture-agent-feedback.js";
 import { routeOwnerInstructionToAgent } from "./instruction-capture-agent-instruction.js";
+import {
+  readCaptureCitations,
+  restatementOf,
+  restatementTurns,
+  type RestatementHoldReason,
+} from "./instruction-capture-restatement.js";
 
 /**
  * `rejected`: the independent cross-check disagreed again after one regeneration, so the rule was
@@ -56,6 +59,8 @@ type CaptureOutcome =
   | "agent_instruction"
   /** The rule it would replace came from later owner words, so it is held, not stored. */
   | "later_words"
+  /** ADR-0809: a restatement or a cited rule that settled without being stored, and why. */
+  | RestatementHoldReason
   | { deferred: string };
 
 function held(input: {
@@ -84,34 +89,6 @@ function held(input: {
   };
 }
 
-/** Records the ADR-0457 conversation event for a candidate that came from a managed conversation. */
-function recordConversationCandidate(input: {
-  context: InstructionCaptureContext;
-  capture: QueuedInstructionCapture;
-  kind: "decision" | "instruction";
-  subjectKey: string;
-  summaryHash: string;
-  candidateId: string;
-  occurredAt: string;
-}): void {
-  if (input.capture.source !== "conversation" || input.capture.conversation === null) return;
-  appendInstructionCaptureEvent({
-    storage: input.context.storage,
-    type: "conversation.knowledge_candidate.recorded",
-    correlationId: `${input.capture.captureId}\0${input.candidateId}`,
-    occurredAt: input.occurredAt,
-    payload: {
-      conversationEventId: input.capture.conversation.conversationEventId,
-      agentId: input.capture.conversation.agentId,
-      kind: input.kind,
-      subjectKeyDigest: sha256(input.subjectKey),
-      summaryHash: input.summaryHash,
-      candidateId: input.candidateId,
-      occurredAt: input.occurredAt,
-    },
-  });
-}
-
 async function materializeInstruction(input: {
   context: InstructionCaptureContext;
   capture: QueuedInstructionCapture;
@@ -124,32 +101,56 @@ async function materializeInstruction(input: {
   const root = input.context.storage.paths.repositoryRoot;
   // ADR-0687: once the store holds the owner rules, the statement is planned against them.
   const store = await readStoreInstructionPlanning(root);
+  const readRule = store?.readRule ?? generatedRuleReader(root);
+  // ADR-0809: the sections the words point to, read as they are now, and the rule they restate.
+  const cited = await readCaptureCitations(root, capture, readRule);
+  if (cited.status === "out_of_force") return "covered";
+  if (cited.status === "unreadable") return "cited_section_unreadable";
+  const sections = cited.status === "ready" ? cited.sections : [];
+  const restates = cited.status === "ready" ? cited.restates : null;
+  const instruction =
+    restates === null
+      ? assessment.durableInstruction
+      : restatementOf(assessment.durableInstruction, restates);
   const plan = await createDurableInstructionPlan({
     repositoryRoot: root,
     projectId: input.context.storage.manifest.projectId,
     requestDigest: capture.promptDigest,
     resolverResultDigest: sha256(canonicalJson(assessment)),
-    instruction: assessment.durableInstruction,
+    instruction,
     ...storePlanReaders(store),
+    ...(restates === null ? {} : { restates: restates.path }),
   });
   // Restating a dormant, superseded, or retired rule reactivates it, so it is never covered.
   const restated = plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true;
+  // A rule's ID is its title, statement, scope, and exceptions: the same ID is the same rule.
+  if (restates !== null && (plan.status === "current" || plan.ruleId === restates.ruleId))
+    return "restatement_unchanged";
   if (
+    restates === null &&
     !restated &&
-    (plan.status === "current" || assessment.durableInstruction.conflict === "covered")
+    (plan.status === "current" || instruction.conflict === "covered")
   )
     return "covered";
   if (plan.status === "ungrounded") return "retry";
   if (plan.status !== "ready") return "ignored";
+  // A restatement that would leave the old rule in force beside it is no restatement.
+  if (restates !== null && !plan.replacedPaths.includes(restates.path))
+    return "restated_rule_not_replaced";
   // Later words win by when the owner said them: a turn that waited never replaces a newer rule.
-  const turns = await sourceTurns(root, capture, input.now);
+  // A restatement rests on the very messages of the rule it restates, said when they were.
+  const turns =
+    restates?.source == null
+      ? await sourceTurns(root, capture, input.now)
+      : restatementTurns(restates.source, capture);
   const saidAt = newestSaidAt(turns);
   const keepLater = async (): Promise<CaptureOutcome> => {
-    const { title, statement } = assessment.durableInstruction;
+    const { title, statement } = instruction;
     const kept = await holdOwnerRule(root, {
       proposed: { title: title ?? "", statement: statement ?? "" },
       reasonIds: ["later_owner_words_kept"],
       now: input.now,
+      ...(restates === null ? {} : { restates: restates.ruleId }),
     });
     return kept === null ? "retry" : "later_words";
   };
@@ -158,14 +159,16 @@ async function materializeInstruction(input: {
   const check = await crossCheckCapturedInstruction({
     context: input.context,
     capture,
-    instruction: assessment.durableInstruction,
+    instruction,
     replacedPaths: plan.replacedPaths,
     // A rule it leaves in force beside it must not be contradicted either.
     laterPaths: await rulePathsSaidAfter(root, saidAt),
     catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
     ruleTexts: catalogRuleTexts(catalog),
-    readRule: store?.readRule ?? generatedRuleReader(root),
+    readRule,
     sourceRevision: catalog.sourceSnapshotId,
+    ...(sections.length === 0 ? {} : { citedSections: sections }),
+    ...(restates === null ? {} : { restates: { path: restates.path, text: restates.text } }),
   });
   if (check.status === "deferred") return { deferred: check.reason };
   if (check.status === "failed") return "retry";
@@ -183,7 +186,7 @@ async function materializeInstruction(input: {
     return "regenerate";
   }
   if (check.status === "disagree") {
-    const { title, statement } = assessment.durableInstruction;
+    const { title, statement } = instruction;
     input.state.held.push(
       held({
         capture,
@@ -206,103 +209,15 @@ async function materializeInstruction(input: {
   });
   if (checked?.status === "deferred") return { deferred: checked.reason };
   if (checked !== null) input.state.budget.tokensToday += checked.tokens;
-  const candidate = await storeDurableInstructionCandidate({
-    repositoryRoot: root,
-    candidate: createDurableInstructionCandidate({
-      plan,
-      provider: input.context.provider,
-      sourceSnapshotId: catalog.sourceSnapshotId,
-      instruction: assessment.durableInstruction,
-      now: input.now,
-      instructionCatalogDigest: durableInstructionCatalogDigest(
-        catalog.semanticCatalog.canonicalInstructions.entries,
-      ),
-      capture: { source: capture.source, captureId: capture.captureId },
-      checkedSupersedes: checked?.supersedes ?? [],
-      // Why each other held rule stays; the apply records it in the rule's version (ADR-0782).
-      checkedKept: checked?.kept ?? [],
-    }),
-  });
-  await recordRuleSource(root, {
-    ruleId: candidate.ruleId,
-    statement: assessment.durableInstruction.statement ?? "",
-    exceptions: assessment.durableInstruction.exceptions,
+  return storeCheckedInstruction({
+    ...input,
+    plan,
+    instruction,
+    checked,
     turns,
-    quotes: [],
-    now: input.now,
+    sections,
+    quotes: restates?.source?.ownerWords ?? [],
   });
-  const occurredAt = input.now.toISOString();
-  appendInstructionCaptureEvent({
-    storage: input.context.storage,
-    type: "knowledge.instruction_candidate.captured",
-    correlationId: `${capture.captureId}\0${candidate.candidateId}`,
-    occurredAt,
-    payload: {
-      candidateId: candidate.candidateId,
-      captureId: capture.captureId,
-      source: capture.source,
-      // `instructionCaptureRoute` sends only rule, correction, and rule-shaped decision classes here.
-      captureClass: assessment.captureClass,
-      turnDigest: capture.promptDigest,
-      occurredAt,
-    },
-  });
-  recordConversationCandidate({
-    context: input.context,
-    capture,
-    kind: "instruction",
-    subjectKey: candidate.ruleId,
-    summaryHash: candidate.proposedContentHash,
-    candidateId: candidate.candidateId,
-    occurredAt,
-  });
-  return "instruction_candidate";
-}
-
-/**
- * The owner's messages a rule came from, each with when the owner said it. A cycle assesses only
- * the owner's words: a numbered message, with when the owner sent it, or a submitted rule's
- * messages, which name their numbers and are found again among the owner's kept turns, since a
- * submitted rule may be queued days after them. A message no longer kept has no known time, and
- * never counts as the latest. A submitted rule without numbers was confirmed at a terminal.
- */
-async function sourceTurns(
-  root: string,
-  capture: QueuedInstructionCapture,
-  now: Date,
-): Promise<RuleSourceTurn[]> {
-  // ADR-0702: an exchange's rule rests on each of its messages, each said at its own time.
-  const exchange = exchangeOf(capture);
-  if (exchange !== undefined)
-    return [...exchange.earlier, capture].map((message) => ({
-      turn: message.ownerTurn,
-      precedingAgentTurn: message.precedingAgentTurn,
-      via: "app" as const,
-      messageId: message.messageId ?? null,
-      saidAt: message.saidAt ?? message.enqueuedAt,
-    }));
-  const ids = capture.messageIds ?? (capture.messageId === undefined ? [] : [capture.messageId]);
-  const whole = { turn: capture.ownerTurn, precedingAgentTurn: capture.precedingAgentTurn };
-  if (ids.length === 0)
-    return [{ ...whole, via: "terminal", messageId: null, saidAt: capture.enqueuedAt }];
-  if (capture.retained !== true)
-    return [
-      { ...whole, via: "app", messageId: ids[0]!, saidAt: capture.saidAt ?? capture.enqueuedAt },
-    ];
-  const kept = await Promise.all(ids.map((id) => findOwnerTurnByMessageId(root, id, now)));
-  // One message is the queued text itself, so its number is right whether or not it is kept.
-  if (ids.length === 1)
-    return [{ ...whole, via: "app", messageId: ids[0]!, saidAt: kept[0]?.recordedAt ?? null }];
-  if (kept.every((turn) => turn !== null))
-    return kept.map((turn) => ({
-      turn: turn!.turn,
-      precedingAgentTurn: turn!.precedingAgentTurn,
-      via: "app",
-      messageId: turn!.messageId!,
-      saidAt: turn!.recordedAt,
-    }));
-  // Messages past their seven days: from the app, and a wrong number is worse than none.
-  return [{ ...whole, via: "app", messageId: null, saidAt: null }];
 }
 
 /**

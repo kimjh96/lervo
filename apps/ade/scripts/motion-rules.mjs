@@ -69,10 +69,11 @@ function crossesOnOneClock(frames, scene) {
   // What a scene names `together` is one content, a holder and what arrives inside it, so it counts
   // once, by its holder.
   const [holder, ...held] = scene.together ?? [];
-  const sumOf = (frame) =>
+  const countedOf = (frame) =>
     Object.entries(frame.values)
       .filter(([value]) => !apart.has(value) && !held.includes(value))
-      .reduce((total, [, opacity]) => total + opacity, 0);
+      .map(([, opacity]) => opacity);
+  const sumOf = (frame) => countedOf(frame).reduce((total, opacity) => total + opacity, 0);
   // No place shows its old and its new content both whole, whether it crosses, empties, or fills:
   // a scene without `crosses` once passed two values whole at once (Bora, pli_ef1f16ab).
   const both = frames.find((frame) => sumOf(frame) > 1 + CROSSING);
@@ -84,6 +85,19 @@ function crossesOnOneClock(frames, scene) {
       const sum = sumOf(frame);
       if (sum < 1 - CROSSING)
         return `at ${frame.t} ms the place's values sum to ${fixed(sum)}, not 1: ${shown(frame) || "nothing shows"}`;
+    }
+  // And it does cross after each change: some frame before the next change shows no content
+  // whole. Old content swapped for the new in one frame sums to 1 in every frame too, so it once
+  // passed as a cross (pli_8d388952).
+  if (scene.crosses === true)
+    for (const [index, [at]] of (scene.events ?? []).entries()) {
+      const next = scene.events[index + 1]?.[0] ?? Infinity;
+      const crossing = frames.some(
+        (frame) =>
+          frame.t > at && frame.t < next && countedOf(frame).every((opacity) => opacity < WHOLE),
+      );
+      if (!crossing)
+        return `the change at ${at} ms shows no frame between its old and new content: they swap in one frame`;
     }
   // A place that arrives or leaves with its holder shows the holder's opacity in every frame: it
   // never fades again on its own clock inside the holder's fade. Content that `joins` the holder

@@ -281,12 +281,8 @@ async function executeTerminalHookCommand(
         }),
       ).catch(() => undefined);
       // A delivered context stays delivered; a failure after it loses only its records. A
-      // `Stop` answered at capture answers once its judgment is in.
-      if (served.answered)
-        return (served.finalBlock ?? Promise.resolve(null)).then(
-          () => 0,
-          () => 0,
-        );
+      // `Stop` answered at capture already handed the answer that waits for its judgment.
+      if (served.answered) return 0;
       if (input.event === "UserPromptSubmit") {
         const lines = await baseContext;
         io.stdout(
