@@ -3,6 +3,7 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
+import { earlierPages } from "./earlier";
 import { longConversation } from "./layout";
 import {
   LOG,
@@ -283,6 +284,8 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   conversation,
   "long-conversation-light": () => longConversation("light"),
   "long-conversation-dark": () => longConversation("dark"),
+  "earlier-pages-light": () => earlierPages("light"),
+  "earlier-pages-dark": () => earlierPages("dark"),
   streaming,
   keystroke,
 };

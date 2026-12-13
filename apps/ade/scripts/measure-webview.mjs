@@ -34,6 +34,8 @@ const scenarios = [
   "conversation",
   "long-conversation-light",
   "long-conversation-dark",
+  "earlier-pages-light",
+  "earlier-pages-dark",
   "streaming",
   "keystroke",
 ];
@@ -243,6 +245,18 @@ function verdicts(results) {
     [
       "Long conversation out of place, dark (misses)",
       by["long-conversation-dark"]?.problemCount,
+      0,
+    ],
+    // A row the reader holds moves only by the scroll while earlier pages land above it; each
+    // step it moved by anything else counts once (`src/platform/measure/earlier.ts`).
+    [
+      "Rows jumping under a reader of earlier pages, light (steps)",
+      by["earlier-pages-light"]?.strayCount,
+      0,
+    ],
+    [
+      "Rows jumping under a reader of earlier pages, dark (steps)",
+      by["earlier-pages-dark"]?.strayCount,
       0,
     ],
     ["Streamed delta to the page, p95", by.streaming?.deltaToPageP95Ms, budgets.deltaToPageP95Ms],
