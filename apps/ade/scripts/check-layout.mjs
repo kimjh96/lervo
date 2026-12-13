@@ -29,6 +29,7 @@ import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { earlierChecks } from "./layout-earlier.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
+import { liveEndChecks } from "./layout-live-end.mjs";
 import { marksChecks } from "./layout-marks.mjs";
 import { mentionChecks } from "./layout-mentions.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
@@ -357,6 +358,7 @@ Object.assign(
   footerNoticeChecks,
   followingChecks,
   earlierChecks,
+  liveEndChecks,
   marksChecks,
   arrivalChecks,
   mentionChecks,
