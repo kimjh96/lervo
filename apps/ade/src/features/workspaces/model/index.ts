@@ -5,7 +5,14 @@
 export { ARRIVAL_MS, forgetArrivals, withoutArrivals } from "./arrivals";
 export { changesConversations, renameConversation } from "./changes";
 export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controller";
-export { isRunning, sessionsOf, turnsRunning, visibleStatus, workspaceStatus } from "./decisions";
+export {
+  isRunning,
+  runsInBackground,
+  sessionsOf,
+  turnsRunning,
+  visibleStatus,
+  workspaceStatus,
+} from "./decisions";
 export {
   type KeptSentence,
   keptNotice,

@@ -17,8 +17,12 @@ import {
   teamAgents,
 } from "../src/features/agents/model/decisions";
 import { useAgentStore } from "../src/features/agents/model/store";
+import { backgroundLineOf } from "../src/features/conversation/model/background-line";
 import { turnsRunning, workspaceStatus } from "../src/features/workspaces/model";
 import { type ApplicationCommands, RequestFailure } from "../src/ports";
+
+/** One task a provider left running, as a session's status reports it. */
+const task = { id: "t1", kind: "command" as const, description: "pnpm test", startedAtMs: 1 };
 
 const agent = (displayName: string, origin: "team" | "lervo"): AgentSummary => ({
   agentId: `agt_${displayName.toLowerCase().padEnd(24, "0").slice(0, 24)}`,
@@ -149,7 +153,7 @@ describe("the sidebar's agents", () => {
     );
     expect(agentActivity(elio.agentId, workspaces, { s1: "working" })).toBeNull();
     // Work a provider left running shows as in the background, unless a turn runs or asks.
-    const left = { s2: { tasks: [] } };
+    const left = { s2: { tasks: [task] } };
     expect(agentActivity(ciel.agentId, workspaces, { s1: "idle", s2: "idle" }, left)).toBe(
       "background",
     );
@@ -159,6 +163,10 @@ describe("the sidebar's agents", () => {
     expect(agentActivity(ciel.agentId, workspaces, { s1: "needs_user", s2: "idle" }, left)).toBe(
       "needsYou",
     );
+    // A status that reports no task leaves nothing in the background.
+    expect(
+      agentActivity(ciel.agentId, workspaces, { s1: "idle", s2: "idle" }, { s2: { tasks: [] } }),
+    ).toBeNull();
     // An agent that joined a conversation shows the work of its own session there.
     const room = {
       ...workspace("s3", ciel.agentId),
@@ -251,12 +259,23 @@ describe("the agents working in a conversation (2026-11-29)", () => {
     expect(rowWorkingAgents(parent, [sub], idleSub)).toEqual(["agt_yuna"]);
     // Work left in the background joins the row's group, after the working agents, and an agent
     // that also works shows once, as working.
-    const left = { s1: {}, s2: {} };
+    const left = { s1: { tasks: [task] }, s2: { tasks: [task] } };
     expect(rowBackgroundAgents(parent, [sub], idleSub, left)).toEqual(["agt_eren"]);
     expect(rowBackgroundAgents(parent, [sub], { s1: "idle" } as never, left)).toEqual([
       "agt_yuna",
       "agt_eren",
     ]);
     expect(rowBackgroundAgents(parent, [], idleSub, left)).toEqual([]);
+    // The row and the conversation's status line give the same answer for an entry with no task.
+    const noTask = { s1: { tasks: [] }, s2: { tasks: [task] } };
+    expect(rowBackgroundAgents(parent, [sub], { s1: "idle" } as never, noTask)).toEqual([
+      "agt_eren",
+    ]);
+    expect(
+      backgroundLineOf([
+        { agentId: "agt_yuna", name: "Yuna", working: false, background: noTask.s1 },
+        { agentId: "agt_eren", name: "Eren", working: false, background: noTask.s2 },
+      ])?.agents.map((agent) => agent.agentId),
+    ).toEqual(["agt_eren"]);
   });
 });

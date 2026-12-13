@@ -1,4 +1,4 @@
-import type { SessionStatus, Workspace } from "./types";
+import type { SessionBackground, SessionStatus, Workspace } from "./types";
 
 /**
  * Workspace rows grouped by repository, repositories by name. Each group keeps the list's order,
@@ -43,6 +43,17 @@ export function visibleStatus(status: SessionStatus | undefined): VisibleStatus 
   if (status === "working" || status === "starting") return "working";
   if (status === "needs_user") return "needsYou";
   return null;
+}
+
+/**
+ * Whether a session's provider still runs work its agent left: one or more tasks. The sidebar row,
+ * the agent list, and the conversation's status line all ask this, so they never disagree on who
+ * works in the background (Lervo ADE agents, "The sidebar").
+ */
+export function runsInBackground(
+  background: SessionBackground | undefined,
+): background is SessionBackground {
+  return background !== undefined && background.tasks.length > 0;
 }
 
 /** A conversation's sessions with their agents: every participant's, or the lead's alone. */

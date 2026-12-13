@@ -1,6 +1,12 @@
 import type { AgentSummary, HireableRole } from "@lervo/session-host-contract";
 
-import { sessionsOf, visibleStatus, type Workspace } from "../../workspaces/model";
+import {
+  runsInBackground,
+  type SessionBackground,
+  sessionsOf,
+  visibleStatus,
+  type Workspace,
+} from "../../workspaces/model";
 
 /** Whether the core link answers the agent commands; an older core shows no agents. */
 export const managesAgents = (advertised: readonly string[] | null): boolean =>
@@ -82,7 +88,7 @@ export function agentActivity(
   agentId: string,
   workspaces: readonly Workspace[],
   statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-  backgrounds: Readonly<Record<string, unknown>> = {},
+  backgrounds: Readonly<Record<string, SessionBackground>> = {},
 ): AgentActivity {
   let activity: AgentActivity = null;
   for (const workspace of workspaces)
@@ -92,7 +98,7 @@ export function agentActivity(
       const status = visibleStatus(statuses[session.sessionId]);
       if (status === "needsYou") return "needsYou";
       if (status === "working") activity = "working";
-      else if (activity === null && Object.hasOwn(backgrounds, session.sessionId))
+      else if (activity === null && runsInBackground(backgrounds[session.sessionId]))
         activity = "background";
     }
   return activity;
@@ -136,12 +142,12 @@ export function rowBackgroundAgents(
   workspace: Workspace,
   folded: readonly Workspace[],
   statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-  backgrounds: Readonly<Record<string, unknown>>,
+  backgrounds: Readonly<Record<string, SessionBackground>>,
 ): string[] {
   const working = new Set(rowWorkingAgents(workspace, folded, statuses));
   const left = [workspace, ...folded]
     .flatMap((shown) => sessionsOf(shown))
-    .filter((session) => Object.hasOwn(backgrounds, session.sessionId))
+    .filter((session) => runsInBackground(backgrounds[session.sessionId]))
     .map((session) => session.agentId)
     .filter((agentId): agentId is string => agentId !== undefined && !working.has(agentId));
   return [...new Set(left)];
