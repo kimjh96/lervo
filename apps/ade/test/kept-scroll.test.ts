@@ -186,13 +186,36 @@ describe("the virtualizer's scroll writes", () => {
   });
 
   it("keep a reader at the start in place when the list drops a part of a pixel with its pages", () => {
-    const { element, settle, grow, heard } = list(10_000.375, -(10_000 - VIEW));
+    const { element, settle, grow, heard, exact } = list(10_000.375, -(10_000 - VIEW));
     heard();
+    const before = exact();
     // The list's height is rounded, so its scroll position moves by 3000 for a drop of 3000.72.
     grow({ rows: -3000.71875 });
     settle();
     expect(element.scrollBy).not.toHaveBeenCalled();
     expect(element.scrollTop).toBe(-(7000 - VIEW));
+    expect(exact()).toBe(before);
+  });
+
+  it("keep a reader at the start to the fraction as later pages drop below them", () => {
+    const { element, settle, grow, heard, exact, remainder } = list(
+      92_908.734_375,
+      -(92_909 - VIEW),
+    );
+    heard();
+    const before = exact();
+    // The drops the layout scene saw while a reader rested at the start (pli_b157f0b4).
+    for (const page of [-23_670.078_125, -17_217.375, -0.5]) {
+      grow({ rows: page });
+      settle();
+      expect(exact()).toBe(before);
+      expect(remainder()).toBeGreaterThanOrEqual(0);
+      expect(remainder()).toBeLessThan(1);
+      // The room's part can round the list's height up a pixel, which the browser keeps below the
+      // view; the write that takes that pixel back leaves the reader at the start.
+      expect(element.scrollTop).toBe(-(element.scrollHeight - VIEW));
+    }
+    for (const [{ top }] of element.scrollBy.mock.calls) expect(top).toBe(-1);
   });
 
   it("keep a reader near the start in place by the part of a drop the browser could not keep", () => {

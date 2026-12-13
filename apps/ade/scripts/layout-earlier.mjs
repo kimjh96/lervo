@@ -45,6 +45,7 @@ const MOST_RESTED = 0.5;
 const STEP_PX = 60;
 /** How far a row may stray in a step and still read as standing still: subpixel rounding. */
 const STILL_PX = 1;
+const RESTED_PX = 1 / 64; // A rest moves the held row less than a layout unit: none (pli_b157f0b4).
 /**
  * The most steps up, and the most steps down between one later page's landing and the next or the
  * end: enough to scroll through the scene's eight pages at `STEP_PX`. Down counts from each landing,
@@ -361,7 +362,7 @@ export const earlierChecks = {
       );
       const rest = await rested(page, REST_READ_MS);
       assert.ok(
-        rest.moved !== null && Math.abs(rest.moved) < STILL_PX,
+        rest.moved !== null && Math.abs(rest.moved) < RESTED_PX,
         `the held row moved ${String(rest.moved)} px while the reader rested: ${JSON.stringify(rest)}`,
       );
       const down = await scrollDown(page);

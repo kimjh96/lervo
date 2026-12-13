@@ -133,7 +133,7 @@ export function keptScroll(): KeptScroll {
       laidOut = { rows, below };
       if (end) lay(element, 0);
       else {
-        const stopped = stoppedAtStart(element, room, grown) - stoppedAtEnd(element, at);
+        const stopped = stoppedAtStart(element, room, at, grown) - stoppedAtEnd(element, at);
         write(element, asked - grown - stopped);
       }
       mark(element);
@@ -152,15 +152,25 @@ export function keptScroll(): KeptScroll {
 const REMAINDER = "--scroll-remainder";
 
 /**
- * How far the browser moved the view towards the end by stopping it at the list's start: the part
- * of what the list shrank by, `-grown`, that the `room` above the view could not take. It is counted
- * in the rows' heights, as `grown` is. The list's scroll positions are whole pixels and its height
- * is rounded to one, so a stop read from them differed from `grown` by a part of a pixel, and that
- * part moved a reader at the start by a pixel when a later page dropped below them (pli_293eb314).
+ * How far the browser moved the view towards the end by stopping it at the list's start, when the
+ * list shrank, `-grown`, by more than the `room` above the view. The browser stops a scroll position,
+ * and those are whole pixels, so the stop is read from the position it moved from, `top`, as at the
+ * end. Counted instead as the rows' drop past the room, a part of a pixel the browser never moved
+ * was taken as moved: the rows stood where the list's rounded height put them, and a reader resting
+ * at the start saw their row move by the change in that part when a later page dropped below them,
+ * 0.078 and 0.797 px with nothing written (pli_b157f0b4). Read from the position, what the stop
+ * could not take is a part of a pixel the write lays out as room, as for any move; when that room
+ * rounds the list's height up a pixel, the browser keeps it below the view, and the write takes
+ * that pixel back so the reader stays at the start.
  */
-function stoppedAtStart(element: HTMLElement, room: number | null, grown: number): number {
-  if (room === null || fromStart(element) >= 0.5) return 0;
-  return Math.max(0, -grown - room);
+function stoppedAtStart(
+  element: HTMLElement,
+  room: number | null,
+  top: number | null,
+  grown: number,
+): number {
+  if (room === null || top === null || fromStart(element) >= 0.5 || -grown <= room) return 0;
+  return element.scrollTop - top;
 }
 
 /**
