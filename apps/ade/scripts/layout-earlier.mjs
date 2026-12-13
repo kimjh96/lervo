@@ -18,7 +18,11 @@
 // browser keeps the reader's place itself; each step counts the writes that are not the reader's.
 // An agent works at the live end all the while, so what changes below the reader waits for the
 // scroll to rest and then lands without moving the row the reader holds; so does a later page, which
-// lands below the reader once they rest at the end of what the list shows.
+// lands below the reader once they rest at the end of what the list shows. Last, the reader reads a
+// little above the live end in short bursts, resting between them, while the agent's reply streams
+// below: each rest lets the reply's text land and start to flow in at its pace, and the reader's
+// next burst must hold that pace too, or the reply grows below them and the list writes over their
+// scroll (pli_293eb314).
 /* global document, Element, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -32,6 +36,22 @@ const STEPS = 2400;
 const WAITS = 10;
 /** How long the reader rests before the row they hold is read again: past the scroll's rest. */
 const REST_READ_MS = 600;
+/** How many wheel steps above the live end the reader reads while the agent's reply streams. */
+const NEAR_STEPS = 5;
+/** Bursts of wheel steps near the live end; each ends where it started, under `NEAR_STEPS`. */
+const BURSTS = 12;
+/**
+ * One burst's wheel steps: up and back down, never as far as the live end, and long enough that
+ * the reply grows by more than a line while the list holds it.
+ */
+const BURST = [STEP_PX, STEP_PX, STEP_PX, -STEP_PX, -STEP_PX, -STEP_PX];
+/** How many frames each step of a burst takes, so the burst holds the list for its own while. */
+const BURST_FRAMES = 4;
+/**
+ * How long the reader rests between bursts: just past the scroll's rest (150 ms), so what the list
+ * held lands and the reply's new text has only begun to flow in when the next burst starts.
+ */
+const BURST_REST_MS = 170;
 
 /**
  * How far the row the reader holds moves while they rest, as what waited lands, with the row's
@@ -196,6 +216,35 @@ const scrollDown = async (page) => {
   return { ...found, landings, steps, ended };
 };
 
+/** Waits `count` painted frames in the page. */
+const frames = (page, count) =>
+  page.evaluate(async (left) => {
+    for (let frame = 0; frame < left; frame += 1)
+      await new Promise((done) => requestAnimationFrame(done));
+  }, count);
+
+/**
+ * Reads a little above the live end in bursts while the agent's reply streams below the reader,
+ * resting between them, and notes each step whose held row strayed or that the list wrote in. The
+ * reader first rests at the live end, where what waited out their scroll down lands and the list
+ * follows the reply, which moves the rows by the reply's growth, not by their scroll.
+ */
+const nearTheEnd = async (page) => {
+  const found = { strays: [], writes: [] };
+  await page.waitForTimeout(REST_READ_MS);
+  let steps = 0;
+  for (; steps < NEAR_STEPS; steps += 1) note(steps, await turn(page, STEP_PX), found);
+  for (let burst = 0; burst < BURSTS; burst += 1) {
+    await page.waitForTimeout(BURST_REST_MS);
+    for (const by of BURST) {
+      note(steps, await turn(page, by), found);
+      steps += 1;
+      await frames(page, BURST_FRAMES);
+    }
+  }
+  return { ...found, steps };
+};
+
 /** The checks; each opens the layout page itself. */
 export const earlierChecks = {
   "a reader scrolling up through earlier pages and down through later ones sees rows move only by the scroll":
@@ -247,6 +296,12 @@ export const earlierChecks = {
         strayed.slice(0, 4),
         [],
         `the held row moved in ${String(strayed.length)} of ${String(down.landings.length)} later pages landing below the reader`,
+      );
+      const near = await nearTheEnd(page);
+      assert.deepEqual(
+        { strays: near.strays.slice(0, 12), writes: near.writes.slice(0, 12) },
+        { strays: [], writes: [] },
+        `above the streaming reply, the held row strayed from the scroll in ${String(near.strays.length)} and the list wrote its own scroll position in ${String(near.writes.length)} of ${String(near.steps)} steps`,
       );
     },
 };

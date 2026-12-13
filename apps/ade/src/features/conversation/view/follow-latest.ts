@@ -12,19 +12,13 @@ import {
   useState,
 } from "react";
 import { keptScroll } from "./kept-scroll";
-import { atLiveEnd, LIVE_END_PX } from "./live-end";
+import { atLiveEnd, fromEnd, LIVE_END_PX, PREFETCH_VIEWPORTS } from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
 import { rowsAhead } from "./rows-ahead";
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
-/**
- * How many viewports from either edge the next page loads. A page that loaded only at the very
- * top landed while the wheel pressed against the top, and the view jumped as it took its place
- * (2026-11-28); loading ahead lets each page land out of sight.
- */
-const PREFETCH_VIEWPORTS = 1.5;
 /** The most frames a list stays hidden while its measured height settles. */
 const PLACE_FRAMES = 12;
 /** How close to its end the virtualizer keeps the end in place, its own default. */
@@ -318,14 +312,6 @@ function useUserScroll(input: {
       element.removeEventListener("scroll", scrolled);
     };
   }, [scroller, selfScrolled, loaders, setFollowing]);
-}
-
-/**
- * How far the view stands above the list's end. The list lays out from its end, where its scroll
- * position is zero, and scrolls up to negative positions.
- */
-function fromEnd(element: HTMLElement): number {
-  return -element.scrollTop;
 }
 
 /** Moves the view to the list's end, a scroll of the view's own that the user's scroll ignores. */

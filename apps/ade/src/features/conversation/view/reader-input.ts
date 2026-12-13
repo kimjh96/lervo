@@ -6,6 +6,8 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 export interface ReaderInput {
   /** Whether the reader scrolls the list now: they hold the scroll bar, or turned it a moment ago. */
   recent: () => boolean;
+  /** Whether the reader holds a press on the list, as on its scroll bar, which moves it with no input. */
+  pressed: () => boolean;
   stop: () => void;
 }
 
@@ -36,6 +38,7 @@ export function readerInput(element: HTMLElement, onInput?: () => void): ReaderI
   globalThis.addEventListener("pointerup", release);
   return {
     recent: () => dragging || performance.now() - at < USER_SCROLL_MS,
+    pressed: () => dragging,
     stop: () => {
       element.removeEventListener("wheel", input);
       element.removeEventListener("keydown", key);

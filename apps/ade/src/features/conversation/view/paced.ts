@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 
 import { prefersReducedMotion } from "../../../platform/environment";
 import { type Arrival, nextShown, paceDeadline, recordArrival } from "../model/pacing";
+import { ReaderHolds } from "./held-window";
 
 /**
  * The part of a streaming `text` to show now (ADE motion, "A reply streams"). Text present when
@@ -10,12 +11,16 @@ import { type Arrival, nextShown, paceDeadline, recordArrival } from "../model/p
  * `PACE_MS` of its own arrival even while more keeps coming. Nothing runs once the text is caught
  * up, and reduced motion shows everything at once. `arrivedAt` is when the text's latest growth
  * reached the page, when the conversation knows it; the pace then counts from that moment rather
- * than from the frame that rendered it.
+ * than from the frame that rendered it. While the reader's scroll holds the list (`ReaderHolds`),
+ * the pace waits, so the reply grows under no scroll; at rest, the text whose time passed shows at
+ * once.
  */
 export function usePacedText(text: string, arrivedAt?: number): string {
   const [shown, setShown] = useState(text.length);
   const arrivals = useRef<Arrival[]>([]);
+  const holds = useContext(ReaderHolds);
   const behind = shown < text.length && !prefersReducedMotion();
+  const paced = behind && !holds;
 
   useEffect(() => {
     const at = arrivedAt ?? performance.now();
@@ -25,7 +30,7 @@ export function usePacedText(text: string, arrivedAt?: number): string {
   }, [text]);
 
   useEffect(() => {
-    if (!behind) return;
+    if (!paced) return;
     let frame = 0;
     let previous = performance.now();
     const step = (now: number) => {
@@ -40,7 +45,7 @@ export function usePacedText(text: string, arrivedAt?: number): string {
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [behind, text]);
+  }, [paced, text]);
 
   return behind ? text.slice(0, shown) : text;
 }
