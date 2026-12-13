@@ -14,6 +14,12 @@
 // pending ordinary update along, so the reply grew during the observer's delivery and its new
 // height went unmeasured for a frame (pli_c053a5bb). That showed only on a loaded runner; the
 // check reads its cause instead, every step of a reply's pace outside a frame callback.
+//
+// A pace's step commits within its frame, and when new text was waiting, that commit also ends the
+// step's frames, whose effect then paces the new text. A step that asked for its next frame after
+// its own commit had ended them kept pacing the text it started with, set the reply back to that
+// text's end each frame, and the reply shrank by up to 300 characters at the live end
+// (pli_c71799a3); the check reads every row whose text became a shorter start of what it showed.
 /* global document, Element, MutationObserver -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -80,7 +86,7 @@ const PACE_WATCH_MS = 3000;
 /**
  * Watches the replies that stream at the live end and counts the steps of their pace, each change
  * that lengthens a row's text and keeps what it showed, made inside a frame callback and outside
- * one. Every frame callback the page asks for from now on takes, as it returns, the changes it
+ * one, and each change that shortens a row's text to a start of what it showed. Every frame callback the page asks for from now on takes, as it returns, the changes it
  * made, so only the changes made elsewhere reach the observer. A reply that first shows in a row
  * replaces the row's text rather than lengthening it, in the task that brought it, as it should.
  */
@@ -88,6 +94,7 @@ const paceSteps = (page) =>
   page.evaluate(async (watch) => {
     const rows = document.querySelector('[role="log"] [data-index]').parentElement;
     const texts = new Map();
+    const found = { framed: 0, outside: [], shrank: [] };
     // The rows whose text lengthened, keeping what it showed, since they were last read.
     const steps = (records) => {
       const changed = new Set();
@@ -102,10 +109,11 @@ const paceSteps = (page) =>
         const now = row.textContent;
         texts.set(row, now);
         if (now.length > before.length && now.startsWith(before)) stepped.push(row.dataset.index);
+        else if (now.length < before.length && before.startsWith(now))
+          found.shrank.push({ row: row.dataset.index, by: before.length - now.length });
       }
       return stepped;
     };
-    const found = { framed: 0, outside: [] };
     const changes = new MutationObserver((records) => found.outside.push(...steps(records)));
     changes.observe(rows, { subtree: true, childList: true, characterData: true });
     const ask = globalThis.requestAnimationFrame;
@@ -125,6 +133,7 @@ const paceSteps = (page) =>
       texts.set(row, row.textContent);
     found.framed = 0;
     found.outside.length = 0;
+    found.shrank.length = 0;
     await new Promise((done) => setTimeout(done, watch));
     globalThis.requestAnimationFrame = ask;
     found.outside.push(...steps(changes.takeRecords()));
@@ -161,5 +170,17 @@ export const liveEndChecks = {
       `a reply's pace stepped outside a frame ${String(found.outside.length)} times, against ${String(found.framed)} steps in frames`,
     );
     assert.ok(found.framed > 0, "no reply's pace stepped in a frame while the replies streamed");
+  },
+  "a streaming reply never shows less than it showed": async (page) => {
+    await page.evaluate(() => globalThis.__layout.earlier());
+    await page.waitForSelector('[role="log"] [data-index]');
+    await page.waitForTimeout(800);
+    const found = await paceSteps(page);
+    assert.ok(found.framed > 0, "no reply's pace stepped in a frame while the replies streamed");
+    assert.deepEqual(
+      found.shrank.slice(0, 8),
+      [],
+      `a reply's text shrank to a start of what it showed ${String(found.shrank.length)} times, against ${String(found.framed)} steps in frames`,
+    );
   },
 };

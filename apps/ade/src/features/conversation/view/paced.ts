@@ -56,6 +56,9 @@ export function usePacedText(id: string, text: string, arrivedAt?: number): stri
   useEffect(() => {
     if (!paced) return;
     let frame = 0;
+    // Set when these frames end. The step's own render can end them: it commits within the step,
+    // and the effects it changes are cleaned up there, before the step asks for its next frame.
+    let ended = false;
     let previous = performance.now();
     const step = (now: number) => {
       const elapsed = now - previous;
@@ -72,11 +75,17 @@ export function usePacedText(id: string, text: string, arrivedAt?: number): stri
           return nextShown(text, value, elapsed, deadline - now + elapsed);
         }),
       );
-      // Catching up ends `behind`, and with it these frames.
-      frame = requestAnimationFrame(step);
+      // Catching up ends `behind`, and with it these frames. So does new text, whose frames pace it
+      // instead: a step that went on after its render ended it kept pacing the text it started
+      // with, set the reply back to that text's end each frame, and the reply shrank by up to 300
+      // characters at the live end (pli_c71799a3).
+      if (!ended) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      ended = true;
+      cancelAnimationFrame(frame);
+    };
   }, [paced, text]);
 
   return visible < text.length ? text.slice(0, visible) : text;
