@@ -83,6 +83,19 @@ function list(rows: number, top: number, below = 0) {
 }
 
 describe("the virtualizer's scroll writes", () => {
+  it("count the pixel the browser takes back from past the list's end when a later page lands", () => {
+    // Linux WebKit ended a list whose height is not a whole pixel at 1, past zero. A later page that
+    // lands below the reader ends the list at 0, and the browser stops the view there itself (CI
+    // run 49170124360: the write found 0 where the reader had rested at 1).
+    const { element, settle, grow, heard, exact } = list(10_000, 1);
+    heard();
+    const at = exact();
+    grow({ rows: 39_001 });
+    element.scrollTop = 0;
+    settle();
+    expect(exact()).toBe(at);
+  });
+
   it("write nothing when an earlier page lands above the reader", () => {
     const { element, scrollTo, settle, grow, heard } = list(10_000, -2000);
     heard();

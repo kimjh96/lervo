@@ -57,9 +57,14 @@ export function keptScroll(): KeptScroll {
   let laidOut: { rows: number; below: number } | null = null;
   // The part of a pixel the scroll could not take, laid out under the rows, from 0 up to 1.
   let remainder = 0;
-  // How far the view stood below the list's start when last heard or written, which a layout's own
-  // moves change.
+  // How far the view stood below the list's start, and its scroll position, when last heard or
+  // written, which a layout's own moves change.
   let room: number | null = null;
+  let at: number | null = null;
+  const mark = (element: HTMLElement) => {
+    room = fromStart(element);
+    at = element.scrollTop;
+  };
   let scrolling = false;
   let tell: Heard | null = null;
   // The virtualizer, whose measures can run ahead of the layout that commits.
@@ -73,7 +78,7 @@ export function keptScroll(): KeptScroll {
     const moved = Math.floor(total);
     lay(element, total - moved);
     if (moved !== 0) element.scrollBy({ top: moved });
-    room = fromStart(element);
+    mark(element);
   };
   // The virtualizer keeps the target of its own write when it hears that write back, a part of a
   // pixel the list could not take included, and measures its next move from there. Held as the
@@ -89,7 +94,7 @@ export function keptScroll(): KeptScroll {
       list = instance;
       return observeElementOffset(instance, (top, isScrolling) => {
         const element = instance.scrollElement;
-        if (element !== null) room = fromStart(element);
+        if (element !== null) mark(element);
         scrolling = isScrolling;
         hear(instance, heard, element === null ? top : fromStart(element), isScrolling);
       });
@@ -105,7 +110,7 @@ export function keptScroll(): KeptScroll {
           options.behavior === undefined ? { top } : { top, behavior: options.behavior },
         );
         held = target;
-        room = fromStart(element);
+        mark(element);
         return;
       }
       const distance = target - held;
@@ -128,10 +133,10 @@ export function keptScroll(): KeptScroll {
       laidOut = { rows, below };
       if (end) lay(element, 0);
       else {
-        const stopped = stoppedAtStart(element, room, grown);
+        const stopped = stoppedAtStart(element, room, grown) - stoppedAtEnd(element, at);
         write(element, asked - grown - stopped);
       }
-      room = fromStart(element);
+      mark(element);
       asked = 0;
       // The virtualizer hears the list's offset from its scroll events, and a list that only grew
       // under a view kept in place sends none.
@@ -156,6 +161,19 @@ const REMAINDER = "--scroll-remainder";
 function stoppedAtStart(element: HTMLElement, room: number | null, grown: number): number {
   if (room === null || fromStart(element) >= 0.5) return 0;
   return Math.max(0, -grown - room);
+}
+
+/**
+ * How far the browser moved the view towards the start by stopping it at the list's end. A list
+ * whose height is not a whole pixel can end past zero, as Linux WebKit ended one at 1; a layout that
+ * changes the height ends it elsewhere, and the browser stops a view that stood past zero there. Only
+ * a view at the end stands past zero, so a change between two such positions is the browser's own,
+ * never the reader's. Counted as not made, the write moved the reader's row by that pixel when a
+ * later page landed below them (pli_c053a5bb).
+ */
+function stoppedAtEnd(element: HTMLElement, top: number | null): number {
+  if (top === null || top < 0 || element.scrollTop < 0) return 0;
+  return top - element.scrollTop;
 }
 
 /** How far the scroll position at the list's start lies below zero, the end's position. */
