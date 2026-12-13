@@ -40,11 +40,13 @@ export function hold(): void {
  * Moves every animation on the page to virtual time `now`, in milliseconds. One that started since
  * the last tick starts now; one a component reversed turns where the last tick left it; one a
  * component moved to another time, as a place that starts its leavings again on a new clock does,
- * runs on from that time once it plays again. A component moves a motion's time only while it
- * holds it for its first frame (`@lervo/ui` motion), so the time of a motion that runs is the
- * clock's alone: the page's first-frame start runs on real frames, and a tick that took what it
- * wrote as a seek moved a word's crossing a real frame ahead and a dot's color 48 ms back, as
- * far as the runner's frames happened to fall (pli_1e92b09a).
+ * runs on from that time once it plays again. A component moves a motion's time while it holds it
+ * for its first frame, and once more by its start event, which moves a running motion back by the
+ * time it ran before that event (`@lervo/ui` motion). A check page waits for the rendering update
+ * that sends that event in the frame that made the motion, before the clock runs on, so after it
+ * the time of a motion that runs is the clock's alone: the page's first-frame start runs on real
+ * frames, and a tick that took what it wrote as a seek moved a word's crossing a real frame ahead
+ * and a dot's color 48 ms back, as far as the runner's frames happened to fall (pli_1e92b09a).
  */
 export function tick(now: number): void {
   for (const animation of document.getAnimations()) {
