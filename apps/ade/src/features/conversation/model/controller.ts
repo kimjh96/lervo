@@ -16,7 +16,14 @@ import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
 import { useConversationStore } from "./store";
-import { applyAppended, applyDelta, applyPage, emptyWindow, PAGE_ITEMS } from "./window";
+import {
+  applyAppended,
+  applyDelta,
+  applyLatest,
+  applyPage,
+  emptyWindow,
+  PAGE_ITEMS,
+} from "./window";
 
 /** A workspace's session, whose conversation the controller shows. */
 export interface SessionTarget {
@@ -269,13 +276,21 @@ export class ConversationController implements ConversationSource {
       this.showStored(page);
       throw new RequestFailure("session_not_found");
     }
+    const state = useConversationStore.getState();
+    // Attaching again to the session it already shows (a reconnect, a resync, a send that
+    // reopened it) keeps the window, so the reader's place and earlier pages stay.
+    const again = this.live && state.sessionId === this.sessionId;
     this.live = true;
-    const current = useConversationStore.getState().window;
+    const current = state.window;
     // Until the session reports the first message, the stand-in stays.
     const waiting = page.items.length === 0 && current.items[0]?.itemId === FIRST_MESSAGE_ID;
     useConversationStore.setState({
       sessionId: this.sessionId,
-      window: waiting ? current : applyPage(emptyWindow, page, "latest"),
+      window: waiting
+        ? current
+        : again
+          ? applyLatest(current, page)
+          : applyPage(emptyWindow, page, "latest"),
       error: null,
       errorProcess: null,
     });

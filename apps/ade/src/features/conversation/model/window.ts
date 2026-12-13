@@ -55,6 +55,35 @@ export function applyPage(
 }
 
 /**
+ * Applies the newest page to a window the same session already shows, as after a reconnect, a
+ * resync, or a send that reopened the session. The window keeps what it holds, so the reader's
+ * rows, earlier pages, and measured heights stay: known items are replaced, and a window that
+ * reaches the live end takes only the items after its last one. When the page no longer holds
+ * that last item, the items between are not known yet, so the window keeps its end and says
+ * more exists later, which the next page after it fills. A window reading history only replaces
+ * what it knows.
+ */
+export function applyLatest(
+  window: ConversationWindow,
+  page: { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater: boolean },
+): ConversationWindow {
+  const last = window.items.at(-1);
+  if (last === undefined) return applyPage(window, page, "latest");
+  const { items } = replaceKnown(window.items, page.items);
+  if (window.hasLater) return { ...window, items };
+  const joined = page.items.findIndex((item) => item.itemId === last.itemId);
+  if (joined === -1) return { ...window, items, hasLater: page.items.length > 0 };
+  return trim(
+    {
+      items: [...items, ...page.items.slice(joined + 1).map(shownItem)],
+      hasEarlier: window.hasEarlier,
+      hasLater: page.hasLater,
+    },
+    "end",
+  );
+}
+
+/**
  * Applies `conversation.appended`. A known item is replaced, which is how a streaming item
  * completes. A new item joins only while the window reaches the live end; otherwise the user is
  * reading history, and the item arrives with the next page.

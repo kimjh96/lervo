@@ -25,6 +25,7 @@ import { join } from "node:path";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
+import { earlierChecks } from "./layout-earlier.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 import { marksChecks } from "./layout-marks.mjs";
@@ -353,6 +354,7 @@ Object.assign(
   speakerChecks,
   footerNoticeChecks,
   followingChecks,
+  earlierChecks,
   marksChecks,
   arrivalChecks,
   mentionChecks,

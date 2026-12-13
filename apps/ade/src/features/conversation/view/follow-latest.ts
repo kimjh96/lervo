@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { keptScroll } from "./kept-scroll";
 import { estimatedRowHeight } from "./row-estimate";
 import { exactRowHeight } from "./row-height";
 
@@ -58,16 +59,21 @@ export function useFollowLatest(input: {
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   live: boolean;
   placed: "now" | "arrive" | null;
+  /** How far the rows stand below the list's top, which keeps the conversation's end on a pixel. */
+  fraction: number;
   follow: () => void;
 } {
   const { scroller } = input;
   const { holding, settled, opened, judge } = useToggledLines(input.toggles, input.opens, scroller);
+  const [kept] = useState(keptScroll);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: input.items.length,
     getScrollElement: () => scroller.current,
+    observeElementOffset: kept.observeElementOffset,
+    scrollToFn: kept.scrollToFn,
     estimateSize: (index) => estimatedRowHeight(input.items[index]),
     // The conversation's first item keeps one key, so the session's copy of the first message
     // replaces the stand-in of work just sent in place instead of mounting its row again.
@@ -104,6 +110,16 @@ export function useFollowLatest(input: {
   const last = input.items.at(-1);
   const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
   const totalSize = virtualizer.getTotalSize();
+  // The browser rounds the scroll height to a whole pixel, so a list and dock whose heights add up
+  // to a fraction leave the conversation's end that fraction off the working line's room (19.52
+  // and 19.88 px for a room of 20, pli_ddb19275). The fraction goes above the first row instead.
+  // It moves every row, which at the live end stays out of sight because the view keeps the end;
+  // a reader holding a place keeps the fraction they had, or each row measured above them moved
+  // the rows they read by up to a pixel (pli_8ba71878).
+  const [fraction, setFraction] = useState(0);
+  const endFraction =
+    Math.ceil(totalSize + input.dockHeight - 0.001) - totalSize - input.dockHeight;
+  if (live && endFraction !== fraction) setFraction(endFraction);
   // While following, the newest text stays in view as items arrive and heights are measured.
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -181,7 +197,7 @@ export function useFollowLatest(input: {
 
   useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
 
-  return { virtualizer, live, placed, follow: () => setFollowing(true) };
+  return { virtualizer, live, placed, fraction, follow: () => setFollowing(true) };
 }
 
 /**

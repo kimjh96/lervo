@@ -5,6 +5,7 @@ import { DeltaBuffer } from "../src/features/conversation/model/deltas";
 import {
   applyAppended,
   applyDelta,
+  applyLatest,
   applyPage,
   emptyWindow,
   MAX_WINDOW_ITEMS,
@@ -81,6 +82,74 @@ describe("the conversation window", () => {
     const reading = { ...window, hasLater: true };
     expect(applyAppended(reading, [agent(3)]).items).toHaveLength(2);
     expect(applyDelta(window, "i9", "lost")).toBe(window);
+  });
+});
+
+describe("the newest page of a session the window already shows", () => {
+  // The window the reader holds: two earlier pages loaded above the newest one.
+  const read = applyPage(
+    emptyWindow,
+    { items: range(100, 300), hasEarlier: true, hasLater: false },
+    "latest",
+  );
+
+  it("keeps the window and adds only the items after its end", () => {
+    const next = applyLatest(read, {
+      items: [...range(203, 299), agent(299, "edited"), agent(300), agent(301)],
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(next.items).toHaveLength(202);
+    expect(next.items[0]).toBe(read.items[0]);
+    expect(next.items.at(-3)).toMatchObject({ itemId: agent(299).itemId, text: "edited" });
+    expect(next.items.slice(-2).map((item) => item.itemId)).toEqual([
+      agent(300).itemId,
+      agent(301).itemId,
+    ]);
+    expect(next).toMatchObject({ hasEarlier: true, hasLater: false });
+  });
+
+  it("keeps its end and asks for what lies between when the page no longer reaches it", () => {
+    const next = applyLatest(read, { items: range(400, 500), hasEarlier: true, hasLater: false });
+    expect(next.items.map((item) => item.itemId)).toEqual(read.items.map((item) => item.itemId));
+    expect(next.hasLater).toBe(true);
+  });
+
+  it("only replaces what it knows while the reader is in history", () => {
+    const history = { ...read, hasLater: true };
+    const next = applyLatest(history, {
+      items: [agent(299, "edited"), agent(300)],
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(next.items).toHaveLength(200);
+    expect(next.items.at(-1)).toMatchObject({ text: "edited" });
+    expect(next.hasLater).toBe(true);
+  });
+
+  it("stays bounded, trimming the start", () => {
+    const full = applyPage(
+      emptyWindow,
+      { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: false, hasLater: false },
+      "latest",
+    );
+    const next = applyLatest(full, {
+      items: range(MAX_WINDOW_ITEMS - 50, MAX_WINDOW_ITEMS + 50),
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(next.items).toHaveLength(MAX_WINDOW_ITEMS);
+    expect(next.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS + 49).itemId);
+    expect(next.hasEarlier).toBe(true);
+  });
+
+  it("takes the page when it holds nothing yet", () => {
+    const next = applyLatest(emptyWindow, {
+      items: range(0, 3),
+      hasEarlier: false,
+      hasLater: false,
+    });
+    expect(next.items).toHaveLength(3);
   });
 });
 
