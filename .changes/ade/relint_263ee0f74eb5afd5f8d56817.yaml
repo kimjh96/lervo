@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_263ee0f74eb5afd5f8d56817"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A motion held for its first frame stays on that frame when its start event comes late, so a status dot no longer steps back after the page drew it"
