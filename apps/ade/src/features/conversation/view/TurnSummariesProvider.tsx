@@ -7,7 +7,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useStore } from "zustand";
 
 import {
   createTurnSummariesStore,
@@ -52,40 +51,38 @@ export function TurnSummariesProvider(
   );
 }
 
-/** Whether this conversation shows turn summaries. */
-export function useShowsTurnSummaries(): boolean {
-  return useContext(TurnSummariesContext) !== null;
-}
-
-const NO_TOGGLES = () => () => undefined;
+const UNCHANGING = () => () => undefined;
 
 /** How many times the user opened or closed a turn's summary card in this conversation. */
 export function useTurnSummaryToggles(): number {
   const store = useContext(TurnSummariesContext);
   const read = () => store?.getState().toggles ?? 0;
-  return useSyncExternalStore(store?.subscribe ?? NO_TOGGLES, read, read);
+  return useSyncExternalStore(store?.subscribe ?? UNCHANGING, read, read);
 }
 
 /** How many times the user opened a turn's summary card in this conversation. */
 export function useTurnSummaryOpens(): number {
   const store = useContext(TurnSummariesContext);
   const read = () => store?.getState().opens ?? 0;
-  return useSyncExternalStore(store?.subscribe ?? NO_TOGGLES, read, read);
+  return useSyncExternalStore(store?.subscribe ?? UNCHANGING, read, read);
 }
 
-/** A turn's summary entry, whether its card is open, and how to load it and open it. */
+/**
+ * Whether the conversation summarizes its turns, a turn's summary entry, whether its card is open,
+ * and how to load it and open it. A conversation without summaries has no entry, and loading and
+ * opening do nothing.
+ */
 export function useTurnSummary(turn: string) {
   const store = useContext(TurnSummariesContext);
-  if (store === null) throw new Error("A turn summary renders inside TurnSummariesProvider.");
-  const entry = useStore(store, (state) => state.entries[turn]);
-  const opened = useStore(store, (state) => state.opened.has(turn));
-  const load = useStore(store, (state) => state.load);
-  const toggle = useStore(store, (state) => state.toggle);
+  const subscribe = store?.subscribe ?? UNCHANGING;
+  const readEntry = () => store?.getState().entries[turn];
+  const readOpened = () => store?.getState().opened.has(turn) ?? false;
   return {
-    entry,
-    opened,
+    summarizes: store !== null,
+    entry: useSyncExternalStore(subscribe, readEntry, readEntry),
+    opened: useSyncExternalStore(subscribe, readOpened, readOpened),
     // Stable while the turn and store are, so the line asks the core once per turn.
-    load: useCallback((window: TurnWindow) => load(turn, window), [load, turn]),
-    toggle: () => toggle(turn),
+    load: useCallback((window: TurnWindow) => store?.getState().load(turn, window), [store, turn]),
+    toggle: useCallback(() => store?.getState().toggle(turn), [store, turn]),
   };
 }

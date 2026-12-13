@@ -24,18 +24,38 @@ const summary: TurnSummary = {
   usage: { inputTokens: 518808, cachedInputTokens: 481145, outputTokens: 6846, costUsd: 0.97 },
 };
 
-const render = (value: TurnSummary | null, opened: string[] = [], elapsedMs?: number) =>
+/** The line of turn `t1`, where `core` says how the core answers for it. */
+const renderLine = (
+  core:
+    | { readonly ready: TurnSummary | null; readonly opened?: string[] }
+    | "answering"
+    | "keeps no summaries",
+  elapsedMs?: number,
+) =>
   renderToStaticMarkup(
     createElement(
       IntlProvider,
       { locale: "en", messages: everyMessage },
       createElement(
         TurnSummariesProvider,
-        { conversation: {}, summarize: async () => value, ready: { t1: value }, opened },
+        typeof core === "string"
+          ? {
+              conversation: {},
+              summarize: core === "answering" ? async () => null : undefined,
+            }
+          : {
+              conversation: {},
+              summarize: async () => core.ready,
+              ready: { t1: core.ready },
+              opened: core.opened ?? [],
+            },
         createElement(TurnSummaryLine, { turn: "t1", window: { startedAtMs: 1 }, elapsedMs }),
       ),
     ),
   );
+
+const render = (value: TurnSummary | null, opened: string[] = [], elapsedMs?: number) =>
+  renderLine({ ready: value, opened }, elapsedMs);
 
 describe("elapsed units", () => {
   it("keeps at most the two largest units that are not zero, and no seconds past an hour", () => {
@@ -117,6 +137,26 @@ describe("the Lervo turn summary", () => {
     expect(card).not.toContain("Outcome");
     expect(card).not.toContain("None");
     expect(render(null)).not.toContain("<button");
+  });
+
+  it("shows the turn's time whether or not the core summarizes the turn", () => {
+    for (const core of [{ ready: null }, "keeps no summaries", "answering"] as const) {
+      const line = renderLine(core, 12_400);
+      expect(line).toContain(">12s<");
+      // Without a summary there is no card to open.
+      expect(line).not.toContain("<button");
+    }
+  });
+
+  it("takes no space for a turn with nothing to show, and one line's room while the core answers", () => {
+    // Under a second there is no time to tell, and the core recorded nothing: no place at all.
+    expect(renderLine({ ready: null }, 400)).toBe("");
+    expect(renderLine("keeps no summaries", 400)).toBe("");
+    expect(renderLine("keeps no summaries")).toBe("");
+    // While the core answers, the line keeps its room, so the facts never push the conversation.
+    expect(renderLine("answering", 400)).toMatch(/class="[^"]*answering[^"]*" aria-hidden="true"/u);
+    // A time already on the line holds that room itself.
+    expect(renderLine("answering", 12_400)).not.toMatch(/answering/u);
   });
 
   it("asks the core once per turn", async () => {

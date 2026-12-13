@@ -6,6 +6,7 @@ import {
   holdSpace,
   marginsOf,
   moveSpace,
+  onItsWay,
   sizeOf,
   type SpaceAxis,
   spaceStep,
@@ -34,14 +35,26 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
     previous.current = structure;
     const place = element.current;
     if (before === null || place === null) return;
+    // A move belongs to the element it moved. A place that empties unmounts with its closing move
+    // held, and the place that mounts when content comes back is a new element: read as still
+    // moving, it opened from its own full size, so its space jumped open on every showing after
+    // the first (pli_e6e01cfe).
+    if (
+      animation.current !== null &&
+      (animation.current.effect as KeyframeEffect | null)?.target !== place
+    ) {
+      awaiting.current?.();
+      awaiting.current = null;
+      animation.current.cancel();
+      animation.current = null;
+    }
     const step = spaceStep(before, structure);
     if (step === "none") return;
     // Content that waits for its size keeps the hold while the old content finishes leaving.
     if (step === "settle" && awaiting.current !== null) return;
     awaiting.current?.();
     awaiting.current = null;
-    const state = animation.current?.playState;
-    const running = state === "running";
+    const running = onItsWay(animation.current);
     if (step === "settle") {
       // The old content is gone, so the place's natural size is the new content's.
       if (!running) animation.current?.cancel();
@@ -58,7 +71,7 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
     const shown = layers.find((layer) => !leaving(layer));
     const old = layers.filter(leaving);
     // A move that runs, or holds its end, moves on from the size and margins on screen.
-    const moving = running || state === "finished";
+    const moving = running || animation.current?.playState === "finished";
     const from = moving
       ? sizeOf(place, axis)
       : step === "open"

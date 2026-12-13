@@ -7,7 +7,7 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { ImageViewer, type ViewedImage } from "@lervo/ui";
+import { ImageViewer, startMotionsOnTheirFrame, type ViewedImage } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 
@@ -31,6 +31,7 @@ const LABELS = {
   next: "Next image",
 };
 
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 
 /** Shows the image at an index at once, as an arrow press or an arrow key would. */

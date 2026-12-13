@@ -83,12 +83,6 @@
   padding-block: var(--space-6) 0;
 }
 
-/* A finished turn's summary keeps one line's room while the core answers, so it never moves the
-   conversation when it arrives. */
-.turnEnd {
-  min-height: calc(var(--type-meta-size) * var(--type-meta-line-height) + var(--space-14));
-}
-
 /* A reply that waits for the agent's next step says so, quietly, under its bubble. */
 .queued {
   justify-self: end;

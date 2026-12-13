@@ -18,7 +18,6 @@ import { noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
 import { repeatedMessages } from "../model/repeated-messages";
 import { mentionJudgments } from "../model/mention-judgments";
-import { namedSteps } from "../model/next-steps";
 import { type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
@@ -28,16 +27,11 @@ import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { useToolLineOpens, useToolLineToggles } from "./ToolLinesProvider";
 import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
-import {
-  useShowsTurnSummaries,
-  useTurnSummaryOpens,
-  useTurnSummaryToggles,
-} from "./TurnSummariesProvider";
+import { useTurnSummaryOpens, useTurnSummaryToggles } from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
-import { NextStepsPlace } from "./NextStepsLine";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 import { useHeldWindow } from "./held-window";
@@ -73,9 +67,7 @@ function useTimeline() {
     // own when no agent joined.
     const senderOf = (itemId: string) => view.speakers.get(itemId) ?? leadAgentId;
     const judgments = mentionJudgments(view.window.items, senderOf);
-    // The records each turn named as its next steps, under its last agent message (ADR-0731).
-    const steps = namedSteps(view.window.items, senderOf);
-    return { ...view, judgments, steps };
+    return { ...view, judgments };
   }, [lead, leadAgentId, members]);
 }
 
@@ -231,13 +223,10 @@ export function Conversation(props: {
   // A tool line or a turn's summary card the user opens or closes keeps its line in place.
   const toggles = useToolLineToggles() + useTurnSummaryToggles();
   const opens = useToolLineOpens() + useTurnSummaryOpens();
-  const showsSummaries = useShowsTurnSummaries();
   const turnOpen = props.turnOpen === true;
-  // Each finished turn's last item carries the turn's summary.
-  const ends = useMemo(
-    () => (showsSummaries ? turnEnds(window.items, turnOpen) : new Map<number, TurnEnd>()),
-    [window.items, turnOpen, showsSummaries],
-  );
+  // Each finished turn's last item carries the turn's line: its time, and the core's summary of it
+  // where the core keeps one.
+  const ends = useMemo(() => turnEnds(window.items, turnOpen), [window.items, turnOpen]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
   const queued = useMemo(
@@ -303,7 +292,6 @@ export function Conversation(props: {
                   <Presence className={styles.queued} enterOnMount={false}>
                     {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
                   </Presence>
-                  <NextStepsPlace named={room.steps.get(item.itemId)} />
                   <TurnEndLine end={ends.get(row.index + behind)} />
                   {/* motion: Lervo notices in the conversation */}
                   {row.index === 0 && !window.hasEarlier ? (
@@ -386,9 +374,7 @@ function TurnEndLine(props: { end: TurnEnd | undefined }) {
   return (
     <Presence enterOnMount={false}>
       {end === undefined ? null : (
-        <div className={styles.turnEnd}>
-          <TurnSummaryLine turn={end.turn} window={end.window} elapsedMs={end.elapsedMs} />
-        </div>
+        <TurnSummaryLine turn={end.turn} window={end.window} elapsedMs={end.elapsedMs} />
       )}
     </Presence>
   );
