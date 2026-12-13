@@ -1,8 +1,9 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
-// sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), and a finished
-// conversation to open lines in (`following.tsx`), the launch view over the sidebar's list,
+// sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), a finished
+// conversation to open lines in (`following.tsx`), the project list beside a tool line, which
+// open alike (`disclosures.tsx`), the launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
 // (`mentions.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
@@ -27,6 +28,7 @@ import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
+import { disclosures } from "./disclosures";
 import { following, followingAppend } from "./following";
 import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { mentions } from "./mentions";
@@ -256,6 +258,7 @@ function notice(): void {
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       mentions: () => void;
+      disclosures: () => void;
     };
   }
 ).__layout = {
@@ -274,4 +277,5 @@ function notice(): void {
   marksActive,
   arrivals: arrivals(root, intl),
   mentions: () => mentions(root, intl),
+  disclosures: () => disclosures(root, intl),
 };

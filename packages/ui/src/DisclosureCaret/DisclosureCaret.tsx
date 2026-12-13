@@ -12,8 +12,8 @@ export function DisclosureCaret(props: {
   open: boolean;
   /**
    * Where it points while closed. `end`: toward the line's end, turning down to what opens under
-   * it, as a tool line's caret does. `down`: down, turning up, as a list that drops from its
-   * control or a notice that opens above its line does.
+   * it, as a tool line's caret and the project list's do. `down`: down, turning up, as a notice
+   * that opens above its line does.
    */
   closed: "end" | "down";
 }) {

@@ -8,7 +8,8 @@
 // keeps a line the person opens or closes where it stands (`layout-following.mjs`). It lets the
 // launch view and the sidebar's moved and unfolded rows end on their own fades (`layout-marks.mjs`),
 // plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
-// and closes mention suggestions every way a person does (`layout-mentions.mjs`).
+// closes mention suggestions every way a person does (`layout-mentions.mjs`), and opens and closes
+// the project list as a tool line's details (`layout-disclosures.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -24,6 +25,7 @@ import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { arrivalChecks } from "./layout-arrivals.mjs";
+import { disclosureChecks } from "./layout-disclosures.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
@@ -356,6 +358,7 @@ Object.assign(
   marksChecks,
   arrivalChecks,
   mentionChecks,
+  disclosureChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));

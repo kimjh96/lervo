@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7f89f97b109389cfaeef690f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The project list caret turns like a line's caret, checked against a tool line's disclosure"

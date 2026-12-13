@@ -153,8 +153,10 @@ export function ProjectSwitcher() {
                   <StatusDot label={intl.formatMessage({ id: "projects.needsYou" })} />
                 ) : null}
               </Presence>
+              {/* The list opens in place under the row, as a line's details do, so its caret
+                  points to the row's end and turns down (ADE motion, "Disclosure"). */}
               <span className={styles.chevron}>
-                <DisclosureCaret open={expanded} closed="down" />
+                <DisclosureCaret open={expanded} closed="end" />
               </span>
             </span>
           }
