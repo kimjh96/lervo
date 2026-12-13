@@ -15,7 +15,10 @@
 // While the reader scrolls, the list writes no scroll position of its own (pli_40fa7ee0): on macOS
 // the scrolling thread owns the position during a wheel or trackpad scroll, so a write from the
 // page lands a frame late or over the reader's next step, which the reader sees as stutter. The
-// browser keeps the reader's place itself; each step counts the writes that are not the reader's.
+// browser keeps the reader's place itself; each step counts the writes that are not the reader's
+// and came before the scroll rested. A step whose frame comes later than the rest, as on a loaded
+// CI runner, is a reader who stopped: what waited lands inside it, and only the row they hold
+// judges that landing (pli_c053a5bb).
 // An agent works at the live end all the while, so what changes below the reader waits for the
 // scroll to rest and then lands without moving the row the reader holds; so does a later page, which
 // lands below the reader once they rest at the end of what the list shows. Last, the reader reads a
@@ -26,6 +29,18 @@
 /* global document, Element, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { readTokensSync } from "./token-file.mjs";
+
+/** How long after the reader's last input their scroll rests, the app's token. */
+const REST_MS = Number.parseFloat(
+  readTokensSync(REPOSITORY_ROOT, "layout").motion.duration.scrollRest.$value,
+);
+/**
+ * The most of a phase's steps whose frame may come after the scroll rested: past it, the scene
+ * read a reader who stops after each step rather than one who scrolls.
+ */
+const MOST_RESTED = 0.5;
 /** How far one wheel step scrolls, a quick wheel. */
 const STEP_PX = 60;
 /** How far a row may stray in a step and still read as standing still: subpixel rounding. */
@@ -54,10 +69,10 @@ const BURST = [STEP_PX, STEP_PX, STEP_PX, -STEP_PX, -STEP_PX, -STEP_PX];
 /** How many frames each step of a burst takes, so the burst holds the list for its own while. */
 const BURST_FRAMES = 4;
 /**
- * How long the reader rests between bursts: just past the scroll's rest (150 ms), so what the list
- * held lands and the reply's new text has only begun to flow in when the next burst starts.
+ * How long the reader rests between bursts: just past the scroll's rest, so what the list held
+ * lands and the reply's new text has only begun to flow in when the next burst starts.
  */
-const BURST_REST_MS = 170;
+const BURST_REST_MS = REST_MS + 20;
 
 /**
  * How far the row the reader holds moves while they rest, as what waited lands, with the row's
@@ -91,122 +106,154 @@ const rested = (page, wait) =>
  * end, and whether it shows the conversation's end.
  */
 const turn = (page, step) =>
-  page.evaluate(async (by) => {
-    const log = document.querySelector('[role="log"]');
-    let scroller = log;
-    while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
-      scroller = scroller.parentElement;
-    // A list that lays out from its end scrolls to positions below zero, its end's position.
-    const fromStart = () =>
-      scroller.scrollTop +
-      (getComputedStyle(scroller).flexDirection === "column-reverse"
-        ? scroller.scrollHeight - scroller.clientHeight
-        : 0);
-    const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - fromStart();
-    if (globalThis.__writes === undefined) {
-      globalThis.__writes = 0;
-      // Each write that is not the reader's keeps how it was made, what it asked, and who made it,
-      // so a failure names the code that wrote, not only that something did.
-      const count = (how, value) => {
-        if (globalThis.__reader === true) return;
-        globalThis.__writes += 1;
-        globalThis.__wrote.push({
-          how,
-          value: JSON.stringify(value),
-          at: performance.now(),
-          by: (new Error().stack ?? "").split("\n").slice(2, 7).join(" < "),
-        });
-      };
-      const top = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
-      Object.defineProperty(scroller, "scrollTop", {
-        configurable: true,
-        get() {
-          return top.get.call(this);
-        },
-        set(value) {
-          count("scrollTop", value);
-          top.set.call(this, value);
-        },
-      });
-      for (const name of ["scroll", "scrollBy", "scrollTo"]) {
-        const write = scroller[name];
-        scroller[name] = function (...args) {
-          count(name, args[0]);
-          return write.apply(this, args);
+  page.evaluate(
+    async ({ by, rest }) => {
+      const log = document.querySelector('[role="log"]');
+      let scroller = log;
+      while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+        scroller = scroller.parentElement;
+      // A list that lays out from its end scrolls to positions below zero, its end's position.
+      const fromStart = () =>
+        scroller.scrollTop +
+        (getComputedStyle(scroller).flexDirection === "column-reverse"
+          ? scroller.scrollHeight - scroller.clientHeight
+          : 0);
+      const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - fromStart();
+      if (globalThis.__writes === undefined) {
+        globalThis.__writes = 0;
+        // Each write that is not the reader's keeps how it was made, what it asked, who made it,
+        // and how long after the reader's last input it came, so a failure names the code that
+        // wrote, not only that something did.
+        const count = (how, value) => {
+          if (globalThis.__reader === true) return;
+          globalThis.__writes += 1;
+          const at = performance.now();
+          globalThis.__wrote.push({
+            how,
+            value: JSON.stringify(value),
+            at,
+            since: Math.round(at - globalThis.__moved),
+            by: (new Error().stack ?? "").split("\n").slice(2, 7).join(" < "),
+          });
         };
+        // The browser reports the reader's scroll a frame later, which the list reads as their
+        // scroll still moving; after the list's own write, the next report is that write's.
+        scroller.addEventListener(
+          "scroll",
+          () => {
+            if (globalThis.__wrote.length === 0) globalThis.__moved = performance.now();
+          },
+          { passive: true },
+        );
+        const top = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+        Object.defineProperty(scroller, "scrollTop", {
+          configurable: true,
+          get() {
+            return top.get.call(this);
+          },
+          set(value) {
+            count("scrollTop", value);
+            top.set.call(this, value);
+          },
+        });
+        for (const name of ["scroll", "scrollBy", "scrollTo"]) {
+          const write = scroller[name];
+          scroller[name] = function (...args) {
+            count(name, args[0]);
+            return write.apply(this, args);
+          };
+        }
       }
-    }
-    const written = globalThis.__writes;
-    const began = performance.now();
-    globalThis.__wrote = [];
-    const view = scroller.getBoundingClientRect();
-    const inView = (row) => {
-      if (row?.isConnected !== true) return false;
-      const top = row.getBoundingClientRect().top;
-      return top >= view.top && top <= view.bottom - 40;
-    };
-    let row = globalThis.__held;
-    if (!inView(row)) {
-      const middle = (view.top + view.bottom) / 2;
-      row = null;
-      for (const candidate of log.querySelectorAll("[data-index]")) {
-        const box = candidate.getBoundingClientRect();
-        if (box.bottom < view.top || box.top > view.bottom) continue;
-        if (
-          row === null ||
-          Math.abs(box.top - middle) < Math.abs(row.getBoundingClientRect().top - middle)
-        )
-          row = candidate;
+      const began = performance.now();
+      globalThis.__wrote = [];
+      const view = scroller.getBoundingClientRect();
+      const inView = (row) => {
+        if (row?.isConnected !== true) return false;
+        const top = row.getBoundingClientRect().top;
+        return top >= view.top && top <= view.bottom - 40;
+      };
+      let row = globalThis.__held;
+      if (!inView(row)) {
+        const middle = (view.top + view.bottom) / 2;
+        row = null;
+        for (const candidate of log.querySelectorAll("[data-index]")) {
+          const box = candidate.getBoundingClientRect();
+          if (box.bottom < view.top || box.top > view.bottom) continue;
+          if (
+            row === null ||
+            Math.abs(box.top - middle) < Math.abs(row.getBoundingClientRect().top - middle)
+          )
+            row = candidate;
+        }
+        globalThis.__held = row;
       }
-      globalThis.__held = row;
-    }
-    const before = row?.getBoundingClientRect().top ?? null;
-    const from = scroller.scrollTop;
-    scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
-    globalThis.__reader = true;
-    scroller.scrollTop = from - by;
-    globalThis.__reader = false;
-    // What the reader scrolled: one step, or as far as the browser let them. Where the list ends is
-    // the browser's rounding of its height, not zero: Linux WebKit ended this list at 1, and a step
-    // that reached it scrolled 8 px from -7 (pli_c053a5bb).
-    const scrolled = from - scroller.scrollTop;
-    // The agent's reply grows in the same moment, before the browser sends the scroll's event: a
-    // view that learns of the reader's scroll only from that event follows the reply and pulls the
-    // reader back to the live end (pli_293eb314).
-    globalThis.__layout.earlierDelta();
-    await new Promise((done) => requestAnimationFrame(done));
-    // A frame's animations advance before its frame callbacks, and a row measured anew is kept in
-    // place only after layout, before the paint: the read waits for the painted frame, or it saw
-    // a space that grew in that frame before the view kept the reader's row.
-    await new Promise((done) => setTimeout(done));
-    const kept = before !== null && inView(row);
-    return {
-      kept,
-      moved: kept ? row.getBoundingClientRect().top - before : null,
-      scrolled,
-      fromStart: fromStart(),
-      fromEnd: fromEnd(),
-      live: scroller.dataset.live === "true",
-      ended: log.querySelector("[data-last]") !== null,
-      writes: globalThis.__writes - written,
-      // When each write came within the step, and how long the step took: a step longer than the
-      // scroll's rest lets what waited land inside it.
-      wrote: globalThis.__wrote.map((write) => ({ ...write, at: Math.round(write.at - began) })),
-      took: Math.round(performance.now() - began),
-    };
-  }, step);
+      const before = row?.getBoundingClientRect().top ?? null;
+      const from = scroller.scrollTop;
+      globalThis.__moved = performance.now();
+      scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
+      globalThis.__reader = true;
+      scroller.scrollTop = from - by;
+      globalThis.__reader = false;
+      // What the reader scrolled: one step, or as far as the browser let them. Where the list ends is
+      // the browser's rounding of its height, not zero: Linux WebKit ended this list at 1, and a step
+      // that reached it scrolled 8 px from -7 (pli_c053a5bb).
+      const scrolled = from - scroller.scrollTop;
+      // The agent's reply grows in the same moment, before the browser sends the scroll's event: a
+      // view that learns of the reader's scroll only from that event follows the reply and pulls the
+      // reader back to the live end (pli_293eb314).
+      globalThis.__layout.earlierDelta();
+      await new Promise((done) => requestAnimationFrame(done));
+      // A frame's animations advance before its frame callbacks, and a row measured anew is kept in
+      // place only after layout, before the paint: the read waits for the painted frame, or it saw
+      // a space that grew in that frame before the view kept the reader's row.
+      await new Promise((done) => setTimeout(done));
+      const kept = before !== null && inView(row);
+      const wrote = globalThis.__wrote.map((write) => ({
+        ...write,
+        at: Math.round(write.at - began),
+      }));
+      return {
+        kept,
+        moved: kept ? row.getBoundingClientRect().top - before : null,
+        scrolled,
+        fromStart: fromStart(),
+        fromEnd: fromEnd(),
+        live: scroller.dataset.live === "true",
+        ended: log.querySelector("[data-last]") !== null,
+        // The writes that came while the reader's scroll moved, before it rested.
+        writes: wrote.filter((write) => write.since < rest).length,
+        // When each write came within the step and after the reader's input, and how long the step
+        // took: a step longer than the scroll's rest lets what waited land inside it.
+        wrote,
+        took: Math.round(performance.now() - began),
+        rested: performance.now() - globalThis.__moved >= rest,
+      };
+    },
+    { by: step, rest: REST_MS },
+  );
 
-/** Notes a step whose held row moved but by the scroll, and a step the list wrote in. */
-const note = (step, after, { strays, writes }) => {
+/**
+ * Notes a step whose held row moved but by the scroll, a step the list wrote in while the reader's
+ * scroll moved, and a step whose frame came after it rested.
+ */
+const note = (step, after, { strays, writes, rests }) => {
   if (after.kept && Math.abs(after.moved - after.scrolled) >= STILL_PX)
     strays.push({ step, moved: Math.round(after.moved * 10) / 10, scrolled: after.scrolled });
   if (after.writes > 0)
     writes.push({ step, writes: after.writes, took: after.took, wrote: after.wrote });
+  if (after.rested) rests.push({ step, took: after.took, wrote: after.wrote });
 };
+
+/** Fails a phase most of whose steps rested: it read no scroll, only a reader who stops. */
+const scrolledEnough = (phase, { rests, steps }) =>
+  assert.ok(
+    rests.length <= steps * MOST_RESTED,
+    `${phase}, the scroll rested before the frame in ${String(rests.length)} of ${String(steps)} steps: ${JSON.stringify(rests.slice(0, 4))}`,
+  );
 
 /** Turns the wheel up step by step to the conversation's start. */
 const scrollUp = async (page) => {
-  const found = { strays: [], writes: [] };
+  const found = { strays: [], writes: [], rests: [] };
   let steps = 0;
   let waited = 0;
   let fromStart = null;
@@ -225,7 +272,7 @@ const scrollUp = async (page) => {
  * that reaches the live end follows the agent's reply from there, as the list does at the live end.
  */
 const scrollDown = async (page) => {
-  const found = { strays: [], writes: [] };
+  const found = { strays: [], writes: [], rests: [] };
   const landings = [];
   let steps = 0;
   let landed = 0;
@@ -233,12 +280,19 @@ const scrollDown = async (page) => {
   for (; steps - landed < STEPS && !ended; steps += 1) {
     const after = await turn(page, -STEP_PX);
     // A later page that landed while the reader rested within reach of it can reach the live end,
-    // so the step that reaches the end is the live one.
+    // so the step that reaches the end is the live one. There the list follows the agent's reply,
+    // and what waited for the reader lands at once, so that step is not judged by their scroll.
     if (after.live) {
       ended = after.ended;
       break;
     }
     note(steps, after, found);
+    // A step whose frame came after the scroll rested lands what waited inside it, a later page
+    // below the reader included, and the row they hold is judged by what they scrolled.
+    if (after.rested && after.wrote.length > 0) {
+      landings.push({ step: steps, moved: after.kept ? after.moved - after.scrolled : null });
+      landed = steps;
+    }
     if (after.fromEnd > 0) continue;
     ended = after.ended;
     if (ended) break;
@@ -262,7 +316,7 @@ const frames = (page, count) =>
  * follows the reply, which moves the rows by the reply's growth, not by their scroll.
  */
 const nearTheEnd = async (page) => {
-  const found = { strays: [], writes: [] };
+  const found = { strays: [], writes: [], rests: [] };
   await page.waitForTimeout(REST_READ_MS);
   let steps = 0;
   for (; steps < NEAR_STEPS; steps += 1) note(steps, await turn(page, STEP_PX), found);
@@ -286,6 +340,7 @@ export const earlierChecks = {
       await page.waitForTimeout(800);
       const result = await scrollUp(page);
       const { strays } = result;
+      scrolledEnough("scrolling up", result);
       assert.equal(
         result.fromStart,
         0,
@@ -307,6 +362,7 @@ export const earlierChecks = {
         `the held row moved ${String(rest.moved)} px while the reader rested: ${JSON.stringify(rest)}`,
       );
       const down = await scrollDown(page);
+      scrolledEnough("scrolling down", down);
       const strayed = down.landings.filter(
         (landing) => landing.moved === null || Math.abs(landing.moved) >= STILL_PX,
       );
@@ -330,6 +386,7 @@ export const earlierChecks = {
         `the held row moved in ${String(strayed.length)} of ${String(down.landings.length)} later pages landing below the reader`,
       );
       const near = await nearTheEnd(page);
+      scrolledEnough("above the streaming reply", near);
       assert.deepEqual(
         { strays: near.strays.slice(0, 12), writes: near.writes.slice(0, 12) },
         { strays: [], writes: [] },

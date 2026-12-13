@@ -1,3 +1,4 @@
+import { motion } from "@lervo/design-tokens";
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type Dispatch,
@@ -13,9 +14,6 @@ import { flushSync } from "react-dom";
 
 import { atLiveEnd, endWithinReach } from "./live-end";
 import { readerInput } from "./reader-input";
-
-/** How long after its last scroll event the reader's scroll counts as at rest. */
-const REST_MS = 150;
 
 interface ShownWindow {
   readonly items: readonly ConversationItem[];
@@ -164,7 +162,7 @@ function useReaderScroll<Window extends ShownWindow>(
         );
       }
       clearTimeout(rest);
-      rest = setTimeout(rested, REST_MS);
+      rest = setTimeout(rested, motion.scrollRestMs);
     };
     const input = readerInput(element, move);
     const scrolled = () => {
