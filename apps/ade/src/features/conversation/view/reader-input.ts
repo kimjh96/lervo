@@ -1,0 +1,46 @@
+/** How long after a wheel, key, or drag a scroll counts as the reader's. */
+const USER_SCROLL_MS = 300;
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/** The reader's own scroll input on a list, which tells their scrolls from the view's own. */
+export interface ReaderInput {
+  /** Whether the reader scrolls the list now: they hold the scroll bar, or turned it a moment ago. */
+  recent: () => boolean;
+  stop: () => void;
+}
+
+/**
+ * Listens for the reader's own scroll input on `element`: a wheel, including a trackpad's momentum,
+ * a scroll key, or a press that may drag the scroll bar. Scrolls the view makes itself, such as
+ * following new text or keeping the reader's place, come with none of these. `onInput` hears each
+ * input as it comes, before the scroll it moves.
+ */
+export function readerInput(element: HTMLElement, onInput?: () => void): ReaderInput {
+  let dragging = false;
+  let at = Number.NEGATIVE_INFINITY;
+  const input = () => {
+    at = performance.now();
+    onInput?.();
+  };
+  const key = (event: KeyboardEvent) => {
+    if (SCROLL_KEYS.has(event.key)) input();
+  };
+  const press = () => {
+    dragging = true;
+    input();
+  };
+  const release = () => (dragging = false);
+  element.addEventListener("wheel", input, { passive: true });
+  element.addEventListener("keydown", key);
+  element.addEventListener("pointerdown", press);
+  globalThis.addEventListener("pointerup", release);
+  return {
+    recent: () => dragging || performance.now() - at < USER_SCROLL_MS,
+    stop: () => {
+      element.removeEventListener("wheel", input);
+      element.removeEventListener("keydown", key);
+      element.removeEventListener("pointerdown", press);
+      globalThis.removeEventListener("pointerup", release);
+    },
+  };
+}

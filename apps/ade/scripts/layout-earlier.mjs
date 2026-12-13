@@ -16,6 +16,8 @@
 // the scrolling thread owns the position during a wheel or trackpad scroll, so a write from the
 // page lands a frame late or over the reader's next step, which the reader sees as stutter. The
 // browser keeps the reader's place itself; each step counts the writes that are not the reader's.
+// An agent works at the live end all the while, so what changes below the reader waits for the
+// scroll to rest and then lands without moving the row the reader holds.
 /* global document, Element, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -23,10 +25,37 @@ import assert from "node:assert/strict";
 const STEP_PX = 60;
 /** How far a row may stray in a step and still read as standing still: subpixel rounding. */
 const STILL_PX = 1;
-/** The most steps; enough to scroll through every earlier page at `STEP_PX`. */
-const STEPS = 1200;
+/** The most steps; enough to scroll through the scene's eight earlier pages at `STEP_PX`. */
+const STEPS = 2400;
 /** Steps at the start that wait for a page still on its way before the reader stops. */
 const WAITS = 10;
+/** How long the reader rests before the row they hold is read again: past the scroll's rest. */
+const REST_READ_MS = 600;
+
+/**
+ * How far the row the reader holds moves while they rest, as what waited lands, with the row's
+ * index and the view's distance from the start on both sides of the rest, so a failure names
+ * where the row went.
+ */
+const rested = (page, wait) =>
+  page.evaluate(async (ms) => {
+    const row = globalThis.__held;
+    const log = document.querySelector('[role="log"]');
+    const read = () => ({
+      connected: row?.isConnected === true,
+      index: row?.dataset.index ?? null,
+      top: row?.isConnected === true ? row.getBoundingClientRect().top : null,
+      rows: log.querySelectorAll("[data-index]").length,
+      scrollTop: log.scrollTop,
+      scrollHeight: log.scrollHeight,
+    });
+    const before = read();
+    await new Promise((done) => setTimeout(done, ms));
+    await new Promise((done) => requestAnimationFrame(done));
+    const after = read();
+    const moved = before.top !== null && after.top !== null ? after.top - before.top : null;
+    return { moved, before, after };
+  }, wait);
 
 /**
  * One step: holds the row given by `globalThis.__held`, or the row nearest the view's middle when
@@ -98,6 +127,10 @@ const turn = (page, step) =>
     globalThis.__reader = true;
     scroller.scrollTop = from - by;
     globalThis.__reader = false;
+    // The agent's reply grows in the same moment, before the browser sends the scroll's event: a
+    // view that learns of the reader's scroll only from that event follows the reply and pulls the
+    // reader back to the live end (pli_293eb314).
+    globalThis.__layout.earlierDelta();
     await new Promise((done) => requestAnimationFrame(done));
     // A frame's animations advance before its frame callbacks, and a row measured anew is kept in
     // place only after layout, before the paint: the read waits for the painted frame, or it saw
@@ -158,6 +191,11 @@ export const earlierChecks = {
       result.writes.slice(0, 12),
       [],
       `the list wrote its own scroll position in ${String(result.writes.length)} of ${String(result.steps)} steps`,
+    );
+    const rest = await rested(page, REST_READ_MS);
+    assert.ok(
+      rest.moved !== null && Math.abs(rest.moved) < STILL_PX,
+      `the held row moved ${String(rest.moved)} px while the reader rested: ${JSON.stringify(rest)}`,
     );
   },
 };

@@ -40,6 +40,7 @@ import { BackedMention } from "./BackedMention";
 import { NextStepsPlace } from "./NextStepsLine";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
+import { useHeldWindow } from "./held-window";
 import { rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { showsNothing } from "../model/shown-items";
@@ -217,14 +218,14 @@ export function Conversation(props: {
   sends?: number | undefined;
 }) {
   const room = useTimeline();
-  const window = room.window;
+  const scroller = useRef<HTMLDivElement>(null);
+  const window = useHeldWindow(room.window, scroller);
   const { behind, shown } = useShownItems(window);
   const over = useOver(window.items);
   const end = useEndRow(shown, over, window.hasLater);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
-  const scroller = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const dockHeight = useDockHeight(dock);
   // A tool line or a turn's summary card the user opens or closes keeps its line in place.

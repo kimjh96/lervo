@@ -239,6 +239,9 @@ function notice(): void {
   });
 }
 
+/** The working agent's next delta in the earlier-pages scene, once it opens. */
+let earlierDelta: () => void = () => undefined;
+
 (
   globalThis as {
     __layout?: {
@@ -250,6 +253,7 @@ function notice(): void {
       following: () => void;
       followingAppend: () => void;
       earlier: () => void;
+      earlierDelta: () => void;
       marks: () => void;
       marksLaunch: () => void;
       marksPin: typeof marksPin;
@@ -268,7 +272,10 @@ function notice(): void {
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,
-  earlier: () => earlier(root, intl),
+  earlier: () => {
+    earlierDelta = earlier(root, intl);
+  },
+  earlierDelta: () => earlierDelta(),
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
   marksPin,

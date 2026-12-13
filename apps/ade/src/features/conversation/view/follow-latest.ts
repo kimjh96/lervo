@@ -10,6 +10,8 @@ import {
   useState,
 } from "react";
 import { keptScroll } from "./kept-scroll";
+import { LIVE_END_PX } from "./live-end";
+import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
 import { exactRowHeight } from "./row-height";
 
@@ -25,11 +27,6 @@ const PREFETCH_VIEWPORTS = 1.5;
 const PLACE_FRAMES = 12;
 /** How close to its end the virtualizer keeps the end in place, its own default. */
 const END_THRESHOLD_PX = 1;
-/** How close to the bottom counts as the live end, so a bounce at the bottom stays there. */
-const LIVE_END_PX = 4;
-/** How long after a wheel, key, or drag a scroll counts as the user's. */
-const USER_SCROLL_MS = 300;
-const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 /**
  * The conversation's virtualized list, following its live end (ADE motion, "Following the
@@ -288,28 +285,18 @@ function useUserScroll(input: {
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    let dragging = false;
-    let userAt = Number.NEGATIVE_INFINITY;
+    const input = readerInput(element);
     let previousTop = element.scrollTop;
     // Only the user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by
     // however little. Scrolls the view makes itself, such as following new text or correcting
     // measured heights, never count. The user returns to the live end by reaching the bottom.
-    const user = () => (userAt = performance.now());
-    const key = (event: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(event.key)) user();
-    };
-    const press = () => {
-      dragging = true;
-      user();
-    };
-    const release = () => (dragging = false);
     const scrolled = () => {
       const top = element.scrollTop;
       const movedUp = top < previousTop;
       previousTop = top;
       const own = selfScrolled.current !== null && Math.abs(top - selfScrolled.current) < 1;
       selfScrolled.current = null;
-      const byUser = !own && (dragging || performance.now() - userAt < USER_SCROLL_MS);
+      const byUser = !own && input.recent();
       const bottom = fromEnd(element);
       // At the bottom the view is at the live end, whatever moved it there.
       if (bottom <= LIVE_END_PX) setFollowing(true);
@@ -320,16 +307,9 @@ function useUserScroll(input: {
         loaders.current.onLoadEarlier();
     };
     element.addEventListener("scroll", scrolled, { passive: true });
-    element.addEventListener("wheel", user, { passive: true });
-    element.addEventListener("keydown", key);
-    element.addEventListener("pointerdown", press);
-    globalThis.addEventListener("pointerup", release);
     return () => {
+      input.stop();
       element.removeEventListener("scroll", scrolled);
-      element.removeEventListener("wheel", user);
-      element.removeEventListener("keydown", key);
-      element.removeEventListener("pointerdown", press);
-      globalThis.removeEventListener("pointerup", release);
     };
   }, [scroller, selfScrolled, loaders, setFollowing]);
 }

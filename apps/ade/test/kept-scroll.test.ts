@@ -8,8 +8,9 @@ const VIEW = 900;
 /**
  * A list laid out from its end, as the conversation's scroller is: its scroll position is 0 at the
  * end and below zero towards the start, and the browser keeps that position when the list grows,
- * so the view keeps its distance from the end. It records each write and stops a move at its ends.
- * `grow` changes the rows' or the room's height as a layout does; `heard` sends a scroll event.
+ * so the view keeps its distance from the end, unless the list shrinks past the view, which stops
+ * at the start. It records each write and stops a move at its ends. `grow` changes the rows' or the
+ * room's height as a layout does; `heard` sends a scroll event.
  */
 function list(rows: number, top: number, below = 0) {
   const listeners = new Map<string, () => void>();
@@ -48,6 +49,7 @@ function list(rows: number, top: number, below = 0) {
     grow: (by: { rows?: number; below?: number }) => {
       size.rows += by.rows ?? 0;
       size.below += by.below ?? 0;
+      element.scrollTop = Math.max(-(element.scrollHeight - VIEW), element.scrollTop);
     },
     heard: () => listeners.get("scroll")?.(),
   };
@@ -83,6 +85,25 @@ describe("the virtualizer's scroll writes", () => {
     settle();
     expect(element.scrollBy.mock.calls).toEqual([[{ top: -30 }], [{ top: -50 }]]);
     expect(element.scrollTop).toBe(-2080);
+  });
+
+  it("keep a reader at the start in place when the list drops more below them than lies above", () => {
+    const { element, offsets, settle, grow, heard } = list(10_000, -(10_000 - VIEW));
+    heard();
+    grow({ rows: -3000 });
+    settle();
+    expect(element.scrollBy).not.toHaveBeenCalled();
+    expect(element.scrollTop).toBe(-(7000 - VIEW));
+    expect(offsets.at(-1)).toBe(0);
+  });
+
+  it("keep a reader near the start in place by the part of a drop the browser could not keep", () => {
+    const { element, offsets, settle, grow, heard } = list(10_000, -(10_000 - VIEW - 1000));
+    heard();
+    grow({ rows: -3000 });
+    settle();
+    expect(element.scrollBy.mock.calls).toEqual([[{ top: 1000 }]]);
+    expect(offsets.at(-1)).toBe(1000);
   });
 
   it("write nothing at the live end, and tell the virtualizer the offset the list grew to", () => {
