@@ -14,7 +14,7 @@ import { focusFromKeyboard, watchFocusModality } from "../focus";
 import { PaperClipIcon } from "../icons";
 import styles from "./InputCard.module.css";
 import { Presence } from "../Presence";
-import { moveSpace, sizeOf } from "../motion";
+import { moveSpace, onItsWay, sizeOf } from "../motion";
 
 /** Ends a decorated field's copy, so a trailing new line keeps its height as in the field. */
 const LAST_LINE = "\n";
@@ -173,8 +173,7 @@ function useLayoutMove(layout: InputCardLayout) {
     if (element === null) return;
     if (shown.current !== layout) {
       shown.current = layout;
-      const from =
-        animation.current?.playState === "running" ? sizeOf(element, "block") : height.current;
+      const from = onItsWay(animation.current) ? sizeOf(element, "block") : height.current;
       animation.current?.cancel();
       const to = sizeOf(element, "block");
       height.current = to;
@@ -191,7 +190,7 @@ function useLayoutMove(layout: InputCardLayout) {
       return;
     }
     // A running move shows its own height, not the one the card lays out to.
-    if (animation.current?.playState !== "running") height.current = sizeOf(element, "block");
+    if (!onItsWay(animation.current)) height.current = sizeOf(element, "block");
   });
   return card;
 }

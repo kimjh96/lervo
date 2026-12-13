@@ -12,6 +12,7 @@ import {
   useItemSpace,
   ViewPresence,
 } from "@lervo/ui";
+import { motion } from "@lervo/design-tokens";
 import { useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -53,9 +54,27 @@ function Eased({ shown }: { shown: boolean }) {
   );
 }
 
-/** Each scene's place, by whether it shows; each kind of motion is one scene. */
+/**
+ * Each scene's place, by whether it shows; each kind of motion is one scene. A Presence is one
+ * scene per way the ADE configures its motion: a place that waits for its dwell, one that opens at
+ * once as a disclosure's details do (a tool line, a fold), an inline place, and a floating one.
+ * Each empties and fills again, which every disclosure does each time it closes and opens.
+ */
 const SCENES: Record<string, (shown: boolean) => React.ReactNode> = {
   presence: (shown) => <Presence>{shown ? <span>{WORD}</span> : null}</Presence>,
+  "presence at once": (shown) => (
+    <Presence dwell={false} enterOnMount={false}>
+      {shown ? <div>{WORD}</div> : null}
+    </Presence>
+  ),
+  "presence inline": (shown) => (
+    <Presence as="span" dwell={false}>
+      {shown ? <span>{WORD}</span> : null}
+    </Presence>
+  ),
+  "presence rise": (shown) => (
+    <Presence arrival="rise">{shown ? <div>{WORD}</div> : null}</Presence>
+  ),
   view: (shown) => (
     <ViewPresence view={shown ? "second" : "first"}>
       <div>{WORD}</div>
@@ -71,6 +90,8 @@ const root = createRoot(document.getElementById("root")!);
 Object.assign(globalThis, {
   __fades: {
     scenes: Object.keys(SCENES),
+    /** The longest motion a change starts, which a task as long or longer ends before its frame. */
+    longestMs: Math.max(motion.enterMs, motion.leaveMs, motion.changeMs),
     /** Shows a scene's place in a state, committed before this returns. */
     show: (name: string, shown: boolean) => flushSync(() => root.render(SCENES[name]!(shown))),
   },

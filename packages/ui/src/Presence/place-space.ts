@@ -6,6 +6,7 @@ import {
   holdSpace,
   marginsOf,
   moveSpace,
+  onItsWay,
   sizeOf,
   type SpaceAxis,
   spaceStep,
@@ -53,8 +54,7 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
     if (step === "settle" && awaiting.current !== null) return;
     awaiting.current?.();
     awaiting.current = null;
-    const state = animation.current?.playState;
-    const running = state === "running";
+    const running = onItsWay(animation.current);
     if (step === "settle") {
       // The old content is gone, so the place's natural size is the new content's.
       if (!running) animation.current?.cancel();
@@ -71,7 +71,7 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
     const shown = layers.find((layer) => !leaving(layer));
     const old = layers.filter(leaving);
     // A move that runs, or holds its end, moves on from the size and margins on screen.
-    const moving = running || state === "finished";
+    const moving = running || animation.current?.playState === "finished";
     const from = moving
       ? sizeOf(place, axis)
       : step === "open"

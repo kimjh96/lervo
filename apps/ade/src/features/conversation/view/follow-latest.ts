@@ -1,4 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
+import { onItsWay } from "@lervo/ui";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
@@ -237,14 +238,13 @@ function useToggledLines(
 
 /**
  * The spaces moving in the list as this commit lays out: each element whose height a Web Animation
- * moves (`moveSpace`), such as a tool line's details opening. A runtime without Web Animations has
- * none.
+ * moves (`moveSpace`), such as a tool line's details opening, including one still held until its
+ * first frame. A runtime without Web Animations has none.
  */
 function movingSpaces(element: HTMLElement | null): readonly Animation[] {
   if (element === null || typeof element.getAnimations !== "function") return [];
   return element.getAnimations({ subtree: true }).filter((animation) => {
-    if (animation.playState !== "running" || !(animation.effect instanceof KeyframeEffect))
-      return false;
+    if (!onItsWay(animation) || !(animation.effect instanceof KeyframeEffect)) return false;
     return animation.effect.getKeyframes().some((frame) => "height" in frame);
   });
 }
