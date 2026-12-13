@@ -99,8 +99,17 @@ const turn = (page, step) =>
     const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - fromStart();
     if (globalThis.__writes === undefined) {
       globalThis.__writes = 0;
-      const count = () => {
-        if (globalThis.__reader !== true) globalThis.__writes += 1;
+      // Each write that is not the reader's keeps how it was made, what it asked, and who made it,
+      // so a failure names the code that wrote, not only that something did.
+      const count = (how, value) => {
+        if (globalThis.__reader === true) return;
+        globalThis.__writes += 1;
+        globalThis.__wrote.push({
+          how,
+          value: JSON.stringify(value),
+          at: performance.now(),
+          by: (new Error().stack ?? "").split("\n").slice(2, 7).join(" < "),
+        });
       };
       const top = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
       Object.defineProperty(scroller, "scrollTop", {
@@ -109,19 +118,21 @@ const turn = (page, step) =>
           return top.get.call(this);
         },
         set(value) {
-          count();
+          count("scrollTop", value);
           top.set.call(this, value);
         },
       });
       for (const name of ["scroll", "scrollBy", "scrollTo"]) {
         const write = scroller[name];
         scroller[name] = function (...args) {
-          count();
+          count(name, args[0]);
           return write.apply(this, args);
         };
       }
     }
     const written = globalThis.__writes;
+    const began = performance.now();
+    globalThis.__wrote = [];
     const view = scroller.getBoundingClientRect();
     const inView = (row) => {
       if (row?.isConnected !== true) return false;
@@ -170,6 +181,10 @@ const turn = (page, step) =>
       live: scroller.dataset.live === "true",
       ended: log.querySelector("[data-last]") !== null,
       writes: globalThis.__writes - written,
+      // When each write came within the step, and how long the step took: a step longer than the
+      // scroll's rest lets what waited land inside it.
+      wrote: globalThis.__wrote.map((write) => ({ ...write, at: Math.round(write.at - began) })),
+      took: Math.round(performance.now() - began),
     };
   }, step);
 
@@ -177,7 +192,8 @@ const turn = (page, step) =>
 const note = (step, after, { strays, writes }) => {
   if (after.kept && Math.abs(after.moved - after.scrolled) >= STILL_PX)
     strays.push({ step, moved: Math.round(after.moved * 10) / 10, scrolled: after.scrolled });
-  if (after.writes > 0) writes.push({ step, writes: after.writes });
+  if (after.writes > 0)
+    writes.push({ step, writes: after.writes, took: after.took, wrote: after.wrote });
 };
 
 /** Turns the wheel up step by step to the conversation's start. */
