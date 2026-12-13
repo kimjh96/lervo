@@ -2,9 +2,16 @@
 // "Following the stream"; pli_8ba71878). A reader who scrolls up sees each row move by exactly
 // what they scrolled, while earlier pages land above them and rows mount and are measured: a row
 // that moves by anything else is the view jumping under the reader. Each step turns the wheel up
-// once and reads, a frame later, where the row the reader holds stands, until the reader reaches
-// the conversation's start and no page is left to land.
-/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+// once, moves the list by one wheel step as the wheel does, and reads in the painted frame where
+// the row the reader holds stands, until the reader reaches the conversation's start and no page
+// is left to land.
+//
+// The step moves the list itself rather than through the browser's wheel: how far one wheel turn
+// scrolls, and in which frame, is the platform's (Linux WebKit scrolls it smoothly over several
+// frames, macOS WebKit can apply it a frame late), so a step through `page.mouse.wheel` reads the
+// platform, not the view. The wheel event still goes first, as a real wheel's does, so the view
+// reads the reader's own scroll.
+/* global document, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How far one wheel step scrolls, a quick wheel. */
@@ -17,71 +24,74 @@ const STEPS = 1200;
 const WAITS = 10;
 
 /**
- * Reads the scroller and the row the reader holds: the row given by `globalThis.__held`, or the
- * row nearest the viewport's middle when that one left the view.
+ * One step: holds the row given by `globalThis.__held`, or the row nearest the view's middle when
+ * that one left the view, turns the wheel up by `step`, and reads in the painted frame how far the
+ * held row moved and how far the reader scrolled.
  */
-const read = (page, settle) =>
-  page.evaluate(async (frames) => {
+const turn = (page, step) =>
+  page.evaluate(async (by) => {
     const log = document.querySelector('[role="log"]');
     let scroller = log;
     while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
       scroller = scroller.parentElement;
-    for (let frame = 0; frame < frames; frame += 1)
-      await new Promise((done) => requestAnimationFrame(done));
-    // A frame's animations advance before its frame callbacks, and a row measured anew is kept in
-    // place only after layout, before the paint: the read waits for the painted frame, or it saw
-    // a space that grew in that frame before the view kept the reader's row.
-    await new Promise((done) => setTimeout(done));
     const view = scroller.getBoundingClientRect();
+    const inView = (row) => {
+      if (row?.isConnected !== true) return false;
+      const top = row.getBoundingClientRect().top;
+      return top >= view.top && top <= view.bottom - 40;
+    };
     let row = globalThis.__held;
-    let top = row?.isConnected === true ? row.getBoundingClientRect().top : null;
-    const kept = top !== null && top >= view.top && top <= view.bottom - 40;
-    if (!kept) {
+    if (!inView(row)) {
       const middle = (view.top + view.bottom) / 2;
       row = null;
       for (const candidate of log.querySelectorAll("[data-index]")) {
         const box = candidate.getBoundingClientRect();
         if (box.bottom < view.top || box.top > view.bottom) continue;
-        if (row === null || Math.abs(box.top - middle) < Math.abs(top - middle)) {
+        if (
+          row === null ||
+          Math.abs(box.top - middle) < Math.abs(row.getBoundingClientRect().top - middle)
+        )
           row = candidate;
-          top = box.top;
-        }
       }
       globalThis.__held = row;
     }
+    const before = row?.getBoundingClientRect().top ?? null;
+    const from = scroller.scrollTop;
+    scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
+    scroller.scrollTop = from - by;
+    await new Promise((done) => requestAnimationFrame(done));
+    // A frame's animations advance before its frame callbacks, and a row measured anew is kept in
+    // place only after layout, before the paint: the read waits for the painted frame, or it saw
+    // a space that grew in that frame before the view kept the reader's row.
+    await new Promise((done) => setTimeout(done));
+    const kept = before !== null && inView(row);
     return {
-      top,
       kept,
+      moved: kept ? row.getBoundingClientRect().top - before : null,
+      // What the reader scrolled: one step, or what was left above them.
+      scrolled: Math.min(by, from),
       scrollTop: scroller.scrollTop,
-      box: { x: view.left + view.width / 2, y: view.top + view.height / 2 },
     };
-  }, settle);
+  }, step);
 
 /** Turns the wheel up step by step and names each step whose held row moved but by the scroll. */
 const scrollUp = async (page) => {
   const strays = [];
-  let before = await read(page, 1);
-  await page.mouse.move(before.box.x, before.box.y);
   let steps = 0;
   let waited = 0;
+  let scrollTop = null;
   for (; steps < STEPS && waited < WAITS; steps += 1) {
-    await page.mouse.wheel(0, -STEP_PX);
-    const after = await read(page, 1);
-    const scrolled = before.scrollTop - after.scrollTop;
-    if (after.kept) {
-      const moved = after.top - before.top;
-      // The row moves down by what the view scrolled up, less what was added above it and kept.
-      if (Math.abs(moved - Math.min(STEP_PX, before.scrollTop)) >= STILL_PX)
-        strays.push({
-          step: steps,
-          moved: Math.round(moved * 10) / 10,
-          scrolled: Math.round(scrolled * 10) / 10,
-        });
-    }
+    const after = await turn(page, STEP_PX);
+    if (after.kept && Math.abs(after.moved - after.scrolled) >= STILL_PX)
+      strays.push({
+        step: steps,
+        moved: Math.round(after.moved * 10) / 10,
+        scrolled: after.scrolled,
+      });
     waited = after.scrollTop === 0 ? waited + 1 : 0;
-    before = after;
+    scrollTop = after.scrollTop;
   }
-  return { strays, steps, scrollTop: before.scrollTop };
+  return { strays, steps, scrollTop };
 };
 
 /** The checks; each opens the layout page itself. */
