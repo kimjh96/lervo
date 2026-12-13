@@ -244,7 +244,7 @@ export function Conversation(props: {
     [window.items, queuedSince],
   );
 
-  const { virtualizer, live, placed, fraction, follow } = useFollowLatest({
+  const { virtualizer, live, placed, follow } = useFollowLatest({
     scroller,
     items: shown,
     hasEarlier: window.hasEarlier,
@@ -280,7 +280,7 @@ export function Conversation(props: {
           <div
             className={styles.list}
             data-placed={placed ?? undefined}
-            style={{ height: totalSize + fraction }}
+            style={{ height: totalSize }}
           >
             {virtualizer.getVirtualItems().map((row) => {
               const item = shown[row.index];
@@ -296,7 +296,7 @@ export function Conversation(props: {
                   // working line sits as far under a reply as under a tool line (pli_ddb19275).
                   data-last={row.index === end ? "" : undefined}
                   arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                  style={{ transform: `translateY(${row.start + fraction}px)` }}
+                  style={{ transform: `translateY(${row.start}px)` }}
                 >
                   <RowItem item={item} over={over} room={room} history={window.items[0]?.itemId} />
                   <Presence className={styles.queued} enterOnMount={false}>

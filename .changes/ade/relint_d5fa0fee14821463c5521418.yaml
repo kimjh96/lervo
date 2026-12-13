@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d5fa0fee14821463c5521418"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Team room scroll stays smooth on wheel and trackpad: the conversation lays out from its end, so the browser keeps the reader's place and the list writes no scroll position while they scroll"

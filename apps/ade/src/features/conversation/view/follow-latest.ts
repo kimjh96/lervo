@@ -59,8 +59,6 @@ export function useFollowLatest(input: {
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   live: boolean;
   placed: "now" | "arrive" | null;
-  /** How far the rows stand below the list's top, which keeps the conversation's end on a pixel. */
-  fraction: number;
   follow: () => void;
 } {
   const { scroller } = input;
@@ -98,22 +96,16 @@ export function useFollowLatest(input: {
   const loaders = useRef(input);
   loaders.current = input;
   const [following, setFollowing] = useState(true);
-  /** Whether the list is placed yet, which the effect that follows the end reads as it runs. */
-  const placedNow = useRef<"now" | "arrive" | null>(null);
   const live = following && !input.hasLater;
   const last = input.items.at(-1);
   const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
   const totalSize = virtualizer.getTotalSize();
-  // The browser rounds the scroll height to a whole pixel, so a list and dock whose heights add up
-  // to a fraction leave the conversation's end that fraction off the working line's room (19.52
-  // and 19.88 px for a room of 20, pli_ddb19275). The fraction goes above the first row instead.
-  // It moves every row, which at the live end stays out of sight because the view keeps the end;
-  // a reader holding a place keeps the fraction they had, or each row measured above them moved
-  // the rows they read by up to a pixel (pli_8ba71878).
-  const [fraction, setFraction] = useState(0);
-  const endFraction =
-    Math.ceil(totalSize + input.dockHeight - 0.001) - totalSize - input.dockHeight;
-  if (live && endFraction !== fraction) setFraction(endFraction);
+  // Each layout first applies what the browser did not keep of the reader's place. The list lays
+  // out from its end, so the end stays on the dock's room to the fraction of a pixel (pli_ddb19275).
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element !== null) kept.settle(element, totalSize, input.dockHeight, live && !holding);
+  });
   // While following, the newest text stays in view as items arrive and heights are measured.
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -125,20 +117,10 @@ export function useFollowLatest(input: {
       // stops following until they return to the end. Only opened details push the end away: text
       // that arrived while the space moved grows the end too, so a line only closed keeps
       // following, and the next run follows that text to the end.
-      if (
-        live &&
-        opened &&
-        element.scrollHeight - element.scrollTop - element.clientHeight > LIVE_END_PX
-      )
-        setFollowing(false);
+      if (live && opened && fromEnd(element) > LIVE_END_PX) setFollowing(false);
       return;
     }
-    if (!live) return;
-    element.scrollTop = element.scrollHeight;
-    selfScrolled.current = element.scrollTop;
-    // Until the list is placed, the virtualizer reads the end now rather than from the next
-    // frame's scroll event, so the end's rows mount and are measured before the first paint.
-    if (placedNow.current === null) element.dispatchEvent(new Event("scroll"));
+    if (live) toEnd(element, selfScrolled);
   }, [
     scroller,
     live,
@@ -162,11 +144,10 @@ export function useFollowLatest(input: {
     arriving: input.arriving,
     live,
   });
-  placedNow.current = placed;
 
   useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
 
-  return { virtualizer, live, placed, fraction, follow: () => setFollowing(true) };
+  return { virtualizer, live, placed, follow: () => setFollowing(true) };
 }
 
 /**
@@ -189,9 +170,7 @@ function usePlacement(input: {
   // While it settles, the list follows the end only as long as the view is live, and is placed by
   // whether its view still arrives at that frame, not when settling began.
   const followEnd = useEffectEvent((element: HTMLDivElement) => {
-    if (!input.live) return;
-    element.scrollTop = element.scrollHeight;
-    selfScrolledRef.current = element.scrollTop;
+    if (input.live) toEnd(element, selfScrolledRef);
   });
   const place = useEffectEvent(() => setPlaced(input.arriving ? "now" : "arrive"));
   useLayoutEffect(() => {
@@ -331,13 +310,14 @@ function useUserScroll(input: {
       const own = selfScrolled.current !== null && Math.abs(top - selfScrolled.current) < 1;
       selfScrolled.current = null;
       const byUser = !own && (dragging || performance.now() - userAt < USER_SCROLL_MS);
-      const bottom = element.scrollHeight - top - element.clientHeight;
+      const bottom = fromEnd(element);
       // At the bottom the view is at the live end, whatever moved it there.
       if (bottom <= LIVE_END_PX) setFollowing(true);
       else if (byUser && movedUp) setFollowing(false);
       const ahead = element.clientHeight * PREFETCH_VIEWPORTS;
       if (bottom < ahead) loaders.current.onLoadLater();
-      if (top < ahead) loaders.current.onLoadEarlier();
+      if (element.scrollHeight - element.clientHeight - bottom < ahead)
+        loaders.current.onLoadEarlier();
     };
     element.addEventListener("scroll", scrolled, { passive: true });
     element.addEventListener("wheel", user, { passive: true });
@@ -352,6 +332,21 @@ function useUserScroll(input: {
       globalThis.removeEventListener("pointerup", release);
     };
   }, [scroller, selfScrolled, loaders, setFollowing]);
+}
+
+/**
+ * How far the view stands above the list's end. The list lays out from its end, where its scroll
+ * position is zero, and scrolls up to negative positions.
+ */
+function fromEnd(element: HTMLElement): number {
+  return -element.scrollTop;
+}
+
+/** Moves the view to the list's end, a scroll of the view's own that the user's scroll ignores. */
+function toEnd(element: HTMLElement, selfScrolled: RefObject<number | null>): void {
+  if (element.scrollTop === 0) return;
+  element.scrollTop = 0;
+  selfScrolled.current = 0;
 }
 
 /**
