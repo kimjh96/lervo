@@ -1,5 +1,5 @@
 /* A count beside small round marks: a circle as large as a small mark, on the quiet count fill,
-   with secondary tabular figures that fit two digits inside it. */
+   with secondary tabular figures that fit a sign and one digit inside it, such as "+2" or "9+". */
 .count {
   display: inline-grid;
   flex: none;

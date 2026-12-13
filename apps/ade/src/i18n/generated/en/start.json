@@ -100,6 +100,17 @@
       "style": null
     }
   ],
+  "agents.morePast": [
+    {
+      "type": 2,
+      "value": "count",
+      "style": null
+    },
+    {
+      "type": 0,
+      "value": "+"
+    }
+  ],
   "agents.participants.choose": [
     {
       "type": 0,

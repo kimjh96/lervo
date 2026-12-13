@@ -175,7 +175,7 @@ export const entries: readonly Entry[] = [
     avoid: ["Counting anything but a mark group's members", "Standing alone without the group"],
     variants: [
       { name: "A few more", render: () => <MarkCount>+2</MarkCount> },
-      { name: "Two digits", render: () => <MarkCount>+12</MarkCount> },
+      { name: "Past nine", render: () => <MarkCount>9+</MarkCount> },
     ],
   },
   ...textEntries,

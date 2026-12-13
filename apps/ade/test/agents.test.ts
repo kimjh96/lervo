@@ -263,11 +263,13 @@ describe("the agents working in a conversation (2026-11-29)", () => {
 });
 
 describe("a row's group of marks (mockup ade-dot-and-overflow, option C, 2026-12-07)", () => {
-  const crowd = ["a", "b", "c", "d", "e", "f"].map((id) => ({ agentId: `agt_${id}` }));
+  const crowd = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"].map((id) => ({
+    agentId: `agt_${id}`,
+  }));
   const ids = (agents: readonly { agentId: string }[]) => agents.map((agent) => agent.agentId);
 
   it("takes at most three places, the last one counting itself and every agent past it", () => {
-    const shown = [1, 2, 3, 4, 5, 6].map((size) => {
+    const shown = [1, 2, 3, 4, 5, 6, 12].map((size) => {
       const marks = rowMarks(ids(crowd.slice(0, size)), [], crowd);
       return [size, marks.placed.length, marks.count, marks.named.length];
     });
@@ -278,6 +280,7 @@ describe("a row's group of marks (mockup ade-dot-and-overflow, option C, 2026-12
       [4, 3, 2, 4],
       [5, 3, 3, 5],
       [6, 3, 4, 6],
+      [12, 3, 10, 12],
     ]);
   });
 

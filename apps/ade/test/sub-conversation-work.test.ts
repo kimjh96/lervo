@@ -7,7 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
 
-import { rowWorkingAgents } from "../src/features/agents/model/decisions";
+import { rowMarks, rowWorkingAgents } from "../src/features/agents/model/decisions";
+import { MarkStack } from "../src/features/agents/view/MarkStack";
 import { WorkingMarks } from "../src/features/agents/view/WorkingMarks";
 import { nestedRows } from "../src/features/workspaces/model/nesting";
 import type { Workspace } from "../src/features/workspaces/model/types";
@@ -127,5 +128,27 @@ describe("work the core starts in sub-conversations (owner, 2026-12-06)", () => 
     expect(letters).toEqual(["Y", "S"]);
     expect(html.replace(/<[^>]*>/gu, "")).toBe("YS+3");
     expect(html).toContain('aria-label="Yuna, Sena, Haru, Eren, Noel are working"');
+  });
+
+  it("spells counts out to nine and reads larger ones as 9+, so the count fits its mark", () => {
+    // "+12" in the count's type is as wide as a mark's circle, which cut its sign and its last
+    // figure (Mira, pli_115e64f3). Twelve agents leave the third place ten to count.
+    const crowd = Array.from({ length: 12 }, (_, index) => agent(`A${index}`));
+    const textOf = (size: number) => {
+      const marks = rowMarks(
+        crowd.slice(0, size).map((member) => member.agentId),
+        [],
+        crowd,
+      );
+      const html = renderToStaticMarkup(
+        createElement(
+          IntlProvider,
+          { locale: "en", messages: everyMessage },
+          createElement(MarkStack, { agents: marks.placed, count: marks.count }),
+        ),
+      );
+      return html.replace(/<[^>]*>/gu, "");
+    };
+    expect([11, 12].map(textOf)).toEqual(["AA+9", "AA9+"]);
   });
 });

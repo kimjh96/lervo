@@ -37,8 +37,8 @@ const unplaced = () => "";
  * stays. An agent whose place, which `placeOf` names, moves it to another index leaves where it was
  * and arrives at its new index, as a moved row does (ADE motion, "Moving a row"): a working row's
  * agent that went on in the background swapped places with the next mark in one frame. With
- * `count`, the last place shows "+N" over its agent's mark (mockup ade-dot-and-overflow, option
- * C): the mark and the count cross in that place, and a new number crosses the old one, so the
+ * `count`, the last place shows "+N" over its agent's mark, or "9+" past nine (mockup
+ * ade-dot-and-overflow, option C): the mark and the count cross in that place, and a new number crosses the old one, so the
  * group keeps its width while agents past its places come and go.
  */
 export function MarkStack(props: {
@@ -73,13 +73,23 @@ export function MarkStack(props: {
   );
 }
 
+/**
+ * The largest count a place spells out. A larger one reads "9+": "+12" in the count's type is as
+ * wide as a small mark's circle, which cut its sign and its last figure (Mira, pli_115e64f3).
+ */
+const COUNT_MOST = 9;
+
 /** What a place shows: its agent's mark, or the count over it, crossing as one turns into the other. */
 function PlaceFace(props: { agent: StackedAgent; count: number }) {
   const intl = useIntl();
   return (
     <Presence as="span" contentKey={props.count > 0 ? "count" : "mark"} enterOnMount={false} held>
       {props.count > 0 ? (
-        <MarkCount>{intl.formatMessage({ id: "agents.more" }, { count: props.count })}</MarkCount>
+        <MarkCount>
+          {props.count > COUNT_MOST
+            ? intl.formatMessage({ id: "agents.morePast" }, { count: COUNT_MOST })
+            : intl.formatMessage({ id: "agents.more" }, { count: props.count })}
+        </MarkCount>
       ) : (
         <AgentMark agent={props.agent} size="sm" />
       )}
