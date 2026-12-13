@@ -15,6 +15,7 @@ import { keptScroll } from "./kept-scroll";
 import { atLiveEnd, fromEnd, LIVE_END_PX, PREFETCH_VIEWPORTS } from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
+import { measureRenderedRows } from "./row-height";
 import { rowsAhead } from "./rows-ahead";
 
 /** The key of the conversation's first row. */
@@ -100,6 +101,9 @@ export function useFollowLatest(input: {
   // Each layout first applies what the browser did not keep of the reader's place. The list lays
   // out from its end, so the end stays on the dock's room to the fraction of a pixel (pli_ddb19275).
   useLayoutEffect(() => {
+    // A row this commit changed is known at its new height before the next input, and the render
+    // that places it settles the view in this same task (`measureRenderedRows`).
+    measureRenderedRows(virtualizer);
     const element = scroller.current;
     if (element !== null) kept.settle(element, totalSize, input.dockHeight, live && !holding);
   });

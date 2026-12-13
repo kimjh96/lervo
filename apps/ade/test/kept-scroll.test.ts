@@ -9,17 +9,20 @@ const VIEW = 900;
  * A list laid out from its end, as the conversation's scroller is: its scroll position is 0 at the
  * end and below zero towards the start, and the browser keeps that position when the list grows,
  * so the view keeps its distance from the end, unless the list shrinks past the view, which stops
- * at the start. It records each write and stops a move at its ends. `grow` changes the rows' or the
- * room's height as a layout does; `heard` sends a scroll event.
+ * at the start. Its height is rounded to a whole pixel, as the browser reports it. It records each
+ * write and stops a move at its ends. `grow` changes the rows' or the room's height as a layout
+ * does; `measure` changes only the virtualizer's sizes, as a row measured ahead of its layout does;
+ * `heard` sends a scroll event; `readBack` makes the virtualizer keep its own write's target when
+ * it next hears the list, as it does for a write it hears back.
  */
 function list(rows: number, top: number, below = 0) {
   const listeners = new Map<string, () => void>();
-  const size = { rows, below };
+  const size = { rows, below, ahead: 0 };
   const element = {
     scrollTop: top,
     clientHeight: VIEW,
     get scrollHeight() {
-      return size.rows + size.below;
+      return Math.round(size.rows + size.below);
     },
     scrollBy: vi.fn(({ top: by }: { top: number }) => {
       const start = -(element.scrollHeight - VIEW);
@@ -29,25 +32,38 @@ function list(rows: number, top: number, below = 0) {
     addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
     removeEventListener: (type: string) => listeners.delete(type),
   };
+  let kept: number | null = null;
   const instance = {
+    scrollOffset: null as number | null,
     scrollElement: element,
     targetWindow: globalThis,
     options: { horizontal: false, isRtl: false, useScrollendEvent: true },
-    getTotalSize: () => size.rows,
+    getTotalSize: () => size.rows + size.ahead,
   } as unknown as Virtualizer<HTMLDivElement, Element>;
-  const kept = keptScroll();
+  const scroll = keptScroll();
   const offsets: number[] = [];
-  kept.observeElementOffset(instance, (offset) => offsets.push(offset));
+  scroll.observeElementOffset(instance, (offset) => {
+    offsets.push(offset);
+    instance.scrollOffset = kept ?? offset;
+    kept = null;
+  });
   const target = element as unknown as HTMLElement;
-  kept.settle(target, size.rows, size.below, false);
+  scroll.settle(target, size.rows, size.below, false);
   return {
     element,
     offsets,
     scrollTo: (offset: number, options: { adjustments?: number; behavior?: ScrollBehavior }) =>
-      kept.scrollToFn(offset, options, instance),
-    settle: (end = false) => kept.settle(target, size.rows, size.below, end),
+      scroll.scrollToFn(offset, options, instance),
+    settle: (end = false) => scroll.settle(target, size.rows, size.below, end),
+    readBack: (offset: number) => {
+      kept = offset;
+    },
+    measure: (by: number) => {
+      size.ahead += by;
+    },
     grow: (by: { rows?: number; below?: number }) => {
       size.rows += by.rows ?? 0;
+      size.ahead -= Math.min(size.ahead, by.rows ?? 0);
       size.below += by.below ?? 0;
       element.scrollTop = Math.max(-(element.scrollHeight - VIEW), element.scrollTop);
     },
@@ -67,6 +83,21 @@ describe("the virtualizer's scroll writes", () => {
     expect(element.scrollBy).not.toHaveBeenCalled();
   });
 
+  it("measure an earlier page's move from the offset the virtualizer holds, not the list's pixel", () => {
+    const { element, scrollTo, settle, grow, heard, readBack } = list(10_000, -2000);
+    heard();
+    const at = 10_000 - VIEW - 2000;
+    // A move of less than half a pixel stays with the virtualizer, and the list keeps its pixel.
+    scrollTo(at, { adjustments: 0.421875 });
+    readBack(at + 0.421875);
+    heard();
+    grow({ rows: 11_436 });
+    scrollTo(at + 0.421875 + 11_436, {});
+    settle();
+    expect(element.scrollBy).not.toHaveBeenCalled();
+    expect(element.scrollTop).toBe(-2000);
+  });
+
   it("write nothing when a row above the reader is measured anew", () => {
     const { element, scrollTo, settle, grow, heard } = list(10_000, -2000);
     heard();
@@ -74,6 +105,20 @@ describe("the virtualizer's scroll writes", () => {
     scrollTo(10_000 - VIEW - 2000, { adjustments: 24 });
     settle();
     expect(element.scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("make a move a row's measure asked for in the layout that commits its height", () => {
+    const { element, scrollTo, settle, measure, grow, heard } = list(10_000, -2000);
+    heard();
+    // A row above the reader measures itself as it mounts, in the commit of a layout rendered
+    // before the measure: that layout keeps the row's old height.
+    measure(127);
+    scrollTo(10_000 - VIEW - 2000, { adjustments: 127 });
+    settle();
+    grow({ rows: 127 });
+    settle();
+    expect(element.scrollBy).not.toHaveBeenCalled();
+    expect(element.scrollTop).toBe(-2000);
   });
 
   it("move towards the start by what grew below the reader, which the virtualizer did not ask", () => {
@@ -95,6 +140,16 @@ describe("the virtualizer's scroll writes", () => {
     expect(element.scrollBy).not.toHaveBeenCalled();
     expect(element.scrollTop).toBe(-(7000 - VIEW));
     expect(offsets.at(-1)).toBe(0);
+  });
+
+  it("keep a reader at the start in place when the list drops a part of a pixel with its pages", () => {
+    const { element, settle, grow, heard } = list(10_000.375, -(10_000 - VIEW));
+    heard();
+    // The list's height is rounded, so its scroll position moves by 3000 for a drop of 3000.72.
+    grow({ rows: -3000.71875 });
+    settle();
+    expect(element.scrollBy).not.toHaveBeenCalled();
+    expect(element.scrollTop).toBe(-(7000 - VIEW));
   });
 
   it("keep a reader near the start in place by the part of a drop the browser could not keep", () => {

@@ -35,6 +35,8 @@ import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 import { ReaderHolds, useHeldWindow } from "./held-window";
+import { ListPaces } from "./paced";
+import { listPaces } from "../model/pacing";
 import { rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { showsNothing } from "../model/shown-items";
@@ -215,6 +217,8 @@ export function Conversation(props: {
   // Whether the agent still works is shown at the live end, so the list holds it with the window.
   const current = useMemo(() => ({ ...room.window, turnOpen }), [room.window, turnOpen]);
   const { window, holding } = useHeldWindow(current, scroller);
+  // A streaming reply's row continues its pace when the list mounts it again.
+  const [paces] = useState(listPaces);
   const { behind, shown } = useShownItems(window);
   const over = useOver(window.items);
   const end = useEndRow(shown, over, window.hasLater);
@@ -276,43 +280,45 @@ export function Conversation(props: {
             style={{ height: totalSize }}
           >
             <ReaderHolds value={holding}>
-              {virtualizer.getVirtualItems().map((row) => {
-                const item = shown[row.index];
-                if (item === undefined) return null;
-                return (
-                  <ArrivingRow
-                    key={row.key}
-                    measure={virtualizer.measureElement}
-                    data-index={row.index}
-                    {...rowMarks(window.items, row.index + behind, over)}
-                    className={styles.row}
-                    // The conversation's last row leaves the room below it to the dock, so the
-                    // working line sits as far under a reply as under a tool line (pli_ddb19275).
-                    data-last={row.index === end ? "" : undefined}
-                    arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                    style={{ transform: `translateY(${row.start}px)` }}
-                  >
-                    <RowItem
-                      item={item}
-                      over={over}
-                      room={room}
-                      history={window.items[0]?.itemId}
-                    />
-                    <Presence className={styles.queued} enterOnMount={false}>
-                      {queued.has(item.itemId) ? (
-                        <FormattedMessage id="conversation.queued" />
-                      ) : null}
-                    </Presence>
-                    <TurnEndLine end={ends.get(row.index + behind)} />
-                    {/* motion: Lervo notices in the conversation */}
-                    {row.index === 0 && !window.hasEarlier ? (
-                      <Presence className={styles.lead} enterOnMount={false}>
-                        {props.lead ?? null}
+              <ListPaces value={paces}>
+                {virtualizer.getVirtualItems().map((row) => {
+                  const item = shown[row.index];
+                  if (item === undefined) return null;
+                  return (
+                    <ArrivingRow
+                      key={row.key}
+                      measure={virtualizer.measureElement}
+                      data-index={row.index}
+                      {...rowMarks(window.items, row.index + behind, over)}
+                      className={styles.row}
+                      // The conversation's last row leaves the room below it to the dock, so the
+                      // working line sits as far under a reply as under a tool line (pli_ddb19275).
+                      data-last={row.index === end ? "" : undefined}
+                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                      style={{ transform: `translateY(${row.start}px)` }}
+                    >
+                      <RowItem
+                        item={item}
+                        over={over}
+                        room={room}
+                        history={window.items[0]?.itemId}
+                      />
+                      <Presence className={styles.queued} enterOnMount={false}>
+                        {queued.has(item.itemId) ? (
+                          <FormattedMessage id="conversation.queued" />
+                        ) : null}
                       </Presence>
-                    ) : null}
-                  </ArrivingRow>
-                );
-              })}
+                      <TurnEndLine end={ends.get(row.index + behind)} />
+                      {/* motion: Lervo notices in the conversation */}
+                      {row.index === 0 && !window.hasEarlier ? (
+                        <Presence className={styles.lead} enterOnMount={false}>
+                          {props.lead ?? null}
+                        </Presence>
+                      ) : null}
+                    </ArrivingRow>
+                  );
+                })}
+              </ListPaces>
             </ReaderHolds>
           </div>
         </div>
