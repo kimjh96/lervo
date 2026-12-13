@@ -111,6 +111,42 @@ export const ROW_SCENES = [
     rules: [4],
   },
   {
+    // A fourth agent joins three: the last place's mark and the count cross in that place, on one
+    // clock, and the group keeps its width (mockup ade-dot-and-overflow, option C).
+    name: "mark-count",
+    label: "mark-count-shows",
+    events: [[0, 1]],
+    until: 400,
+    reading: { values: ["C", "+2"] },
+    crosses: true,
+    probes: ["group.w"],
+    rules: [3, 4],
+  },
+  {
+    // A fifth agent joins: the new number crosses the old one.
+    name: "mark-count",
+    label: "mark-count-changes",
+    start: 1,
+    events: [[0, 2]],
+    until: 400,
+    reading: { values: ["+2", "+3"] },
+    crosses: true,
+    probes: ["group.w"],
+    rules: [3, 4],
+  },
+  {
+    // Back to three: the count crosses back to the mark it covered.
+    name: "mark-count",
+    label: "mark-count-hides",
+    start: 2,
+    events: [[0, 0]],
+    until: 400,
+    reading: { values: ["+3", "C"] },
+    crosses: true,
+    probes: ["group.w"],
+    rules: [3, 4],
+  },
+  {
     // Ada goes on in the background while Ben still works, so Ben comes first: Ada leaves her
     // place and arrives after Ben, and Ben slides into the front instead of swapping with her in
     // one frame (pli_171c0b9e). Ben's letter is the mark of color 3.

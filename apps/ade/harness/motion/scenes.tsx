@@ -158,6 +158,18 @@ const group = (count: number) => () => (
 );
 
 /**
+ * Ada's, Ben's, and Cleo's places in the working ring, as a sidebar row draws them for a crowd of
+ * `count` agents: Cleo's place shows the count over her mark once there are more than three.
+ */
+const crowd = (count: number) => () => (
+  <span data-probe="group" style={{ display: "inline-flex" }}>
+    <StatusRing tone="working" label={WORKING}>
+      <MarkStack agents={GROUP} count={count} />
+    </StatusRing>
+  </span>
+);
+
+/**
  * Ada's and Ben's marks in the working ring, as `WorkingMarks` orders them: the `working` agents
  * first, then the one whose work goes on in the background, each in its place.
  */
@@ -245,6 +257,11 @@ export const SCENES: Record<string, Scene> = {
   "mark-group": {
     width: 240,
     states: [group(2), group(3)],
+  },
+  // Three agents, then four and five, as a sidebar row counts them past its three places.
+  "mark-count": {
+    width: 240,
+    states: [crowd(0), crowd(2), crowd(3)],
   },
   // Ada and Ben at work, then Ada gone on in the background, as a sidebar row orders them.
   "mark-order": {

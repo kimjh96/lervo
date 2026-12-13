@@ -89,6 +89,17 @@
       "value": "Agents"
     }
   ],
+  "agents.more": [
+    {
+      "type": 0,
+      "value": "+"
+    },
+    {
+      "type": 2,
+      "value": "count",
+      "style": null
+    }
+  ],
   "agents.participants.choose": [
     {
       "type": 0,

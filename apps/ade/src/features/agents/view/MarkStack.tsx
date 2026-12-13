@@ -1,7 +1,10 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
+import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
 import {
+  MarkCount,
+  Presence,
   reducedMotion,
   useArrivals,
   useDepartingInPlace,
@@ -14,8 +17,11 @@ import styles from "./MarkStack.module.css";
 
 type StackedAgent = Pick<AgentSummary, "agentId" | "displayName" | "mark">;
 
-/** An agent with the key of its place in the group, fixed when the group lists it there. */
-type Placed = { readonly agent: StackedAgent; readonly key: string };
+/**
+ * An agent with the key of its place in the group, fixed when the group lists it there, and the
+ * count its place shows over its mark, or 0, as of then: a place that leaves keeps what it showed.
+ */
+type Placed = { readonly agent: StackedAgent; readonly key: string; readonly count: number };
 
 const agentKey = (agent: StackedAgent) => agent.agentId;
 const placedKey = (placed: Placed) => placed.key;
@@ -30,30 +36,54 @@ const unplaced = () => "";
  * group crossfading (owner, 2026-11-29). A mark is cut around the next one while any mark after it
  * stays. An agent whose place, which `placeOf` names, moves it to another index leaves where it was
  * and arrives at its new index, as a moved row does (ADE motion, "Moving a row"): a working row's
- * agent that went on in the background swapped places with the next mark in one frame.
+ * agent that went on in the background swapped places with the next mark in one frame. With
+ * `count`, the last place shows "+N" over its agent's mark (mockup ade-dot-and-overflow, option
+ * C): the mark and the count cross in that place, and a new number crosses the old one, so the
+ * group keeps its width while agents past its places come and go.
  */
 export function MarkStack(props: {
   agents: readonly StackedAgent[];
   placeOf?: (agent: StackedAgent) => string;
+  /** How many agents the last place stands for, itself included; 0 or none shows its mark. */
+  count?: number;
 }) {
   const placeKey = usePlaceKeys(props.agents, props.placeOf ?? unplaced, agentKey);
+  const last = props.agents.length - 1;
   // Each entry keeps the key it was listed with, so a moved agent's old place leaves under it.
-  const placed = props.agents.map((agent) => ({ agent, key: placeKey(agent) }));
+  const placed = props.agents.map((agent, index) => ({
+    agent,
+    key: placeKey(agent),
+    count: index === last ? (props.count ?? 0) : 0,
+  }));
   const shown = useDepartingInPlace(placed, placedKey);
   const arrives = useArrivals(placed, placedKey);
   return (
     <span className={styles.marks}>
-      {shown.map(({ item: { agent, key }, leaving }, index) => (
+      {shown.map(({ item: { agent, key, count }, leaving }, index) => (
         <StackedMark
           key={key}
           arrived={arrives(key)}
           leaving={leaving}
           cut={shown.slice(index + 1).some((later) => !later.leaving)}
         >
-          <AgentMark agent={agent} size="sm" />
+          <PlaceFace agent={agent} count={count} />
         </StackedMark>
       ))}
     </span>
+  );
+}
+
+/** What a place shows: its agent's mark, or the count over it, crossing as one turns into the other. */
+function PlaceFace(props: { agent: StackedAgent; count: number }) {
+  const intl = useIntl();
+  return (
+    <Presence as="span" contentKey={props.count > 0 ? "count" : "mark"} enterOnMount={false} held>
+      {props.count > 0 ? (
+        <MarkCount>{intl.formatMessage({ id: "agents.more" }, { count: props.count })}</MarkCount>
+      ) : (
+        <AgentMark agent={props.agent} size="sm" />
+      )}
+    </Presence>
   );
 }
 

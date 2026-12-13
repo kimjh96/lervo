@@ -109,7 +109,7 @@ describe("work the core starts in sub-conversations (owner, 2026-12-06)", () => 
     ]);
   });
 
-  it("draws a folded room with five agents working as three marks and nothing after them", () => {
+  it("draws a folded room with five agents working as two marks and a count, naming all five", () => {
     stores.workspace = { statuses, backgrounds: {} };
     stores.agent = { agents: team };
     const html = renderToStaticMarkup(
@@ -119,14 +119,13 @@ describe("work the core starts in sub-conversations (owner, 2026-12-06)", () => 
         createElement(WorkingMarks, { workspace: room, folded: [release, rules, judge] }),
       ),
     );
-    // The fold hands the row five working agents. The row draws the first three and no count;
-    // Eren and Noel show on their own rows once the room unfolds.
+    // The fold hands the row five working agents. The group keeps three places (mockup
+    // ade-dot-and-overflow, option C): two marks, and "+3" for Haru, Eren, and Noel in the third.
     const letters = [...html.matchAll(/class="_letter_[a-z0-9]+"[^>]*>([^<]*)</gu)].map(
       (letter) => letter[1],
     );
-    expect(html.replace(/<[^>]*>/gu, "")).not.toMatch(/[+0-9]/u);
-    expect(letters).toEqual(["Y", "S", "H"]);
-    expect(html).toContain('aria-label="Yuna, Sena, Haru are working"');
-    expect(everyMessage).not.toHaveProperty("agents.more");
+    expect(letters).toEqual(["Y", "S"]);
+    expect(html.replace(/<[^>]*>/gu, "")).toBe("YS+3");
+    expect(html).toContain('aria-label="Yuna, Sena, Haru, Eren, Noel are working"');
   });
 });
