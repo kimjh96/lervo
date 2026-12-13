@@ -8,7 +8,7 @@ import type { Virtualizer } from "@tanstack/react-virtual";
  * A resize brings the row's border box, which is read as it is. Without one, the virtualizer is
  * measuring a row React hands it back as it mounts; a row it has measured already keeps that
  * height, because the list measures its rendered rows again in each commit (`measureRenderedRows`).
- * Only a row not yet measured reads its box.
+ * Only a row not yet measured reads its layout height (`layoutHeight`).
  */
 export function exactRowHeight<Item extends Element>(
   element: Item,
@@ -23,7 +23,23 @@ export function exactRowHeight<Item extends Element>(
     );
     if (measured !== undefined) return measured;
   }
-  return element.getBoundingClientRect().height;
+  return layoutHeight(element);
+}
+
+/**
+ * A row's height as layout gave it, the same number its resize observer reports.
+ *
+ * Rows stand at `translateY(start)`, and a bounding rect carries that transform: on Linux WebKit, far
+ * down a 3000-row conversation (scroll height about 290770 px), it rounds a row's height to 1/32 px
+ * (93.90625 where layout gave 93.9375), while the resize observer brings 93.9375. Read from the rect,
+ * each commit wrote one height and each resize the other, past 2995 corrections, until React stopped
+ * at its update depth (error #185) and unmounted the app (CI runs 49142349414 and 49145061731,
+ * pli_c053a5bb). Rows are `box-sizing: border-box`, so the computed height is their border box.
+ */
+function layoutHeight(element: Element): number {
+  const view = element.ownerDocument.defaultView;
+  if (view === null) throw new Error("A conversation row has no window to read its layout from.");
+  return Number.parseFloat(view.getComputedStyle(element).height);
 }
 
 /**
@@ -47,7 +63,7 @@ export function measureRenderedRows<Item extends Element>(
   for (const [key, element] of list.elementsCache) {
     const known = list.itemSizeCache.get(key);
     if (known === undefined || !element.isConnected) continue;
-    const height = element.getBoundingClientRect().height;
+    const height = layoutHeight(element);
     if (height !== known) changed.push([list.indexFromElement(element), height]);
   }
   for (const [index, height] of changed) list.resizeItem(index, height);

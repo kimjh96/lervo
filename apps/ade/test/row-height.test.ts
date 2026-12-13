@@ -3,15 +3,33 @@ import { describe, expect, it } from "vitest";
 
 import { exactRowHeight, measureRenderedRows } from "../src/features/conversation/view/row-height";
 
-/** A row whose layout reads `height` and counts each read. */
-function row(height: number) {
-  const reads = { count: 0 };
+/**
+ * A row whose layout gives it `height` and counts each read, while its transformed bounding rect
+ * stands `rect` tall, as rows far down a long list do on Linux WebKit.
+ */
+function laidOut(height: number, rect: number, onRead: () => void, extra: object = {}): Element {
   const element = {
-    getBoundingClientRect: () => {
-      reads.count += 1;
-      return { height } as DOMRect;
+    ...extra,
+    getBoundingClientRect: () => ({ height: rect }) as DOMRect,
+    ownerDocument: {
+      defaultView: {
+        getComputedStyle: (of: Element) => {
+          if (of !== element) throw new Error("read another element's style");
+          onRead();
+          return { height: `${String(height)}px` } as CSSStyleDeclaration;
+        },
+      },
     },
   } as unknown as Element;
+  return element;
+}
+
+/** A row whose layout reads `height` and counts each read. */
+function row(height: number, rect = height) {
+  const reads = { count: 0 };
+  const element = laidOut(height, rect, () => {
+    reads.count += 1;
+  });
   return { element, reads };
 }
 
@@ -44,6 +62,11 @@ describe("a conversation row's height", () => {
     expect(exactRowHeight(element, undefined, list(undefined))).toBe(44.64);
     expect(reads.count).toBe(1);
   });
+
+  it("reads a row not yet measured from its layout, never its transformed rect", () => {
+    const { element } = row(93.9375, 93.90625);
+    expect(exactRowHeight(element, undefined, list(undefined))).toBe(93.9375);
+  });
 });
 
 /** A rendered row the list knows by `key` at `index`, whose box stands `height` tall. */
@@ -51,6 +74,8 @@ interface Rendered {
   key: string;
   index: number;
   height: number;
+  /** Its transformed bounding rect's height, when that differs from its layout's. */
+  rect?: number;
   measured: number | undefined;
   connected?: boolean;
 }
@@ -61,13 +86,12 @@ function rendered(rows: Rendered[]) {
   const indexOf = new Map<Element, number>();
   const elementsCache = new Map<string, Element>();
   for (const one of rows) {
-    const element = {
-      isConnected: one.connected ?? true,
-      getBoundingClientRect: () => {
-        steps.push(`read ${one.key}`);
-        return { height: one.height } as DOMRect;
-      },
-    } as unknown as Element;
+    const element = laidOut(
+      one.height,
+      one.rect ?? one.height,
+      () => steps.push(`read ${one.key}`),
+      { isConnected: one.connected ?? true },
+    );
     indexOf.set(element, one.index);
     elementsCache.set(one.key, element);
   }
@@ -103,6 +127,15 @@ describe("the rows a commit rendered", () => {
     ]);
     measureRenderedRows(list);
     expect(steps).toEqual(["read a1", "read a2", "resize 0 to 60", "resize 1 to 70"]);
+  });
+
+  it("keeps a row whose transformed rect rounds its height but whose layout did not change", () => {
+    const { list, steps } = rendered([
+      { key: "a2990", index: 0, height: 93.9375, rect: 93.90625, measured: 93.9375 },
+      { key: "a2991", index: 1, height: 44.625, rect: 44.65625, measured: 44.625 },
+    ]);
+    measureRenderedRows(list);
+    expect(steps.filter((step) => step.startsWith("resize"))).toEqual([]);
   });
 
   it("leaves a row that has left the page, and a row not yet measured, unread", () => {
