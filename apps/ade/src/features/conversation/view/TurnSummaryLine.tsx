@@ -8,16 +8,19 @@ import styles from "./TurnSummaryLine.module.css";
 import { type TurnWindow, useTurnSummary } from "./TurnSummariesProvider";
 
 /**
- * The facts the closed line shows, in order: how long the turn took, then only what it did beyond
- * the usual, so an ordinary turn reads as its time alone.
+ * How long the turn took, which the conversation tells from its own items, so it shows whether or
+ * not the core summarizes the turn. A turn under a second has no time to tell.
  */
-function facts(summary: TurnSummary, elapsedMs: number | undefined): ReactNode[] {
+function took(elapsedMs: number | undefined): ReactNode[] {
+  if (elapsedMs === undefined || elapsedMs < 1000) return [];
+  return [
+    <FormattedMessage key="took" id="conversation.turn.took" values={elapsedOf(elapsedMs)} />,
+  ];
+}
+
+/** What the core recorded beyond the usual, so an ordinary turn reads as its time alone. */
+function facts(summary: TurnSummary): ReactNode[] {
   const shown: ReactNode[] = [];
-  if (elapsedMs !== undefined && elapsedMs >= 1000) {
-    shown.push(
-      <FormattedMessage key="took" id="conversation.turn.took" values={elapsedOf(elapsedMs)} />,
-    );
-  }
   const { given, searched, cited, outcome } = summary;
   if (searched.documents > 0)
     shown.push(
@@ -270,10 +273,61 @@ function Card({ summary }: { summary: TurnSummary }) {
   );
 }
 
+/** The line's facts, apart by a middle dot. */
+function Facts(props: { shown: readonly ReactNode[] }) {
+  return (
+    <span className={styles.facts}>
+      {props.shown.map((fact) => (
+        <span key={(fact as { key: string }).key} className={styles.fact}>
+          {fact}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The line with the core's summary, which opens to its card. */
+function SummaryLine(props: {
+  summary: TurnSummary;
+  took: readonly ReactNode[];
+  opened: boolean;
+  toggle: () => void;
+}) {
+  const shown = [...props.took, ...facts(props.summary)];
+  return (
+    <div className={styles.summary}>
+      <LineButton room="hover" width="line" expanded={props.opened} onClick={props.toggle}>
+        <span className={styles.line}>
+          <span className={styles.caret}>
+            <DisclosureCaret open={props.opened} closed="end" />
+          </span>
+          {/* motion: A message arrives live */}
+          <Facts
+            shown={
+              shown.length > 0
+                ? shown
+                : [<FormattedMessage key="details" id="conversation.turn.details" />]
+            }
+          />
+        </span>
+      </LineButton>
+      {/* The card opens its space and fades in, and closes it as it fades out; a card open in
+          loaded history shows at once (ADE motion, "Disclosure"). */}
+      <Presence dwell={false} enterOnMount={false}>
+        {props.opened ? <Card summary={props.summary} /> : null}
+      </Presence>
+    </div>
+  );
+}
+
 /**
- * The quiet line at a turn's end: what Lervo gave, what the agent used, and what changed, from
- * the core's records, read once the turn is over (approved mockup 3, "The Lervo turn summary").
- * It fades in when the core answers, and its card opens and closes like a disclosure.
+ * The quiet line at a turn's end: how long the turn took, then what Lervo gave, what the agent
+ * used, and what changed, from the core's records, read once the turn is over (approved mockup 3,
+ * "The Lervo turn summary"). The time shows at once, since the conversation tells it; the core's
+ * facts join it in place when the core answers, so nothing on the line moves. A turn with nothing
+ * to show, no time and no summary, takes no space: while the core answers, the line keeps one
+ * line's room so the facts never push the conversation, and gives it back if the core has none.
+ * Its card opens and closes like a disclosure.
  */
 export function TurnSummaryLine(props: {
   turn: string;
@@ -281,58 +335,46 @@ export function TurnSummaryLine(props: {
   /** How long the turn took, from its message to its last item. */
   elapsedMs?: number | undefined;
 }) {
-  const { entry, opened, load, toggle } = useTurnSummary(props.turn);
+  const { summarizes, entry, opened, load, toggle } = useTurnSummary(props.turn);
   const { startedAtMs, endedAtMs } = props.window;
   useEffect(() => {
     load(endedAtMs === undefined ? { startedAtMs } : { startedAtMs, endedAtMs });
   }, [load, startedAtMs, endedAtMs]);
+  const time = took(props.elapsedMs);
   const summary = entry?.state === "ready" ? entry.summary : null;
-  // A summary the core could not read says so quietly, where the summary would be.
-  const failed = entry?.state === "failed" ? entry.code : null;
-  const shown = summary === null ? [] : facts(summary, props.elapsedMs);
+  // A summary the core could not read says so quietly, after the time.
+  const failed =
+    entry?.state === "failed"
+      ? [
+          <FormattedMessage
+            key="failed"
+            id="conversation.turn.summaryFailed"
+            values={{ code: entry.code }}
+          />,
+        ]
+      : [];
+  const plain = [...time, ...failed];
+  const answering = summarizes && (entry === undefined || entry.state === "loading");
+  const content =
+    summary !== null ? (
+      <SummaryLine summary={summary} took={time} opened={opened} toggle={toggle} />
+    ) : plain.length > 0 ? (
+      // The line without its press target: nothing to open, but the caret's place is kept.
+      <p className={styles.plain}>
+        <Facts shown={plain} />
+      </p>
+    ) : answering ? (
+      <div className={styles.answering} aria-hidden />
+    ) : null;
   return (
-    // A summary already read shows at once when its row mounts again; one that arrives later fades
-    // in (ADE motion, principle 8).
+    // A line that shows when its row mounts shows at once; one that comes later fades in, and
+    // the core's facts joining a line already there change it in place (ADE motion, principle 8).
     <Presence
-      className={styles.turn}
       enterOnMount={false}
-      contentKey={summary !== null ? "summary" : failed !== null ? "failed" : "none"}
+      dwell={false}
+      contentKey={content === null || summary !== null || plain.length > 0 ? "line" : "answering"}
     >
-      {summary === null ? (
-        failed === null ? null : (
-          <p className={styles.failed}>
-            <FormattedMessage id="conversation.turn.summaryFailed" values={{ code: failed }} />
-          </p>
-        )
-      ) : (
-        <div className={styles.summary}>
-          <LineButton room="hover" width="line" expanded={opened} onClick={toggle}>
-            <span className={styles.line}>
-              <span className={styles.caret}>
-                <DisclosureCaret open={opened} closed="end" />
-              </span>
-              <span className={styles.facts}>
-                {shown.map((fact) => (
-                  <span key={(fact as { key: string }).key} className={styles.fact}>
-                    {fact}
-                  </span>
-                ))}
-                {/* motion: A message arrives live */}
-                {shown.length === 0 ? (
-                  <span className={styles.fact}>
-                    <FormattedMessage id="conversation.turn.details" />
-                  </span>
-                ) : null}
-              </span>
-            </span>
-          </LineButton>
-          {/* The card opens its space and fades in, and closes it as it fades out; a card open in
-              loaded history shows at once (ADE motion, "Disclosure"). */}
-          <Presence dwell={false} enterOnMount={false}>
-            {opened ? <Card summary={summary} /> : null}
-          </Presence>
-        </div>
-      )}
+      {content}
     </Presence>
   );
 }

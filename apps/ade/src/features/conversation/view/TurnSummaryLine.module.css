@@ -1,13 +1,18 @@
 /* The Lervo turn summary (approved mockup 3, B and C): one quiet line at a turn's end, its facts
    apart by a middle dot, that opens at once to a card of what the core recorded. The card fades
    in over `enter`; its height never animates (ADE motion, "Disclosure"). */
-.turn {
-  padding-block-start: var(--space-10);
-}
 
+/* The line's room above it belongs to what shows, so a turn with nothing to show takes none. */
 .summary {
   display: grid;
   gap: var(--space-8);
+  padding-block-start: var(--space-10);
+}
+
+/* One line's room, kept while the core answers, so the facts never push the conversation when
+   they arrive; the place gives it back when the core has none. */
+.answering {
+  block-size: calc(var(--type-meta-size) * var(--type-meta-line-height) + var(--space-14));
 }
 
 /* The line's quiet type; its parts lay out on the pressed line itself. */
@@ -29,10 +34,11 @@
   width: var(--size-mark-sm);
 }
 
-/* A summary the core could not read: the line's quiet type, without its press target. */
-.failed {
+/* The line without a summary to open, such as the time alone or a summary the core could not
+   read: the line's quiet type, without its press target. */
+.plain {
   margin: 0;
-  padding-block: var(--space-2);
+  padding-block: calc(var(--space-10) + var(--space-2)) var(--space-2);
   /* No caret, but its place: the words start where the speaker's name does, as the summary's do. */
   padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   color: var(--color-text-tertiary);
