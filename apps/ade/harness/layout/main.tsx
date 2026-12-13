@@ -27,6 +27,7 @@ import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
+import { earlier } from "./earlier";
 import { following, followingAppend } from "./following";
 import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { mentions } from "./mentions";
@@ -248,6 +249,7 @@ function notice(): void {
       speakers: () => void;
       following: () => void;
       followingAppend: () => void;
+      earlier: () => void;
       marks: () => void;
       marksLaunch: () => void;
       marksPin: typeof marksPin;
@@ -266,6 +268,7 @@ function notice(): void {
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,
+  earlier: () => earlier(root, intl),
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
   marksPin,
