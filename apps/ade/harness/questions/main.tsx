@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import { ListRow, PaneHeader, StatusDot } from "@lervo/ui";
+import { ListRow, PaneHeader, startMotionsOnTheirFrame, StatusDot } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame.module.css";
@@ -228,6 +228,7 @@ const sent: { itemId: string; answers: Readonly<Record<string, string>> }[] = []
 
 await withMessages("conversation", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 document.documentElement.dataset.material = "opaque";
 

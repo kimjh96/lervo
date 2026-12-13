@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { FloatingButton, InputCard, ViewPresence } from "@lervo/ui";
+import { FloatingButton, InputCard, startMotionsOnTheirFrame, ViewPresence } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 
@@ -51,6 +51,7 @@ const VIEWS: Record<Name, () => ReactNode> = {
   narrow: () => <Conversation words="Read the logs. " inset="var(--space-48)" />,
 };
 
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 
 /** Shows a view at once, as choosing a workspace in the sidebar would. */

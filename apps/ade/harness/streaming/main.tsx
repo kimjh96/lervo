@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
 import "../../src/app/global.css";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { DeltaBuffer } from "../../src/features/conversation/model/deltas";
 import { useConversationStore } from "../../src/features/conversation/model/store";
@@ -304,6 +305,7 @@ const intl = createIntl({
 const conversation = {};
 const nothing = () => undefined;
 
+startMotionsOnTheirFrame(document);
 createRoot(container).render(
   <RawIntlProvider value={intl}>
     <ToolLinesProvider conversation={conversation}>

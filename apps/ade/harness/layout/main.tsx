@@ -13,6 +13,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
@@ -90,6 +91,7 @@ function backgroundOf(count: number, command: string) {
 
 await withMessages("conversation", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 // Every agent the scenes name is on the team, so the line shows their marks as the app does.
 useAgentStore.setState({

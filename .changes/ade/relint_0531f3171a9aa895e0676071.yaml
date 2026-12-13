@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0531f3171a9aa895e0676071"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Fades, folds and moves that start while the app is busy now play from their first frame every time, so conversation bubbles and views fade in fully on every arrival instead of appearing nearly opaque"

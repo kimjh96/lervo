@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
 import "../../src/app/global.css";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
@@ -48,6 +49,7 @@ useAgentStore.setState({
   agents: TEAM.map((name) => ({ ...SUMMARY, agentId: `agt_${name}`, displayName: name })),
 });
 
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 
 function render(records: Records, width: number) {
