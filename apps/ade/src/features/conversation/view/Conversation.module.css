@@ -10,12 +10,14 @@
    line stands where the agent's next item would, so the room above it is the room between a
    message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
    It lays out from its end, so the browser keeps the reader's place as rows are measured and pages
-   land above them, on the thread that scrolls (kept-scroll.ts). */
+   land above them, on the thread that scrolls (kept-scroll.ts). The room under the rows also takes
+   the part of a pixel the view's last move could not, so the rows stand to the fraction. */
 .scroller {
   display: flex;
   flex-direction: column-reverse;
   height: 100%;
-  padding-block: var(--space-24) calc(var(--dock-height) + var(--space-20));
+  padding-block: var(--space-24)
+    calc(var(--dock-height) + var(--space-20) + var(--scroll-remainder, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;

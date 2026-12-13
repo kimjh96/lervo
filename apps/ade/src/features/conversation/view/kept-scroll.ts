@@ -32,8 +32,16 @@ interface KeptScroll {
  * what it did not make: the part the list's height changed by that the virtualizer did not ask
  * for, such as a row growing below the reader or the dock rising while they read. A move is
  * applied in the layout that commits the height it answers; a move asked with no height to come,
- * such as a jump to an item, is written at once. The list scrolls by whole pixels, so the part of
- * a pixel a move cannot take is carried to the next.
+ * such as a jump to an item, is written at once.
+ *
+ * The list scrolls by whole pixels while its rows keep their exact heights, so a move is rarely a
+ * whole pixel. The part of a pixel a move cannot take is laid out as room under the rows instead
+ * (`REMAINDER`): that room grows the list below the view, which the browser keeps as it keeps any
+ * growth there, so the move and the room together put the rows where the move puts them, to the
+ * fraction of a pixel. Carried to the next move instead, that part stood between where the rows
+ * were and where they should be: a later page that landed below the reader moved their row by the
+ * change in it, up to a pixel and past one on Linux (pli_c053a5bb). At the live end the room is
+ * none, so the conversation's end stays on the dock's room (pli_ddb19275).
  *
  * The browser keeps the distance from the end only while the list has room for it above the view.
  * A list that shrinks below the view by more than lies above it, as when a window that waited out
@@ -47,7 +55,8 @@ export function keptScroll(): KeptScroll {
   // The moves the virtualizer asked for since the last layout, and the heights that layout had.
   let asked = 0;
   let laidOut: { rows: number; below: number } | null = null;
-  let carried = 0;
+  // The part of a pixel the scroll could not take, laid out under the rows, from 0 up to 1.
+  let remainder = 0;
   // How far the view stood below the list's start when last heard or written, which a layout's own
   // moves change.
   let room: number | null = null;
@@ -55,10 +64,14 @@ export function keptScroll(): KeptScroll {
   let tell: Heard | null = null;
   // The virtualizer, whose measures can run ahead of the layout that commits.
   let list: List | null = null;
+  const lay = (element: HTMLElement, next: number) => {
+    if (next !== remainder) element.style.setProperty(REMAINDER, `${String(next)}px`);
+    remainder = next;
+  };
   const write = (element: HTMLElement, distance: number) => {
-    const total = distance + carried;
-    const moved = Math.round(total);
-    carried = total - moved;
+    const total = remainder + distance;
+    const moved = Math.floor(total);
+    lay(element, total - moved);
     if (moved !== 0) element.scrollBy({ top: moved });
     room = fromStart(element);
   };
@@ -113,7 +126,7 @@ export function keptScroll(): KeptScroll {
       if (list !== null && list.getTotalSize() !== rows) return;
       const grown = laidOut === null ? 0 : rows + below - laidOut.rows - laidOut.below;
       laidOut = { rows, below };
-      if (end) carried = 0;
+      if (end) lay(element, 0);
       else {
         const stopped = stoppedAtStart(element, room, grown);
         write(element, asked - grown - stopped);
@@ -129,6 +142,9 @@ export function keptScroll(): KeptScroll {
     },
   };
 }
+
+/** The scroller's room under its rows for the part of a pixel a move could not take. */
+const REMAINDER = "--scroll-remainder";
 
 /**
  * How far the browser moved the view towards the end by stopping it at the list's start: the part

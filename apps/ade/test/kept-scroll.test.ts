@@ -9,20 +9,27 @@ const VIEW = 900;
  * A list laid out from its end, as the conversation's scroller is: its scroll position is 0 at the
  * end and below zero towards the start, and the browser keeps that position when the list grows,
  * so the view keeps its distance from the end, unless the list shrinks past the view, which stops
- * at the start. Its height is rounded to a whole pixel, as the browser reports it. It records each
- * write and stops a move at its ends. `grow` changes the rows' or the room's height as a layout
+ * at the start. Its height is rounded to a whole pixel, as the browser reports it, and counts the
+ * room the view lays out under the rows. It records each write and stops a move at its ends. `grow` changes the rows' or the room's height as a layout
  * does; `measure` changes only the virtualizer's sizes, as a row measured ahead of its layout does;
  * `heard` sends a scroll event; `readBack` makes the virtualizer keep its own write's target when
- * it next hears the list, as it does for a write it hears back.
+ * it next hears the list, as it does for a write it hears back. `exact` is how far the view stands
+ * below the list's start to the fraction, where the rows stand on the screen.
  */
 function list(rows: number, top: number, below = 0) {
   const listeners = new Map<string, () => void>();
-  const size = { rows, below, ahead: 0 };
+  const size = { rows, below, ahead: 0, remainder: 0 };
   const element = {
     scrollTop: top,
     clientHeight: VIEW,
     get scrollHeight() {
-      return Math.round(size.rows + size.below);
+      return Math.round(size.rows + size.below + size.remainder);
+    },
+    style: {
+      setProperty: (name: string, value: string) => {
+        expect(name).toBe("--scroll-remainder");
+        size.remainder = Number.parseFloat(value);
+      },
     },
     scrollBy: vi.fn(({ top: by }: { top: number }) => {
       const start = -(element.scrollHeight - VIEW);
@@ -70,6 +77,8 @@ function list(rows: number, top: number, below = 0) {
       element.scrollTop = Math.max(-(element.scrollHeight - VIEW), element.scrollTop);
     },
     heard: () => listeners.get("scroll")?.(),
+    exact: () => element.scrollTop + size.rows + size.below + size.remainder - VIEW,
+    remainder: () => size.remainder,
   };
 }
 
@@ -198,17 +207,43 @@ describe("the virtualizer's scroll writes", () => {
     expect(element.scrollBy.mock.calls).toEqual([[{ top: 500 }]]);
   });
 
-  it("carry the part of a pixel a move cannot take to the next move", () => {
-    const { element, scrollTo, heard } = list(10_000, -2000);
+  it("lay the part of a pixel a move cannot take out as room under the rows", () => {
+    const { element, scrollTo, heard, exact, remainder } = list(10_000, -2000);
     heard();
     const at = 10_000 - VIEW - 2000;
-    scrollTo(at, { adjustments: 0.4 });
-    scrollTo(at + 0.4, { adjustments: 0.4 });
-    scrollTo(at + 0.8, { adjustments: 0.4 });
-    scrollTo(at + 1.2, { adjustments: -1.7 });
-    // 0.4 stays, 0.8 takes 1 and leaves -0.2, 0.2 stays, and -1.5 takes -1, a half rounded up.
-    expect(element.scrollBy.mock.calls).toEqual([[{ top: 1 }], [{ top: -1 }]]);
-    expect(element.scrollTop).toBe(-2000);
+    scrollTo(at, { adjustments: 0.375 });
+    scrollTo(at + 0.375, { adjustments: 0.375 });
+    scrollTo(at + 0.75, { adjustments: 0.375 });
+    scrollTo(at + 1.125, { adjustments: -1.625 });
+    // 0.375 and 0.75 are room, 1.125 takes 1 and leaves 0.125, and -1.5 takes -2 and leaves 0.5.
+    expect(element.scrollBy.mock.calls).toEqual([[{ top: 1 }], [{ top: -2 }]]);
+    expect(remainder()).toBe(0.5);
+    expect(exact()).toBe(at - 0.5);
+  });
+
+  it("keep the reader's row to the fraction as later pages land below them", () => {
+    const { element, settle, grow, heard, exact, remainder } = list(68_566.625, -2000, 44.375);
+    heard();
+    const before = exact();
+    // The heights of the later pages the probe saw land in the layout scene (pli_c053a5bb).
+    for (const page of [19_732.375, 17_407, 17_217.375, -23_633.4375]) {
+      grow({ rows: page });
+      settle();
+      expect(exact()).toBe(before);
+      expect(remainder()).toBeGreaterThanOrEqual(0);
+      expect(remainder()).toBeLessThan(1);
+    }
+    for (const [{ top }] of element.scrollBy.mock.calls) expect(Number.isInteger(top)).toBe(true);
+  });
+
+  it("lay out no room under the rows at the live end", () => {
+    const { settle, grow, heard, remainder } = list(10_000, -2000);
+    heard();
+    grow({ rows: 30.5 });
+    settle();
+    expect(remainder()).toBe(0.5);
+    settle(true);
+    expect(remainder()).toBe(0);
   });
 
   it("scroll smoothly to an offset counted from the list's start", () => {
