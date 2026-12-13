@@ -13,8 +13,8 @@
    land above them, on the thread that scrolls (kept-scroll.ts). The room under the rows also takes
    the part of a pixel the view's last move could not, so the rows stand to the fraction. */
 .scroller {
-  /* Set by kept-scroll.ts on the element and laid out by ::before; none until a move leaves part
-     of a pixel. */
+  /* Set by kept-scroll.ts on the element and laid out by .list; none until a move leaves part of
+     a pixel. */
   --scroll-remainder: 0px;
   display: flex;
   flex-direction: column-reverse;
@@ -24,19 +24,6 @@
   overscroll-behavior: contain;
   box-sizing: border-box;
   mask-image: linear-gradient(to top, transparent 0, #000 var(--space-24));
-}
-
-/*
- * The room under the rows for the part of a pixel a scroll move could not take, set by
- * kept-scroll.ts on the scroller. The first item of a list laid out from its end sits under the
- * rows. It is not the scroller's padding: the virtualizer watches the scroller's content box, and a
- * padding changed while rows were measured resized it inside that watch, which WebKit reported as a
- * ResizeObserver loop (pli_c053a5bb).
- */
-.scroller::before {
-  content: "";
-  flex: none;
-  block-size: var(--scroll-remainder);
 }
 
 /* The log takes keyboard focus for scrolling; the frame draws its ring, which the scroller's
@@ -67,6 +54,11 @@
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
   margin-inline: auto;
   margin-block-end: auto;
+  /* The room under the rows for the part of a pixel a scroll move could not take, set by
+     kept-scroll.ts on the scroller. It is the list's own, not the scroller's padding: the
+     virtualizer watches the scroller's content box, and a padding changed while rows were
+     measured resized it inside that watch (pli_c053a5bb). */
+  padding-block-end: var(--scroll-remainder);
 }
 
 .list:not([data-placed]) {
