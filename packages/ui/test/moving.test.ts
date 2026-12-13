@@ -63,15 +63,17 @@ describe("a moved row under both of its keys", () => {
     const a = { id: "a", pinned: false };
     const b = { id: "b", pinned: false };
     const before = [a, b];
-    const shownAs = new WeakMap<Row, string>();
+    const shownAs = new WeakMap<Row, { place: string; key: string }>();
     const start = nextPlaceRows({ items: [], rows: new Map() }, before, place, id);
-    for (const row of before) shownAs.set(row, placeKeyOf(start, shownAs, id)(row));
+    for (const row of before)
+      shownAs.set(row, { place: place(row), key: placeKeyOf(start, shownAs, place, id)(row) });
 
     const pinned = { id: "b", pinned: true };
     const after = [pinned, a];
     const keyOf = placeKeyOf(
       nextPlaceRows({ items: before, rows: start }, after, place, id),
       shownAs,
+      place,
       id,
     );
 
@@ -79,5 +81,33 @@ describe("a moved row under both of its keys", () => {
     expect(keyOf(pinned)).toBe("b:1");
     expect([...movedOf(before, after, keyOf, id)]).toEqual(["b:1"]);
     expect(departedOf(before, after, [], keyOf)).toEqual([b]);
+  });
+
+  it("gives a new key to the same item when its place changes (Orin, #1664)", () => {
+    type Mark = { id: string };
+    const working = new Set(["a", "b"]);
+    const placeOf = (mark: Mark) => (working.has(mark.id) ? "working" : "left");
+    const markId = (mark: Mark) => mark.id;
+    const a = { id: "a" };
+    const b = { id: "b" };
+    const before = [a, b];
+    const shownAs = new WeakMap<Mark, { place: string; key: string }>();
+    const start = nextPlaceRows({ items: [], rows: new Map() }, before, placeOf, markId);
+    for (const mark of before)
+      shownAs.set(mark, {
+        place: placeOf(mark),
+        key: placeKeyOf(start, shownAs, placeOf, markId)(mark),
+      });
+
+    working.delete("a");
+    const after = [b, a];
+    const keyOf = placeKeyOf(
+      nextPlaceRows({ items: before, rows: start }, after, placeOf, markId),
+      shownAs,
+      placeOf,
+      markId,
+    );
+    expect(keyOf(a)).toBe("a:1");
+    expect(keyOf(b)).toBe("b:0");
   });
 });
