@@ -63,7 +63,9 @@ function list(rows: number, top: number, below = 0) {
     },
     grow: (by: { rows?: number; below?: number }) => {
       size.rows += by.rows ?? 0;
-      size.ahead -= Math.min(size.ahead, by.rows ?? 0);
+      // A layout that commits rows the virtualizer measured ahead of it catches up with them; rows
+      // it drops were never measured ahead.
+      size.ahead -= Math.min(size.ahead, Math.max(0, by.rows ?? 0));
       size.below += by.below ?? 0;
       element.scrollTop = Math.max(-(element.scrollHeight - VIEW), element.scrollTop);
     },
@@ -116,6 +118,25 @@ describe("the virtualizer's scroll writes", () => {
     scrollTo(10_000 - VIEW - 2000, { adjustments: 127 });
     settle();
     grow({ rows: 127 });
+    settle();
+    expect(element.scrollBy).not.toHaveBeenCalled();
+    expect(element.scrollTop).toBe(-2000);
+  });
+
+  it("write nothing when an earlier page lands in a layout a row's measure ran ahead of", () => {
+    const { element, scrollTo, settle, measure, grow, heard } = list(10_000, -2000);
+    heard();
+    const at = 10_000 - VIEW - 2000;
+    // The layout commits an earlier page above the reader, and the virtualizer keeps the reader's
+    // row by the page; the browser kept it.
+    grow({ rows: 1000 });
+    scrollTo(at + 1000, {});
+    // In the same commit, a rendered row is measured anew before the layout settles: that layout
+    // keeps the row's old height.
+    measure(20);
+    scrollTo(at + 1000, { adjustments: 20 });
+    settle();
+    grow({ rows: 20 });
     settle();
     expect(element.scrollBy).not.toHaveBeenCalled();
     expect(element.scrollTop).toBe(-2000);

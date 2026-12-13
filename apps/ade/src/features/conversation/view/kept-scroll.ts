@@ -101,27 +101,29 @@ export function keptScroll(): KeptScroll {
       else write(element, distance);
     },
     settle: (element, rows, below, end) => {
+      // A row can be measured in the commit of a layout rendered before it, as a row that mounts
+      // measures itself as it attaches: that layout keeps the heights it was rendered with, and the
+      // virtualizer renders again with the measure. The layout that commits the measure settles
+      // all of it at once: what the list grew by across both layouts and every move asked for in
+      // them. Settled apart, this layout's growth went without the moves asked for it, which the
+      // measure's own moves held back: the view moved by an earlier page that landed above the
+      // reader and moved back a layout later, two writes in the reader's step (pli_c053a5bb).
+      // Written in this layout, the moves moved the view by a height that had not changed
+      // (pli_293eb314).
+      if (list !== null && list.getTotalSize() !== rows) return;
       const grown = laidOut === null ? 0 : rows + below - laidOut.rows - laidOut.below;
       laidOut = { rows, below };
-      // A row can be measured in the commit of a layout rendered before it, as a row that mounts
-      // measures itself as it attaches: that layout keeps the heights it was rendered with, so the
-      // moves the measure asked for are made by the layout that commits it. Written here, the view
-      // moved by a height that had not changed and moved back a layout later, inside the reader's
-      // step (pli_293eb314).
-      const current = list === null || list.getTotalSize() === rows;
-      const due = current ? asked : 0;
       if (end) carried = 0;
       else {
         const stopped = stoppedAtStart(element, room, grown);
-        write(element, due - grown - stopped);
+        write(element, asked - grown - stopped);
       }
       room = fromStart(element);
-      asked = end ? 0 : asked - due;
+      asked = 0;
       // The virtualizer hears the list's offset from its scroll events, and a list that only grew
-      // under a view kept in place sends none. The offset of a layout its measures ran ahead of is
-      // not the one they hold.
+      // under a view kept in place sends none.
       const offset = fromStart(element);
-      if (current && list !== null && tell !== null) {
+      if (list !== null && tell !== null) {
         if (held === null || Math.abs(offset - held) >= 0.5) hear(list, tell, offset, scrolling);
       }
     },
