@@ -13,11 +13,13 @@
    land above them, on the thread that scrolls (kept-scroll.ts). The room under the rows also takes
    the part of a pixel the view's last move could not, so the rows stand to the fraction. */
 .scroller {
+  /* Set by kept-scroll.ts on the element; none until a move leaves part of a pixel. */
+  --scroll-remainder: 0px;
   display: flex;
   flex-direction: column-reverse;
   height: 100%;
   padding-block: var(--space-24)
-    calc(var(--dock-height) + var(--space-20) + var(--scroll-remainder, 0px));
+    calc(var(--dock-height) + var(--space-20) + var(--scroll-remainder));
   overflow-y: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;
