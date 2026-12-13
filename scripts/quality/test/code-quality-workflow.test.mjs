@@ -27,13 +27,37 @@ describe("code-quality workflow", () => {
     );
   });
 
+  it("runs the ADE jobs inside the required check on the merge the plan verifies (ADR-0800)", async () => {
+    // #1421 merged on 2026-12-08 on a pass of a path-filtered ADE workflow that main did not
+    // require and nothing verified again after #1464 and #1541 added the checks it broke.
+    const workflow = parse(await readFile(workflowPath, "utf8"));
+    await assert.rejects(readFile(resolve(repositoryRoot, ".github/workflows/ade.yml"), "utf8"));
+    assert.equal(workflow.jobs.plan.outputs.ade, "${{ steps.plan.outputs.ade }}");
+    for (const name of ["ade", "ade-browser"]) {
+      const job = workflow.jobs[name];
+      assert.deepEqual([job.needs, job.if], ["plan", "needs.plan.outputs.ade == 'true'"], name);
+      assert.ok(workflow.jobs.verification.needs.includes(name), name);
+      const steps = job.steps.map(({ name: step }) => step);
+      assert.equal(steps[0], "Check out repository", name);
+      assert.equal(job.steps[0].with["fetch-depth"], 0, name);
+      assert.equal(steps[1], "Check out the merge the plan verifies", name);
+      assert.deepEqual(job.steps[1], workflow.jobs.quality.steps[1], name);
+    }
+    assert.equal(workflow.jobs.ade.name, "ADE checks");
+    const commands = workflow.jobs.ade.steps.map((step) => step.run ?? "");
+    for (const command of [
+      "node scripts/release/commands/check-ade-release.mjs",
+      "pnpm ade:check",
+      "pnpm --filter @lervo/catalog run check",
+    ])
+      assert.ok(commands.includes(command), command);
+  });
+
   it("runs the catalog's accessibility pass in the ADE layout job after WebKit installs", async () => {
     // Twelve accessibility findings reached main while the pass ran only locally (ADR-0742); the
     // pass runs from the catalog's package (ADR-0760).
-    const workflow = parse(
-      await readFile(resolve(repositoryRoot, ".github/workflows/ade.yml"), "utf8"),
-    );
-    const commands = workflow.jobs.layout.steps.map((step) => step.run ?? "");
+    const workflow = parse(await readFile(workflowPath, "utf8"));
+    const commands = workflow.jobs["ade-browser"].steps.map((step) => step.run ?? "");
     const webkit = commands.findIndex((command) => command.includes("install --with-deps webkit"));
     const accessibility = commands.indexOf("pnpm --filter @lervo/catalog run test:accessibility");
     assert.ok(webkit >= 0, "the layout job installs WebKit");
@@ -43,13 +67,11 @@ describe("code-quality workflow", () => {
   it("runs every ADE WebKit check in one of the layout job's suites", async () => {
     // The checks took about 383 s of the job's 15 minutes in one runner, so they run as two
     // suites on two runners (pli_48f21e6b); a split must not drop a check.
-    const workflow = parse(
-      await readFile(resolve(repositoryRoot, ".github/workflows/ade.yml"), "utf8"),
-    );
+    const workflow = parse(await readFile(workflowPath, "utf8"));
     const { scripts } = JSON.parse(
       await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
     );
-    const suites = workflow.jobs.layout.strategy.matrix.suite;
+    const suites = workflow.jobs["ade-browser"].strategy.matrix.suite;
     // Each suite runs its checks through `run-checks.mjs`, which keeps going after one fails: a
     // `&&` chain hid check-image-viewer's failure behind check-layout's on main (pli_d5510744).
     const checks = suites.flatMap((suite) => {
@@ -75,7 +97,6 @@ describe("code-quality workflow", () => {
   it("groups the other main push checks by commit and never cancels them", async () => {
     for (const [file, prefix] of [
       ["commit-convention.yml", "commit-convention-${{ github.workflow }}-"],
-      ["ade.yml", "ade-"],
     ]) {
       const workflow = parse(
         await readFile(resolve(repositoryRoot, ".github/workflows", file), "utf8"),
@@ -493,6 +514,8 @@ it("keeps a full daily/manual fallback and rejects stale explicit candidates", a
     "supersede",
     "test",
     "distribution",
+    "ade",
+    "ade-browser",
   ]);
   assert.ok(workflow.jobs.verification.if.includes("always()"));
   // A skipped required check counts as passing on GitHub, so no pull request event, the release

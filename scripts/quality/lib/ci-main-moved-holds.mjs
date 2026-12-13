@@ -71,6 +71,8 @@ export function holdSummary(pullRequest, after) {
         .map((path) => `- \`${path}\``)
         .join("\n")}`,
     shared_input: () => `\`main\` at ${after} changed a file every verification reads.`,
+    ade_input: () =>
+      `This pull request and \`main\` at ${after} both changed the ADE, whose checks read all of it.`,
     changes_unknown: () => `What \`main\` at ${after} changed could not be read.`,
     files_unknown: () => "What this pull request changes could not be read.",
   }[pullRequest.reason]();

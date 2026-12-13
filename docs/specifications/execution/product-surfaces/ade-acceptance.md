@@ -10,7 +10,7 @@ This specification defines when a Lervo-owned capability is complete on the refe
 A Lervo-owned capability with a user-facing part requires both forms of evidence:
 
 1. Focused core and adapter contracts.
-2. A real installed ADE journey on the owner's Mac and in the ADE workflow on Linux CI, under the increment rules of the [ADE roadmap](../../../roadmap/ade.md). A change to WSL-specific behavior also passes in WSL.
+2. A real installed ADE journey on the owner's Mac and in the ADE jobs of Code quality on Linux CI, under the increment rules of the [ADE roadmap](../../../roadmap/ade.md). A change to WSL-specific behavior also passes in WSL.
 
 Source, unit, fixture, CLI, or protocol evidence alone is insufficient. A capability without a user-facing part, such as a migration or a background service, completes on its core contract and its installed check.
 

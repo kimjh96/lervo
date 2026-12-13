@@ -2,6 +2,7 @@
 // open pull request (ADR-0786). `main` is not strict, so a pass on an older base admits the merge;
 // these decisions hold the required check on the heads a change on `main` can turn red and verify
 // them again on the new `main`, without a push to the head.
+import { adeInput } from "./ci-ade-scope.mjs";
 
 /** The check `main` requires, which a hold reopens on the pull request head. */
 export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
@@ -43,14 +44,17 @@ export function changedPaths(comparison) {
 
 /**
  * The open pull requests whose merge with the new `main` can differ from the merge they were
- * verified on: each that shares a changed path with the push, or every one when the push changed a
- * shared input or its paths are unknown. A pull request whose own paths are unknown (`files` null)
- * is always included.
+ * verified on: each that shares a changed path with the push, each that changes an ADE input when
+ * the push changed one too, or every one when the push changed a shared input or its paths are
+ * unknown. The ADE's checks and WebKit suites read the whole ADE, so a check that `main` adds or
+ * changes there can fail a pull request that shares no file with it (#1421 after #1464 and #1541,
+ * ADR-0800). A pull request whose own paths are unknown (`files` null) is always included.
  */
 export function affectedPullRequests({ changed, pullRequests }) {
   const reason =
     changed === null ? "changes_unknown" : changed.some(sharedInput) ? "shared_input" : null;
   const touched = new Set(changed ?? []);
+  const adeChanged = (changed ?? []).some(adeInput);
   const affected = [];
   for (const pullRequest of pullRequests) {
     if (reason) affected.push({ ...pullRequest, reason });
@@ -58,6 +62,8 @@ export function affectedPullRequests({ changed, pullRequests }) {
     else {
       const overlap = pullRequest.files.filter((path) => touched.has(path));
       if (overlap.length > 0) affected.push({ ...pullRequest, reason: "same_path", overlap });
+      else if (adeChanged && pullRequest.files.some(adeInput))
+        affected.push({ ...pullRequest, reason: "ade_input" });
     }
   }
   return affected;

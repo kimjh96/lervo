@@ -42,7 +42,8 @@ export const RECORDED_READERS = {
 };
 /** The same ledgers recorded these readers of documentation Markdown. */
 const DOCUMENTATION_READERS = ["scripts/evaluation", "scripts/quality"];
-const ADE_SPECIFICATION = /^docs\/specifications\/execution\/product-surfaces\/ade-/u;
+/** The ADE specifications, whose tables the ADE tests read (`apps/ade/test/motion.test.ts`). */
+export const ADE_SPECIFICATION = /^docs\/specifications\/execution\/product-surfaces\/ade-/u;
 
 const TEST_FILE =
   /^(?:(?:apps|packages)\/[a-z0-9][a-z0-9._-]*\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts|scripts\/[a-z0-9][a-z0-9._-]*\/(?:[\w.-]+\/)*[\w.-]+\.test\.mjs)$/u;
