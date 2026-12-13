@@ -1,6 +1,6 @@
 // The motion harness's scenes (ADE motion, "The six motion rules"): the shared `Presence` and
 // `ViewPresence`, the working line, a status ring, a sidebar row's signs with the real working
-// marks, a group of marks in its ring, the reply card with its first attachment and its first
+// marks, the reply card with its first attachment and its first
 // letter, a tool line, an agent's profile, an unsure message, a conversation's row, a wait that
 // replaces a control, and the working line's opened list of agents, each as the states its one
 // place shows. `main.tsx` mounts them.
@@ -8,20 +8,11 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-import {
-  InputCard,
-  InputField,
-  PinIcon,
-  Presence,
-  StatusRing,
-  ViewPresence,
-  Waiting,
-} from "@lervo/ui";
+import { InputCard, InputField, PinIcon, Presence, ViewPresence, Waiting } from "@lervo/ui";
 import { FrameBox } from "../../src/app/FrameBox";
 import { useLaunchViewLeaves } from "../../src/app/launch";
 import "../../src/app/launch.css";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
-import { MarkStack } from "../../src/features/agents/view/MarkStack";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
@@ -35,6 +26,7 @@ import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces";
 import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
 import { HELD_SCENES } from "./held-scenes";
+import { MARK_SCENES } from "./mark-scenes";
 import { RING_SCENES } from "./ring-scenes";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
@@ -42,7 +34,6 @@ const PINNED = "Pinned";
 const ASK = "What should Lervo do?";
 const REMOVE = "Remove this conversation";
 const REMOVING = "Removing";
-const WORKING = "Working";
 const PROJECTS = "Projects";
 const EARLIER = "Earlier message";
 const LAUNCH_MARK = "Lervo";
@@ -141,54 +132,6 @@ function signs(): ReactNode {
   );
 }
 
-/** Three agents a group of marks can show, each with no picture. */
-const GROUP = ["Ada", "Ben", "Cleo"].map((name) => ({
-  agentId: `agt_${name}`,
-  displayName: name,
-  mark: null,
-}));
-
-/** A group of the first `count` agents' marks in the working ring, as a sidebar row draws it. */
-const group = (count: number) => () => (
-  <span data-probe="group" style={{ display: "inline-flex" }}>
-    <StatusRing tone="working" label={WORKING}>
-      <MarkStack agents={GROUP.slice(0, count)} />
-    </StatusRing>
-  </span>
-);
-
-/**
- * Ada's, Ben's, and Cleo's places in the working ring, as a sidebar row draws them for a crowd of
- * `count` agents: Cleo's place shows the count over her mark once there are more than three.
- */
-const crowd = (count: number) => () => (
-  <span data-probe="group" style={{ display: "inline-flex" }}>
-    <StatusRing tone="working" label={WORKING}>
-      <MarkStack agents={GROUP} count={count} />
-    </StatusRing>
-  </span>
-);
-
-/**
- * Ada's and Ben's marks in the working ring, as `WorkingMarks` orders them: the `working` agents
- * first, then the one whose work goes on in the background, each in its place.
- */
-const placedGroup = (working: readonly string[]) => () => {
-  const agents = GROUP.slice(0, 2).toSorted(
-    (a, b) => Number(!working.includes(a.agentId)) - Number(!working.includes(b.agentId)),
-  );
-  return (
-    <span data-probe="group" style={{ display: "inline-flex" }}>
-      <StatusRing tone="working" label={WORKING}>
-        <MarkStack
-          agents={agents}
-          placeOf={(agent) => (working.includes(agent.agentId) ? "working" : "left")}
-        />
-      </StatusRing>
-    </span>
-  );
-};
-
 const TOOLS = {};
 const UNSURE = {};
 
@@ -253,21 +196,7 @@ export const SCENES: Record<string, Scene> = {
     set: (state) =>
       useWorkspaceStore.setState({ statuses: state === 1 ? { ses_row: "working" } : {} }),
   },
-  // Two marks, then a third: the second mark's cut opens as the third arrives.
-  "mark-group": {
-    width: 240,
-    states: [group(2), group(3)],
-  },
-  // Three agents, then four and five, as a sidebar row counts them past its three places.
-  "mark-count": {
-    width: 240,
-    states: [crowd(0), crowd(2), crowd(3)],
-  },
-  // Ada and Ben at work, then Ada gone on in the background, as a sidebar row orders them.
-  "mark-order": {
-    width: 240,
-    states: [placedGroup(["agt_Ada", "agt_Ben"]), placedGroup(["agt_Ben"])],
-  },
+  ...MARK_SCENES,
   "first-attachment": {
     width: 480,
     states: [false, true].map((attached) => () => (
