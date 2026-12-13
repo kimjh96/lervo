@@ -14,7 +14,7 @@
 // host hears it, so the order of a move's end and the next record never rests on the host's speed.
 // It fails too while working words show with a sweep that no longer runs, as a sweep that a clause
 // change cancelled, and while a fade or move a change started has ended and still holds the line at
-// the end of a scene.
+// the end of a scene, and while one scene's frames differ when real time passes between them.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
@@ -46,6 +46,32 @@ const PASSES = [
   { scheme: "dark", late: 0 },
   { scheme: "light", late: 3 },
 ];
+/**
+ * A scene each pass plays once more with real time passing between its frames, as on a loaded
+ * runner, which must read the very frames it read without the pause: the line's clock is the fake
+ * one. Before the clock owned the time of every motion that runs, a crossing that turns mid-way
+ * read 16 of its 102 frames up to 0.25 apart, and CI failed it on one run in three (pli_1e92b09a).
+ */
+const STEADY = { scene: "needs-mid-crossing", pauseMs: 40, within: 0.001 };
+
+/**
+ * The first place where `a` and `b` differ by more than STEADY.within, as `path a against b`, or
+ * undefined. The clock holds a motion at a rate of a millionth, not 0, so the time a frame takes to
+ * read moves it by about a millionth of its opacity (0.146190 against 0.146191); a frame real time
+ * moved differed by 0.254.
+ */
+function steadyApart(a, b, path) {
+  if (typeof a === "number" && typeof b === "number")
+    return Math.abs(a - b) <= STEADY.within ? undefined : `${path} ${a} against ${b}`;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object")
+    return a === b ? undefined : `${path} ${JSON.stringify(a)} against ${JSON.stringify(b)}`;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    const apart = steadyApart(a[key], b[key], `${path}.${key}`);
+    if (apart !== undefined) return apart;
+  }
+  return undefined;
+}
 
 const { values: options } = parseArgs({
   options: { scene: { type: "string" }, shots: { type: "string" } },
@@ -62,7 +88,7 @@ const shots = options.shots === undefined ? null : resolve(options.shots);
  * frames, since nothing reads them; each watched frame then costs one move of the fake clock and
  * one call to the page.
  */
-async function play(page, name, scene, pass) {
+async function play(page, name, scene, pass, pauseMs = 0) {
   let now = 0;
   const settle = async (ms) => {
     for (let t = 0; t < ms; t += SETTLE_STEP_MS) {
@@ -99,6 +125,7 @@ async function play(page, name, scene, pass) {
       });
     }
     await page.clock.runFor(FRAME_MS);
+    if (pauseMs > 0) await new Promise((done) => setTimeout(done, pauseMs));
     now += FRAME_MS;
   }
   return frames;
@@ -148,6 +175,18 @@ try {
             findings.push(
               `whole at ${whole.join(", ")}: ${scene.fleeting} showed though the line turned back from it`,
             );
+          if (name === STEADY.scene) {
+            const paused = await play(page, name, scene, `${pass}-paused`, STEADY.pauseMs);
+            // Each frame that differs names the first value that differs, read with no pause and with one.
+            const apart = frames.flatMap((frame, at) => {
+              const differs = steadyApart(frame, paused[at], "");
+              return differs === undefined ? [] : [`${frame.t}${differs}`];
+            });
+            if (apart.length > 0)
+              findings.push(
+                `steady: the frames differ with ${STEADY.pauseMs} ms of real time between them, at ${apart.join("; ")}`,
+              );
+          }
           played += 1;
           failures += findings.length === 0 ? 0 : 1;
           process.stdout.write(

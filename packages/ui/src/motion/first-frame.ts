@@ -83,13 +83,19 @@ function startNow(animation: Animation): void {
  * it. A change to the page makes its motions as the page's style is next read, so each change is
  * followed by a read that makes them and holds each one that waits to start. A motion no change
  * started is moved back by its start event, which comes in the rendering update that first draws
- * it, before the frame is painted. Returns the unbind function.
+ * it, before the frame is painted. A motion a change held already starts on its frame, so its
+ * start event moves it nowhere, even when the event comes after that frame: a page that drew its
+ * frames late moved a held dot's color back 48 ms after three frames had shown it (pli_1e92b09a).
+ * Returns the unbind function.
  */
 export function startMotionsOnTheirFrame(page: MotionPage): () => void {
+  const held = new WeakSet<Animation>();
   const changed = () => {
     for (const animation of page.getAnimations())
-      if (animation.pending && animation.startTime === null && animation.playState === "running")
+      if (animation.pending && animation.startTime === null && animation.playState === "running") {
+        held.add(animation);
         startOnItsFrame(animation);
+      }
   };
   const started = (event: Event) => {
     const target = event.target;
@@ -105,7 +111,7 @@ export function startMotionsOnTheirFrame(page: MotionPage): () => void {
     for (const animation of target.getAnimations({ subtree: true })) {
       const effect = animation.effect as KeyframeEffect | null;
       if (effect?.target !== target || (effect.pseudoElement ?? null) !== pseudo) continue;
-      if (nameOf(animation) === name) startNow(animation);
+      if (nameOf(animation) === name && !held.has(animation)) startNow(animation);
     }
   };
   const Observer = page.defaultView?.MutationObserver;

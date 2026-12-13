@@ -196,6 +196,19 @@ describe("a stylesheet motion a change to the page started", () => {
     expect([fade.playState, fade.startTime, fade.currentTime]).toEqual(["running", 400, 0]);
   });
 
+  it("moves nowhere when its start event comes after its first frame", () => {
+    vi.stubGlobal("Element", FakeElement);
+    const { frames, motion, change, listeners } = bound();
+    const fade = motion();
+    change();
+    frames.frame(400);
+    // Three frames on, as a page that drew late heard the event (pli_1e92b09a).
+    frames.timeline.currentTime = 448;
+    fade.currentTime = 48;
+    listeners.get("animationstart")?.(started(fade.effect.target, "lervo-appear"));
+    expect([fade.startTime, fade.currentTime]).toEqual([400, 48]);
+  });
+
   it("leaves a motion that already runs, and a loop, on their own clocks", () => {
     const { frames, motion, change } = bound();
     const settled = motion().running(90);

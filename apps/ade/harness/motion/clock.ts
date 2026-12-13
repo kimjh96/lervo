@@ -36,14 +36,15 @@ export function hold(): void {
   }
 }
 
-/** How far an animation's own time may differ from the last tick's before it counts as a seek. */
-const SEEK_MS = 0.5;
-
 /**
  * Moves every animation on the page to virtual time `now`, in milliseconds. One that started since
  * the last tick starts now; one a component reversed turns where the last tick left it; one a
  * component moved to another time, as a place that starts its leavings again on a new clock does,
- * runs on from that time now.
+ * runs on from that time once it plays again. A component moves a motion's time only while it
+ * holds it for its first frame (`@lervo/ui` motion), so the time of a motion that runs is the
+ * clock's alone: the page's first-frame start runs on real frames, and a tick that took what it
+ * wrote as a seek moved a word's crossing a real frame ahead and a dot's color 48 ms back, as
+ * far as the runner's frames happened to fall (pli_1e92b09a).
  */
 export function tick(now: number): void {
   for (const animation of document.getAnimations()) {
@@ -54,13 +55,6 @@ export function tick(now: number): void {
       tracks.set(animation, track);
     } else if (track.sign !== sign) {
       track = { anchor: track.seen, from: track.last, sign, last: track.last, seen: track.seen };
-      tracks.set(animation, track);
-    } else if (
-      typeof animation.currentTime === "number" &&
-      animation.playState !== "finished" &&
-      Math.abs(animation.currentTime - track.last) > SEEK_MS
-    ) {
-      track = { anchor: now, from: animation.currentTime, sign, last: track.last, seen: now };
       tracks.set(animation, track);
     }
     // A paused animation, such as a still status's breath, keeps its time, as it does in the app,
