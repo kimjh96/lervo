@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
 import "../../src/app/global.css";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -28,6 +29,7 @@ const ADAPTERS = new Proxy({} as Adapters, { get: () => quiet });
 await withMessages("conversation", () => Promise.resolve());
 await withMessages("agent-profile", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 useAgentStore.setState({ projectId: "prj_motion", agents: [SUMMARY] });
 
