@@ -5,8 +5,9 @@
 // asks, as the session host and the core answer. Eight pages pass the window's bound, so reading
 // back drops the newest pages, and an agent keeps working at the live end the whole time: its reply
 // grows by a few words each frame, as the session host streams it, and its items keep arriving.
-// `scripts/layout-earlier.mjs` scrolls up through the pages and reads, in every frame, whether the
-// row the reader holds moved by anything but the scroll.
+// `scripts/layout-earlier.mjs` scrolls up through the pages and back down through the later pages
+// the bound dropped, to the live end, and reads, in every frame, whether the row the reader holds
+// moved by anything but the scroll.
 import type { ConversationItem, TurnSummary } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -124,14 +125,23 @@ const STREAM_MS = 50;
 /** How many of those deltas pass before the working agent's next item arrives. */
 const DELTAS_PER_ITEM = 20;
 
+/** The working agent at the live end: its next delta, and its replies as the session host keeps them. */
+interface Work {
+  readonly delta: () => void;
+  readonly replies: ReadonlyMap<number, ConversationItem>;
+}
+
 /**
  * Keeps an agent working at the live end, as the controller applies it: each delta extends its
- * reply, and every `DELTAS_PER_ITEM` deltas a new reply starts after it. Returns the delta, so a
- * check can deliver one in the same moment the reader turns the wheel.
+ * reply, and every `DELTAS_PER_ITEM` deltas a new reply starts after it. The window takes neither
+ * while it ends before the live end; the replies stay with the session host, which hands them back
+ * with the later pages. Returns the delta, so a check can deliver one in the same moment the reader
+ * turns the wheel.
  */
-function work(from: number): () => void {
+function work(from: number): Work {
   let next = from;
   let deltas = 0;
+  const replies = new Map<number, ConversationItem>();
   const streaming = (position: number): ConversationItem => ({
     kind: "agent_message",
     itemId: `a${String(position)}`,
@@ -140,6 +150,7 @@ function work(from: number): () => void {
     text: "",
   });
   const arrive = () => {
+    replies.set(next, streaming(next));
     const { window } = useConversationStore.getState();
     useConversationStore.setState({ window: applyAppended(window, [streaming(next)]) });
   };
@@ -147,12 +158,11 @@ function work(from: number): () => void {
   const delta = () => {
     const { window } = useConversationStore.getState();
     deltas += 1;
+    const text = deltas % 4 === 0 ? `${sentence}\n\n` : "The limit ";
+    const reply = replies.get(next);
+    if (reply?.kind === "agent_message") replies.set(next, { ...reply, text: reply.text + text });
     useConversationStore.setState({
-      window: applyDelta(
-        window,
-        `a${String(next)}`,
-        deltas % 4 === 0 ? `${sentence}\n\n` : "The limit ",
-      ),
+      window: applyDelta(window, `a${String(next)}`, text),
       grownAt: { [`a${String(next)}`]: performance.now() },
     });
     if (deltas % DELTAS_PER_ITEM === 0) {
@@ -161,13 +171,40 @@ function work(from: number): () => void {
     }
   };
   setInterval(delta, STREAM_MS);
-  return delta;
+  return { delta, replies };
 }
 
 /**
- * Shows the conversation's newest page at its live end, the window's full height, and returns the
- * working agent's next delta.
+ * Loads the page after the window's last item a moment later, as the controller does: the
+ * conversation's items up to `total`, then the working agent's replies as they stand.
  */
+function laterOf(total: number, replies: ReadonlyMap<number, ConversationItem>): () => void {
+  return () => {
+    const state = useConversationStore.getState();
+    const last = state.window.items.at(-1);
+    if (!state.window.hasLater || state.loadingLater || last === undefined) return;
+    useConversationStore.setState({ loadingLater: true });
+    const from = Number(last.itemId.slice(1)) + 1;
+    setTimeout(() => {
+      const newest = total + replies.size;
+      const to = Math.min(newest, from + PAGE_ITEMS);
+      const items = Array.from({ length: to - from }, (_, index) => {
+        const position = from + index;
+        return position < total ? item(position) : replies.get(position);
+      }).filter((shown) => shown !== undefined);
+      useConversationStore.setState({
+        window: applyPage(
+          useConversationStore.getState().window,
+          { items, hasEarlier: true, hasLater: to < newest },
+          "after",
+        ),
+        loadingLater: false,
+      });
+    }, ANSWER_MS);
+  };
+}
+
+/** Shows the conversation's newest page at its live end, the window's full height. */
 export function earlier(root: Root, intl: IntlShape): () => void {
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
@@ -176,17 +213,20 @@ export function earlier(root: Root, intl: IntlShape): () => void {
     arrived: new Set(),
     grownAt: {},
     loadingEarlier: false,
+    loadingLater: false,
   });
-  const delta = work(total);
+  const { delta, replies } = work(total);
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
         <ToolLinesProvider conversation={LINES}>
           <TurnSummariesProvider conversation={LINES} summarize={summarize}>
             <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+              {/* The agent works the whole scene, as the app passes `turnOpen={working}`. */}
               <Conversation
+                turnOpen
                 onLoadEarlier={loadEarlier}
-                onLoadLater={nothing}
+                onLoadLater={laterOf(total, replies)}
                 onJumpToLatest={nothing}
                 dock={() => null}
               />

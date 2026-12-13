@@ -7,14 +7,15 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { keptScroll } from "./kept-scroll";
-import { LIVE_END_PX } from "./live-end";
+import { atLiveEnd, LIVE_END_PX } from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
-import { exactRowHeight } from "./row-height";
+import { rowsAhead } from "./rows-ahead";
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
@@ -62,6 +63,8 @@ export function useFollowLatest(input: {
   const { scroller } = input;
   const { holding, settled, opened, judge } = useToggledLines(input.toggles, input.opens, scroller);
   const [kept] = useState(keptScroll);
+  const [ahead] = useState(rowsAhead);
+  const rangeExtractor = useMemo(() => ahead.rangeExtractor(input.items), [ahead, input.items]);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -76,8 +79,10 @@ export function useFollowLatest(input: {
     getItemKey: (index) =>
       index === 0 && !input.hasEarlier ? FIRST_ROW : (input.items[index]?.itemId ?? index),
     overscan: 8,
+    // Rows below the reader are laid out while they rest, not as they scroll to them.
+    rangeExtractor,
     // Each row keeps its exact height; the virtualizer's own measure rounds it.
-    measureElement: exactRowHeight,
+    measureElement: ahead.measureElement,
     // A conversation grows at its end and loads earlier pages at its start, so the virtualizer
     // keeps the item the reader is on in place whenever items are added or dropped around it, in
     // the same step that tracks its own scroll offset. The view's own correction of an earlier
@@ -271,14 +276,15 @@ function movingSpaces(element: HTMLElement | null): readonly Animation[] {
 /**
  * Tells the user's scrolls from the view's own (ADE motion, "Following the stream"): only the
  * user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by however
- * little; reaching the bottom returns to it, whatever moved the view there. It also loads pages
+ * little; reaching the live end returns to it, whatever moved the view there. It also loads pages
  * near either edge.
  */
 function useUserScroll(input: {
   scroller: RefObject<HTMLDivElement | null>;
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   selfScrolled: RefObject<number | null>;
-  loaders: RefObject<{ onLoadEarlier: () => void; onLoadLater: () => void }>;
+  /** The pages' loaders, and whether the window ends before the live end. */
+  loaders: RefObject<{ onLoadEarlier: () => void; onLoadLater: () => void; hasLater: boolean }>;
   setFollowing: (following: boolean) => void;
 }): void {
   const { scroller, selfScrolled, loaders, setFollowing } = input;
@@ -289,7 +295,7 @@ function useUserScroll(input: {
     let previousTop = element.scrollTop;
     // Only the user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by
     // however little. Scrolls the view makes itself, such as following new text or correcting
-    // measured heights, never count. The user returns to the live end by reaching the bottom.
+    // measured heights, never count. The user returns to the live end by reaching it.
     const scrolled = () => {
       const top = element.scrollTop;
       const movedUp = top < previousTop;
@@ -298,8 +304,8 @@ function useUserScroll(input: {
       selfScrolled.current = null;
       const byUser = !own && input.recent();
       const bottom = fromEnd(element);
-      // At the bottom the view is at the live end, whatever moved it there.
-      if (bottom <= LIVE_END_PX) setFollowing(true);
+      // At the live end the view follows, whatever moved it there.
+      if (atLiveEnd(element, loaders.current.hasLater)) setFollowing(true);
       else if (byUser && movedUp) setFollowing(false);
       const ahead = element.clientHeight * PREFETCH_VIEWPORTS;
       if (bottom < ahead) loaders.current.onLoadLater();

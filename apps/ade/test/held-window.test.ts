@@ -91,4 +91,15 @@ describe("the window the list holds while the reader scrolls", () => {
     };
     expect(heldWindow(shown, current)).toBe(current);
   });
+
+  it("keeps the agent's turn open as it showed it, even as an earlier page lands", () => {
+    const working = { ...shown, turnOpen: true };
+    expect(heldWindow(working, { ...shown, turnOpen: false })).toBe(working);
+    const current = applyPage(
+      shown,
+      { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: false },
+      "before",
+    );
+    expect(heldWindow(working, { ...current, turnOpen: false }).turnOpen).toBe(true);
+  });
 });

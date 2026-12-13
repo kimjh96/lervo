@@ -1,10 +1,10 @@
-// The layout check's long conversation, read back through its earlier pages (ADE motion,
-// "Following the stream"; pli_8ba71878). A reader who scrolls up sees each row move by exactly
-// what they scrolled, while earlier pages land above them and rows mount and are measured: a row
-// that moves by anything else is the view jumping under the reader. Each step turns the wheel up
-// once, moves the list by one wheel step as the wheel does, and reads in the painted frame where
-// the row the reader holds stands, until the reader reaches the conversation's start and no page
-// is left to land.
+// The layout check's long conversation, read back through its earlier pages and down again through
+// the later pages the window's bound dropped (ADE motion, "Following the stream"; pli_8ba71878,
+// pli_293eb314). A reader who scrolls sees each row move by exactly what they scrolled, while pages
+// land and rows mount and are measured: a row that moves by anything else is the view jumping
+// under the reader. Each step turns the wheel once, moves the list by one wheel step as the wheel
+// does, and reads in the painted frame where the row the reader holds stands, up until the reader
+// reaches the conversation's start and no page is left to land, then down until the live end.
 //
 // The step moves the list itself rather than through the browser's wheel: how far one wheel turn
 // scrolls, and in which frame, is the platform's (Linux WebKit scrolls it smoothly over several
@@ -17,7 +17,8 @@
 // page lands a frame late or over the reader's next step, which the reader sees as stutter. The
 // browser keeps the reader's place itself; each step counts the writes that are not the reader's.
 // An agent works at the live end all the while, so what changes below the reader waits for the
-// scroll to rest and then lands without moving the row the reader holds.
+// scroll to rest and then lands without moving the row the reader holds; so does a later page, which
+// lands below the reader once they rest at the end of what the list shows.
 /* global document, Element, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -25,7 +26,7 @@ import assert from "node:assert/strict";
 const STEP_PX = 60;
 /** How far a row may stray in a step and still read as standing still: subpixel rounding. */
 const STILL_PX = 1;
-/** The most steps; enough to scroll through the scene's eight earlier pages at `STEP_PX`. */
+/** The most steps each way; enough to scroll through the scene's eight pages at `STEP_PX`. */
 const STEPS = 2400;
 /** Steps at the start that wait for a page still on its way before the reader stops. */
 const WAITS = 10;
@@ -59,8 +60,9 @@ const rested = (page, wait) =>
 
 /**
  * One step: holds the row given by `globalThis.__held`, or the row nearest the view's middle when
- * that one left the view, turns the wheel up by `step`, and reads in the painted frame how far the
- * held row moved and how far the reader scrolled.
+ * that one left the view, turns the wheel by `step` (up when positive), and reads in the painted
+ * frame how far the held row moved, how far the reader scrolled, whether the list follows the live
+ * end, and whether it shows the conversation's end.
  */
 const turn = (page, step) =>
   page.evaluate(async (by) => {
@@ -74,6 +76,7 @@ const turn = (page, step) =>
       (getComputedStyle(scroller).flexDirection === "column-reverse"
         ? scroller.scrollHeight - scroller.clientHeight
         : 0);
+    const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - fromStart();
     if (globalThis.__writes === undefined) {
       globalThis.__writes = 0;
       const count = () => {
@@ -122,7 +125,7 @@ const turn = (page, step) =>
     }
     const before = row?.getBoundingClientRect().top ?? null;
     const from = scroller.scrollTop;
-    const left = fromStart();
+    const left = by > 0 ? fromStart() : fromEnd();
     scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
     globalThis.__reader = true;
     scroller.scrollTop = from - by;
@@ -140,62 +143,110 @@ const turn = (page, step) =>
     return {
       kept,
       moved: kept ? row.getBoundingClientRect().top - before : null,
-      // What the reader scrolled: one step, or what was left above them.
-      scrolled: Math.min(by, left),
+      // What the reader scrolled: one step, or what was left before them.
+      scrolled: Math.sign(by) * Math.min(Math.abs(by), left),
       fromStart: fromStart(),
+      fromEnd: fromEnd(),
+      live: scroller.dataset.live === "true",
+      ended: log.querySelector("[data-last]") !== null,
       writes: globalThis.__writes - written,
     };
   }, step);
 
-/** Turns the wheel up step by step and names each step whose held row moved but by the scroll. */
+/** Notes a step whose held row moved but by the scroll, and a step the list wrote in. */
+const note = (step, after, { strays, writes }) => {
+  if (after.kept && Math.abs(after.moved - after.scrolled) >= STILL_PX)
+    strays.push({ step, moved: Math.round(after.moved * 10) / 10, scrolled: after.scrolled });
+  if (after.writes > 0) writes.push({ step, writes: after.writes });
+};
+
+/** Turns the wheel up step by step to the conversation's start. */
 const scrollUp = async (page) => {
-  const strays = [];
-  const writes = [];
+  const found = { strays: [], writes: [] };
   let steps = 0;
   let waited = 0;
   let fromStart = null;
   for (; steps < STEPS && waited < WAITS; steps += 1) {
     const after = await turn(page, STEP_PX);
-    if (after.kept && Math.abs(after.moved - after.scrolled) >= STILL_PX)
-      strays.push({
-        step: steps,
-        moved: Math.round(after.moved * 10) / 10,
-        scrolled: after.scrolled,
-      });
-    if (after.writes > 0) writes.push({ step: steps, writes: after.writes });
+    note(steps, after, found);
     waited = after.fromStart === 0 ? waited + 1 : 0;
     fromStart = after.fromStart;
   }
-  return { strays, writes, steps, fromStart };
+  return { ...found, steps, fromStart };
+};
+
+/**
+ * Turns the wheel down step by step to the live end. At the end of what the list shows, the reader
+ * rests, the later page lands below them, and the row they hold must stay where it stands. The step
+ * that reaches the live end follows the agent's reply from there, as the list does at the live end.
+ */
+const scrollDown = async (page) => {
+  const found = { strays: [], writes: [] };
+  const landings = [];
+  let steps = 0;
+  let ended = false;
+  for (; steps < STEPS && !ended; steps += 1) {
+    const after = await turn(page, -STEP_PX);
+    if (after.live) break;
+    note(steps, after, found);
+    if (after.fromEnd > 0) continue;
+    ended = after.ended;
+    if (!ended) landings.push({ step: steps, ...(await rested(page, REST_READ_MS)) });
+  }
+  return { ...found, landings, steps, ended };
 };
 
 /** The checks; each opens the layout page itself. */
 export const earlierChecks = {
-  "a reader scrolling up through earlier pages sees rows move only by the scroll": async (page) => {
-    await page.evaluate(() => globalThis.__layout.earlier());
-    await page.waitForSelector('[role="log"] [data-index]');
-    await page.waitForTimeout(800);
-    const result = await scrollUp(page);
-    const { strays } = result;
-    assert.equal(
-      result.fromStart,
-      0,
-      `the reader did not reach the start: ${JSON.stringify({ ...result, strays: strays.slice(0, 12) })}`,
-    );
-    assert.deepEqual(
-      strays.slice(0, 12),
-      [],
-      `the held row strayed from the scroll in ${String(strays.length)} of ${String(result.steps)} steps`,
-    );
-    assert.deepEqual(
-      result.writes.slice(0, 12),
-      [],
-      `the list wrote its own scroll position in ${String(result.writes.length)} of ${String(result.steps)} steps`,
-    );
-    const rest = await rested(page, REST_READ_MS);
-    assert.ok(
-      rest.moved !== null && Math.abs(rest.moved) < STILL_PX,
-      `the held row moved ${String(rest.moved)} px while the reader rested: ${JSON.stringify(rest)}`,
-    );
-  },
+  "a reader scrolling up through earlier pages and down through later ones sees rows move only by the scroll":
+    async (page) => {
+      await page.evaluate(() => globalThis.__layout.earlier());
+      await page.waitForSelector('[role="log"] [data-index]');
+      await page.waitForTimeout(800);
+      const result = await scrollUp(page);
+      const { strays } = result;
+      assert.equal(
+        result.fromStart,
+        0,
+        `the reader did not reach the start: ${JSON.stringify({ ...result, strays: strays.slice(0, 12) })}`,
+      );
+      assert.deepEqual(
+        strays.slice(0, 12),
+        [],
+        `the held row strayed from the scroll in ${String(strays.length)} of ${String(result.steps)} steps`,
+      );
+      assert.deepEqual(
+        result.writes.slice(0, 12),
+        [],
+        `the list wrote its own scroll position in ${String(result.writes.length)} of ${String(result.steps)} steps`,
+      );
+      const rest = await rested(page, REST_READ_MS);
+      assert.ok(
+        rest.moved !== null && Math.abs(rest.moved) < STILL_PX,
+        `the held row moved ${String(rest.moved)} px while the reader rested: ${JSON.stringify(rest)}`,
+      );
+      const down = await scrollDown(page);
+      const strayed = down.landings.filter(
+        (landing) => landing.moved === null || Math.abs(landing.moved) >= STILL_PX,
+      );
+      assert.ok(
+        down.ended && down.landings.length > 0,
+        `the reader did not read down through a later page to the end: ${JSON.stringify({ ...down, landings: down.landings.slice(0, 4) })}`,
+      );
+      assert.deepEqual(
+        down.strays.slice(0, 12),
+        [],
+        `scrolling down, the held row strayed from the scroll in ${String(down.strays.length)} of ${String(down.steps)} steps`,
+      );
+      assert.deepEqual(
+        down.writes.slice(0, 12),
+        [],
+        `scrolling down, the list wrote its own scroll position in ${String(down.writes.length)} of ${String(down.steps)} steps`,
+      );
+      assert.deepEqual(
+        strayed.slice(0, 4),
+        [],
+        `the held row moved in ${String(strayed.length)} of ${String(down.landings.length)} later pages landing below the reader`,
+      );
+    },
 };

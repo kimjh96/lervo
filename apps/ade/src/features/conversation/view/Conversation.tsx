@@ -211,7 +211,10 @@ export function Conversation(props: {
 }) {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
-  const window = useHeldWindow(room.window, scroller);
+  const turnOpen = props.turnOpen === true;
+  // Whether the agent still works is shown at the live end, so the list holds it with the window.
+  const current = useMemo(() => ({ ...room.window, turnOpen }), [room.window, turnOpen]);
+  const window = useHeldWindow(current, scroller);
   const { behind, shown } = useShownItems(window);
   const over = useOver(window.items);
   const end = useEndRow(shown, over, window.hasLater);
@@ -223,10 +226,10 @@ export function Conversation(props: {
   // A tool line or a turn's summary card the user opens or closes keeps its line in place.
   const toggles = useToolLineToggles() + useTurnSummaryToggles();
   const opens = useToolLineOpens() + useTurnSummaryOpens();
-  const turnOpen = props.turnOpen === true;
   // Each finished turn's last item carries the turn's line: its time, and the core's summary of it
-  // where the core keeps one.
-  const ends = useMemo(() => turnEnds(window.items, turnOpen), [window.items, turnOpen]);
+  // where the core keeps one. A window that ends before the live end ends no turn at its last item.
+  const goesOn = window.turnOpen || window.hasLater;
+  const ends = useMemo(() => turnEnds(window.items, goesOn), [window.items, goesOn]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
   const queued = useMemo(
