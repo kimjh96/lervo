@@ -62,16 +62,13 @@ export function tick(now: number): void {
     // A paused animation, such as a still status's breath, keeps its time, as it does in the app,
     // and goes on from it once it plays again. That time is its own: a motion that a change
     // started again is held at its new time until its first frame, and a track that kept the
-    // time before the change started it a frame late, off the clock of what arrived with it. It
-    // stands still too: the page releases a held motion on a real frame at full speed, and until
-    // the next tick real time ran the dot's change of state to its end (pli_1e92b09a).
+    // time before the change started it a frame late, off the clock of what arrived with it.
     if (animation.playState === "paused") {
       const kept = typeof animation.currentTime === "number" ? animation.currentTime : track.last;
       track.anchor = now;
       track.from = kept;
       track.last = kept;
       track.seen = now;
-      if (Math.abs(animation.playbackRate) !== STILL) animation.playbackRate = sign * STILL;
       continue;
     }
     const end = animation.effect?.getComputedTiming().endTime;
