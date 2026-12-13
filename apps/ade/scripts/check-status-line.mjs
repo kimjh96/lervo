@@ -47,12 +47,14 @@ const PASSES = [
   { scheme: "light", late: 3 },
 ];
 /**
- * A scene each pass plays once more with real time passing between its frames, as on a loaded
- * runner, which must read the very frames it read without the pause: the line's clock is the fake
+ * Scenes each pass plays once more with real time passing between its frames, as on a loaded
+ * runner, which must read the very frames they read without the pause: the line's clock is the fake
  * one. Before the clock owned the time of every motion that runs, a crossing that turns mid-way
- * read 16 of its 102 frames up to 0.25 apart, and CI failed it on one run in three (pli_1e92b09a).
+ * read 16 of its 102 frames up to 0.25 apart, and CI failed it on one run in three. `tones` changes
+ * the dot's state four times: before the dot's change waited for its start event, one frame read
+ * it back at its start, and CI failed it as `pop at dimmed@32` (pli_1e92b09a).
  */
-const STEADY = { scene: "needs-mid-crossing", pauseMs: 40, within: 0.001 };
+const STEADY = { scenes: new Set(["needs-mid-crossing", "tones"]), pauseMs: 40, within: 0.001 };
 
 /**
  * The first place where `a` and `b` differ by more than STEADY.within, as `path a against b`, or
@@ -175,7 +177,7 @@ try {
             findings.push(
               `whole at ${whole.join(", ")}: ${scene.fleeting} showed though the line turned back from it`,
             );
-          if (name === STEADY.scene) {
+          if (STEADY.scenes.has(name)) {
             const paused = await play(page, name, scene, `${pass}-paused`, STEADY.pauseMs);
             // Each frame that differs names the first value that differs, read with no pause and with one.
             const apart = frames.flatMap((frame, at) => {
