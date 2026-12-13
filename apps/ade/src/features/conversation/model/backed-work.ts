@@ -8,8 +8,8 @@ import type { ApplicationCommands } from "../../../ports";
 export type BackedWork = NonNullable<WorkReadResult["work"]>;
 
 /**
- * Which backed name to read: the record, who wrote the message, who it named, and when. A person
- * party, which only a next step names, is null.
+ * Which backed name to read: the record, who wrote the message, who it named, and when. A party
+ * that is not an agent, the person, is null.
  */
 export interface BackedName {
   readonly itemId: string;

@@ -1,5 +1,5 @@
 // The agent messages of the turn each of the core's lines about a turn comes after, such as
-// `work_mentions` and `work_next`.
+// `work_mentions`.
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { laneOf } from "./questions";
