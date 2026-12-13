@@ -30,7 +30,13 @@ import assert from "node:assert/strict";
 const STEP_PX = 60;
 /** How far a row may stray in a step and still read as standing still: subpixel rounding. */
 const STILL_PX = 1;
-/** The most steps each way; enough to scroll through the scene's eight pages at `STEP_PX`. */
+/**
+ * The most steps up, and the most steps down between one later page's landing and the next or the
+ * end: enough to scroll through the scene's eight pages at `STEP_PX`. Down counts from each landing,
+ * because how far a landing puts the end below the reader is the platform's text layout: on macOS
+ * the last landing left 58205 px below the reader, on Linux CI 84222 px, past a count from the
+ * first step (pli_c053a5bb).
+ */
 const STEPS = 2400;
 /** Steps at the start that wait for a page still on its way before the reader stops. */
 const WAITS = 10;
@@ -156,11 +162,14 @@ const turn = (page, step) =>
     }
     const before = row?.getBoundingClientRect().top ?? null;
     const from = scroller.scrollTop;
-    const left = by > 0 ? fromStart() : fromEnd();
     scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
     globalThis.__reader = true;
     scroller.scrollTop = from - by;
     globalThis.__reader = false;
+    // What the reader scrolled: one step, or as far as the browser let them. Where the list ends is
+    // the browser's rounding of its height, not zero: Linux WebKit ended this list at 1, and a step
+    // that reached it scrolled 8 px from -7 (pli_c053a5bb).
+    const scrolled = from - scroller.scrollTop;
     // The agent's reply grows in the same moment, before the browser sends the scroll's event: a
     // view that learns of the reader's scroll only from that event follows the reply and pulls the
     // reader back to the live end (pli_293eb314).
@@ -174,8 +183,7 @@ const turn = (page, step) =>
     return {
       kept,
       moved: kept ? row.getBoundingClientRect().top - before : null,
-      // What the reader scrolled: one step, or what was left before them.
-      scrolled: Math.sign(by) * Math.min(Math.abs(by), left),
+      scrolled,
       fromStart: fromStart(),
       fromEnd: fromEnd(),
       live: scroller.dataset.live === "true",
@@ -220,8 +228,9 @@ const scrollDown = async (page) => {
   const found = { strays: [], writes: [] };
   const landings = [];
   let steps = 0;
+  let landed = 0;
   let ended = false;
-  for (; steps < STEPS && !ended; steps += 1) {
+  for (; steps - landed < STEPS && !ended; steps += 1) {
     const after = await turn(page, -STEP_PX);
     // A later page that landed while the reader rested within reach of it can reach the live end,
     // so the step that reaches the end is the live one.
@@ -232,7 +241,9 @@ const scrollDown = async (page) => {
     note(steps, after, found);
     if (after.fromEnd > 0) continue;
     ended = after.ended;
-    if (!ended) landings.push({ step: steps, ...(await rested(page, REST_READ_MS)) });
+    if (ended) break;
+    landings.push({ step: steps, ...(await rested(page, REST_READ_MS)) });
+    landed = steps;
   }
   return { ...found, landings, steps, ended };
 };
