@@ -76,8 +76,8 @@ const BURST_REST_MS = REST_MS + 20;
 
 /**
  * How far the row the reader holds moves while they rest, as what waited lands, with the row's
- * index and the view's distance from the start on both sides of the rest, so a failure names
- * where the row went.
+ * index and the view's distance from the start on both sides of the rest, and the writes the list
+ * made in it with the scroll each found, so a failure names where the row went and who moved it.
  */
 const rested = (page, wait) =>
   page.evaluate(async (ms) => {
@@ -90,13 +90,15 @@ const rested = (page, wait) =>
       rows: log.querySelectorAll("[data-index]").length,
       scrollTop: log.scrollTop,
       scrollHeight: log.scrollHeight,
+      remainder: log.style.getPropertyValue("--scroll-remainder"),
     });
+    globalThis.__wrote = [];
     const before = read();
     await new Promise((done) => setTimeout(done, ms));
     await new Promise((done) => requestAnimationFrame(done));
     const after = read();
     const moved = before.top !== null && after.top !== null ? after.top - before.top : null;
-    return { moved, before, after };
+    return { moved, before, after, wrote: globalThis.__wrote };
   }, wait);
 
 /**
@@ -131,6 +133,7 @@ const turn = (page, step) =>
           globalThis.__wrote.push({
             how,
             value: JSON.stringify(value),
+            found: scroller.scrollTop,
             at,
             since: Math.round(at - globalThis.__moved),
             by: (new Error().stack ?? "").split("\n").slice(2, 7).join(" < "),
