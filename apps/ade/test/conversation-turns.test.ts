@@ -243,6 +243,10 @@ describe("turns in the conversation", () => {
     expect(showsNothing(notice("n1", 1, "work_mentions"))).toBe(true);
   });
 
+  it("shows no line for the next steps a turn named, which history keeps from earlier hosts (pli_4d6789bf)", () => {
+    expect(showsNothing(notice("n1", 1, "work_next"))).toBe(true);
+  });
+
   it("sets the room above an item by the nearest item before it that shows", () => {
     // Mira, #942: a reply after a run of tools and a compaction kept a notice's room, close to
     // the run, and a compaction inside a run split it in two.
