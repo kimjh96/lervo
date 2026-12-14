@@ -211,7 +211,10 @@ const turn = (page, step) =>
       // place only after layout, before the paint: the read waits for the painted frame, or it saw
       // a space that grew in that frame before the view kept the reader's row.
       await new Promise((done) => setTimeout(done));
-      const kept = before !== null && inView(row);
+      // The list kept the held row while it still lays it out. A step can carry a row near the view's
+      // top past it by the scroll alone, and the row still stands where the reader left it: Linux
+      // WebKit held a row 31 px into the view and a 60 px step left it 29 px above (pli_39f42f88).
+      const kept = before !== null && row.isConnected;
       const wrote = globalThis.__wrote.map((write) => ({
         ...write,
         at: Math.round(write.at - began),
@@ -219,17 +222,8 @@ const turn = (page, step) =>
       return {
         kept,
         moved: kept ? row.getBoundingClientRect().top - before : null,
-        // Why a held row was not kept: the list let it go, or only the view did, and where it stood.
-        left: kept
-          ? null
-          : row?.isConnected === true
-            ? {
-                view: Math.round(row.getBoundingClientRect().top - view.top),
-                height: Math.round(view.height),
-              }
-            : row === null
-              ? "none"
-              : "list",
+        // Why a held row was not kept: none was in view, or the list let it go.
+        left: kept ? null : row === null ? "none" : "list",
         scrolled,
         fromStart: fromStart(),
         fromEnd: fromEnd(),
@@ -310,7 +304,7 @@ const scrollDown = async (page) => {
     // A later page that joined the window in this step landed below the reader, and the row they
     // hold is judged by what they scrolled.
     if (end !== null && after.windowEnd !== end) {
-      // A row that left the view or the list moved by more than the reader scrolled.
+      // A row the list let go, or one that moved by more than the reader scrolled.
       landings.push({
         step: steps,
         moved: after.kept ? after.moved - after.scrolled : null,
