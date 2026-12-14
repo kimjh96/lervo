@@ -10,7 +10,7 @@ import {
   useImages,
   useProjectMemory,
 } from "../../../ports";
-import { chooseAgentMark, clearAgentMark } from "../model/marks";
+import { chooseAgentMark, clearAgentMark } from "../model/mark-choice";
 import { AgentMark } from "./AgentMark";
 import styles from "./AgentProfile.module.css";
 
