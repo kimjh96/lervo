@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  bindFirstClick,
   clickedSince,
   idleTrack,
   reachedPage,
@@ -89,5 +90,94 @@ describe("the first click", () => {
       clientY: 34,
       bubbles: true,
     });
+  });
+});
+
+/** A page under test: its own clock and timers, its events, and the controls it pressed. */
+function page() {
+  let now = 0;
+  let timers: { at: number; run: () => void }[] = [];
+  let activated: ((x: number, y: number) => void) | undefined;
+  const events = new EventTarget();
+  const pressed: string[] = [];
+  const unbind = bindFirstClick<string>({
+    events,
+    now: () => now,
+    later: (run, afterMs) => {
+      timers.push({ at: now + afterMs, run });
+    },
+    read: (event) => event as unknown as { x: number; y: number; control: string | null },
+    controlAt: () => "tool line",
+    press: (control) => {
+      pressed.push(control);
+    },
+    onActivated: (heard) => {
+      activated = heard;
+      return Promise.resolve(() => undefined);
+    },
+  });
+  const at = (ms: number) => {
+    now = ms;
+    const due = timers.filter((timer) => timer.at <= ms);
+    timers = timers.filter((timer) => timer.at > ms);
+    for (const timer of due) timer.run();
+  };
+  const send = (kind: string, control: string | null = null) => {
+    events.dispatchEvent(Object.assign(new Event(kind), { x: 200, y: 400, control }));
+  };
+  return { at, send, pressed, unbind, activate: () => activated?.(200, 400) };
+}
+
+describe("the first click, bound to the page", () => {
+  it("replays an activation that reached the page as nothing, not even half of it", () => {
+    const { at, send, pressed, activate } = page();
+    at(1000);
+    activate();
+    send("pointerup");
+    at(1012);
+    send("pointerdown", "tool line");
+    at(2000);
+    expect(pressed).toEqual([]);
+  });
+
+  it("presses the control under an activation the page never heard", () => {
+    const { at, pressed, activate } = page();
+    at(1000);
+    activate();
+    at(2000);
+    expect(pressed).toEqual(["tool line"]);
+  });
+
+  it("leaves a reversed click alone when the browser completes it itself", () => {
+    const { at, send, pressed } = page();
+    at(1000);
+    send("pointerup", "button");
+    at(1014);
+    send("pointerdown", "button");
+    at(1030);
+    send("click");
+    at(2000);
+    expect(pressed).toEqual([]);
+  });
+
+  it("presses a reversed click's control once when no click follows", () => {
+    const { at, send, pressed } = page();
+    at(1000);
+    send("pointerup", "button");
+    at(1014);
+    send("pointerdown", "button");
+    at(2000);
+    expect(pressed).toEqual(["button"]);
+  });
+
+  it("hears nothing once unbound", () => {
+    const { at, send, pressed, unbind } = page();
+    unbind();
+    at(1000);
+    send("pointerup", "button");
+    at(1014);
+    send("pointerdown", "button");
+    at(2000);
+    expect(pressed).toEqual([]);
   });
 });
