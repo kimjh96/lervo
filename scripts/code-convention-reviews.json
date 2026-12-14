@@ -3,13 +3,6 @@
   "reviewLineThreshold": 400,
   "reviews": [
     {
-      "path": "apps/ade/scripts/layout-earlier.mjs",
-      "contentHash": "sha256:6ca1ff7855ae90d092d738c721444c762745eb8c969fcee73c695718124703e6",
-      "responsibility": "One WebKit layout scene: a reader scrolling through a long conversation's earlier and later pages and near its live end",
-      "rationale": "One check, one fixture (the layout page's earlier conversation), and one set of page probes (turn, rested, note) that every phase shares; the phases differ only in the wheel steps they send. Moving the probes out would leave the scene's order and judgments with no other caller, so only one split signal holds.",
-      "disposition": "cohesive"
-    },
-    {
       "path": "apps/cli/src/managed-deliberation.ts",
       "contentHash": "sha256:a46b1dc939a9c3c0ef44ac1f69e9412620568b16c8d639133172d9acc0214bce",
       "responsibility": "Managed deliberation execution orchestration",
