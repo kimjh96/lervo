@@ -10,13 +10,16 @@
 //
 // It opens no window, so it can run while the Mac is in use; a busy Mac still raises its figures,
 // so it measures every build in turn within each round and reports the median of the rounds.
-// Sending, and sending again after the session ended, need a session host the page does not have;
-// they are reported as unknown.
+// Once an action ends it records what the page holds: the resident memory of the headless WebKit
+// processes it started, and the elements of its document. The JavaScript heap alone is not
+// readable in WebKit. Sending, and sending again after the session ended, need a session host the
+// page does not have; they are reported as unknown.
 //
 //   node scripts/measure-room-scroll.mjs build <directory>
 //   node scripts/measure-room-scroll.mjs measure [--rounds 3] [--only <action>] [--frames] \
 //     <label>=<directory>... > results.json
 /* global document, Element, getComputedStyle, KeyboardEvent, requestAnimationFrame, WheelEvent -- in the page */
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -239,13 +242,43 @@ function figures(frames) {
     framesWithWrites: frames.filter((frame) => frame.writes > 0).length,
     jumps: jumps.length,
     jumpMaxPx: round(Math.max(0, ...jumps.map((frame) => Math.abs(frame.moved - frame.asked)))),
+    rowsMax: Math.max(...frames.map((frame) => frame.rows)),
     endScrollTop: round(frames.at(-1)?.scrollTop ?? null),
+  };
+}
+
+/** The headless WebKit's processes: their path lies in Playwright's browser cache. */
+const HEADLESS_WEBKIT = "ms-playwright/webkit";
+
+/** The resident kilobytes of every headless WebKit process, by process id. */
+function headlessWebkit() {
+  return new Map(
+    execFileSync("ps", ["-A", "-o", "pid=,rss=,comm="], { encoding: "utf8" })
+      .split("\n")
+      .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/u))
+      .filter((match) => match !== null && match[3].includes(HEADLESS_WEBKIT))
+      .map(([, pid, rss]) => [Number(pid), Number(rss)]),
+  );
+}
+
+/**
+ * What the page holds once an action ends: the resident megabytes of the WebKit processes this
+ * launch started, and the elements its document holds. Another headless WebKit that starts during
+ * the action counts too; the rounds' median keeps one such stray launch out of the figure.
+ */
+async function held(page, before) {
+  const started = [...headlessWebkit()].filter(([pid]) => !before.has(pid));
+  const kilobytes = started.reduce((total, [, rss]) => total + rss, 0);
+  return {
+    residentMb: started.length === 0 ? null : round(kilobytes / 1024),
+    elements: await page.evaluate(() => document.getElementsByTagName("*").length),
   };
 }
 
 /** Opens a built page, shows its long room at the live end, and runs one action on it. */
 async function measureOnce(directory, steps) {
   const site = await serve(directory);
+  const before = headlessWebkit();
   const browser = await (await webkit()).launch();
   try {
     const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: SCALE });
@@ -258,7 +291,7 @@ async function measureOnce(directory, steps) {
     await page.waitForTimeout(SETTLE_MS);
     const frames = await scroll(page, steps);
     if (errors.length > 0) throw new Error(`the page failed: ${errors.join("; ")}`);
-    return frames;
+    return { frames, held: await held(page, before) };
   } finally {
     await browser.close();
     site.close();
@@ -277,9 +310,9 @@ async function measure(builds, rounds, only, keepFrames) {
       const order = turn % 2 === 0 ? builds : [...builds].reverse();
       for (const [label, directory] of order) {
         process.stderr.write(`round ${turn + 1}: ${name}, ${label}\n`);
-        const frames = await measureOnce(directory, action);
+        const { frames, held } = await measureOnce(directory, action);
         const entry = ((results[label] ??= {})[name] ??= { rounds: [] });
-        entry.rounds.push(figures(frames));
+        entry.rounds.push({ ...figures(frames), ...held });
         if (keepFrames) (entry.frames ??= []).push(frames);
       }
     }
