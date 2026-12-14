@@ -11,13 +11,16 @@
    message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
    It lays out from its end, so the browser alone keeps the reader's place as rows above them are
    measured and pages land above them, on the thread that scrolls (pli_39f42f88). The dock's room
-   holds still while the reader is away from the live end (dock-room.ts). */
+   holds still while the reader is away from the live end (dock-room.ts). Scroll anchoring is off:
+   the end layout and a toggled line's edge (toggled-lines.ts) are the only keepers of the place,
+   and WebKit's anchor, which also kept a line as it opened, moved it a second time (14 px). */
 .scroller {
   display: flex;
   flex-direction: column-reverse;
   height: 100%;
   padding-block: var(--space-24) calc(var(--dock-room) + var(--space-20));
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   box-sizing: border-box;
   mask-image: linear-gradient(to top, transparent 0, #000 var(--space-24));
