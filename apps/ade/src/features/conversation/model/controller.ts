@@ -1,5 +1,4 @@
 import type {
-  ConversationItem,
   ConversationPageMessage,
   HostMessage,
   ImageMark,
@@ -11,19 +10,13 @@ import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
 import { dataUrl } from "./images";
+import { appendLive } from "./live-append";
 import { openFailureCode, openFailureProcess } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
 import { useConversationStore } from "./store";
-import {
-  applyAppended,
-  applyDelta,
-  applyLatest,
-  applyPage,
-  emptyWindow,
-  PAGE_ITEMS,
-} from "./window";
+import { applyDelta, applyLatest, applyPage, emptyWindow, PAGE_ITEMS } from "./window";
 
 /** A workspace's session, whose conversation the controller shows. */
 export interface SessionTarget {
@@ -62,6 +55,12 @@ export class ConversationController implements ConversationSource {
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
   private closed = false;
+  /** The open under way, which another reason to open joins instead of running beside it. */
+  private opening: Promise<void> | null = null;
+  /** Whether a reason to open came while an open ran, so one more runs after it. */
+  private openAgain = false;
+  /** The newest sequence this session's items reached; an item an attach repeats is not news. */
+  private heard = 0;
 
   constructor(
     private readonly client: SessionHost,
@@ -217,8 +216,31 @@ export class ConversationController implements ConversationSource {
     useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
   }
 
+  /**
+   * Attaches and loads the newest page. One open runs at a time: a reconnect or a resync during an
+   * open runs one more after it, so two opens never race to show the conversation or its failure.
+   */
+  private load(): Promise<void> {
+    if (this.opening !== null) {
+      this.openAgain = true;
+      return this.opening;
+    }
+    const run = async () => {
+      try {
+        do {
+          this.openAgain = false;
+          await this.openOnce();
+        } while (this.openAgain && !this.closed);
+      } finally {
+        this.opening = null;
+      }
+    };
+    this.opening = run();
+    return this.opening;
+  }
+
   /** Attaches and loads the newest page, opening the session first when it does not run. */
-  private async load(): Promise<void> {
+  private async openOnce(): Promise<void> {
     try {
       if (this.target.reopenNatively === true) await this.openSession("native");
       else if (this.target.running === false) {
@@ -262,7 +284,9 @@ export class ConversationController implements ConversationSource {
       ...(mode === undefined ? {} : { conversationMode: mode }),
     });
     performance.mark("lervo:conversation-opened");
-    if (opened.kind === "session.opened") this.sessionId = opened.sessionId;
+    if (opened.kind !== "session.opened" || opened.sessionId === this.sessionId) return;
+    this.sessionId = opened.sessionId;
+    this.heard = 0;
   }
 
   private async attachAndLoad(): Promise<void> {
@@ -321,6 +345,22 @@ export class ConversationController implements ConversationSource {
     return answer;
   }
 
+  /**
+   * Opens the conversation again when its open failed but its session reports new items: the
+   * attach took effect and only a later request failed, such as a newest page that timed out, so
+   * live items arrive under the failure. The failure stays only while the conversation is not
+   * open; an open that succeeds clears it, and one that fails shows its own failure. Only an item
+   * past the newest sequence heard is news. An answer to a request, the status each attach sends,
+   * and the open item an attach repeats are not, so neither a late page nor an attach asks a host
+   * slower than the request deadline again and again (pli_c3aec78f).
+   */
+  private reopenOnNews(sequence: number): void {
+    const news = sequence > this.heard;
+    this.heard = Math.max(this.heard, sequence);
+    if (!news || this.opening !== null || this.closed) return;
+    if (useConversationStore.getState().error !== null) void this.load();
+  }
+
   private receive(message: HostMessage): void {
     if (!("sessionId" in message) || message.sessionId !== this.sessionId) return;
     // This client fell behind and the session host dropped its queue: attach and load again.
@@ -328,37 +368,16 @@ export class ConversationController implements ConversationSource {
       void this.load();
       return;
     }
+    if (message.kind !== "conversation.delta" && message.kind !== "conversation.appended") return;
+    this.reopenOnNews(message.sequence);
     if (message.kind === "conversation.delta") {
       this.deltas.add(message.itemId, message.append);
       return;
     }
-    if (message.kind !== "conversation.appended") return;
     this.deltas.release();
     const state = useConversationStore.getState();
-    // The session's copy of the first message replaces the stand-in in place, without arriving.
-    const standIn = state.window.items.find((item) => item.itemId === FIRST_MESSAGE_ID);
-    const replacing =
-      standIn !== undefined &&
-      "text" in standIn &&
-      message.items.find((item) => item.kind === "user_message" && item.text === standIn.text);
-    const window = replacing
-      ? {
-          ...state.window,
-          items: state.window.items.filter((item) => item.itemId !== FIRST_MESSAGE_ID),
-        }
-      : state.window;
-    const known = new Set(window.items.map((item: ConversationItem) => item.itemId));
-    const next = applyAppended(window, message.items);
-    // Only items still in the window can animate, so the set stays within the window's bound.
-    const kept = new Set(next.items.map((item) => item.itemId));
-    const arrived = new Set([...state.arrived].filter((itemId) => kept.has(itemId)));
-    const added: string[] = [];
-    for (const item of message.items)
-      if (!known.has(item.itemId) && item !== replacing && kept.has(item.itemId)) {
-        arrived.add(item.itemId);
-        added.push(item.itemId);
-      }
-    useConversationStore.setState({ window: next, arrived });
+    const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
+    useConversationStore.setState({ window, arrived });
     forgetArrivals(added, (done) =>
       useConversationStore.setState((current) => ({
         arrived: withoutArrivals(current.arrived, done),
