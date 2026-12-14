@@ -11,8 +11,8 @@
 /* global document, getComputedStyle, requestAnimationFrame, PointerEvent -- handed to the page */
 import assert from "node:assert/strict";
 
+import { REST_READ_MS, turn } from "./layout-reader-frames.mjs";
 import {
-  REST_READ_MS,
   STEP_PX,
   STEPS,
   STILL_PX,
@@ -20,7 +20,6 @@ import {
   scrollDown,
   scrolledEnough,
   scrollUp,
-  turn,
   WAITS,
 } from "./layout-reader-steps.mjs";
 

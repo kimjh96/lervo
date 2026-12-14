@@ -32,19 +32,15 @@
 // list writes over their scroll (pli_293eb314).
 import assert from "node:assert/strict";
 
+import { frames, REST_MS, REST_READ_MS, rested, turn } from "./layout-reader-frames.mjs";
 import {
-  frames,
-  REST_MS,
-  REST_READ_MS,
   RESTED_PX,
-  rested,
   scrollDown,
   scrolledEnough,
   scrollUp,
   STEP_PX,
   STILL_PX,
   note,
-  turn,
 } from "./layout-reader-steps.mjs";
 
 /** How many wheel steps above the live end the reader reads while the agent's reply streams. */
