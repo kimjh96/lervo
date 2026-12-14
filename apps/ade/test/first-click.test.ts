@@ -1,17 +1,50 @@
 import { describe, expect, it } from "vitest";
 
-import { idleTrack, reachedPage, replayedClick, trackPointer } from "../src/platform/first-click";
+import {
+  clickedSince,
+  idleTrack,
+  reachedPage,
+  replayedClick,
+  trackClick,
+  trackPointer,
+} from "../src/platform/first-click";
 
 describe("the first click", () => {
-  it("treats a click near the activation as the same click, so it never presses twice", () => {
-    expect(reachedPage(1000, 990)).toBe(true);
-    expect(reachedPage(1000, 1120)).toBe(true);
-    expect(reachedPage(1000, Number.NEGATIVE_INFINITY)).toBe(false);
-    expect(reachedPage(1000, 300)).toBe(false);
-  });
-
   const button = { name: "button" };
   const toolLine = { name: "tool line" };
+
+  it("treats a click near the activation as the same click, so it never presses twice", () => {
+    expect(reachedPage(trackClick(idleTrack, 990), 1000)).toBe(true);
+    expect(reachedPage(trackClick(idleTrack, 1120), 1000)).toBe(true);
+    expect(reachedPage(idleTrack, 1000)).toBe(false);
+    expect(reachedPage(trackClick(idleTrack, 300), 1000)).toBe(false);
+  });
+
+  it("does not replay an activation whose click reached the page only in part", () => {
+    // A mention option chose on release and its list closed: no click followed, and the place the
+    // shell reports now shows the row behind (Orin's scene for #1676, 2026-12-14).
+    const released = trackPointer(idleTrack, "up", 200, 400, 1000, null).track;
+    expect(reachedPage(released, 1010)).toBe(true);
+    const pressedAfter = trackPointer(released, "down", 200, 400, 1012, toolLine).track;
+    expect(reachedPage(pressedAfter, 1010)).toBe(true);
+    expect(reachedPage(trackPointer(idleTrack, "down", 5, 5, 1000, button).track, 1300)).toBe(true);
+    expect(reachedPage(released, 1500)).toBe(false);
+  });
+
+  it("presses a reversed click only when no click of its own followed", () => {
+    const pressed = trackPointer(
+      trackPointer(idleTrack, "up", 10, 10, 0, button).track,
+      "down",
+      10,
+      10,
+      14,
+      button,
+    );
+    expect(pressed.reversed).toBe(button);
+    expect(clickedSince(pressed.track, 14)).toBe(false);
+    expect(clickedSince(trackClick(pressed.track, 30), 14)).toBe(true);
+    expect(clickedSince(trackClick(idleTrack, 5), 14)).toBe(false);
+  });
 
   it("finds a click whose release reached the page before its press, as the owner's did", () => {
     // Recorded on the owner's Mac: pointerup at (52.4, 771.5), then pointerdown 14 ms later.

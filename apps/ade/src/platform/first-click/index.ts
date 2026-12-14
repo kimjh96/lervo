@@ -17,19 +17,13 @@ const REVERSED_SETTLE_MS = 60;
 const CONTROLS =
   "button, a[href], [role='button'], input, textarea, select, [tabindex]:not([tabindex='-1'])";
 
-/**
- * Whether a click the page saw part of at `seenAt` (its press, its release, or the click) is the
- * one that activated the window. A click the page saw even half of is never replayed from its
- * place: its release may already have acted, as a list's option chooses on release and closes,
- * and the place then shows what was behind it (pli_40e9f395).
- */
-export function reachedPage(activatedAt: number, seenAt: number): boolean {
-  return Math.abs(seenAt - activatedAt) <= SAME_CLICK_MS;
-}
-
 /** The pointer's state, as far as the page saw it, with the control each part of a click hit. */
 export interface PointerTrack<Control> {
   readonly pressed: boolean;
+  /** When the last `click` reached the page. */
+  readonly clickedAt: number;
+  /** When the last part of a click reached the page: its press, its release, or the click. */
+  readonly seenAt: number;
   /** A release that came without a press before it: the first half of a reversed click. */
   readonly unpairedUp: {
     readonly x: number;
@@ -39,7 +33,35 @@ export interface PointerTrack<Control> {
   } | null;
 }
 
-export const idleTrack: PointerTrack<never> = { pressed: false, unpairedUp: null };
+export const idleTrack: PointerTrack<never> = {
+  pressed: false,
+  clickedAt: Number.NEGATIVE_INFINITY,
+  seenAt: Number.NEGATIVE_INFINITY,
+  unpairedUp: null,
+};
+
+/** Notes a `click` that reached the page by itself. */
+export function trackClick<Control>(
+  track: PointerTrack<Control>,
+  at: number,
+): PointerTrack<Control> {
+  return { ...track, clickedAt: at, seenAt: at };
+}
+
+/**
+ * Whether the click that activated the window at `activatedAt` reached the page, so the shell's
+ * report of it is not replayed. A click the page saw even half of counts: its release may already
+ * have acted, as a list's option chooses on release and closes, and the place then shows what was
+ * behind it (pli_40e9f395).
+ */
+export function reachedPage<Control>(track: PointerTrack<Control>, activatedAt: number): boolean {
+  return Math.abs(track.seenAt - activatedAt) <= SAME_CLICK_MS;
+}
+
+/** Whether a `click` reached the page at or after `since`, so the browser completed it itself. */
+export function clickedSince<Control>(track: PointerTrack<Control>, since: number): boolean {
+  return track.clickedAt >= since;
+}
 
 /**
  * Follows the pointer and finds a reversed click: right after the window becomes active, WebKit
@@ -59,7 +81,12 @@ export function trackPointer<Control>(
 ): { track: PointerTrack<Control>; reversed: Control | null } {
   if (kind === "up")
     return {
-      track: { pressed: false, unpairedUp: track.pressed ? null : { x, y, at, control } },
+      track: {
+        ...track,
+        pressed: false,
+        seenAt: at,
+        unpairedUp: track.pressed ? null : { x, y, at, control },
+      },
       reversed: null,
     };
   const up = track.unpairedUp;
@@ -70,7 +97,7 @@ export function trackPointer<Control>(
   // A press that completes a reversed click ends it: the button is already up, so the next
   // release starts a click of its own rather than pairing with this press.
   return {
-    track: { pressed: !paired, unpairedUp: null },
+    track: { ...track, pressed: !paired, seenAt: at, unpairedUp: null },
     reversed: paired && control !== null && up.control === control ? control : null,
   };
 }
@@ -110,22 +137,19 @@ function press(control: HTMLElement | null, x: number, y: number): void {
  * A click on empty space or the title bar presses nothing. Returns the unbind function.
  */
 export function bindFirstClick(): () => void {
-  let clickAt = Number.NEGATIVE_INFINITY;
-  let pointerAt = Number.NEGATIVE_INFINITY;
   let track: PointerTrack<HTMLElement> = idleTrack;
   const clicked = () => {
-    clickAt = performance.now();
+    track = trackClick(track, performance.now());
   };
   const pointer = (kind: "down" | "up") => (event: PointerEvent) => {
     const at = performance.now();
-    pointerAt = at;
     const { clientX: x, clientY: y } = event;
     const next = trackPointer(track, kind, x, y, at, controlOf(event.target));
     track = next.track;
     const control = next.reversed;
     if (control === null) return;
     setTimeout(() => {
-      if (clickAt < at) press(control, x, y);
+      if (!clickedSince(track, at)) press(control, x, y);
     }, REVERSED_SETTLE_MS);
   };
   const down = pointer("down");
@@ -138,7 +162,7 @@ export function bindFirstClick(): () => void {
   void listen<{ x: number; y: number }>(ACTIVATED_BY_CLICK, ({ payload }) => {
     const activatedAt = performance.now();
     setTimeout(() => {
-      if (!reachedPage(activatedAt, Math.max(clickAt, pointerAt)))
+      if (!reachedPage(track, activatedAt))
         press(controlOf(document.elementFromPoint(payload.x, payload.y)), payload.x, payload.y);
     }, REPLAY_AFTER_MS);
   }).then((unlisten) => {
