@@ -33,7 +33,7 @@ import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 import { ReaderHolds, useHeldWindow } from "./held-window";
 import { ListPaces } from "./paced";
 import { listPaces } from "../model/pacing";
-import { rowMarks } from "./row-marks";
+import { type RowMarks, rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { useDockHeight, useDockRoom } from "./dock-room";
 import { useEndRow, useOver, useShownItems } from "./shown-rows";
@@ -82,6 +82,54 @@ function RowItem(props: {
         </MentionJudgmentProvider>
       </NoticesOver>
     </>
+  );
+}
+
+/**
+ * One row of the conversation: its item, the mark of a reply that waits, its turn's line, and the
+ * Lervo notice under the first message. The list places it `gap` below the row above it and
+ * measures it as row `at`, counted from the end.
+ */
+function ConversationRow(props: {
+  item: ConversationItem;
+  at: number;
+  measure: (node: HTMLDivElement | null) => void;
+  gap: number;
+  marks: RowMarks | undefined;
+  last: boolean;
+  arrived: boolean;
+  room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
+  over: ReadonlySet<string>;
+  history: string | undefined;
+  queued: boolean;
+  end: TurnEnd | undefined;
+  leads: boolean;
+  lead: ReactNode;
+}) {
+  return (
+    <ArrivingRow
+      measure={props.measure}
+      data-index={props.at}
+      {...props.marks}
+      className={styles.row}
+      // The conversation's last row leaves the room below it to the dock, so the working line sits
+      // as far under a reply as under a tool line (pli_ddb19275).
+      data-last={props.last ? "" : undefined}
+      arrived={props.arrived}
+      style={{ marginBlockStart: props.gap }}
+    >
+      <RowItem item={props.item} over={props.over} room={props.room} history={props.history} />
+      <Presence className={styles.queued} enterOnMount={false}>
+        {props.queued ? <FormattedMessage id="conversation.queued" /> : null}
+      </Presence>
+      <TurnEndLine end={props.end} />
+      {/* motion: Lervo notices in the conversation */}
+      {props.leads ? (
+        <Presence className={styles.lead} enterOnMount={false}>
+          {props.lead ?? null}
+        </Presence>
+      ) : null}
+    </ArrivingRow>
   );
 }
 
@@ -231,40 +279,26 @@ export function Conversation(props: {
                   const index = shown.length - 1 - row.index;
                   const item = shown[index];
                   if (item === undefined) return null;
-                  // The room between this row and the one above it, which stand for rows not mounted.
-                  const gap = (top[at - 1]?.start ?? row.end) - row.end;
                   return (
-                    <ArrivingRow
+                    <ConversationRow
                       key={row.key}
+                      item={item}
+                      at={row.index}
                       measure={virtualizer.measureElement}
-                      data-index={row.index}
-                      {...rowMarks(window.items, index + behind, over)}
-                      className={styles.row}
-                      // The conversation's last row leaves the room below it to the dock, so the
-                      // working line sits as far under a reply as under a tool line (pli_ddb19275).
-                      data-last={index === end ? "" : undefined}
+                      // The room between this row and the one above it, which stand for rows not
+                      // mounted.
+                      gap={(top[at - 1]?.start ?? row.end) - row.end}
+                      marks={rowMarks(window.items, index + behind, over)}
+                      last={index === end}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                      style={{ marginBlockStart: gap }}
-                    >
-                      <RowItem
-                        item={item}
-                        over={over}
-                        room={room}
-                        history={window.items[0]?.itemId}
-                      />
-                      <Presence className={styles.queued} enterOnMount={false}>
-                        {queued.has(item.itemId) ? (
-                          <FormattedMessage id="conversation.queued" />
-                        ) : null}
-                      </Presence>
-                      <TurnEndLine end={ends.get(index + behind)} />
-                      {/* motion: Lervo notices in the conversation */}
-                      {index === 0 && !window.hasEarlier ? (
-                        <Presence className={styles.lead} enterOnMount={false}>
-                          {props.lead ?? null}
-                        </Presence>
-                      ) : null}
-                    </ArrivingRow>
+                      room={room}
+                      over={over}
+                      history={window.items[0]?.itemId}
+                      queued={queued.has(item.itemId)}
+                      end={ends.get(index + behind)}
+                      leads={index === 0 && !window.hasEarlier}
+                      lead={props.lead}
+                    />
                   );
                 })}
               </ListPaces>
