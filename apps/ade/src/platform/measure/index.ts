@@ -3,7 +3,7 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
-import { earlierPages } from "./earlier";
+import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
 import {
   LOG,
@@ -17,6 +17,7 @@ import {
   type,
   waitFor,
 } from "./page";
+import { streamingBelow } from "./streaming-below";
 
 /** The session host's messages, as the composition root's client delivers them. */
 interface HostMessages {
@@ -286,6 +287,10 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "long-conversation-dark": () => longConversation("dark"),
   "earlier-pages-light": () => earlierPages("light"),
   "earlier-pages-dark": () => earlierPages("dark"),
+  "page-keys-light": () => pageKeys("light"),
+  "page-keys-dark": () => pageKeys("dark"),
+  "streaming-below-light": () => streamingBelow("light"),
+  "streaming-below-dark": () => streamingBelow("dark"),
   streaming,
   keystroke,
 };
