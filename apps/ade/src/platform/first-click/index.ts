@@ -17,42 +17,89 @@ const REVERSED_SETTLE_MS = 60;
 const CONTROLS =
   "button, a[href], [role='button'], input, textarea, select, [tabindex]:not([tabindex='-1'])";
 
-/** Whether a click the page saw at `clickAt` is the one that activated the window. */
-export function reachedPage(activatedAt: number, clickAt: number): boolean {
-  return Math.abs(clickAt - activatedAt) <= SAME_CLICK_MS;
-}
-
-/** The pointer's state, as far as the page saw it. */
-export interface PointerTrack {
+/** The pointer's state, as far as the page saw it, with the control each part of a click hit. */
+export interface PointerTrack<Control> {
   readonly pressed: boolean;
+  /** When the last `click` reached the page. */
+  readonly clickedAt: number;
+  /** When the last part of a click reached the page: its press, its release, or the click. */
+  readonly seenAt: number;
   /** A release that came without a press before it: the first half of a reversed click. */
-  readonly unpairedUp: { readonly x: number; readonly y: number; readonly at: number } | null;
+  readonly unpairedUp: {
+    readonly x: number;
+    readonly y: number;
+    readonly at: number;
+    readonly control: Control | null;
+  } | null;
 }
 
-export const idleTrack: PointerTrack = { pressed: false, unpairedUp: null };
+export const idleTrack: PointerTrack<never> = {
+  pressed: false,
+  clickedAt: Number.NEGATIVE_INFINITY,
+  seenAt: Number.NEGATIVE_INFINITY,
+  unpairedUp: null,
+};
+
+/** Notes a `click` that reached the page by itself. */
+export function trackClick<Control>(
+  track: PointerTrack<Control>,
+  at: number,
+): PointerTrack<Control> {
+  return { ...track, clickedAt: at, seenAt: at };
+}
+
+/**
+ * Whether the click that activated the window at `activatedAt` reached the page, so the shell's
+ * report of it is not replayed. A click the page saw even half of counts: its release may already
+ * have acted, as a list's option chooses on release and closes, and the place then shows what was
+ * behind it (pli_40e9f395).
+ */
+export function reachedPage<Control>(track: PointerTrack<Control>, activatedAt: number): boolean {
+  return Math.abs(track.seenAt - activatedAt) <= SAME_CLICK_MS;
+}
+
+/** Whether a `click` reached the page at or after `since`, so the browser completed it itself. */
+export function clickedSince<Control>(track: PointerTrack<Control>, since: number): boolean {
+  return track.clickedAt >= since;
+}
 
 /**
  * Follows the pointer and finds a reversed click: right after the window becomes active, WebKit
  * can hand the page a click's release before its press, which no browser completes as a click.
+ * Returns the control to press, the one both halves hit, as a browser completes a click only on
+ * what its press and release share. A release can act by itself, as a list's option chooses on
+ * release and closes, and the press after it then reaches what was behind it, a different control
+ * or none, so nothing is pressed (pli_40e9f395).
  */
-export function trackPointer(
-  track: PointerTrack,
+export function trackPointer<Control>(
+  track: PointerTrack<Control>,
   kind: "down" | "up",
   x: number,
   y: number,
   at: number,
-): { track: PointerTrack; reversed: boolean } {
+  control: Control | null,
+): { track: PointerTrack<Control>; reversed: Control | null } {
   if (kind === "up")
     return {
-      track: { pressed: false, unpairedUp: track.pressed ? null : { x, y, at } },
-      reversed: false,
+      track: {
+        ...track,
+        pressed: false,
+        seenAt: at,
+        unpairedUp: track.pressed ? null : { x, y, at, control },
+      },
+      reversed: null,
     };
   const up = track.unpairedUp;
-  const reversed =
+  const paired =
     up !== null &&
     at - up.at <= REVERSED_WITHIN_MS &&
     Math.hypot(x - up.x, y - up.y) <= REVERSED_WITHIN_PX;
-  return { track: { pressed: true, unpairedUp: null }, reversed };
+  // A press that completes a reversed click ends it: the button is already up, so the next
+  // release starts a click of its own rather than pairing with this press.
+  return {
+    track: { ...track, pressed: !paired, seenAt: at, unpairedUp: null },
+    reversed: paired && control !== null && up.control === control ? control : null,
+  };
 }
 
 /**
@@ -65,12 +112,17 @@ export function replayedClick(x: number, y: number): MouseEventInit {
   return { bubbles: true, cancelable: true, composed: true, detail: 1, clientX: x, clientY: y };
 }
 
-/** Presses the control at a place in the page, or focuses the field there. */
-function pressControlAt(x: number, y: number): void {
-  const target = document.elementFromPoint(x, y)?.closest(CONTROLS);
-  if (!(target instanceof HTMLElement) || target.matches(":disabled")) return;
-  if (target.matches("input, textarea, select")) target.focus();
-  else target.dispatchEvent(new MouseEvent("click", { ...replayedClick(x, y), view: window }));
+/** The control an event or a place in the page reaches, if any. */
+function controlOf(target: EventTarget | Element | null | undefined): HTMLElement | null {
+  const control = target instanceof Element ? target.closest(CONTROLS) : null;
+  return control instanceof HTMLElement ? control : null;
+}
+
+/** Presses a control as the pointer's click at a place, or focuses it when it is a field. */
+function press(control: HTMLElement | null, x: number, y: number): void {
+  if (control === null || !control.isConnected || control.matches(":disabled")) return;
+  if (control.matches("input, textarea, select")) control.focus();
+  else control.dispatchEvent(new MouseEvent("click", { ...replayedClick(x, y), view: window }));
 }
 
 /**
@@ -79,24 +131,25 @@ function pressControlAt(x: number, y: number): void {
  * real `click` arrives first:
  *
  * - none of it reaches the page, and the shell reports where the click activated the window;
- * - its release reaches the page before its press, so no `click` follows.
+ * - its release reaches the page before its press, so no `click` follows, and the page presses
+ *   the control both halves reached, if they reached the same one.
  *
  * A click on empty space or the title bar presses nothing. Returns the unbind function.
  */
 export function bindFirstClick(): () => void {
-  let clickAt = Number.NEGATIVE_INFINITY;
-  let track = idleTrack;
+  let track: PointerTrack<HTMLElement> = idleTrack;
   const clicked = () => {
-    clickAt = performance.now();
+    track = trackClick(track, performance.now());
   };
   const pointer = (kind: "down" | "up") => (event: PointerEvent) => {
     const at = performance.now();
-    const next = trackPointer(track, kind, event.clientX, event.clientY, at);
-    track = next.track;
-    if (!next.reversed) return;
     const { clientX: x, clientY: y } = event;
+    const next = trackPointer(track, kind, x, y, at, controlOf(event.target));
+    track = next.track;
+    const control = next.reversed;
+    if (control === null) return;
     setTimeout(() => {
-      if (clickAt < at) pressControlAt(x, y);
+      if (!clickedSince(track, at)) press(control, x, y);
     }, REVERSED_SETTLE_MS);
   };
   const down = pointer("down");
@@ -109,7 +162,8 @@ export function bindFirstClick(): () => void {
   void listen<{ x: number; y: number }>(ACTIVATED_BY_CLICK, ({ payload }) => {
     const activatedAt = performance.now();
     setTimeout(() => {
-      if (!reachedPage(activatedAt, clickAt)) pressControlAt(payload.x, payload.y);
+      if (!reachedPage(track, activatedAt))
+        press(controlOf(document.elementFromPoint(payload.x, payload.y)), payload.x, payload.y);
     }, REPLAY_AFTER_MS);
   }).then((unlisten) => {
     if (unbound) unlisten();
