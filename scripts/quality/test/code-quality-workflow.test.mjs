@@ -79,6 +79,8 @@ describe("code-quality workflow", () => {
       "check-popovers",
       "check-status-line",
       "check-motion-rules",
+      "check-fade-clocks",
+      "check-scroll",
     ]) {
       assert.ok(checks.includes(`${check}.mjs`), check);
     }
