@@ -87,7 +87,12 @@ export const rested = (page, wait) =>
     if (held && before.top !== null && typeof globalThis.__heldAt === "number")
       before.top = globalThis.__heldAt;
     await new Promise((done) => setTimeout(done, ms));
+    // The read waits for the painted frame, as a step's does. Read in the animation frame, it saw a
+    // reply below that grew in that frame before the view kept the reader's row: the row read
+    // 36.64 px off and painted where it was, in 4 of 4 such rests under a runner's load
+    // (2026-12-15; pli_39f42f88).
     await new Promise((done) => requestAnimationFrame(done));
+    await new Promise((done) => setTimeout(done));
     const after = read();
     const moved = before.top !== null && after.top !== null ? after.top - before.top : null;
     return { moved, held, before, after, wrote: globalThis.__wrote };
