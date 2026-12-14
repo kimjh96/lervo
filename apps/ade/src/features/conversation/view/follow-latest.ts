@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { fromEndScroll, keepsView } from "./from-end";
 import { useKeptPlace } from "./kept-place";
 import {
@@ -243,6 +244,12 @@ function usePlacement(input: {
  * user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by however
  * little; reaching the live end returns to it, whatever moved the view there. It also loads pages
  * near either edge.
+ *
+ * The view decides before the list hears the scroll. The virtualizer hears it at the scroller and
+ * commits its new range at once, and that commit follows the end while the view is live: decided
+ * after it, a reader's first wheel up from the live end into rows not measured yet was written back
+ * to the end in the same event (popovers check, a 600 px wheel held at 0; 2026-12-15). So the view
+ * hears the scroll on its way to the scroller, and the reader's leaving commits before the list's.
  */
 function useUserScroll(input: {
   scroller: RefObject<HTMLDivElement | null>;
@@ -266,7 +273,8 @@ function useUserScroll(input: {
     // Only the user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by
     // however little. Scrolls the view makes itself, such as following new text or correcting
     // measured heights, never count. The user returns to the live end by reaching it.
-    const scrolled = () => {
+    const scrolled = (event: Event) => {
+      if (event.target !== element) return;
       const top = element.scrollTop;
       const movedUp = top < previousTop;
       previousTop = top;
@@ -275,17 +283,19 @@ function useUserScroll(input: {
       const byUser = !own && input.recent();
       // At the live end the view follows, whatever moved it there.
       if (atLiveEnd(element, loaders.current.hasLater)) setFollowing(true);
-      else if (byUser && movedUp) setFollowing(false);
+      else if (byUser && movedUp) flushSync(() => setFollowing(false));
       const ahead = element.clientHeight * PREFETCH_VIEWPORTS;
       // The next later page loads by the distance from the window's last row, above its room.
       if (withinReach(element, loaders.current.room)) loaders.current.onLoadLater();
       if (element.scrollHeight - element.clientHeight - fromEnd(element) < ahead)
         loaders.current.onLoadEarlier();
     };
-    element.addEventListener("scroll", scrolled, { passive: true });
+    // A scroll does not bubble, but it passes the document on its way to the scroller.
+    const root = element.ownerDocument;
+    root.addEventListener("scroll", scrolled, { capture: true, passive: true });
     return () => {
       input.stop();
-      element.removeEventListener("scroll", scrolled);
+      root.removeEventListener("scroll", scrolled, { capture: true });
     };
   }, [scroller, selfScrolled, loaders, setFollowing]);
 }
