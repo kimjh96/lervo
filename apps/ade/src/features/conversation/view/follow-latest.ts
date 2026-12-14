@@ -75,9 +75,12 @@ export function useFollowLatest(input: {
   const [following, setFollowing] = useState(true);
   const live = following && !input.hasLater;
   const [dropped] = useState(droppedRoom);
+  // A line the user opens or closes moves the rows below it by the reader's own hand, which the
+  // toggle keeps by its edge; the room takes none of it, or it would give that height back as a
+  // jump when the last later page lands (Bora on #1678).
   const kept = useKeptRoom(
     scroller,
-    !live,
+    !live && !holding,
     input.hasLater,
     dropped.room(input.items, input.hasLater),
   );

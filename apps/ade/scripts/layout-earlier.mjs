@@ -23,6 +23,9 @@
 // scroll to rest and then lands without moving the row the reader holds. A later page lands below
 // the reader while they scroll, with a long turn whose line it closes and a notice it ends, and
 // moves no row they read: the room under the rows takes back what it changes (pli_39f42f88).
+// Between those pages the reader opens a line in view, which pushes the rows below it away by
+// their own hand: the room takes none of that height, so the last later page that ends the room
+// gives none of it back as a jump (Bora on #1678).
 // Last, the reader reads a little above the live end in short bursts, resting between them, while
 // the agent's reply streams below: each rest lets the reply's text land and start to flow in at its
 // pace, and the reader's next burst must hold that pace too, or the reply grows below them and the
@@ -291,7 +294,12 @@ const scrollDown = async (page) => {
   let landed = 0;
   let ended = false;
   let end = null;
+  let opened = null;
   for (; steps - landed < STEPS && !ended; steps += 1) {
+    // Between two later pages, the reader opens a line they read: its details push the rows below
+    // it away from the end, a move of the reader's own that the room under the rows must not take
+    // and give back when the last later page lands (Bora on #1678).
+    if (opened === null && landings.length > 0) opened = await openInView(page);
     const after = await turn(page, -STEP_PX);
     // A later page that landed while the reader rested within reach of it can reach the live end,
     // so the step that reaches the end is the live one. There the list follows the agent's reply,
@@ -320,8 +328,38 @@ const scrollDown = async (page) => {
     landings.push({ step: steps, ...(await rested(page, REST_READ_MS)) });
     landed = steps;
   }
-  return { ...found, landings, steps, ended };
+  return { ...found, landings, steps, ended, opened };
 };
+
+/**
+ * Opens the closed line nearest the view's middle, as a reader who opens one they read, holds the
+ * row it stands in, and reads how far that row moved once the line's space settled.
+ */
+const openInView = (page) =>
+  page.evaluate(async (wait) => {
+    const log = document.querySelector('[role="log"]');
+    const view = log.getBoundingClientRect();
+    const middle = (view.top + view.bottom) / 2;
+    let button = null;
+    for (const candidate of log.querySelectorAll('[aria-expanded="false"]')) {
+      const box = candidate.getBoundingClientRect();
+      if (box.top < view.top || box.bottom > view.bottom) continue;
+      const distance = Math.abs(box.top - middle);
+      if (button === null || distance < Math.abs(button.getBoundingClientRect().top - middle))
+        button = candidate;
+    }
+    if (button === null) return null;
+    const row = button.closest("[data-index]");
+    globalThis.__held = row;
+    const before = row.getBoundingClientRect().top;
+    button.click();
+    await new Promise((done) => setTimeout(done, wait));
+    await new Promise((done) => requestAnimationFrame(done));
+    return {
+      expanded: button.getAttribute("aria-expanded"),
+      moved: row.isConnected ? row.getBoundingClientRect().top - before : null,
+    };
+  }, REST_READ_MS);
 
 /** Waits `count` painted frames in the page. */
 const frames = (page, count) =>
@@ -387,6 +425,11 @@ export const earlierChecks = {
       const strayed = down.landings.filter(
         (landing) => landing.moved === null || Math.abs(landing.moved) >= STILL_PX,
       );
+      assert.equal(
+        down.opened?.expanded,
+        "true",
+        `the reader opened no line between later pages: ${JSON.stringify(down.opened)}`,
+      );
       assert.ok(
         down.ended && down.landings.length > 0,
         `the reader did not read down through a later page to the end: ${JSON.stringify({ ...down, landings: down.landings.slice(0, 4) })}`,
@@ -404,7 +447,7 @@ export const earlierChecks = {
       assert.deepEqual(
         strayed.slice(0, 4),
         [],
-        `the held row moved in ${String(strayed.length)} of ${String(down.landings.length)} later pages landing below the reader`,
+        `the held row moved in ${String(strayed.length)} of ${String(down.landings.length)} later pages landing below the reader, after a line opened (${JSON.stringify(down.opened)})`,
       );
       const near = await nearTheEnd(page);
       scrolledEnough("above the streaming reply", near);

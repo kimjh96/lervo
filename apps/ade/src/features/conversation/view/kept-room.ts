@@ -60,8 +60,13 @@ export function keptRoom(input: {
  * stop line, or the first message of a turn longer than a page, held every row after it and the
  * reader could read no further (Bora on #1678).
  *
- * `active` says whether the reader is away from the live end, where the list follows the end and
- * keeps no room; the list reads its rows' edges only then. `dropped` is the room of the pages the
+ * What the reader changes there themselves is not the room's: a line they open pushes the rows
+ * below it away, and a room that took that height gave it back as a jump of the same height when
+ * the last later page landed and the room ended (Bora on #1678).
+ *
+ * `active` says whether the room keeps the reader's row: they are away from the live end, where
+ * the list follows the end and keeps no room, and no line they opened or closed is still moving,
+ * which the toggle keeps by its own edge. The list reads its rows' edges only then. `dropped` is the room of the pages the
  * window dropped below the reader, which the room holds before what the list measured there.
  */
 export function useKeptRoom(
