@@ -32,8 +32,13 @@ async function scriptedHost(
     heldElsewhere?: boolean;
     /** Why each `session.send` fails, in order; the ones after them succeed. */
     refusals?: ("session_ended" | "session_not_found" | "application_timeout")[];
+    /** How many of `ses_new`'s first ranges go unanswered, so their requests time out. */
+    silentRanges?: number;
   } = {},
 ) {
+  let silentRanges = options.silentRanges ?? 0;
+  /** The requests' timeouts, which run only when a test runs them. */
+  const timeouts: (() => void)[] = [];
   let emit: (message: ShellMessage) => void = () => undefined;
   const sent: ClientMessage[] = [];
   const answer = (message: HostMessage) => queueMicrotask(() => emit(message));
@@ -69,7 +74,13 @@ async function scriptedHost(
                 parameters: {},
               },
         );
-      if (message.kind === "conversation.range" && message.sessionId === "ses_new")
+      if (
+        message.kind === "conversation.range" &&
+        message.sessionId === "ses_new" &&
+        silentRanges > 0
+      )
+        silentRanges -= 1;
+      else if (message.kind === "conversation.range" && message.sessionId === "ses_new")
         answer({
           kind: "conversation.page",
           requestId: message.requestId,
@@ -109,13 +120,13 @@ async function scriptedHost(
         });
     },
   };
-  const client = new SessionHostClient(
-    transport,
-    () => 0 as unknown as ReturnType<typeof setTimeout>,
-  );
+  const client = new SessionHostClient(transport, (run) => {
+    timeouts.push(run);
+    return 0 as unknown as ReturnType<typeof setTimeout>;
+  });
   client.start();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  return { client, sent, emit: (message: HostMessage) => emit(message) };
+  return { client, sent, timeouts, emit: (message: HostMessage) => emit(message) };
 }
 
 describe("the conversation controller", () => {
@@ -221,6 +232,49 @@ describe("the conversation controller", () => {
     expect(kept.items.map((entry) => entry.itemId)).toEqual(["i0", "i1", "i2"]);
     expect(kept.items[0]).toBe(earlier);
     expect(kept.hasEarlier).toBe(true);
+    controller.close();
+  });
+
+  // The attach took effect and only the newest page timed out, so live items arrived under "The
+  // conversation could not open (request_timeout)", which stayed until a reconnect (pli_c3aec78f).
+  it("opens again when the session answers after its newest page timed out", async () => {
+    const host = await scriptedHost({ silentRanges: 1 });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    const opening = controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const timeout of host.timeouts.splice(0)) timeout();
+    await opening;
+    expect(useConversationStore.getState()).toMatchObject({
+      sessionId: null,
+      error: "request_timeout",
+    });
+
+    host.emit({
+      kind: "conversation.delta",
+      sessionId: "ses_new",
+      sequence: 3,
+      itemId: "i2",
+      append: "l",
+    });
+    host.emit({
+      kind: "conversation.delta",
+      sessionId: "ses_new",
+      sequence: 4,
+      itemId: "i2",
+      append: "o",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState()).toMatchObject({ sessionId: "ses_new", error: null });
+    expect(useConversationStore.getState().window.items.map((entry) => entry.itemId)).toEqual([
+      "i1",
+      "i2",
+    ]);
+    // Both items came while one open was under way, so the session was attached again once.
+    expect(host.sent.filter((message) => message.kind === "session.attach")).toHaveLength(2);
     controller.close();
   });
 

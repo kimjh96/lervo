@@ -62,6 +62,8 @@ export class ConversationController implements ConversationSource {
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
   private closed = false;
+  /** Whether a failed open is being tried again because the session answered meanwhile. */
+  private reopening = false;
 
   constructor(
     private readonly client: SessionHost,
@@ -321,6 +323,20 @@ export class ConversationController implements ConversationSource {
     return answer;
   }
 
+  /**
+   * Opens the conversation again when its open failed but the session answers: the attach took
+   * effect and only a later request failed, such as a newest page that timed out, so live items
+   * arrive under the open failure. The failure stays only while the conversation is not open;
+   * a successful load clears it, and a failed one shows that failure (pli_c3aec78f).
+   */
+  private reopenAnswered(): void {
+    if (this.reopening || this.closed || useConversationStore.getState().error === null) return;
+    this.reopening = true;
+    void this.load().finally(() => {
+      this.reopening = false;
+    });
+  }
+
   private receive(message: HostMessage): void {
     if (!("sessionId" in message) || message.sessionId !== this.sessionId) return;
     // This client fell behind and the session host dropped its queue: attach and load again.
@@ -328,6 +344,7 @@ export class ConversationController implements ConversationSource {
       void this.load();
       return;
     }
+    this.reopenAnswered();
     if (message.kind === "conversation.delta") {
       this.deltas.add(message.itemId, message.append);
       return;
