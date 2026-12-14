@@ -62,46 +62,73 @@ const dragUp = (page) =>
   );
 
 /**
- * Opens the closed line nearest the view's middle and lands the later page that waits in the same
- * moment, so the page lands while the line's space moves. Reads how far the line's row moved once
- * both settled.
+ * Opens the closed line nearest the view's middle and lands the later page that waits: while the
+ * line's space moves (`moving`), or in the frame its space settled, after the line let go of its
+ * edge and before the view judged where the line left the end (`settled`; Bora on #1678). Reads
+ * how far the line's row moved once both settled.
  */
-const openAsPageLands = (page) =>
-  page.evaluate(async (wait) => {
-    const log = document.querySelector('[role="log"]');
-    const view = log.getBoundingClientRect();
-    const middle = (view.top + view.bottom) / 2;
-    let button = null;
-    for (const candidate of log.querySelectorAll('[aria-expanded="false"]')) {
-      const box = candidate.getBoundingClientRect();
-      if (box.top < view.top || box.bottom > view.bottom) continue;
-      if (
-        button === null ||
-        Math.abs(box.top - middle) < Math.abs(button.getBoundingClientRect().top - middle)
-      )
-        button = candidate;
-    }
-    if (button === null) return null;
-    const row = button.closest("[data-index]");
-    globalThis.__held = row;
-    const before = row.getBoundingClientRect().top;
-    const end = globalThis.__layout.earlierEnd();
-    button.click();
-    // The page lands while the line's space opens, in a task after the click's commit, as a
-    // session host's answer does: landing it inside the click would put both in one commit.
-    for (let frame = 0; frame < 3; frame += 1)
+const openAsPageLands = (page, when = "moving") =>
+  page.evaluate(
+    async ({ wait, when }) => {
+      const log = document.querySelector('[role="log"]');
+      const view = log.getBoundingClientRect();
+      const middle = (view.top + view.bottom) / 2;
+      let button = null;
+      for (const candidate of log.querySelectorAll('[aria-expanded="false"]')) {
+        const box = candidate.getBoundingClientRect();
+        if (box.top < view.top || box.bottom > view.bottom) continue;
+        if (
+          button === null ||
+          Math.abs(box.top - middle) < Math.abs(button.getBoundingClientRect().top - middle)
+        )
+          button = candidate;
+      }
+      if (button === null) return null;
+      const row = button.closest("[data-index]");
+      globalThis.__held = row;
+      const before = row.getBoundingClientRect().top;
+      const end = globalThis.__layout.earlierEnd();
+      button.click();
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      if (when === "settled") {
+        // The line lets go of its edge two frames after its space's animation finished. These
+        // frames are asked for after the line's own, so the page lands just after it let go. The
+        // space starts once the click's commit lays out, a frame or more after the click.
+        const moving = () =>
+          log
+            .getAnimations({ subtree: true })
+            .filter(
+              (animation) =>
+                (animation.playState === "running" || animation.playState === "paused") &&
+                animation.effect?.getKeyframes().some((key) => "height" in key),
+            );
+        let spaces = moving();
+        for (let count = 0; spaces.length === 0 && count < 10; count += 1) {
+          await frame();
+          spaces = moving();
+        }
+        if (spaces.length === 0) return { landed: false, spaces: 0 };
+        await Promise.all(spaces.map((space) => space.finished));
+        await frame();
+        await frame();
+      } else {
+        // The page lands while the line's space opens, in a task after the click's commit, as a
+        // session host's answer does: landing it inside the click would put both in one commit.
+        for (let count = 0; count < 3; count += 1) await frame();
+      }
+      const landed = globalThis.__layout.earlierLandLater();
+      await new Promise((done) => setTimeout(done, wait));
       await new Promise((done) => requestAnimationFrame(done));
-    const landed = globalThis.__layout.earlierLandLater();
-    await new Promise((done) => setTimeout(done, wait));
-    await new Promise((done) => requestAnimationFrame(done));
-    globalThis.__heldAt = row.isConnected ? row.getBoundingClientRect().top : null;
-    return {
-      landed,
-      moved: globalThis.__layout.earlierEnd() !== end,
-      expanded: button.getAttribute("aria-expanded"),
-      rowMoved: row.isConnected ? globalThis.__heldAt - before : null,
-    };
-  }, REST_READ_MS);
+      globalThis.__heldAt = row.isConnected ? row.getBoundingClientRect().top : null;
+      return {
+        landed,
+        moved: globalThis.__layout.earlierEnd() !== end,
+        expanded: button.getAttribute("aria-expanded"),
+        rowMoved: row.isConnected ? globalThis.__heldAt - before : null,
+      };
+    },
+    { wait: REST_READ_MS, when },
+  );
 
 /** Whether the window's last row stands in the view, its bottom above the view's own. */
 const windowEndInView = (page) =>
@@ -173,6 +200,44 @@ const readDown = (phase, down) => {
   );
 };
 
+/**
+ * Scrolls down from the conversation's start to the later page that waits, opens a line in view as
+ * that page lands (`when`, as `openAsPageLands` says), and reads on down to the live end.
+ */
+const openWhileLanding = async (page, when) => {
+  await open(page);
+  const up = await scrollUp(page);
+  assert.equal(
+    up.fromStart,
+    0,
+    `the reader did not reach the start: ${JSON.stringify(up.fromStart)}`,
+  );
+  await page.waitForTimeout(REST_READ_MS);
+  await page.evaluate(() => globalThis.__layout.earlierHoldLater());
+  const found = { strays: [], writes: [], rests: [] };
+  let steps = 0;
+  for (; steps < STEPS; steps += 1) {
+    note(steps, await turn(page, -STEP_PX), found);
+    if (await page.evaluate(() => globalThis.__layout.earlierLaterAsked())) break;
+  }
+  assert.ok(steps < STEPS, "no later page was asked for while the reader scrolled down");
+  const opened = await openAsPageLands(page, when);
+  assert.ok(
+    opened?.landed === true && opened.moved && opened.expanded === "true",
+    `no line opened as a later page landed: ${JSON.stringify(opened)}`,
+  );
+  assert.ok(
+    opened.rowMoved !== null && Math.abs(opened.rowMoved) < STILL_PX,
+    `the opened line's row moved ${String(opened.rowMoved)} px as a later page landed below it`,
+  );
+  assert.deepEqual(
+    { strays: found.strays.slice(0, 12), writes: found.writes.slice(0, 12) },
+    { strays: [], writes: [] },
+    "scrolling down to the held page, a row strayed or the list wrote",
+  );
+  readDown(`after the line opened (${when})`, await scrollDown(page, { open: false }));
+};
+
 /** The checks; each opens the layout page itself. */
 export const landingChecks = {
   "a reader who drags the scroll bar up and wheels down, resting after each later page, sees no row move at a landing or a rest":
@@ -184,39 +249,9 @@ export const landingChecks = {
       readDown("after a drag up", await scrollDown(page, { open: false, rest: true }));
     },
   "a later page that lands while a line the reader opened moves keeps the line's row, and no later landing moves a row":
-    async (page) => {
-      await open(page);
-      const up = await scrollUp(page);
-      assert.equal(
-        up.fromStart,
-        0,
-        `the reader did not reach the start: ${JSON.stringify(up.fromStart)}`,
-      );
-      await page.waitForTimeout(REST_READ_MS);
-      await page.evaluate(() => globalThis.__layout.earlierHoldLater());
-      const found = { strays: [], writes: [], rests: [] };
-      let steps = 0;
-      for (; steps < STEPS; steps += 1) {
-        note(steps, await turn(page, -STEP_PX), found);
-        if (await page.evaluate(() => globalThis.__layout.earlierLaterAsked())) break;
-      }
-      assert.ok(steps < STEPS, "no later page was asked for while the reader scrolled down");
-      const opened = await openAsPageLands(page);
-      assert.ok(
-        opened?.landed === true && opened.moved && opened.expanded === "true",
-        `no line opened as a later page landed: ${JSON.stringify(opened)}`,
-      );
-      assert.ok(
-        opened.rowMoved !== null && Math.abs(opened.rowMoved) < STILL_PX,
-        `the opened line's row moved ${String(opened.rowMoved)} px as a later page landed below it`,
-      );
-      assert.deepEqual(
-        { strays: found.strays.slice(0, 12), writes: found.writes.slice(0, 12) },
-        { strays: [], writes: [] },
-        "scrolling down to the held page, a row strayed or the list wrote",
-      );
-      readDown("after the line opened", await scrollDown(page, { open: false }));
-    },
+    (page) => openWhileLanding(page, "moving"),
+  "a later page that lands in the frame a line's space settled, before the view judged it, keeps the line's row":
+    (page) => openWhileLanding(page, "settled"),
   // At the list's end, where its scroll position is zero, the browser keeps no reader's place, so a
   // window that ends before the live end keeps room below its last row (pli_39f42f88). Without the
   // room this reader rests at that end, and the page moves their rows by all it adds.

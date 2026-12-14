@@ -1,11 +1,12 @@
 import { onItsWay } from "@lervo/ui";
-import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * The lines the user opened or closed in the list (`toggles`), which must not move the view: a
  * line is `holding` from its toggle until the view `judge`s where it left the end, which it does
- * once the line's space has `settled`. `opened` says whether any of those toggles since the last
- * judgment opened a line (`opens`).
+ * once the line's space has `settled`. The line keeps its place until that judgment, when the view
+ * keeps the reader's row again. `opened` says whether any of those toggles since the last judgment
+ * opened a line (`opens`).
  */
 export function useToggledLines(
   toggles: number,
@@ -23,6 +24,8 @@ export function useToggledLines(
   const [judged, setJudged] = useState({ toggles: 0, opens: 0 });
   /** The count of opened or closed lines whose spaces last settled. */
   const [settled, setSettled] = useState(0);
+  /** Takes the toggled line's last step and lets go of its place, once the view judged it. */
+  const release = useRef<(() => void) | null>(null);
 
   // A line the user opens or closes stays under the pointer. Its space opens over the `enter`
   // duration, and its first frames grow less than the live end's 4 px, so the view judges where
@@ -44,7 +47,7 @@ export function useToggledLines(
     const spaces = movingSpaces(element);
     const edge = spaces.map(spaceOf).find((space) => space !== null) ?? null;
     let laid = edge === null ? 0 : layoutTop(edge, element);
-    const keep = new ResizeObserver(() => {
+    const step = () => {
       if (edge === null || !edge.isConnected) return;
       const moved = layoutTop(edge, element) - laid;
       if (Math.abs(moved) < 1) return;
@@ -54,15 +57,25 @@ export function useToggledLines(
       element.scrollTop = was + moved;
       laid += element.scrollTop - was;
       selfScrolled.current = element.scrollTop;
-    });
+    };
+    const keep = new ResizeObserver(step);
     for (const child of element.children) keep.observe(child);
-    const settle = () => {
+    // The line keeps its place until the view judged it, and lets go in the commit of that
+    // judgment, which is also where the view holds the reader's row again, so nothing between the
+    // two goes unkept. Its last step runs there, in that commit's layout, for a change the observer
+    // has not delivered yet. Let go once the space settled instead, a later page that landed before
+    // the judgment moved the line's row with nobody to keep it (Bora on #1678).
+    const own = () => {
+      step();
       keep.disconnect();
+    };
+    release.current = own;
+    const settle = () => {
       if (current) setSettled(toggles);
     };
     // A space's animation finishes as a frame starts, before that frame lays out the space's
-    // final height, so the keep lasts into the next frame. Let go when the animation finished,
-    // it missed that last step, and the line moved by it (41 px in WebKit).
+    // final height, so the space settles in the next frame. Judged when the animation finished,
+    // the line missed that last step and moved by it (41 px in WebKit).
     let frame = 0;
     const afterLayout = () =>
       (frame = requestAnimationFrame(() => (frame = requestAnimationFrame(settle))));
@@ -75,11 +88,21 @@ export function useToggledLines(
       current = false;
       keep.disconnect();
       cancelAnimationFrame(frame);
+      if (release.current === own) release.current = null;
     };
   }, [toggles, scroller, selfScrolled]);
 
+  const holding = toggles !== judged.toggles;
+  // Runs before the view's keep of the reader's row in the same commit, which chooses the row in
+  // the layout this last step left.
+  useLayoutEffect(() => {
+    if (holding) return;
+    release.current?.();
+    release.current = null;
+  }, [holding]);
+
   return {
-    holding: toggles !== judged.toggles,
+    holding,
     settled: settled === toggles,
     opened: opens !== judged.opens,
     judge: useCallback((toggles: number, opens: number) => setJudged({ toggles, opens }), []),
