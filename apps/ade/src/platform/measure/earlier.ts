@@ -46,6 +46,14 @@ function inView(log: HTMLElement, row: Element): boolean {
 }
 
 /**
+ * How far the log stands below its start. The log lays out from its end, whose scroll position is
+ * zero, and scrolls up to negative positions.
+ */
+function fromStart(log: HTMLElement): number {
+  return log.scrollTop + log.scrollHeight - log.clientHeight;
+}
+
+/**
  * The painted frame. A row measured anew is kept in place after layout, before the paint, so a
  * read in the frame's callbacks could see a space that grew before the view kept the reader's row.
  */
@@ -71,15 +79,15 @@ export async function earlierPages(theme: "light" | "dark"): Promise<Report> {
   let landings = 0;
   let held = middleRow(log);
   let top = held === null ? null : topOf(held);
-  let scrollTop = log.scrollTop;
+  let left = fromStart(log);
   let height = log.scrollHeight;
   let previous = await paintedFrame();
   let steps = 0;
-  for (; steps < STEPS && scrollTop > 0; steps += 1) {
+  for (; steps < STEPS && left > 0; steps += 1) {
     // A wheel says it turned before it moves the list. Without it the view reads every step as
     // its own and keeps following the end, which reads as the reader's rows snapping back.
     log.dispatchEvent(new WheelEvent("wheel", { deltaY: -STEP_PX, bubbles: true }));
-    log.scrollTop = scrollTop - STEP_PX;
+    log.scrollTop -= STEP_PX;
     const at = await paintedFrame();
     frames.push(at - previous);
     previous = at;
@@ -87,19 +95,19 @@ export async function earlierPages(theme: "light" | "dark"): Promise<Report> {
     height = log.scrollHeight;
     if (held !== null && top !== null && inView(log, held)) {
       const moved = topOf(held) - top;
-      if (Math.abs(moved - Math.min(STEP_PX, scrollTop)) >= STILL_PX) {
+      if (Math.abs(moved - Math.min(STEP_PX, left)) >= STILL_PX) {
         strays += 1;
         if (named.length < NAMED_STRAYS) named.push(`step ${steps} moved ${rounded(moved)} px`);
       }
     } else held = middleRow(log);
     top = held === null ? null : topOf(held);
-    scrollTop = log.scrollTop;
+    left = fromStart(log);
   }
   return {
     theme,
     steps,
     landings,
-    scrollTop: rounded(scrollTop),
+    fromStart: rounded(left),
     strayCount: strays,
     strays: named.join("; "),
     frameP95Ms: rounded(quantile(frames, 0.95)),

@@ -8,8 +8,16 @@
 
 /* The conversation runs under the dock and fades out at the bottom edge of the window. The working
    line stands where the agent's next item would, so the room above it is the room between a
-   message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation"). */
+   message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
+   It lays out from its end, so the browser keeps the reader's place as rows are measured and pages
+   land above them, on the thread that scrolls (kept-scroll.ts). The room under the rows also takes
+   the part of a pixel the view's last move could not, so the rows stand to the fraction. */
 .scroller {
+  /* Set by kept-scroll.ts on the element and laid out by .list; none until a move leaves part of
+     a pixel. */
+  --scroll-remainder: 0px;
+  display: flex;
+  flex-direction: column-reverse;
   height: 100%;
   padding-block: var(--space-24) calc(var(--dock-height) + var(--space-20));
   overflow-y: auto;
@@ -39,10 +47,18 @@
   display: none;
 }
 
+/* A conversation shorter than its view starts at the top. */
 .list {
   position: relative;
+  flex: none;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
   margin-inline: auto;
+  margin-block-end: auto;
+  /* The room under the rows for the part of a pixel a scroll move could not take, set by
+     kept-scroll.ts on the scroller. It is the list's own, not the scroller's padding: the
+     virtualizer watches the scroller's content box, and a padding changed while rows were
+     measured resized it inside that watch (pli_c053a5bb). */
+  padding-block-end: var(--scroll-remainder);
 }
 
 .list:not([data-placed]) {

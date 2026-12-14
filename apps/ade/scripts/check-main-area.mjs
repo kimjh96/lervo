@@ -337,6 +337,8 @@ try {
       } catch (error) {
         failed += 1;
         process.stdout.write(`FAILED  ${name}\n        ${error.message}\n`);
+        // A page error that unmounted the app fails the next query, not the error check: name it.
+        for (const pageError of errors) process.stdout.write(`        page error: ${pageError}\n`);
       } finally {
         await page.close();
       }

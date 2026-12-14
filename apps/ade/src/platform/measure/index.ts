@@ -173,7 +173,7 @@ async function conversation(): Promise<Report> {
   const frames: number[] = [];
   let previous = await nextPaint();
   for (let frame = 0; frame < 600; frame += 1) {
-    log.scrollTop = Math.max(0, log.scrollTop - 600);
+    log.scrollTop -= 600;
     const now = await new Promise<number>((resolve) => requestAnimationFrame(resolve));
     frames.push(now - previous);
     previous = now;

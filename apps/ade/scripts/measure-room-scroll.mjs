@@ -1,0 +1,282 @@
+// The layout harness's long conversation, scrolled the ways a reader scrolls (ADE performance,
+// "Measurement"; pli_dff9c730). It builds the page of `harness/layout`, opens its long room in a
+// headless WebKit, and scrolls it frame by frame: a slow mouse wheel, a trackpad swipe with its
+// momentum, a fast flick, and a read up through every earlier page. Each frame records how long it
+// took, how long the page worked before the frame's callbacks and after them, where the list stood,
+// how far the reader asked it to move, and how far the row they held moved. A frame longer than
+// one display frame is a stutter; a held row that moves by anything but the scroll is a jump.
+//
+// It opens no window, so it can run while the Mac is in use; a busy Mac still raises its figures,
+// so it measures every build in turn within each round and reports the median of the rounds.
+// Sending, and sending again after the session ended, need a session host the page does not have;
+// they are reported as unknown.
+//
+//   node scripts/measure-room-scroll.mjs build <directory>
+//   node scripts/measure-room-scroll.mjs measure [--rounds 3] [--only <action>] [--frames] \
+//     <label>=<directory>... > results.json
+/* global document, Element, getComputedStyle, requestAnimationFrame, WheelEvent -- in the page */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+
+const FRAME_MS = 1000 / 60;
+const VIEWPORT = { width: 1600, height: 900 };
+/** A Retina display's two device pixels a point, as the owner's 4K display draws the window. */
+const SCALE = 2;
+/** How far a held row may stray in a frame and still read as standing still: subpixel rounding. */
+const STILL_PX = 1;
+/** How long the page takes to settle at its live end before a scroll starts. */
+const SETTLE_MS = 1500;
+
+/** A swipe whose speed falls off as a trackpad's momentum does, from `speed` pixels a frame. */
+function momentum(speed, falloff) {
+  const steps = [];
+  for (let step = speed; step >= 0.5; step *= falloff) steps.push(step);
+  return steps;
+}
+
+const repeat = (times, steps, rest) =>
+  Array.from({ length: times }, () => [...steps, ...Array.from({ length: rest }, () => 0)]).flat();
+
+/** Each action: the pixels the reader scrolls up in each frame, `until` the start for a read. */
+const ACTIONS = {
+  // A mouse wheel turned slowly: one notch every tenth frame.
+  "slow wheel": { steps: repeat(60, [40], 9) },
+  // A trackpad: a swipe of fractional steps that slows, then a pause, again and again.
+  trackpad: { steps: repeat(8, momentum(30, 0.95), 20) },
+  // A fast flick: large steps that slow, three times.
+  "fast flick": { steps: repeat(3, momentum(220, 0.96), 10) },
+  // A steady read up to the conversation's start, through every earlier page as it lands.
+  "earlier pages": { steps: Array.from({ length: 1800 }, () => 24), untilStart: true },
+};
+
+/** Not measured here: the page has no session host to send through or to end a session. */
+const UNMEASURED = ["send", "send after the session ended"];
+
+/** Scrolls the page's conversation by `steps`, one a frame, and returns every frame's figures. */
+const scroll = (page, action) =>
+  page.evaluate(
+    ({ steps, untilStart }) =>
+      new Promise((done) => {
+        const log = document.querySelector('[role="log"]');
+        let scroller = log;
+        while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+          scroller = scroller.parentElement;
+        const view = scroller.getBoundingClientRect();
+        const middle = (view.top + view.bottom) / 2;
+        const nearestMiddle = () => {
+          let near = null;
+          let distance = Infinity;
+          for (const row of log.querySelectorAll("[data-index]")) {
+            const box = row.getBoundingClientRect();
+            if (box.bottom < view.top || box.top > view.bottom) continue;
+            if (Math.abs(box.top - middle) < distance) {
+              near = row;
+              distance = Math.abs(box.top - middle);
+            }
+          }
+          return near;
+        };
+        // Every scroll the list writes itself while the reader scrolls: on a real window each one
+        // races the platform's own scrolling, which moved the list on since the page last heard.
+        let writes = 0;
+        let ours = false;
+        const top = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+        Object.defineProperty(scroller, "scrollTop", {
+          configurable: true,
+          get: () => top.get.call(scroller),
+          set: (value) => {
+            if (!ours) writes += 1;
+            top.set.call(scroller, value);
+          },
+        });
+        for (const name of ["scrollBy", "scrollTo"]) {
+          const write = Element.prototype[name];
+          scroller[name] = (...values) => {
+            writes += 1;
+            write.apply(scroller, values);
+          };
+        }
+        const frames = [];
+        let previous = null;
+        let held = null;
+        let heldTop = null;
+        let asked = 0;
+        let index = 0;
+        let atStart = 0;
+        const tick = (timestamp) => {
+          const started = performance.now();
+          if (previous !== null) {
+            const kept = held?.isConnected === true;
+            frames.push({
+              dt: timestamp - previous,
+              before: started - timestamp,
+              scrollTop: scroller.scrollTop,
+              asked,
+              moved: kept ? held.getBoundingClientRect().top - heldTop : null,
+              rows: log.querySelectorAll("[data-index]").length,
+              writes,
+            });
+            writes = 0;
+          }
+          previous = timestamp;
+          // A list that lays out from its end scrolls up to below zero, where its start is.
+          const start =
+            getComputedStyle(scroller).flexDirection === "column-reverse"
+              ? scroller.clientHeight - scroller.scrollHeight
+              : 0;
+          atStart = scroller.scrollTop === start ? atStart + 1 : 0;
+          const by = steps[index];
+          index += 1;
+          if (by === undefined || (untilStart && atStart > 30)) {
+            done(frames);
+            return;
+          }
+          held = nearestMiddle();
+          heldTop = held?.getBoundingClientRect().top ?? null;
+          const from = scroller.scrollTop;
+          if (by > 0) {
+            scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
+            ours = true;
+            scroller.scrollTop = from - by;
+            ours = false;
+          }
+          // What the platform scrolled, its own rounding included.
+          asked = from - scroller.scrollTop;
+          // The work after this frame's callbacks, its layout and measuring, ends before the next task.
+          const after = performance.now();
+          setTimeout(() => {
+            const last = frames.at(-1);
+            if (last !== undefined && last.after === undefined)
+              last.after = performance.now() - after;
+          });
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    action,
+  );
+
+const percentile = (values, share) => {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(share * sorted.length) - 1)];
+};
+const round = (value) => (value === null ? null : Math.round(value * 10) / 10);
+
+/** One action's figures from its frames. */
+function figures(frames) {
+  const dts = frames.map((frame) => frame.dt);
+  const jumps = frames.filter(
+    (frame) => frame.moved !== null && Math.abs(frame.moved - frame.asked) >= STILL_PX,
+  );
+  return {
+    frames: frames.length,
+    frameP50Ms: round(percentile(dts, 0.5)),
+    frameP95Ms: round(percentile(dts, 0.95)),
+    frameMaxMs: round(Math.max(...dts)),
+    longFrames: dts.filter((dt) => dt > FRAME_MS * 1.5).length,
+    beforeP95Ms: round(
+      percentile(
+        frames.map((frame) => frame.before),
+        0.95,
+      ),
+    ),
+    afterP95Ms: round(
+      percentile(
+        frames.map((frame) => frame.after ?? 0),
+        0.95,
+      ),
+    ),
+    listWrites: frames.reduce((total, frame) => total + frame.writes, 0),
+    framesWithWrites: frames.filter((frame) => frame.writes > 0).length,
+    jumps: jumps.length,
+    jumpMaxPx: round(Math.max(0, ...jumps.map((frame) => Math.abs(frame.moved - frame.asked)))),
+    endScrollTop: round(frames.at(-1)?.scrollTop ?? null),
+  };
+}
+
+/** Opens a built page, shows its long room at the live end, and runs one action on it. */
+async function measureOnce(directory, steps) {
+  const site = await serve(directory);
+  const browser = await (await webkit()).launch();
+  try {
+    const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: SCALE });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await openServed(page, site);
+    await page.waitForFunction(() => globalThis.__layout !== undefined);
+    await page.evaluate(() => globalThis.__layout.earlier());
+    await page.waitForSelector('[role="log"] [data-index]');
+    await page.waitForTimeout(SETTLE_MS);
+    const frames = await scroll(page, steps);
+    if (errors.length > 0) throw new Error(`the page failed: ${errors.join("; ")}`);
+    return frames;
+  } finally {
+    await browser.close();
+    site.close();
+  }
+}
+
+const median = (values) => percentile(values, 0.5);
+
+async function measure(builds, rounds, only, keepFrames) {
+  const actions = Object.entries(ACTIONS).filter(([name]) => only === undefined || name === only);
+  if (actions.length === 0) throw new Error(`No action is named "${only}".`);
+  const results = {};
+  for (let turn = 0; turn < rounds; turn += 1) {
+    for (const [name, action] of actions) {
+      // The builds alternate their order, so neither always runs on the warmer machine.
+      const order = turn % 2 === 0 ? builds : [...builds].reverse();
+      for (const [label, directory] of order) {
+        process.stderr.write(`round ${turn + 1}: ${name}, ${label}\n`);
+        const frames = await measureOnce(directory, action);
+        const entry = ((results[label] ??= {})[name] ??= { rounds: [] });
+        entry.rounds.push(figures(frames));
+        if (keepFrames) (entry.frames ??= []).push(frames);
+      }
+    }
+  }
+  for (const byAction of Object.values(results)) {
+    for (const entry of Object.values(byAction)) {
+      entry.median = Object.fromEntries(
+        Object.keys(entry.rounds[0]).map((key) => [
+          key,
+          round(median(entry.rounds.map((figure) => figure[key]))),
+        ]),
+      );
+    }
+    for (const name of UNMEASURED) byAction[name] = "unknown: the page has no session host";
+  }
+  return results;
+}
+
+function buildsFrom(argumentsList) {
+  return argumentsList
+    .filter((argument) => argument.includes("="))
+    .map((argument) => {
+      const [label, directory] = argument.split("=");
+      if (!existsSync(join(directory, "index.html")))
+        throw new Error(`${directory} holds no built harness page; run build first.`);
+      return [label, directory];
+    });
+}
+
+const [command, ...rest] = process.argv.slice(2);
+if (command === "build" && rest[0] !== undefined) {
+  await buildPage("layout", rest[0]);
+} else if (command === "measure") {
+  const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
+  const rounds = Number(option("--rounds") ?? 3);
+  const results = await measure(
+    buildsFrom(rest),
+    rounds,
+    option("--only"),
+    rest.includes("--frames"),
+  );
+  process.stdout.write(`${JSON.stringify({ frameMs: FRAME_MS, rounds, results }, null, 2)}\n`);
+} else {
+  process.stderr.write("Usage: see the header of scripts/measure-room-scroll.mjs.\n");
+  process.exit(2);
+}

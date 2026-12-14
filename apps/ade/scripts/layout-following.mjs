@@ -30,8 +30,11 @@ const press = (page, where, which, append = false) =>
       while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
         scroller = scroller.parentElement;
       const frame = () => new Promise((done) => requestAnimationFrame(done));
+      // A list that lays out from its end scrolls up from zero, its end's position, to below zero.
+      const reversed = getComputedStyle(scroller).flexDirection === "column-reverse";
       if (where === "middle") {
-        scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+        scroller.scrollTop =
+          ((reversed ? -1 : 1) * (scroller.scrollHeight - scroller.clientHeight)) / 2;
         for (let wait = 0; wait < 20; wait += 1) await frame();
       }
       const view = scroller.getBoundingClientRect();
@@ -47,7 +50,10 @@ const press = (page, where, which, append = false) =>
             : shown[Math.floor(shown.length / 2)];
       globalThis.__pressed = button;
       const space = () => button.parentElement.children[1]?.getBoundingClientRect().height ?? 0;
-      const toEnd = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      const toEnd = () =>
+        reversed
+          ? -scroller.scrollTop
+          : scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
       const before = { top: button.getBoundingClientRect().top, space: space(), toEnd: toEnd() };
       const frames = [];
       const started = performance.now();
@@ -73,7 +79,9 @@ const appendAndRead = (page) =>
     globalThis.__layout.followingAppend();
     for (let wait = 0; wait < 20; wait += 1)
       await new Promise((done) => requestAnimationFrame(done));
-    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    return getComputedStyle(scroller).flexDirection === "column-reverse"
+      ? -scroller.scrollTop
+      : scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
   });
 
 /** Scrolls the list to its end, where it follows again, and lets it settle. */
@@ -83,7 +91,8 @@ const returnToEnd = (page) =>
     let scroller = log;
     while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
       scroller = scroller.parentElement;
-    scroller.scrollTop = scroller.scrollHeight;
+    scroller.scrollTop =
+      getComputedStyle(scroller).flexDirection === "column-reverse" ? 0 : scroller.scrollHeight;
     for (let wait = 0; wait < 20; wait += 1)
       await new Promise((done) => requestAnimationFrame(done));
   });

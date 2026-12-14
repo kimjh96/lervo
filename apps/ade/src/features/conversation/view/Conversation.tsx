@@ -34,6 +34,9 @@ import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
+import { ReaderHolds, useHeldWindow } from "./held-window";
+import { ListPaces } from "./paced";
+import { listPaces } from "../model/pacing";
 import { rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { showsNothing } from "../model/shown-items";
@@ -209,23 +212,28 @@ export function Conversation(props: {
   sends?: number | undefined;
 }) {
   const room = useTimeline();
-  const window = room.window;
+  const scroller = useRef<HTMLDivElement>(null);
+  const turnOpen = props.turnOpen === true;
+  // Whether the agent still works is shown at the live end, so the list holds it with the window.
+  const current = useMemo(() => ({ ...room.window, turnOpen }), [room.window, turnOpen]);
+  const { window, holding } = useHeldWindow(current, scroller);
+  // A streaming reply's row continues its pace when the list mounts it again.
+  const [paces] = useState(listPaces);
   const { behind, shown } = useShownItems(window);
   const over = useOver(window.items);
   const end = useEndRow(shown, over, window.hasLater);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
-  const scroller = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const dockHeight = useDockHeight(dock);
   // A tool line or a turn's summary card the user opens or closes keeps its line in place.
   const toggles = useToolLineToggles() + useTurnSummaryToggles();
   const opens = useToolLineOpens() + useTurnSummaryOpens();
-  const turnOpen = props.turnOpen === true;
   // Each finished turn's last item carries the turn's line: its time, and the core's summary of it
-  // where the core keeps one.
-  const ends = useMemo(() => turnEnds(window.items, turnOpen), [window.items, turnOpen]);
+  // where the core keeps one. A window that ends before the live end ends no turn at its last item.
+  const goesOn = window.turnOpen || window.hasLater;
+  const ends = useMemo(() => turnEnds(window.items, goesOn), [window.items, goesOn]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
   const queued = useMemo(
@@ -233,7 +241,7 @@ export function Conversation(props: {
     [window.items, queuedSince],
   );
 
-  const { virtualizer, live, placed, fraction, follow } = useFollowLatest({
+  const { virtualizer, live, placed, follow } = useFollowLatest({
     scroller,
     items: shown,
     hasEarlier: window.hasEarlier,
@@ -269,38 +277,49 @@ export function Conversation(props: {
           <div
             className={styles.list}
             data-placed={placed ?? undefined}
-            style={{ height: totalSize + fraction }}
+            style={{ height: totalSize }}
           >
-            {virtualizer.getVirtualItems().map((row) => {
-              const item = shown[row.index];
-              if (item === undefined) return null;
-              return (
-                <ArrivingRow
-                  key={row.key}
-                  measure={virtualizer.measureElement}
-                  data-index={row.index}
-                  {...rowMarks(window.items, row.index + behind, over)}
-                  className={styles.row}
-                  // The conversation's last row leaves the room below it to the dock, so the
-                  // working line sits as far under a reply as under a tool line (pli_ddb19275).
-                  data-last={row.index === end ? "" : undefined}
-                  arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                  style={{ transform: `translateY(${row.start + fraction}px)` }}
-                >
-                  <RowItem item={item} over={over} room={room} history={window.items[0]?.itemId} />
-                  <Presence className={styles.queued} enterOnMount={false}>
-                    {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
-                  </Presence>
-                  <TurnEndLine end={ends.get(row.index + behind)} />
-                  {/* motion: Lervo notices in the conversation */}
-                  {row.index === 0 && !window.hasEarlier ? (
-                    <Presence className={styles.lead} enterOnMount={false}>
-                      {props.lead ?? null}
-                    </Presence>
-                  ) : null}
-                </ArrivingRow>
-              );
-            })}
+            <ReaderHolds value={holding}>
+              <ListPaces value={paces}>
+                {virtualizer.getVirtualItems().map((row) => {
+                  const item = shown[row.index];
+                  if (item === undefined) return null;
+                  return (
+                    <ArrivingRow
+                      key={row.key}
+                      measure={virtualizer.measureElement}
+                      data-index={row.index}
+                      {...rowMarks(window.items, row.index + behind, over)}
+                      className={styles.row}
+                      // The conversation's last row leaves the room below it to the dock, so the
+                      // working line sits as far under a reply as under a tool line (pli_ddb19275).
+                      data-last={row.index === end ? "" : undefined}
+                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                      style={{ transform: `translateY(${row.start}px)` }}
+                    >
+                      <RowItem
+                        item={item}
+                        over={over}
+                        room={room}
+                        history={window.items[0]?.itemId}
+                      />
+                      <Presence className={styles.queued} enterOnMount={false}>
+                        {queued.has(item.itemId) ? (
+                          <FormattedMessage id="conversation.queued" />
+                        ) : null}
+                      </Presence>
+                      <TurnEndLine end={ends.get(row.index + behind)} />
+                      {/* motion: Lervo notices in the conversation */}
+                      {row.index === 0 && !window.hasEarlier ? (
+                        <Presence className={styles.lead} enterOnMount={false}>
+                          {props.lead ?? null}
+                        </Presence>
+                      ) : null}
+                    </ArrivingRow>
+                  );
+                })}
+              </ListPaces>
+            </ReaderHolds>
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
