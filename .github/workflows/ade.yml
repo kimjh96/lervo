@@ -94,6 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        suite: [layout, motion, scroll]
         include:
           - suite: layout
             minutes: 15
