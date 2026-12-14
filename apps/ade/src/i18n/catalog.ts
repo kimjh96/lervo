@@ -15,6 +15,7 @@ const viewCatalogs = {
   "agent-sheets": () => import("./generated/en/agent-sheets.json"),
   conversation: () => import("./generated/en/conversation.json"),
   "first-run": () => import("./generated/en/first-run.json"),
+  "hire-menu": () => import("./generated/en/hire-menu.json"),
   "kept-changes": () => import("./generated/en/kept-changes.json"),
   "project-sheet": () => import("./generated/en/project-sheet.json"),
   "project-switcher": () => import("./generated/en/project-switcher.json"),

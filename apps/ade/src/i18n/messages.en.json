@@ -359,6 +359,10 @@
     "defaultMessage": "{sized, select, yes {{width} × {height}} other {Image}}",
     "description": "Inside the quiet tile that stands in a bubble for an image the session host does not keep, such as one read back from Claude Code's transcript: its size when known."
   },
+  "conversation.images.drawingUnavailable": {
+    "defaultMessage": "Lervo could not open its image drawing. Paste the image again to try once more.",
+    "description": "Under the reply card when the part of Lervo that scales pasted images down could not load; pasting again loads it again."
+  },
   "conversation.images.preparing": {
     "defaultMessage": "Preparing image {number}",
     "description": "The accessible name of a pasted image still being scaled down to send."

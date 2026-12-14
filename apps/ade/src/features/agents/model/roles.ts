@@ -1,6 +1,6 @@
 import type { HireableRole } from "@lervo/session-host-contract";
 
-import { type ApplicationCommands, RequestFailure } from "../../../ports";
+import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
 import { changeAgent } from "./controller";
 import { refreshProjectAgents } from "./listing";
 import { useAgentStore } from "./store";
@@ -33,9 +33,9 @@ export function closeAgentSheet(): void {
   if (useAgentStore.getState().sheet !== null) useAgentStore.setState({ sheet: null });
 }
 
-/** The core's code for a refused change, else the session host's own code. */
+/** The core's code for a refused change, else the failure's own code (`failureCode`). */
 export function changeFailureCode(failure: unknown): string {
-  if (!(failure instanceof RequestFailure)) return "session_host_unavailable";
+  if (!(failure instanceof RequestFailure)) return failureCode(failure);
   const core = failure.parameters.coreCode;
   return typeof core === "string" ? core : failure.code;
 }

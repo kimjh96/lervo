@@ -34,7 +34,7 @@ import { chooseProvider, useProviderStore } from "../../providers";
 import { useWorkspaceStore } from "../../workspaces";
 import { canStart, type StartDraft, startWork } from "../model/start";
 import { useStartStore } from "../model/store";
-import { useFirstRun } from "./first-run";
+import { startView, useFirstRun } from "./first-run";
 import { FirstRunWelcome, useFirstRunWelcome } from "./LazyFirstRunWelcome";
 import { KeptChangesNotice } from "./LazyKeptChangesNotice";
 import styles from "./StartScreen.module.css";
@@ -61,14 +61,7 @@ export function StartScreen() {
   // Until the core's lists, or kept lists with a project, arrive, whether this is the first run is
   // unknown, so nothing shows rather than a screen that the lists would then replace and move. The
   // welcome's own chunk waits the same way.
-  const welcomeReady = useFirstRunWelcome(firstRun.active);
-  const view = !firstRun.known
-    ? "unknown"
-    : !firstRun.active
-      ? "start"
-      : welcomeReady
-        ? "first-run"
-        : "unknown";
+  const view = startView(firstRun, useFirstRunWelcome(firstRun.active));
   // Adding the first project changes the view to the usual start screen (ADE motion, "Changing
   // views").
   return (

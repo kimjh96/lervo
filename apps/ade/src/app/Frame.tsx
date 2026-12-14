@@ -12,6 +12,7 @@ import {
   AgentSheets,
   preloadAgentProfile,
   preloadAgentSheets,
+  preloadHireMenu,
   WorkingMarks,
   managesAgents,
   useAgentStore,
@@ -158,14 +159,15 @@ export function Frame() {
   const folded = useFirstRun().folded;
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
-  // The workspace's chunks, its conversation and header, the sheets, and the start screen's welcome
-  // and kept-changes notice load once the start screen has painted.
+  // The workspace's chunks, its conversation and header, the sheets, the hire menu, and the start
+  // screen's welcome and kept-changes notice load once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
       preloadConversation();
       preloadWorkspaceHeader();
       preloadAgentProfile();
       preloadAgentSheets();
+      preloadHireMenu();
       preloadProjectSheet();
       preloadFirstRunWelcome();
       preloadKeptChangesNotice();
