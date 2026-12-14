@@ -59,6 +59,10 @@ interface Scrolls {
  * which already moved the reader's row and leaves nothing for the room to keep. The view then keeps
  * the row at once, even while the reader scrolls, and counts the write from the chosen scroll: a
  * write counted from the pulled scroll moved the row by all the list lost (22,666 px; pli_39f42f88).
+ * The room returns to the window's room in that same write, which counts the move the return
+ * makes: returned first, with the write left to the next keep, the next commit read the pulled
+ * scroll as the one the reader chose, and the write fell short by the pull, 442 px in the real
+ * window (2026-12-15; pli_39f42f88).
  *
  * The scroll moves in whole pixels and the layout in fractions of one, so the room keeps the part
  * of the move under a pixel that the write cannot take: a rest that wrote only the rounded move
@@ -85,11 +89,12 @@ export function keptPlace(input: {
     if (next >= 0 && (base > 0 || next <= room)) return { step: "absorb", room: next, to: null };
     return written(scroll.now + moved, room, scroll.now);
   }
-  // The part of the room off the window's room that is under a pixel, which one write folds in.
+  // The room off the window's room. At rest, a part under a pixel is what one write folds in.
   const off = room - base;
+  if (pulled) return written(scroll.chosen + moved + off, base, scroll.now);
   if (Math.abs(off) >= 1) return { step: "return", room: base, to: null };
-  if (!pulled && moved + off === 0) return { step: "write", room, to: null };
-  return written((pulled ? scroll.chosen : scroll.now) + moved + off, base, scroll.now);
+  if (moved + off === 0) return { step: "write", room, to: null };
+  return written(scroll.now + moved + off, base, scroll.now);
 }
 
 /**

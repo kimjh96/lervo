@@ -51,6 +51,31 @@ function changed(was: ReturnType<typeof belowOf>, now: ReturnType<typeof belowOf
 /** Where a row stands in the window. */
 const topOf = (row: Element) => row.getBoundingClientRect().top;
 
+/** Where each row the list rendered stands in the window. */
+function rowTops(log: HTMLElement): Map<Element, number> {
+  return new Map([...log.querySelectorAll("[data-index]")].map((row) => [row, topOf(row)]));
+}
+
+/**
+ * How the rows rendered before and after a step moved, as runs of neighbouring rows that moved
+ * alike, read as `first..last move` by their index after the step: a view that moved whole has
+ * one run, and a change between two rows splits them. A row keeps its element while the list's
+ * indexes, counted from its end, shift as later items come and go.
+ */
+function rowMoves(was: Map<Element, number>, log: HTMLElement): string {
+  const runs: { first: string; last: string; move: number }[] = [];
+  for (const [row, top] of rowTops(log)) {
+    const before = was.get(row);
+    if (before === undefined) continue;
+    const index = row.getAttribute("data-index") ?? "";
+    const move = rounded(top - before);
+    const run = runs.at(-1);
+    if (run?.move === move) run.last = index;
+    else runs.push({ first: index, last: index, move });
+  }
+  return runs.map((run) => `${run.first}..${run.last} ${String(run.move)}`).join(" ");
+}
+
 /** The row nearest the middle of the view, which the reader holds while it stays in view. */
 function middleRow(log: HTMLElement): Element | null {
   const view = log.getBoundingClientRect();
@@ -118,6 +143,7 @@ async function read(log: HTMLElement, label: string, step: number, steps: number
     const scrolled = Math.sign(step) * Math.min(Math.abs(step), room);
     const before = log.scrollTop;
     const was = held === null ? null : belowOf(log, held);
+    const tops = rowTops(log);
     log.dispatchEvent(new WheelEvent("wheel", { deltaY: scrolled, bubbles: true }));
     log.scrollTop += scrolled;
     // What the wheel took, read before any scroll listener runs: at the start the browser may
@@ -139,7 +165,8 @@ async function read(log: HTMLElement, label: string, step: number, steps: number
             `${String(rounded(taken))} px, then ${String(rounded(log.scrollTop - before - taken))} px` +
             (was === null
               ? ""
-              : ` (${changed(was, belowOf(log, held))}, height ${String(height)}>${String(log.scrollHeight)})`),
+              : ` (${changed(was, belowOf(log, held))}, height ${String(height)}>${String(log.scrollHeight)},` +
+                ` held ${held.getAttribute("data-index") ?? ""}, rows ${rowMoves(tops, log)})`),
         );
       }
     }

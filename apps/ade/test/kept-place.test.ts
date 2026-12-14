@@ -92,9 +92,17 @@ describe("keptPlace", () => {
     expect(
       keptPlace({ room: 900, base: 900, moved: 9000, resting: false, scroll: pulled }),
     ).toEqual({ step: "write", room: 900, to: -21000 });
+  });
+
+  it("returns the room in the same write that keeps a pulled reader's row", () => {
+    // pli_39f42f88, real window: a later page let go below a reader over 41,923 px of room moved
+    // their row 16,885 px, and the browser pulled their scroll from -135,060 to -134,618. Returned
+    // first, the room's return moved the row 40,796.5 px more, the next commit read -134,618 as
+    // their scroll, and the write fell 442 px short.
+    const pulled = { chosen: -135060, now: -134618, top: -134618 };
     expect(
-      keptPlace({ room: 1500, base: 900, moved: 9000, resting: false, scroll: pulled }),
-    ).toEqual({ step: "return", room: 900, to: null });
+      keptPlace({ room: 41923, base: 1126.5, moved: 16885, resting: false, scroll: pulled }),
+    ).toEqual({ step: "write", room: 1126, to: -77378 });
   });
 
   it("keeps the part of a move under a pixel in the room, since the scroll moves in whole pixels", () => {
