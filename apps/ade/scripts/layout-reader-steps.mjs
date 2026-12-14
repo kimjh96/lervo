@@ -36,7 +36,10 @@ export const RESTED_PX = 1 / 64; // A rest moves the held row less than a layout
  * first step (pli_c053a5bb).
  */
 export const STEPS = 2400;
-/** Steps at the start that wait for a page still on its way before the reader stops. */
+/**
+ * Steps at the start, or rests at the end of what the list shows, that wait for a page still on
+ * its way before the reader stops.
+ */
 export const WAITS = 10;
 /** How long the reader rests before the row they hold is read again: past the scroll's rest. */
 export const REST_READ_MS = 600;
@@ -219,6 +222,8 @@ export const turn = (page, step) =>
       const settled = {
         fromEnd: fromEnd(),
         windowEnd: globalThis.__layout.earlierEnd() ?? null,
+        laterLanded: globalThis.__layout.earlierLaterLanded(),
+        holdsLiveEnd: globalThis.__layout.earlierHoldsLiveEnd(),
         took: Math.round(performance.now() - began),
         rested: performance.now() - globalThis.__moved >= rest,
       };
@@ -240,6 +245,11 @@ export const turn = (page, step) =>
         live: scroller.dataset.live === "true",
         // The item the window ends at, which moves on as a later page lands below the reader.
         windowEnd: settled.windowEnd,
+        // How many later pages have landed in the window, which only a later page moves on: the
+        // agent's replies also move the window's end while it reaches the live end.
+        laterLanded: settled.laterLanded,
+        // Whether the window holds the live end, with no later item left for the room below it.
+        holdsLiveEnd: settled.holdsLiveEnd,
         ended: log.querySelector("[data-last]") !== null,
         // The writes that came while the reader's scroll moved, before it rested.
         writes: wrote.filter((write) => write.since < rest).length,
@@ -308,14 +318,21 @@ export const scrollDown = async (page, { open = true, rest = false } = {}) => {
   let steps = 0;
   let landed = 0;
   let ended = false;
-  let end = null;
+  // How many later pages had landed before the step.
+  let pages = null;
+  // The one write the room under a window at the live end may make while the reader scrolls.
+  let returns = 1;
   let opened = null;
-  for (; steps - landed < STEPS && !ended; steps += 1) {
+  // Rests at the end of what the list shows since a later page last landed, and the last step.
+  let idle = 0;
+  let last = null;
+  for (; steps - landed < STEPS && idle < WAITS && !ended; steps += 1) {
     // Between two later pages, the reader opens a line they read: its details push the rows below
     // it away from the end, a move of the reader's own that no later page that lands may give back
     // as a jump (Bora on #1678).
     if (open && opened === null && landings.length > 0) opened = await openInView(page);
     const after = await turn(page, -STEP_PX);
+    last = after;
     // A later page that landed while the reader rested within reach of it can reach the live end,
     // so the step that reaches the end is the live one. There the list follows the agent's reply,
     // and what waited for the reader lands at once, so that step is not judged by their scroll.
@@ -323,10 +340,25 @@ export const scrollDown = async (page, { open = true, rest = false } = {}) => {
       ended = after.ended;
       break;
     }
-    note(steps, after, found);
+    const paged = pages !== null && after.laterLanded !== pages;
+    // Once the window holds the live end, no later item is left for the room it kept below its
+    // last row, and that room returns with one write that takes back the row's move as it comes
+    // within a view of the reader, even while they scroll (ADE motion, "Following the stream"):
+    // held until they rested, it left 1,178 px with no row below a reader who scrolled on. Where
+    // that falls depends on when the last page lands and how far the reader read, so it is not
+    // tied to one step: the pass may hold that one write once the window holds the live end, and a
+    // second, or a write before then, is not the list's to make. Tied to the step that rendered the
+    // last row, it missed the write the page brought 13,000 px above it (2026-12-15; pli_39f42f88).
+    // The held row is judged by the reader's scroll in every step.
+    const returned = after.holdsLiveEnd ? Math.min(after.writes, returns) : 0;
+    returns -= returned;
+    note(steps, { ...after, writes: after.writes - returned }, found);
     // A later page that joined the window in this step landed below the reader, and the row they
-    // hold is judged by what they scrolled.
-    if (end !== null && after.windowEnd !== end) {
+    // hold is judged by what they scrolled. The agent's replies move the window's end too, about one
+    // each second, once the window reaches the live end: counted as pages, each rested and began the
+    // steps' bound anew, and a reader slower than the replies never reached the end (CI on #1678).
+    if (paged) {
+      idle = 0;
       // A row the list let go, or one that moved by more than the reader scrolled.
       landings.push({
         step: steps,
@@ -339,14 +371,31 @@ export const scrollDown = async (page, { open = true, rest = false } = {}) => {
       // they hold stays where it stands.
       if (rest) landings.push({ step: steps, ...(await rested(page, REST_READ_MS)) });
     }
-    end = after.windowEnd;
+    pages = after.laterLanded;
     if (after.fromEnd > 0) continue;
     ended = after.ended;
     if (ended) break;
+    // The reader rests at the end of what the list shows, and the page that waits lands below
+    // them, which the next step counts as a landing. A rest that brings none counts toward
+    // `WAITS`: counted from each rest instead, the steps' bound began anew with every rest, and a
+    // page that never came kept the reader resting until CI cancelled the job, with no line
+    // printed (CI on #1678, runs at 022139d86 through 276e094c3).
     landings.push({ step: steps, ...(await rested(page, REST_READ_MS)) });
-    landed = steps;
+    idle += 1;
   }
-  return { ...found, landings, steps, ended, opened };
+  // Where the reader stopped, so a pass that never reached the end says what the list showed.
+  const stopped =
+    last === null
+      ? null
+      : {
+          fromEnd: last.fromEnd,
+          live: last.live,
+          ended: last.ended,
+          windowEnd: last.windowEnd,
+          laterLanded: last.laterLanded,
+          holdsLiveEnd: last.holdsLiveEnd,
+        };
+  return { ...found, landings, steps, ended, opened, idle, stopped };
 };
 
 /**

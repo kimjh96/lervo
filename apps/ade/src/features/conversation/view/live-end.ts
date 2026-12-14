@@ -54,3 +54,14 @@ export function atLiveEnd(element: HTMLElement, hasLater: boolean): boolean {
 export function withinReach(element: HTMLElement, room = 0): boolean {
   return fromEnd(element) - room < element.clientHeight * PREFETCH_VIEWPORTS;
 }
+
+/**
+ * Whether the view stands within reach of the list's start, as near as the next earlier page
+ * loads.
+ */
+export function withinReachOfStart(element: HTMLElement): boolean {
+  return (
+    element.scrollHeight - element.clientHeight - fromEnd(element) <
+    element.clientHeight * PREFETCH_VIEWPORTS
+  );
+}

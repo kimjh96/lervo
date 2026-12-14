@@ -17,8 +17,8 @@ import {
   fromEnd,
   LATER_ROOM_VIEWPORTS,
   LIVE_END_PX,
-  PREFETCH_VIEWPORTS,
   withinReach,
+  withinReachOfStart,
 } from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
@@ -52,6 +52,11 @@ const PLACE_FRAMES = 12;
 export function useFollowLatest(input: {
   scroller: RefObject<HTMLDivElement | null>;
   items: readonly ConversationItem[];
+  /**
+   * The items the window holds, of which `items` shows from its first whole turn: a page can land
+   * there and show no row.
+   */
+  windowItems: readonly ConversationItem[];
   hasEarlier: boolean;
   hasLater: boolean;
   /** Shows the list at once, when the view continues one already on screen. */
@@ -179,6 +184,14 @@ export function useFollowLatest(input: {
   });
 
   useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
+  // A page that lands can show no row, as one inside a turn longer than a page, whose rows show
+  // once its start lands: the list keeps its height and hears no scroll, so a reader at its edge
+  // waited there with no next page asked for (pli_39f42f88). The pages near the reader are asked for
+  // whenever the window changes too, by the same reach as their scroll.
+  useEffect(() => {
+    const element = scroller.current;
+    if (element !== null) loadWithinReach(element, loaders.current);
+  }, [scroller, input.windowItems]);
 
   return { virtualizer, live, placed, follow: () => setFollowing(true), before };
 }
@@ -284,11 +297,7 @@ function useUserScroll(input: {
       // At the live end the view follows, whatever moved it there.
       if (atLiveEnd(element, loaders.current.hasLater)) setFollowing(true);
       else if (byUser && movedUp) flushSync(() => setFollowing(false));
-      const ahead = element.clientHeight * PREFETCH_VIEWPORTS;
-      // The next later page loads by the distance from the window's last row, above its room.
-      if (withinReach(element, loaders.current.room)) loaders.current.onLoadLater();
-      if (element.scrollHeight - element.clientHeight - fromEnd(element) < ahead)
-        loaders.current.onLoadEarlier();
+      loadWithinReach(element, loaders.current);
     };
     // A scroll does not bubble, but it passes the document on its way to the scroller.
     const root = element.ownerDocument;
@@ -298,6 +307,16 @@ function useUserScroll(input: {
       root.removeEventListener("scroll", scrolled, { capture: true });
     };
   }, [scroller, selfScrolled, loaders, setFollowing]);
+}
+
+/** Asks for the page at each edge of the window the view is within reach of. */
+function loadWithinReach(
+  element: HTMLElement,
+  loaders: { onLoadEarlier: () => void; onLoadLater: () => void; room: number },
+): void {
+  // The next later page loads by the distance from the window's last row, above its room.
+  if (withinReach(element, loaders.room)) loaders.onLoadLater();
+  if (withinReachOfStart(element)) loaders.onLoadEarlier();
 }
 
 /** Moves the view to the list's end, a scroll of the view's own that the user's scroll ignores. */

@@ -258,6 +258,8 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       earlier: () => void;
       earlierDelta: () => void;
       earlierEnd: () => string | undefined;
+      earlierLaterLanded: () => number;
+      earlierHoldsLiveEnd: () => boolean;
       earlierHoldLater: () => void;
       earlierLaterAsked: () => boolean;
       earlierLandLater: () => boolean;
@@ -285,6 +287,8 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   },
   earlierDelta: () => earlierScene?.delta(),
   earlierEnd: () => earlierScene?.windowEnd(),
+  earlierLaterLanded: () => earlierScene?.laterLanded() ?? 0,
+  earlierHoldsLiveEnd: () => earlierScene?.holdsLiveEnd() ?? true,
   earlierHoldLater: () => earlierScene?.holdLater(),
   earlierLaterAsked: () => earlierScene?.laterAsked() ?? false,
   earlierLandLater: () => earlierScene?.landLater() ?? false,

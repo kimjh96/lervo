@@ -5,11 +5,12 @@ import {
   LIVE_END_PX,
   PREFETCH_VIEWPORTS,
   withinReach,
+  withinReachOfStart,
 } from "../src/features/conversation/view/live-end";
 
 /** A list that lays out from its end, standing `above` pixels above it. */
-function list(above: number, clientHeight = 600): HTMLElement {
-  return { scrollTop: -above, clientHeight } as unknown as HTMLElement;
+function list(above: number, clientHeight = 600, scrollHeight = 0): HTMLElement {
+  return { scrollTop: -above, clientHeight, scrollHeight } as unknown as HTMLElement;
 }
 
 describe("live end", () => {
@@ -31,5 +32,13 @@ describe("live end", () => {
     const reach = 600 * PREFETCH_VIEWPORTS;
     expect(withinReach(list(reach + 100), 100 + 1)).toBe(true);
     expect(withinReach(list(reach + 100), 100)).toBe(false);
+  });
+
+  it("counts the reader within reach of the start as near as the next earlier page loads", () => {
+    const reach = 600 * PREFETCH_VIEWPORTS;
+    // A list of 10,000 px whose view of 600 px stands at its start, 9,400 px above its end.
+    expect(withinReachOfStart(list(9400, 600, 10_000))).toBe(true);
+    expect(withinReachOfStart(list(9400 - reach + 1, 600, 10_000))).toBe(true);
+    expect(withinReachOfStart(list(9400 - reach, 600, 10_000))).toBe(false);
   });
 });

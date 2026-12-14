@@ -201,15 +201,22 @@ interface Answers {
   readonly hold: () => void;
   readonly asked: () => boolean;
   readonly land: () => boolean;
+  /** How many later pages have landed in the window so far. */
+  readonly landed: () => number;
 }
 
 function answers(): Answers {
   let held = false;
   let waiting: (() => void) | null = null;
+  let landed = 0;
+  const landing = (land: () => void) => () => {
+    landed += 1;
+    land();
+  };
   return {
     answer: (land) => {
-      if (held) waiting = land;
-      else setTimeout(land, ANSWER_MS);
+      if (held) waiting = landing(land);
+      else setTimeout(landing(land), ANSWER_MS);
     },
     hold: () => {
       held = true;
@@ -222,6 +229,7 @@ function answers(): Answers {
       next?.();
       return next !== null;
     },
+    landed: () => landed,
   };
 }
 
@@ -271,6 +279,8 @@ export function earlier(
 ): {
   delta: () => void;
   windowEnd: () => string | undefined;
+  laterLanded: () => number;
+  holdsLiveEnd: () => boolean;
   holdLater: () => void;
   laterAsked: () => boolean;
   landLater: () => boolean;
@@ -309,6 +319,8 @@ export function earlier(
   return {
     delta,
     windowEnd: () => useConversationStore.getState().window.items.at(-1)?.itemId,
+    laterLanded: later.landed,
+    holdsLiveEnd: () => !useConversationStore.getState().window.hasLater,
     holdLater: later.hold,
     laterAsked: later.asked,
     landLater: () => flushSync(later.land),

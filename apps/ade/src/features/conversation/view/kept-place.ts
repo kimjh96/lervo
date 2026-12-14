@@ -46,10 +46,17 @@ interface Scrolls {
  * the change back, and the view writes no scroll. A change the room cannot take whole is taken back
  * by one write, and the room stays as it was: a write that spent the room as well left none for the
  * rows that mounted after the page, and each of them wrote again in the reader's next steps (31.5 px
- * in the layout check). A window that keeps no room ends at the live end, where nothing lands below
- * the reader until they rest: the room left under it returns at once, and one write takes back the
- * row's move. Kept until they rested, a later page that reached the live end left 1,178 px of it,
- * and the reader scrolled into a view with no row (layout check, 2026-12-15; pli_39f42f88).
+ * in the layout check).
+ *
+ * A window that holds the live end keeps no room at rest (`base` zero), yet the rows between the
+ * reader and that end still mount and measure as the reader scrolls toward them: the later page
+ * that brings the window there lands at estimated heights. So a room left under such a window
+ * stays, and takes those changes back like any room, as long as it lies more than one view below
+ * the reader's view (`near` false). Returned as soon as the window reached the live end, it left
+ * nothing to take them, and a row below a reader 13,000 px above the end wrote 32 px over their
+ * scroll (layout check, 2026-12-15; pli_39f42f88). Once it comes within a view, it returns at once,
+ * even while the reader scrolls, and one write takes back the row's move: kept until they rested,
+ * it left 1,178 px with no row in a view the reader scrolled into (layout check, 2026-12-15).
  *
  * Under a window that ends before the live end (`base` above zero), the room is the place of the
  * later items the window does not hold, and it keeps every pixel above `base` it took, at rest as
@@ -86,20 +93,26 @@ export function keptPlace(input: {
   readonly base: number;
   readonly moved: number;
   readonly resting: boolean;
+  /** Whether the room under the rows lies within one view below the reader's view. */
+  readonly near: boolean;
   readonly scroll: Scrolls;
 }): Kept {
   const { room, base, moved, scroll } = input;
   const pulled = scroll.chosen < scroll.top;
   const next = room + moved;
+  // The room holds a place below the rows: the later items the window does not hold, or the rows
+  // still to measure below a reader the room cannot reach in one view. A room the window keeps no
+  // more holds only what it still has: returned, it holds nothing, so its return's own move is
+  // written, not taken back into it to return once more, without end.
+  const holds = base > 0 || (room >= 1 && !input.near);
   if (!input.resting && !pulled) {
-    // A window that keeps no room ends at the live end, and nothing lands below it while the
-    // reader scrolls, so a room left under it is only blank: it returns, and the next keep writes.
-    if (base === 0 && room >= 1) return { step: "return", room: base, to: null };
-    if (next >= 0 && (base > 0 || next <= room)) return { step: "absorb", room: next, to: null };
+    // A room the window keeps no more, within a view of the reader, would show as blank below the
+    // rows: it returns, and the next keep writes.
+    if (!holds && room >= 1) return { step: "return", room: base, to: null };
+    if (next >= 0 && (holds || next <= room)) return { step: "absorb", room: next, to: null };
     return written(scroll.now + moved, room, scroll.now);
   }
-  // The room keeps the place of the later items the window does not hold.
-  if (base > 0 && next >= base) {
+  if (holds && next >= base) {
     if (!pulled) return { step: "absorb", room: next, to: null };
     return written(scroll.chosen, next, scroll.now);
   }
@@ -147,6 +160,10 @@ function heldRow(element: HTMLElement): Held | null {
 const placeOf = (row: Element, element: HTMLElement) =>
   row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
 
+/** Whether the room under the rows lies within one view below the reader's view, read with no layout. */
+const roomNear = (element: HTMLElement, room: number) =>
+  -element.scrollTop - room < element.clientHeight;
+
 /** Whether the reader's own scroll took the held row out of the view, read with no layout. */
 const scrolledOut = (held: Held, element: HTMLElement) => {
   const top = held.at - element.scrollTop;
@@ -184,7 +201,8 @@ function scrollTo(
  * their scroll rests, a room spent below what the window keeps (`base`) returns to it, and one
  * write takes back the row's move. A change larger than the room, such as a later page the window
  * never held, is taken back by one write while they scroll, and the room stays for the changes
- * after it.
+ * after it. Under a window that holds the live end, the room stays while it lies more than one view
+ * below the reader, and returns, with one write, as their scroll brings it within a view.
  *
  * At the live end the view follows the end, and the room is gone. While a toggled line moves, the
  * room stays as it is, and the row is chosen again once the line rests.
@@ -249,9 +267,10 @@ export function useKeptPlace(input: {
       return;
     }
     const was = held.current;
+    const near = roomNear(element, room);
     if (was === null || !was.row.isConnected) {
       held.current = heldRow(element);
-      if (resting.current()) apply(input.base, false);
+      if (resting.current() && (input.base > 0 || near)) apply(input.base, false);
       return;
     }
     const at = placeOf(was.row, element);
@@ -260,6 +279,7 @@ export function useKeptPlace(input: {
       base: input.base,
       moved: at - was.at,
       resting: resting.current(),
+      near,
       scroll: {
         chosen: chosen.current,
         now: element.scrollTop,
@@ -274,6 +294,13 @@ export function useKeptPlace(input: {
     apply(kept.room, kept.to !== null);
   });
   useLayoutEffect(() => keep(false));
+  // A room the window keeps no more returns as the reader's scroll brings it within a view, before
+  // it shows as blank below the rows.
+  const approached = useEffectEvent(() => {
+    const element = scroller.current;
+    if (element === null || input.mode !== "reading" || input.base > 0 || room < 1) return;
+    if (roomNear(element, room)) keep(true);
+  });
   useEffect(() => {
     const element = scroller.current;
     const list = element?.firstElementChild;
@@ -298,6 +325,7 @@ export function useKeptPlace(input: {
       chosen.current = element.scrollTop;
       const was = held.current;
       if (was !== null && scrolledOut(was, element)) held.current = heldRow(element);
+      approached();
       clearTimeout(rest);
       rest = setTimeout(rested, motion.scrollRestMs);
     };

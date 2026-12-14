@@ -231,6 +231,7 @@ export function Conversation(props: {
   const { virtualizer, live, placed, follow, before } = useFollowLatest({
     scroller,
     items: shown,
+    windowItems: window.items,
     hasEarlier: window.hasEarlier,
     hasLater: window.hasLater,
     continues: props.continues === true,
