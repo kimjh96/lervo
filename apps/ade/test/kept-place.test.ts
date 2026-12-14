@@ -81,28 +81,68 @@ describe("keptPlace", () => {
   it("counts the write from the reader's scroll when the browser pulled it into a shrunk list", () => {
     // pli_39f42f88: the list shrank by 22,665.84 px below a reader at its start, the browser pulled
     // the scroll from -79,073 to -56,407, and a write counted from there moved the row 22,666 px.
+    // The room takes what the list lost, and the write puts the scroll back where the reader was.
     const pulled = { chosen: -79073, now: -56407, top: -56406.84375 };
     expect(
       keptPlace({ room: 900, base: 900, moved: 22665.84375, resting: true, scroll: pulled }),
-    ).toEqual({ step: "write", room: 899.84375, to: null });
+    ).toEqual({ step: "write", room: 23565.84375, to: -79073 });
   });
 
   it("keeps a pulled reader's row at once, even while they scroll", () => {
     const pulled = { chosen: -30000, now: -20000, top: -20000 };
     expect(
       keptPlace({ room: 900, base: 900, moved: 9000, resting: false, scroll: pulled }),
-    ).toEqual({ step: "write", room: 900, to: -21000 });
+    ).toEqual({ step: "write", room: 9900, to: -30000 });
   });
 
-  it("returns the room in the same write that keeps a pulled reader's row", () => {
+  it("takes a page let go below a pulled reader in the room, in the write that keeps their row", () => {
     // pli_39f42f88, real window: a later page let go below a reader over 41,923 px of room moved
-    // their row 16,885 px, and the browser pulled their scroll from -135,060 to -134,618. Returned
-    // first, the room's return moved the row 40,796.5 px more, the next commit read -134,618 as
-    // their scroll, and the write fell 442 px short.
+    // their row 16,885 px, and the browser pulled their scroll from -135,060 to -134,618.
     const pulled = { chosen: -135060, now: -134618, top: -134618 };
     expect(
       keptPlace({ room: 41923, base: 1126.5, moved: 16885, resting: false, scroll: pulled }),
-    ).toEqual({ step: "write", room: 1126, to: -77378 });
+    ).toEqual({ step: "write", room: 58808, to: -135060 });
+  });
+
+  it("returns a spent room in the same write that keeps a pulled reader's row", () => {
+    // Returned first, the room's return moved the row, the next commit read the pulled scroll as
+    // the reader's, and the write fell short by the pull, 442 px in the real window (pli_39f42f88).
+    const pulled = { chosen: -135060, now: -134618, top: -134618 };
+    expect(
+      keptPlace({ room: 100, base: 1126.5, moved: 500.25, resting: false, scroll: pulled }),
+    ).toEqual({ step: "write", room: 1126.25, to: -135586 });
+  });
+
+  it("keeps the place of the later pages a window let go, so they land into it again", () => {
+    // pli_39f42f88, layout check under load (CI, 2026-12-14): two later pages let go below a reader
+    // who read back moved their row 11,701.3 and 11,828.3 px, which the room took. Returned to the
+    // window's room at rest, it had no place for them once they landed again below the reader as
+    // they read down, and each was written over their scroll: 11,797 px.
+    const up = keptPlace({
+      room: 140.5625,
+      base: 1350,
+      moved: 11701.265625,
+      resting: false,
+      scroll: inRange,
+    });
+    expect(up).toEqual({ step: "absorb", room: 11841.828125, to: null });
+    // At rest the room keeps that place.
+    expect(
+      keptPlace({ room: 23670.078125, base: 1350, moved: 0, resting: true, scroll: inRange }),
+    ).toEqual({ step: "absorb", room: 23670.078125, to: null });
+    // Read down, each page lands into it with no write, while the reader scrolls or rests.
+    expect(
+      keptPlace({
+        room: 23670.078125,
+        base: 1350,
+        moved: -11796.75,
+        resting: false,
+        scroll: inRange,
+      }),
+    ).toEqual({ step: "absorb", room: 11873.328125, to: null });
+    expect(
+      keptPlace({ room: 11873.328125, base: 1350, moved: -10000, resting: true, scroll: inRange }),
+    ).toEqual({ step: "absorb", room: 1873.328125, to: null });
   });
 
   it("keeps the part of a move under a pixel in the room, since the scroll moves in whole pixels", () => {
@@ -112,11 +152,12 @@ describe("keptPlace", () => {
     ).toEqual({ step: "write", room: 899.75, to: -4340 });
     // The next write folds that part in with its own move.
     expect(
-      keptPlace({ room: 899.75, base: 900, moved: 10.5, resting: true, scroll: inRange }),
-    ).toEqual({ step: "write", room: 900.25, to: -3990 });
+      keptPlace({ room: 899.75, base: 900, moved: -10.5, resting: true, scroll: inRange }),
+    ).toEqual({ step: "write", room: 900.25, to: -4011 });
+    // A move that gives the room back its part is the room's to take.
     expect(
       keptPlace({ room: 899.75, base: 900, moved: 0.25, resting: true, scroll: inRange }),
-    ).toEqual({ step: "write", room: 899.75, to: null });
+    ).toEqual({ step: "absorb", room: 900, to: null });
   });
 
   it("never leaves a room below zero, which the list cannot show", () => {
