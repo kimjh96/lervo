@@ -101,6 +101,8 @@ export function useFollowLatest(input: {
     selfScrolled,
     mode: live ? "live" : holding ? "toggling" : "reading",
     base: laterRoom,
+    items: input.items,
+    sizeOf: (item) => list.current?.itemSizeCache.get(item.itemId) ?? estimatedRowHeight(item),
     hear: (scrollTop) => {
       if (list.current === null) return;
       measureRenderedRows(list.current);
