@@ -32,13 +32,20 @@ async function scriptedHost(
     heldElsewhere?: boolean;
     /** Why each `session.send` fails, in order; the ones after them succeed. */
     refusals?: ("session_ended" | "session_not_found" | "application_timeout")[];
-    /** How many of `ses_new`'s first ranges go unanswered, so their requests time out. */
+    /** How many of `ses_new`'s first ranges go unanswered until a test answers them late. */
     silentRanges?: number;
+    /**
+     * Whether each attach of `ses_new` sends what a session host's does: the open item again at
+     * the newest sequence, then the session's status.
+     */
+    attachAnswers?: boolean;
   } = {},
 ) {
   let silentRanges = options.silentRanges ?? 0;
   /** The requests' timeouts, which run only when a test runs them. */
   const timeouts: (() => void)[] = [];
+  /** The answers of the ranges that went unanswered, which run only when a test runs them. */
+  const late: (() => void)[] = [];
   let emit: (message: ShellMessage) => void = () => undefined;
   const sent: ClientMessage[] = [];
   const answer = (message: HostMessage) => queueMicrotask(() => emit(message));
@@ -48,6 +55,19 @@ async function scriptedHost(
     },
     async send(message) {
       sent.push(message);
+      if (
+        message.kind === "session.attach" &&
+        message.sessionId === "ses_new" &&
+        options.attachAnswers === true
+      ) {
+        answer({
+          kind: "conversation.appended",
+          sessionId: "ses_new",
+          sequence: 2,
+          items: [item(2, "Hel", "streaming")],
+        });
+        answer({ kind: "session.status", sessionId: "ses_new", sequence: 2, status: "working" });
+      }
       if (message.kind === "session.attach" && message.sessionId !== "ses_new")
         answer({
           kind: "request.failed",
@@ -74,21 +94,22 @@ async function scriptedHost(
                 parameters: {},
               },
         );
-      if (
-        message.kind === "conversation.range" &&
-        message.sessionId === "ses_new" &&
-        silentRanges > 0
-      )
-        silentRanges -= 1;
-      else if (message.kind === "conversation.range" && message.sessionId === "ses_new")
-        answer({
-          kind: "conversation.page",
-          requestId: message.requestId,
-          sessionId: "ses_new",
-          items: [item(1, "Earlier"), item(2, "Hel", "streaming")],
-          hasEarlier: false,
-          hasLater: false,
-        });
+      if (message.kind === "conversation.range" && message.sessionId === "ses_new") {
+        const { requestId } = message;
+        const page = () =>
+          answer({
+            kind: "conversation.page",
+            requestId,
+            sessionId: "ses_new",
+            items: [item(1, "Earlier"), item(2, "Hel", "streaming")],
+            hasEarlier: false,
+            hasLater: false,
+          });
+        if (silentRanges > 0) {
+          silentRanges -= 1;
+          late.push(page);
+        } else page();
+      }
       if (message.kind === "session.send") {
         const refused = options.refusals?.shift();
         answer(
@@ -126,7 +147,7 @@ async function scriptedHost(
   });
   client.start();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  return { client, sent, timeouts, emit: (message: HostMessage) => emit(message) };
+  return { client, sent, timeouts, late, emit: (message: HostMessage) => emit(message) };
 }
 
 describe("the conversation controller", () => {
@@ -275,6 +296,95 @@ describe("the conversation controller", () => {
     ]);
     // Both items came while one open was under way, so the session was attached again once.
     expect(host.sent.filter((message) => message.kind === "session.attach")).toHaveLength(2);
+    controller.close();
+  });
+
+  // A resync under an open failure opened again, and the status its attach sends opened a second
+  // time beside it: two attaches and two ranges at once, and the later failure covered the open.
+  it("runs one open when a resync comes under an open failure, though its attach answers", async () => {
+    const host = await scriptedHost({ silentRanges: 1, attachAnswers: true });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    const opening = controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const timeout of host.timeouts.splice(0)) timeout();
+    await opening;
+    expect(useConversationStore.getState().error).toBe("request_timeout");
+
+    host.emit({ kind: "session.resync_required", sessionId: "ses_new" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState()).toMatchObject({ sessionId: "ses_new", error: null });
+    expect(host.sent.filter((message) => message.kind === "session.attach")).toHaveLength(2);
+    expect(host.sent.filter((message) => message.kind === "conversation.range")).toHaveLength(2);
+    controller.close();
+  });
+
+  it("runs a resync that comes during an open after that open, not beside it", async () => {
+    const host = await scriptedHost({ silentRanges: 1 });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    const opening = controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    host.emit({ kind: "session.resync_required", sessionId: "ses_new" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(host.sent.filter((message) => message.kind === "session.attach")).toHaveLength(1);
+
+    for (const timeout of host.timeouts.splice(0)) timeout();
+    await opening;
+    expect(useConversationStore.getState()).toMatchObject({ sessionId: "ses_new", error: null });
+    expect(host.sent.filter((message) => message.kind === "session.attach")).toHaveLength(2);
+    controller.close();
+  });
+
+  // A reopen's newest page timed out too, and its late answer, which names the session, opened the
+  // conversation again: a host slower than the deadline was asked again after every deadline.
+  it("opens again only on new items, not on a late page or the item an attach repeats", async () => {
+    const host = await scriptedHost({ silentRanges: 2, attachAnswers: true });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    const attaches = () => host.sent.filter((message) => message.kind === "session.attach");
+    const opening = controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const timeout of host.timeouts.splice(0)) timeout();
+    await opening;
+
+    host.emit({
+      kind: "conversation.delta",
+      sessionId: "ses_new",
+      sequence: 3,
+      itemId: "i2",
+      append: "l",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(attaches()).toHaveLength(2);
+    for (const timeout of host.timeouts.splice(0)) timeout();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState().error).toBe("request_timeout");
+
+    for (const page of host.late.splice(0)) page();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(attaches()).toHaveLength(2);
+    expect(useConversationStore.getState().error).toBe("request_timeout");
+
+    host.emit({
+      kind: "conversation.delta",
+      sessionId: "ses_new",
+      sequence: 4,
+      itemId: "i2",
+      append: "o",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState()).toMatchObject({ sessionId: "ses_new", error: null });
+    expect(attaches()).toHaveLength(3);
     controller.close();
   });
 
