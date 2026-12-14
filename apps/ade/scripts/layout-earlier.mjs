@@ -219,6 +219,17 @@ const turn = (page, step) =>
       return {
         kept,
         moved: kept ? row.getBoundingClientRect().top - before : null,
+        // Why a held row was not kept: the list let it go, or only the view did, and where it stood.
+        left: kept
+          ? null
+          : row?.isConnected === true
+            ? {
+                view: Math.round(row.getBoundingClientRect().top - view.top),
+                height: Math.round(view.height),
+              }
+            : row === null
+              ? "none"
+              : "list",
         scrolled,
         fromStart: fromStart(),
         fromEnd: fromEnd(),
@@ -300,7 +311,12 @@ const scrollDown = async (page) => {
     // hold is judged by what they scrolled.
     if (end !== null && after.windowEnd !== end) {
       // A row that left the view or the list moved by more than the reader scrolled.
-      landings.push({ step: steps, moved: after.kept ? after.moved - after.scrolled : null });
+      landings.push({
+        step: steps,
+        moved: after.kept ? after.moved - after.scrolled : null,
+        left: after.left,
+        scrolled: after.scrolled,
+      });
       landed = steps;
     }
     end = after.windowEnd;
