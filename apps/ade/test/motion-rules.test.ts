@@ -52,6 +52,11 @@ describe("the motion rules", () => {
     // The new arriving on its own clock shows both nearly whole.
     const late = frames(400, (t) => ({ values: { A: 1 - ramp(t, 100), B: ramp(t, 0) } }));
     expect(broken({ rules: [3], crosses: true }, late)).toEqual([3]);
+    // Old content swapped for the new in one frame sums to 1 in every frame, yet crosses nothing.
+    const changes = { rules: [3], crosses: true, events: [[0, 1]] };
+    expect(broken(changes, crossing)).toEqual([]);
+    const swapped = frames(400, (t) => ({ values: { A: t > 0 ? 0 : 1, B: t > 0 ? 1 : 0 } }));
+    expect(broken(changes, swapped)).toEqual([3]);
     // A place that empties or fills crosses nothing.
     expect(broken({ rules: [3] }, sequential)).toEqual([]);
     // But no place shows two contents whole, whether or not its scene crosses.

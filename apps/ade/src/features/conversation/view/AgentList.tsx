@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { Presence, StatusRing, useDepartingInPlace, useItemSpace } from "@lervo/ui";
+import { Presence, StatusRing, useArrivals, useDepartingInPlace, useItemSpace } from "@lervo/ui";
 
 import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
@@ -38,10 +38,7 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
   ];
   const shown = useDepartingInPlace(entries, entryKey);
   // The entries the list opens with show at once; one that joins later arrives.
-  const [initial, setInitial] = useState(() => new Set(entries.map(entryKey)));
-  const present = new Set(entries.map(entryKey));
-  if ([...initial].some((key) => !present.has(key)))
-    setInitial(new Set([...initial].filter((key) => present.has(key))));
+  const arrives = useArrivals(entries, entryKey);
   const row = (agent: LineAgent) => {
     const summary = known.find((candidate) => candidate.agentId === agent.agentId);
     return (
@@ -79,7 +76,7 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
       aria-label={intl.formatMessage({ id: "conversation.working.listLabel" })}
     >
       {shown.map(({ item, leaving }) => (
-        <ListEntry key={item.key} arrived={!initial.has(item.key)} leaving={leaving}>
+        <ListEntry key={item.key} arrived={arrives(item.key)} leaving={leaving}>
           {item.agent === undefined ? <hr className={styles.divider} /> : row(item.agent)}
         </ListEntry>
       ))}

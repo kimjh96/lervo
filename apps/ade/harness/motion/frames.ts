@@ -48,6 +48,12 @@ export interface Reading {
    * reads that pseudo-element.
    */
   readonly marks?: Readonly<Record<string, string>>;
+  /**
+   * Elements a mask cuts a circle out of, such as a mark the next mark of its group overlaps: a
+   * name for each selector, and each match's circle radius read as the width of a probe named for
+   * it and its place among the matches, such as `cut1`. A match with no mask reads 0.
+   */
+  readonly cuts?: Readonly<Record<string, string>>;
 }
 
 /** An element's opacity as painted: its own times every ancestor's, and 0 when it is hidden. */
@@ -118,6 +124,17 @@ const boxOf = (rect: DOMRect) =>
     number,
     number,
   ];
+
+/** The radius of the circle an element's mask cuts out, as painted now; 0 with no mask. */
+function cutOf(element: Element): number {
+  const style = getComputedStyle(element);
+  const mask = style.getPropertyValue("mask-image") || style.getPropertyValue("-webkit-mask-image");
+  if (mask === "" || mask === "none") return 0;
+  // WebKit writes a circle by its radius alone: `radial-gradient(11px at 23px 50%, …)`.
+  const radius = /radial-gradient\((?:circle\s+)?(-?[\d.]+)px\s+at\s/.exec(mask);
+  if (radius === null) throw new Error(`a mask the harness cannot read: ${mask}`);
+  return Math.round(Number(radius[1]) * 100) / 100;
+}
 
 const AFTER = "::after";
 
@@ -204,6 +221,10 @@ export function read(place: Element, reading: Reading): Frame {
     const element = place.querySelector(selector);
     if (element !== null) boxes[name] = boxOf(element.getBoundingClientRect());
   }
+  for (const [name, selector] of Object.entries(reading.cuts ?? {}))
+    place.querySelectorAll(selector).forEach((element, index) => {
+      boxes[`${name}${index}`] = [0, 0, cutOf(element), 0];
+    });
   // The text's box joins the boxes of the texts that paint, so a block's width does not hide it.
   const painted = textsOf(place)
     .filter((node) => seen(node.parentElement) > 0 && paints(node))

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2dc490e3c1f8afffff60967c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A group of agent marks opens and closes the cut around a joining or leaving mark as that mark fades, instead of in one frame"

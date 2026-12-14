@@ -81,26 +81,38 @@ export function nextPlaceRows<T>(
   ]);
 }
 
+/** The key an item was shown with, and the place it was shown in. */
+interface ShownKey {
+  readonly place: string;
+  readonly key: string;
+}
+
 /**
- * A row's key: the one an item was shown with, so a row that moved still leaves where it was under
- * its old key, or else its id and how often its place moved it. Keyed by its id alone, the row left
- * behind took the new key too, so it neither left nor arrived and jumped to its new place.
+ * A row's key: the one an item was shown with while it stays in the place it was shown in, so a row
+ * that moved still leaves where it was under its old key, or else its id and how often its place
+ * moved it. Keyed by its id alone, the row left behind took the new key too, so it neither left nor
+ * arrived and jumped to its new place. An item whose place changed while it stayed the same item,
+ * such as an agent mark whose place is read from who works, takes its new key (Orin, #1664).
  */
 export function placeKeyOf<T extends object>(
   rows: PlaceRows,
-  shownAs: WeakMap<T, string>,
+  shownAs: WeakMap<T, ShownKey>,
+  placeOf: (item: T) => string,
   idOf: (item: T) => string,
 ): (item: T) => string {
-  return (item) => shownAs.get(item) ?? `${idOf(item)}:${rows.get(idOf(item))?.moves ?? 0}`;
+  return (item) => {
+    const shown = shownAs.get(item);
+    if (shown !== undefined && shown.place === placeOf(item)) return shown.key;
+    return `${idOf(item)}:${String(rows.get(idOf(item))?.moves ?? 0)}`;
+  };
 }
 
 /**
  * Keys that change only when a row changes its place, for `useMoved` and `useDepartingInPlace`:
  * a row whose place, such as pinned or listed, changes while it stays at the same index keeps its
  * key, so pinning the top row only adds its sign and moves nothing (2026-11-29). Each shown item
- * keeps the key it was shown with, so the lists that compare the items shown before with the
- * current ones find the moved row under both of its keys. A change of place always comes as a new
- * item, so a shown item never needs another key.
+ * keeps the key it was shown with while its place stays, so the lists that compare the items shown
+ * before with the current ones find the moved row under both of its keys.
  */
 export function usePlaceKeys<T extends object>(
   items: readonly T[],
@@ -111,15 +123,15 @@ export function usePlaceKeys<T extends object>(
     items,
     rows: nextPlaceRows({ items: [], rows: new Map() }, items, placeOf, idOf),
   }));
-  const [shownAs] = useState(() => new WeakMap<T, string>());
+  const [shownAs] = useState(() => new WeakMap<T, ShownKey>());
   let rows = state.rows;
   if (state.items !== items) {
     rows = nextPlaceRows(state, items, placeOf, idOf);
     setState({ items, rows });
   }
-  const keyOf = placeKeyOf(rows, shownAs, idOf);
+  const keyOf = placeKeyOf(rows, shownAs, placeOf, idOf);
   useLayoutEffect(() => {
-    for (const item of items) shownAs.set(item, keyOf(item));
+    for (const item of items) shownAs.set(item, { place: placeOf(item), key: keyOf(item) });
   });
   return keyOf;
 }

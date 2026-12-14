@@ -6,6 +6,7 @@ import { showProjectAgents } from "../src/features/agents/model/listing";
 import {
   agentActivity,
   rowBackgroundAgents,
+  rowMarks,
   rowWorkingAgents,
   workingAgents,
   chosenParticipants,
@@ -277,5 +278,43 @@ describe("the agents working in a conversation (2026-11-29)", () => {
         { agentId: "agt_eren", name: "Eren", working: false, background: noTask.s2 },
       ])?.agents.map((agent) => agent.agentId),
     ).toEqual(["agt_eren"]);
+  });
+});
+
+describe("a row's group of marks (mockup ade-dot-and-overflow, option C, 2026-12-07)", () => {
+  const crowd = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"].map((id) => ({
+    agentId: `agt_${id}`,
+  }));
+  const ids = (agents: readonly { agentId: string }[]) => agents.map((agent) => agent.agentId);
+
+  it("takes at most three places, the last one counting itself and every agent past it", () => {
+    const shown = [1, 2, 3, 4, 5, 6, 12].map((size) => {
+      const marks = rowMarks(ids(crowd.slice(0, size)), [], crowd);
+      return [size, marks.placed.length, marks.count, marks.named.length];
+    });
+    expect(shown).toEqual([
+      [1, 1, 0, 1],
+      [2, 2, 0, 2],
+      [3, 3, 0, 3],
+      [4, 3, 2, 4],
+      [5, 3, 3, 5],
+      [6, 3, 4, 6],
+      [12, 3, 10, 12],
+    ]);
+  });
+
+  it("places working agents before those left in the background, and names both", () => {
+    const marks = rowMarks(["agt_c", "agt_d"], ["agt_a", "agt_b"], crowd);
+    expect(ids(marks.placed)).toEqual(["agt_c", "agt_d", "agt_a"]);
+    expect(ids(marks.named)).toEqual(["agt_c", "agt_d", "agt_a", "agt_b"]);
+    expect(marks.count).toBe(2);
+    expect(marks.turns).toBe(true);
+    expect(rowMarks([], ["agt_a"], crowd).turns).toBe(false);
+  });
+
+  it("counts only the agents the team lists", () => {
+    const marks = rowMarks(["agt_a", "agt_gone", "agt_b", "agt_c"], [], crowd);
+    expect(ids(marks.named)).toEqual(["agt_a", "agt_b", "agt_c"]);
+    expect(marks.count).toBe(0);
   });
 });

@@ -2483,6 +2483,14 @@
     "defaultMessage": "{count, plural, one {{names} is working} other {{names} are working}}",
     "description": "Accessible name of the working agents' marks at the end of a conversation's row; names lists them, count is how many."
   },
+  "agents.more": {
+    "defaultMessage": "+{count, number}",
+    "description": "The count in the last place of a conversation row's group of agents' marks when more agents work there than the group has places; count is how many agents it stands for, the one under it included. The group's accessible name already names every agent, so this text is not read aloud."
+  },
+  "agents.morePast": {
+    "defaultMessage": "{count, number}+",
+    "description": "The count in the last place of a conversation row's group of agents' marks when it stands for more agents than the place spells out, such as 9+; count is the largest number the place spells out. The group's accessible name already names every agent, so this text is not read aloud."
+  },
   "agents.inBackground": {
     "defaultMessage": "{count, plural, one {{names} has work in the background} other {{names} have work in the background}}",
     "description": "Accessible name of the marks at the end of a conversation's row when no turn runs but work the agents left still runs in the background; names lists them, count is how many."

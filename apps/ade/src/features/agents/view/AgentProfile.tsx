@@ -7,6 +7,7 @@ import {
   NameField,
   Presence,
   SectionHeading,
+  useArrivals,
   useDepartingInPlace,
   useItemSpace,
 } from "@lervo/ui";
@@ -196,11 +197,11 @@ function ConversationRows<T extends Conversation>(props: {
   onSelect: (workspaceId: string) => void;
 }) {
   const shown = useDepartingInPlace(props.conversations, conversationKey);
-  const [initial] = useState(() => new Set(props.conversations.map(conversationKey)));
+  const arrives = useArrivals(props.conversations, conversationKey);
   return shown.map(({ item: workspace, leaving }) => (
     <ConversationRow
       key={workspace.workspaceId}
-      arrived={!initial.has(workspace.workspaceId)}
+      arrived={arrives(workspace.workspaceId)}
       leaving={leaving}
     >
       <ListRow
