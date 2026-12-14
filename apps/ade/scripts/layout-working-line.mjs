@@ -1,7 +1,7 @@
 // The working line's layout checks (Lervo ADE rooms, "The working line"): the status line shortens
 // and lengthens with the window, its opened list stays open while an agent's activity changes and
 // reads as one column, the row keeps one height, and the sentence ends in an ellipsis where even
-// its shortest form does not fit. `check-layout.mjs` runs them with every other scene.
+// its shortest form does not fit. `check-layout.mjs` runs them with the other layout scenes.
 // Fonts differ between machines, so no check names a width in pixels.
 
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */

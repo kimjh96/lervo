@@ -8,7 +8,9 @@
 // launch view and the sidebar's moved and unfolded rows end on their own fades (`layout-marks.mjs`),
 // plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
 // closes mention suggestions every way a person does (`layout-mentions.mjs`), and shows a finished
-// turn's time with or without the core's summaries (`layout-turn-time.mjs`).
+// turn's time with or without the core's summaries (`layout-turn-time.mjs`). The scenes that read
+// a long room's scroll step by step run in `check-scroll.mjs`, on their own CI runner: with them,
+// this check outran its job's 15 minutes on Linux (2026-12-14).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -16,71 +18,27 @@
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-layout.mjs
-import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
-import { earlierChecks } from "./layout-earlier.mjs";
-import { landingChecks } from "./layout-landings.mjs";
 import { followingChecks } from "./layout-following.mjs";
-import { liveEndChecks } from "./layout-live-end.mjs";
 import { marksChecks } from "./layout-marks.mjs";
 import { mentionChecks } from "./layout-mentions.mjs";
+import { runLayoutChecks } from "./layout-runner.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
 import { turnTimeChecks } from "./layout-turn-time.mjs";
 import { unsureChecks } from "./layout-unsure.mjs";
-import { HEIGHT, WIDE, workingLineChecks } from "./layout-working-line.mjs";
+import { workingLineChecks } from "./layout-working-line.mjs";
 
-const checks = {
+await runLayoutChecks({
   ...workingLineChecks,
   ...toolLineChecks,
   ...unsureChecks,
   ...speakerChecks,
   ...footerNoticeChecks,
   ...followingChecks,
-  ...earlierChecks,
-  ...landingChecks,
-  ...liveEndChecks,
   ...marksChecks,
   ...arrivalChecks,
   ...mentionChecks,
   ...turnTimeChecks,
-};
-
-const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
-let failed = 0;
-try {
-  await buildPage("layout", directory);
-  const site = await serve(directory);
-  const browser = await (await webkit()).launch();
-  try {
-    for (const [name, check] of Object.entries(checks)) {
-      const page = await browser.newPage({ viewport: { width: WIDE, height: HEIGHT } });
-      const errors = [];
-      page.on("pageerror", (error) => errors.push(String(error)));
-      try {
-        await openServed(page, site);
-        await page.waitForFunction(() => globalThis.__layout !== undefined);
-        await check(page);
-        assert.deepEqual(errors, []);
-        process.stdout.write(`ok      ${name}\n`);
-      } catch (error) {
-        failed += 1;
-        process.stdout.write(`FAILED  ${name}\n        ${error.message}\n`);
-      } finally {
-        await page.close();
-      }
-    }
-  } finally {
-    await browser.close();
-    site.close();
-  }
-} finally {
-  rmSync(directory, { recursive: true, force: true });
-}
-process.exitCode = failed === 0 ? 0 : 1;
+});

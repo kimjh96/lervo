@@ -80,7 +80,8 @@ jobs:
   # The catalog's accessibility pass shares that install; it joined CI after 12 of its findings
   # reached main (ADR-0742), and runs from the catalog's package (ADR-0760). The motion checks run
   # beside it on a second runner: together they took about 383 s of this job's 15 minutes
-  # (PR #1460), and each half now takes about 200 s (pli_48f21e6b).
+  # (PR #1460), and each half took about 200 s (pli_48f21e6b). The scroll scenes, which read a long
+  # room step by step, run on a third: with them the layout half outran the 15 minutes (2026-12-14).
   layout:
     name: ADE ${{ matrix.suite }}
     runs-on: ubuntu-latest
@@ -88,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [layout, motion]
+        suite: [layout, motion, scroll]
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
