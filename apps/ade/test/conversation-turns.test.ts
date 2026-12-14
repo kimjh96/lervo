@@ -5,7 +5,11 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { roomView } from "../src/features/conversation/model/room";
-import { queuedReplies, turnEnds, undecidedLineFrom } from "../src/features/conversation/model/turns";
+import {
+  queuedReplies,
+  turnEnds,
+  undecidedLineFrom,
+} from "../src/features/conversation/model/turns";
 import { followedKind, showsNothing } from "../src/features/conversation/model/shown-items";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
 import { everyMessage } from "./every-message";
