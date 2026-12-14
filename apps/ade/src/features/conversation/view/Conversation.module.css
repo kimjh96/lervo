@@ -9,11 +9,12 @@
 /* The conversation runs under the dock and fades out at the bottom edge of the window. The working
    line stands where the agent's next item would, so the room above it is the room between a
    message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
-   It lays out from its end, so the browser alone keeps the reader's place as rows above them are
+   It lays out from its end, so the browser keeps the reader's place as rows above them are
    measured and pages land above them, on the thread that scrolls (pli_39f42f88). The dock's room
    holds still while the reader is away from the live end (dock-room.ts). Scroll anchoring is off:
-   the end layout and a toggled line's edge (toggled-lines.ts) are the only keepers of the place,
-   and WebKit's anchor, which also kept a line as it opened, moved it a second time (14 px). */
+   the WebKit the app runs on has none (`CSS.supports("overflow-anchor", "auto")` is false in the
+   installed app), while the WebKit of the headless checks anchors, so the checks would pass on a
+   keeper the app lacks. The view keeps what changes below the reader itself (follow-latest.ts). */
 .scroller {
   display: flex;
   flex-direction: column-reverse;

@@ -9,7 +9,7 @@ import {
   MAX_WINDOW_ITEMS,
   PAGE_ITEMS,
 } from "../src/features/conversation/model/window";
-import { heldWindow } from "../src/features/conversation/view/held-window";
+import { heldWindow, releasesWhileScrolling } from "../src/features/conversation/view/held-window";
 
 function said(position: number, state: "streaming" | "completed" = "completed"): ConversationItem {
   return {
@@ -149,5 +149,27 @@ describe("the window the list holds while the reader scrolls", () => {
       hasLater: false,
     };
     expect(heldWindow(early, current, early)).toBe(current);
+  });
+});
+
+describe("when the reader's scroll lets go of what the list holds", () => {
+  const atEnd: ConversationWindow = { items: range(100, 100), hasEarlier: true, hasLater: false };
+  const beforeEnd: ConversationWindow = { ...atEnd, hasLater: true };
+  const near = { atLiveEnd: false, withinReach: true };
+
+  it("lets go at the live end, where the list follows what the agent adds", () => {
+    expect(releasesWhileScrolling({ atLiveEnd: true, withinReach: true }, atEnd)).toBe(true);
+  });
+
+  it("lets go within reach of a window with later pages, whose room takes what lands", () => {
+    expect(releasesWhileScrolling(near, beforeEnd)).toBe(true);
+  });
+
+  it("holds within reach of a window that ends at the live end, which has no room", () => {
+    expect(releasesWhileScrolling(near, atEnd)).toBe(false);
+  });
+
+  it("holds out of reach of the list's end", () => {
+    expect(releasesWhileScrolling({ atLiveEnd: false, withinReach: false }, beforeEnd)).toBe(false);
   });
 });

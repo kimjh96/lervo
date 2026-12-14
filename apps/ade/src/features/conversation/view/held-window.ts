@@ -12,7 +12,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { atLiveEnd } from "./live-end";
+import { atLiveEnd, withinReach } from "./live-end";
 import { readerInput } from "./reader-input";
 
 interface ShownWindow {
@@ -44,15 +44,16 @@ export const ReaderHolds = createContext(false);
  * A window that ends before the live end, or one that newly does, as when an earlier page passed
  * the window's bound or a later page reached the live end, is shown as it is, while the reader
  * scrolls too: what changed below them, a page that lands or drops and the rows it changes there,
- * is taken back by the room under the rows (`useKeptRoom`), which moves none of their rows. Held until their scroll
- * rested, a later page left a reader who scrolled on into that room with nothing to read
+ * is kept where they read by the view (`useKeptPlace`), which moves none of their rows. Held until
+ * their scroll rested, a later page left a reader who scrolled on into that room with nothing to read
  * (pli_39f42f88). Between two windows that both reach the live end, what changed below the reader
  * is what the agent did there, which waits until they return to it.
  *
  * What the agent did at the live end while the reader was away waits too, after the later pages
  * bring the window back to it (`start`, `beforeLiveEnd`): the list never showed those items, so no
  * room waits for them, and taken with the page that brings them they grew the list below the
- * reader and moved their rows by all they added, up to 1120 px (pli_39f42f88).
+ * reader and moved their rows by all they added, up to 1120 px (pli_39f42f88). It waits only until
+ * the reader comes within reach of the list's end, and lands there below them.
  */
 export function heldWindow<Window extends ShownWindow>(
   shown: Window,
@@ -106,10 +107,10 @@ function beforeLiveEnd<Window extends ShownWindow>(current: Window, start: Windo
  * takes only the earlier items a page adds above it. What the agent does at the live end waits for
  * them, as the view stays put while they read (ADE motion, "Following the stream"). Taken whenever
  * the reader's scroll rested, each streamed word moved their rows (pli_293eb314). Below the reader,
- * only pages land, and the room under the rows takes back what they change (`useKeptRoom`). What waited at the
- * live end lands when they reach it, where the list follows the end. Landed at rest within reach
- * of the end instead, it grew the list below the reader and moved their rows by all it added
- * (pli_39f42f88).
+ * only pages land, and the view keeps the reader's rows as they do (`useKeptPlace`). What waited at
+ * the live end lands when they reach it, where the list follows the end, or when they rest within
+ * reach of it, where the view takes back in one write what it grew below them. Landed while they
+ * still scrolled there, it moved their rows by all it added (pli_39f42f88).
  *
  * The reader's scroll starts with their input, not with the scroll event the browser sends a frame
  * later: a reply that grew in that frame was taken as the list followed the live end, and either
@@ -133,12 +134,37 @@ export function useHeldWindow<Window extends ShownWindow>(
   return { window: next, holding: hold !== null };
 }
 
+/** Where the reader's scroll is, as the list's end sees it. */
+interface ScrollPlace {
+  /** The view shows the live end, where the list follows what the agent adds (`atLiveEnd`). */
+  readonly atLiveEnd: boolean;
+  /** The view is within reach of the list's end (`withinReach`). */
+  readonly withinReach: boolean;
+}
+
+/**
+ * Whether the list lets go of what it holds while the reader still scrolls: at the live end, where
+ * the list follows what the agent adds, or within reach of the end of a window that ends before
+ * the live end, where the room below its last row takes back what lands while they scroll
+ * (`useKeptPlace`). A window that ends at the live end has no room, so what the agent added there
+ * waits until they rest, and the view takes it back in one write as they do. Let go while they still
+ * scrolled, the reply an agent streams grew below them and moved their row by each word, 37 px in
+ * the headless check (2026-12-14; pli_39f42f88).
+ */
+export function releasesWhileScrolling(place: ScrollPlace, shown: ShownWindow): boolean {
+  return place.atLiveEnd || (shown.hasLater && place.withinReach);
+}
+
 /**
  * Holds what the list showed from the reader's own input, a wheel, including a trackpad's
- * momentum, a scroll key, or a press on the scroll bar, until the list reaches the live end. Their
- * scroll moves until it rests, and a scroll event extends it only while it moves, or while they
- * keep the scroll bar pressed, which moves the list with no input. At rest, only their next input
- * moves it again, so a page that lands at rest holds nothing (pli_293eb314).
+ * momentum, a scroll key, or a press on the scroll bar, until their scroll may take what waited
+ * (`releasesWhileScrolling`), or until it rests within reach of the list's end (`withinReach`), where
+ * what waited lands below them while the view keeps their place. Their scroll moves until no scroll
+ * event came for a moment and no input came for as long as the view counts a scroll as theirs
+ * (`ReaderInput.recent`), the same rest at which the view keeps their place. A scroll event extends
+ * it only while it moves, or while they keep the scroll bar pressed, which moves the list with no
+ * input. At rest, only their next input moves it again, so a page that lands at rest holds nothing
+ * (pli_293eb314).
  */
 function useReaderScroll<Window extends ShownWindow>(
   scroller: RefObject<HTMLDivElement | null>,
@@ -156,8 +182,12 @@ function useReaderScroll<Window extends ShownWindow>(
       setHold(null);
     };
     const rested = () => {
+      if (input.recent()) {
+        rest = setTimeout(rested, motion.scrollRestMs);
+        return;
+      }
       rest = undefined;
-      if (atLiveEnd(element, shown.current.hasLater)) setHold(null);
+      if (withinReach(element)) setHold(null);
     };
     const move = () => {
       const what = shown.current;
@@ -170,7 +200,12 @@ function useReaderScroll<Window extends ShownWindow>(
     };
     const input = readerInput(element, move);
     const scrolled = () => {
-      if (atLiveEnd(element, shown.current.hasLater)) release();
+      const what = shown.current;
+      const place = {
+        atLiveEnd: atLiveEnd(element, what.hasLater),
+        withinReach: withinReach(element),
+      };
+      if (releasesWhileScrolling(place, what)) release();
       else if (rest !== undefined || input.pressed()) move();
     };
     element.addEventListener("scroll", scrolled, { passive: true });

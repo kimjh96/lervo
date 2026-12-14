@@ -27,6 +27,7 @@ import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { earlierChecks } from "./layout-earlier.mjs";
+import { landingChecks } from "./layout-landings.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 import { liveEndChecks } from "./layout-live-end.mjs";
@@ -358,6 +359,7 @@ Object.assign(
   footerNoticeChecks,
   followingChecks,
   earlierChecks,
+  landingChecks,
   liveEndChecks,
   marksChecks,
   arrivalChecks,

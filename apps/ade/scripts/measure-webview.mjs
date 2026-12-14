@@ -44,6 +44,10 @@ const IDLE_SAMPLE_MS = 30_000;
 // `ps` counts CPU time in hundredths of a second, so 30 seconds resolve 0.03% per process. The
 // hidden budget of 0.1% across three processes needs a longer sample.
 const IDLE_HIDDEN_SAMPLE_MS = 120_000;
+// How long the window may take to report. A reader of earlier pages turns the wheel about 3,000
+// times, each in its own painted frame, so that scenario takes longer than the others.
+const REPORT_WAIT_MS = 90_000;
+const EARLIER_REPORT_WAIT_MS = 480_000;
 
 const FRAME_MS = 1000 / 60;
 const PACE_MS = 120;
@@ -148,7 +152,10 @@ async function measure(scenario) {
       stdio: "ignore",
     });
     try {
-      await waitForFile(report, 90_000);
+      await waitForFile(
+        report,
+        scenario.startsWith("earlier-pages") ? EARLIER_REPORT_WAIT_MS : REPORT_WAIT_MS,
+      );
       const page = JSON.parse(readFileSync(report, "utf8"));
       const result = { ...page };
       if (page.error !== undefined) return result;
@@ -247,8 +254,9 @@ function verdicts(results) {
       by["long-conversation-dark"]?.problemCount,
       0,
     ],
-    // A row the reader holds moves only by the scroll while earlier pages land above it; each
-    // step it moved by anything else counts once (`src/platform/measure/earlier.ts`).
+    // A row the reader holds moves only by the scroll while earlier pages land above it and later
+    // ones below it, under a slow wheel and a quick one; each step it moved by anything else
+    // counts once (`src/platform/measure/earlier.ts`).
     [
       "Rows jumping under a reader of earlier pages, light (steps)",
       by["earlier-pages-light"]?.strayCount,

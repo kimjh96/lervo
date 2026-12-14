@@ -10,9 +10,9 @@ import { showsNothing } from "../model/shown-items";
  * the one just before, and a turn's closing line on the turn's first message. So a window with
  * earlier history shows from its first whole turn, and keeps what comes before only as context.
  * The rows shown then never change when the page before them lands; they did, and their words
- * moved while the virtualizer held their tops in place (2026-11-28). A window with later history
- * shows every item it holds: what the later page changes in its rows lands below the reader, and
- * the room under the rows takes it back (`useKeptRoom`).
+ * moved while the list held their tops in place (2026-11-28). A window with later history shows
+ * every item it holds: what the later page changes in its rows lands below the reader, and the
+ * view keeps the reader's rows (`useKeptPlace`).
  */
 export function useShownItems(window: {
   items: readonly ConversationItem[];

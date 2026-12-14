@@ -2,6 +2,29 @@ import { observeElementOffset, type Virtualizer } from "@tanstack/react-virtual"
 
 type List = Virtualizer<HTMLDivElement, Element>;
 
+type Heard = (offset: number, scrolling: boolean) => void;
+
+interface FromEndScroll {
+  /** Hears the view's distance from the end, the offset the virtualizer counts. */
+  observeElementOffset: (instance: List, heard: Heard) => () => void;
+  /**
+   * Moves the view to a distance from the end, for a scroll the interface asks for itself, such as
+   * revealing a question. The virtualizer asks for no other move: it never corrects the view for a
+   * row's measured height (`keepsView`).
+   */
+  scrollToFn: (
+    offset: number,
+    options: { adjustments?: number; behavior?: ScrollBehavior },
+    instance: List,
+  ) => void;
+  /**
+   * Brings the virtualizer the view's distance from the end now, for a scroll the view wrote
+   * itself: its scroll event comes after the commit that must choose its rows from it
+   * (`useKeptPlace`). The event then brings the same distance, which the virtualizer ignores.
+   */
+  hear: (list: List) => void;
+}
+
 /**
  * The virtualizer's view of a conversation counted from its end (ADE motion, "Following the
  * stream").
@@ -18,31 +41,34 @@ type List = Virtualizer<HTMLDivElement, Element>;
  * the virtualizer held, and the scroll writes that answered it landed a frame late or over the
  * reader's next step (pli_40fa7ee0, pli_293eb314, pli_39f42f88).
  */
-export const fromEndScroll = {
-  /** Hears the view's distance from the end, the offset the virtualizer counts. */
-  observeElementOffset: (instance: List, heard: (offset: number, scrolling: boolean) => void) =>
-    observeElementOffset(instance, (top, scrolling) => heard(-top, scrolling)),
-  /**
-   * Moves the view to a distance from the end, for a scroll the interface asks for itself, such as
-   * revealing a question. The virtualizer asks for no other move: it never corrects the view for a
-   * row's measured height (`keepsView`).
-   */
-  scrollToFn: (
-    offset: number,
-    options: { adjustments?: number; behavior?: ScrollBehavior },
-    instance: List,
-  ) => {
-    const top = -(offset + (options.adjustments ?? 0));
-    instance.scrollElement?.scrollTo(
-      options.behavior === undefined ? { top } : { top, behavior: options.behavior },
-    );
-  },
-};
+export function fromEndScroll(): FromEndScroll {
+  let heard: Heard | null = null;
+  return {
+    observeElementOffset: (instance, cb) => {
+      heard = cb;
+      const stop = observeElementOffset(instance, (top, scrolling) => cb(-top, scrolling));
+      return () => {
+        stop?.();
+        if (heard === cb) heard = null;
+      };
+    },
+    scrollToFn: (offset, options, instance) => {
+      const top = -(offset + (options.adjustments ?? 0));
+      instance.scrollElement?.scrollTo(
+        options.behavior === undefined ? { top } : { top, behavior: options.behavior },
+      );
+    },
+    hear: (list) => {
+      const element = list.scrollElement;
+      if (element !== null) heard?.(-element.scrollTop, list.isScrolling);
+    },
+  };
+}
 
 /**
  * Stops the virtualizer from moving the view when it measures a row: the browser already kept
- * the reader's place for every change above the view, and a change below it is one the list holds
- * until the reader returns to the live end (`useHeldWindow`). The virtualizer reads this from its
+ * the reader's place by its end layout for every change above the view, and the view keeps it for
+ * every change below the reader's rows (`useKeptPlace`). The virtualizer reads this from its
  * instance, not its options.
  */
 export function keepsView(list: List): void {

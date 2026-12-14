@@ -12,6 +12,18 @@ export const LIVE_END_PX = 4;
 export const PREFETCH_VIEWPORTS = 1.5;
 
 /**
+ * How many viewports of room a window that ends before the live end keeps below its last row, for
+ * the later items it does not hold (pli_39f42f88). The list lays out from its end, and at its end,
+ * where its scroll position is zero, the browser keeps no reader's place: it holds the end in view,
+ * so a later page that landed while the reader rested at the end of such a window moved their rows
+ * by all it added, 98 px to a page. With the room, that end is the live end alone. A later page loads
+ * as many viewports before the window's last row, so a reader reaches the room's end only by
+ * scrolling twice that distance while one page answers, and every page lands into the room while the
+ * browser keeps their place.
+ */
+export const LATER_ROOM_VIEWPORTS = PREFETCH_VIEWPORTS;
+
+/**
  * How far the view stands above the list's end. The list lays out from its end, where its scroll
  * position is zero, and scrolls up to negative positions.
  */
@@ -28,4 +40,16 @@ export function fromEnd(element: HTMLElement): number {
  */
 export function atLiveEnd(element: HTMLElement, hasLater: boolean): boolean {
   return !hasLater && fromEnd(element) <= LIVE_END_PX;
+}
+
+/**
+ * Whether the view stands within reach of the list's end: as near as the next later page loads,
+ * not counting the `room` a window that ends before the live end keeps below its last row. What
+ * waits below the reader lands here, out of sight and away from the list's end, where the browser
+ * keeps their place. Held until they reached the live end instead, everything the agent added
+ * while they scrolled landed at the one place where the browser keeps no reader's place, and
+ * moved the row they read by all it added, about 23,000 px after 76 replies (pli_39f42f88).
+ */
+export function withinReach(element: HTMLElement, room = 0): boolean {
+  return fromEnd(element) - room < element.clientHeight * PREFETCH_VIEWPORTS;
 }

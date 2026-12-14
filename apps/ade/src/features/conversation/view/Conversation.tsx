@@ -121,9 +121,9 @@ export function SpeakerPlace(props: {
  * The native conversation, virtualized: only items near the viewport mount, and their heights
  * are measured once per item. It follows the live end until the user scrolls up, by however
  * little, and then offers "Jump to latest" (ADE motion, "Following the stream"). Pages load at
- * either edge of the window. The rows lie in the list's own flow, between two spacers that stand
- * for the rows not mounted, and the list lays out from its end, so the browser alone keeps the
- * rows the user reads in place as rows above them mount, are measured, or land (pli_39f42f88).
+ * either edge of the window. The rows lie in the list's own flow, between a spacer above and the
+ * list's padding below, which stand for the rows not mounted and the room the view keeps under
+ * them, and the list lays out from its end (pli_39f42f88).
  *
  * The conversation runs to the bottom of the window, and `dock`, such as the reply card, floats
  * over it on glass; the list keeps room for the dock below its last item. `dock` learns whether
@@ -216,7 +216,14 @@ export function Conversation(props: {
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
         >
-          <div className={styles.list} data-placed={placed ?? undefined}>
+          <div
+            className={styles.list}
+            data-placed={placed ?? undefined}
+            // The room under the rows is the list's padding, outside the box the view watches for
+            // rows that change on their own: the view sets the room as it hears them, and a room
+            // inside that box changed it again in the same delivery (`useKeptPlace`).
+            style={{ paddingBlockEnd: rows[0]?.start ?? 0 }}
+          >
             <div aria-hidden style={{ blockSize: above }} />
             <ReaderHolds value={holding}>
               <ListPaces value={paces}>
@@ -262,7 +269,6 @@ export function Conversation(props: {
                 })}
               </ListPaces>
             </ReaderHolds>
-            <div aria-hidden style={{ blockSize: rows[0]?.start ?? 0 }} />
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>

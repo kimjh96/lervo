@@ -1,0 +1,252 @@
+import { motion } from "@lervo/design-tokens";
+import {
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
+
+import { readerInput } from "./reader-input";
+
+/**
+ * What the view does with the reader's place: it follows the live end, a line the reader opened or
+ * closed keeps its own edge while it moves, or the view keeps the row the reader reads.
+ */
+export type PlaceMode = "live" | "toggling" | "reading";
+
+/**
+ * How the view keeps the reader's row: the room under the rows takes the change back, the room
+ * returns to the window's room, or one scroll write takes back the whole move.
+ */
+type KeptStep = "absorb" | "return" | "write";
+
+interface Kept {
+  readonly step: KeptStep;
+  readonly room: number;
+  /** The scroll position the view writes, or null when it writes none. */
+  readonly to: number | null;
+}
+
+/**
+ * The scroll the reader or the view last chose, the scroll now, and the top of the scroll's range
+ * in the list's current layout. All are negative above the list's end.
+ */
+interface Scrolls {
+  readonly chosen: number;
+  readonly now: number;
+  readonly top: number;
+}
+
+/**
+ * How the view keeps the reader's row once a change below it moved the row by `moved` px in the
+ * list's layout, down for a positive move. While the reader scrolls, the room under the rows takes
+ * the change back, as far as the room reaches, and the view writes no scroll. At rest, the room
+ * first returns to the room the window keeps (`base`), which moves the row too; once it has, one
+ * scroll write takes back the whole move.
+ *
+ * A list that shrank past the chosen scroll makes the browser pull the scroll into its new range,
+ * which already moved the reader's row and leaves nothing for the room to keep. The view then keeps
+ * the row at once, even while the reader scrolls, and counts the write from the chosen scroll: a
+ * write counted from the pulled scroll moved the row by all the list lost (22,666 px; pli_39f42f88).
+ *
+ * The scroll moves in whole pixels and the layout in fractions of one, so the room keeps the part
+ * of the move under a pixel that the write cannot take: a rest that wrote only the rounded move
+ * left the row 0.16 px off (pli_39f42f88). A room within a pixel of the window's room is that part.
+ * The write takes the nearest whole scroll whose part left over keeps the room at zero or more: a
+ * room below zero has no height to show, so the list kept the room it showed, and each rest chased a move it predicted and
+ * never made, writing back and forth between two pixels until the page stopped (2026-12-14;
+ * pli_39f42f88).
+ */
+export function keptPlace(input: {
+  readonly room: number;
+  readonly base: number;
+  readonly moved: number;
+  readonly resting: boolean;
+  readonly scroll: Scrolls;
+}): Kept {
+  const { room, base, moved, scroll } = input;
+  const pulled = scroll.chosen < scroll.top;
+  if (!input.resting && !pulled) {
+    return { step: "absorb", room: Math.max(0, room + moved), to: null };
+  }
+  // The part of the room off the window's room that is under a pixel, which one write folds in.
+  const off = room - base;
+  if (Math.abs(off) >= 1) return { step: "return", room: base, to: null };
+  if (!pulled && moved + off === 0) return { step: "write", room, to: null };
+  const exact = (pulled ? scroll.chosen : scroll.now) + moved + off;
+  const nearest = Math.round(exact);
+  const to = base + exact - nearest >= 0 ? nearest : Math.floor(exact);
+  return { step: "write", room: base + exact - to, to: to === scroll.now ? null : to };
+}
+
+/** The row the reader reads, its place in the list's layout, which no scroll moves, and its height. */
+interface Held {
+  readonly row: Element;
+  readonly at: number;
+  readonly height: number;
+}
+
+/** The first row whose top stands in the view, else the first row reaching into it. */
+function heldRow(element: HTMLElement): Held | null {
+  const view = element.getBoundingClientRect();
+  let reaching: Held | null = null;
+  for (const row of element.querySelectorAll(":scope > * > [data-index]")) {
+    const box = row.getBoundingClientRect();
+    if (box.bottom <= view.top) continue;
+    if (box.top >= view.bottom) break;
+    const held = { row, at: box.top - view.top + element.scrollTop, height: box.height };
+    if (box.top >= view.top) return held;
+    reaching ??= held;
+  }
+  return reaching;
+}
+
+/** Where `row` stands in the list's layout: its top in the view plus the view's scroll. */
+const placeOf = (row: Element, element: HTMLElement) =>
+  row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+
+/** Whether the reader's own scroll took the held row out of the view, read with no layout. */
+const scrolledOut = (held: Held, element: HTMLElement) => {
+  const top = held.at - element.scrollTop;
+  return top + held.height <= 0 || top >= element.clientHeight;
+};
+
+/** Writes the view's own scroll, whose scroll event the user's scroll ignores; returns where it is. */
+function scrollTo(
+  element: HTMLElement,
+  to: number,
+  selfScrolled: RefObject<number | null>,
+): number {
+  element.scrollTop = to;
+  selfScrolled.current = element.scrollTop;
+  return element.scrollTop;
+}
+
+/**
+ * Keeps the row the reader reads where it is when anything below it changes: a page that lands or
+ * drops, a row that mounts at its own height, or a reply that streams (ADE motion, "Following the
+ * stream"). Returns the room the list keeps under its rows.
+ *
+ * The list lays out from its end, so the browser keeps the reader's place for every change above
+ * the view, but nothing keeps it for a change below: the WebKit the app runs on has no scroll
+ * anchoring (`CSS.supports("overflow-anchor", "auto")` is false in the installed app), and a later
+ * page that landed below a reader moved their row by 11,797 px (pli_39f42f88). So the view keeps
+ * the row itself, in the layout that changed it, before the frame paints: after each commit of the
+ * list, and when a row changes its own height. It holds the first row whose top stands in the view
+ * and that row's place in the list's layout, which the reader's own scroll does not move.
+ *
+ * While the reader scrolls, the platform owns the scroll position on its own thread, and a write
+ * landed a frame late or over their next step (pli_40fa7ee0): the room under the rows takes the
+ * change back instead. Once their scroll rests, the room returns to what the window keeps (`base`)
+ * and one write takes back the row's move, so the room never shows at the list's end. A change
+ * larger than the room moves the reader's row while they scroll, by only the part the room lacks.
+ *
+ * At the live end the view follows the end, and the room is gone. While a toggled line moves, the
+ * room stays as it is, and the row is chosen again once the line rests.
+ */
+export function useKeptPlace(input: {
+  scroller: RefObject<HTMLDivElement | null>;
+  /** The position the view last scrolled to itself, whose scroll event is not the user's. */
+  selfScrolled: RefObject<number | null>;
+  mode: PlaceMode;
+  /** The room the window keeps under its rows at rest. */
+  base: number;
+  /**
+   * Brings the list's model the height each rendered row has now and the scroll the view wrote,
+   * so the commit of the room chooses its rows from the layout and the scroll the view keeps.
+   */
+  hear: () => void;
+}): number {
+  const { scroller, selfScrolled } = input;
+  const [room, setRoom] = useState(input.base);
+  const held = useRef<Held | null>(null);
+  // The scroll the reader or the view last chose, as its scroll event or the view's write said.
+  // The browser's pull into a shrunk list fires its scroll event only after the keep.
+  const chosen = useRef(0);
+  const resting = useRef<() => boolean>(() => true);
+  // `outside` says the list changed with no commit of its own, so the room commits at once.
+  const keep = useEffectEvent((outside: boolean) => {
+    const element = scroller.current;
+    if (element === null) return;
+    // The list's model hears a row that changed on its own only from its own observer, after this
+    // one, and the view's scroll write only from its scroll event, after the commit. A commit of
+    // the room chose its rows from the old heights and scroll under the new room: the top row it
+    // rendered left the range, mounted again in the next delivery, and the browser reported the
+    // row it still watched as a ResizeObserver loop (2026-12-14; pli_39f42f88).
+    const apply = (next: number, wrote: boolean) => {
+      if (next === room && !wrote) return;
+      input.hear();
+      if (next === room) return;
+      if (outside) flushSync(() => setRoom(next));
+      else setRoom(next);
+    };
+    if (input.mode !== "reading") {
+      held.current = null;
+      if (input.mode === "live") apply(0, false);
+      return;
+    }
+    const was = held.current;
+    if (was === null || !was.row.isConnected) {
+      held.current = heldRow(element);
+      if (resting.current()) apply(input.base, false);
+      return;
+    }
+    const at = placeOf(was.row, element);
+    const kept = keptPlace({
+      room,
+      base: input.base,
+      moved: at - was.at,
+      resting: resting.current(),
+      scroll: {
+        chosen: chosen.current,
+        now: element.scrollTop,
+        top: element.clientHeight - element.scrollHeight,
+      },
+    });
+    if (kept.to !== null) chosen.current = scrollTo(element, kept.to, selfScrolled);
+    // The room's return moves the row, and the next keep writes that move with the rest.
+    // Otherwise the row is held where it stands once the room took back what it could.
+    if (kept.step !== "return") held.current = { ...was, at: at + room - kept.room };
+    apply(kept.room, kept.to !== null);
+  });
+  useLayoutEffect(() => keep(false));
+  useEffect(() => {
+    const element = scroller.current;
+    const list = element?.firstElementChild;
+    if (element === null || list === null || list === undefined) return;
+    const reader = readerInput(element);
+    resting.current = () => !reader.recent();
+    chosen.current = element.scrollTop;
+    // A row that grows or shrinks on its own, as when its summary arrives, changes the list's
+    // height with no commit of the list. The room is the list's padding, outside the content box
+    // watched here: set inside that box, it changed the box again in the same delivery, which the
+    // browser reported as a ResizeObserver loop (2026-12-14; pli_39f42f88).
+    const observer = new ResizeObserver(() => keep(true));
+    observer.observe(list);
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const rested = () => {
+      if (reader.recent()) rest = setTimeout(rested, motion.scrollRestMs);
+      else keep(true);
+    };
+    // The reader's own scroll takes the held row out of view; the row in view is held then,
+    // before anything below it changes.
+    const scrolled = () => {
+      chosen.current = element.scrollTop;
+      const was = held.current;
+      if (was !== null && scrolledOut(was, element)) held.current = heldRow(element);
+      clearTimeout(rest);
+      rest = setTimeout(rested, motion.scrollRestMs);
+    };
+    element.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      clearTimeout(rest);
+      reader.stop();
+      observer.disconnect();
+      element.removeEventListener("scroll", scrolled);
+    };
+  }, [scroller]);
+  return room;
+}

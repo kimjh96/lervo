@@ -192,17 +192,55 @@ function work(from: number): Work {
 }
 
 /**
- * Loads the page after the window's last item a moment later, as the controller does: the
+ * When later pages are answered: a moment after the list asks, as the session host does, or, once
+ * a check holds them, only when it lands the one waiting, so the check chooses the moment a page
+ * lands below the reader.
+ */
+interface Answers {
+  readonly answer: (land: () => void) => void;
+  readonly hold: () => void;
+  readonly asked: () => boolean;
+  readonly land: () => boolean;
+}
+
+function answers(): Answers {
+  let held = false;
+  let waiting: (() => void) | null = null;
+  return {
+    answer: (land) => {
+      if (held) waiting = land;
+      else setTimeout(land, ANSWER_MS);
+    },
+    hold: () => {
+      held = true;
+    },
+    asked: () => waiting !== null,
+    land: () => {
+      held = false;
+      const next = waiting;
+      waiting = null;
+      next?.();
+      return next !== null;
+    },
+  };
+}
+
+/**
+ * Loads the page after the window's last item when `answers` answers, as the controller does: the
  * conversation's items up to `total`, then the working agent's replies as they stand.
  */
-function laterOf(total: number, replies: ReadonlyMap<number, ConversationItem>): () => void {
+function laterOf(
+  total: number,
+  replies: ReadonlyMap<number, ConversationItem>,
+  later: Answers,
+): () => void {
   return () => {
     const state = useConversationStore.getState();
     const last = state.window.items.at(-1);
     if (!state.window.hasLater || state.loadingLater || last === undefined) return;
     useConversationStore.setState({ loadingLater: true });
     const from = Number(last.itemId.slice(1)) + 1;
-    setTimeout(() => {
+    later.answer(() => {
       const newest = total + replies.size;
       const to = Math.min(newest, from + PAGE_ITEMS);
       const items = Array.from({ length: to - from }, (_, index) => {
@@ -217,18 +255,26 @@ function laterOf(total: number, replies: ReadonlyMap<number, ConversationItem>):
         ),
         loadingLater: false,
       });
-    }, ANSWER_MS);
+    });
   };
 }
 
 /**
  * Shows the conversation's newest page at its live end, the window's full height. Returns the
- * working agent's next delta, and the item the window ends at, which moves on as a later page lands.
+ * working agent's next delta, the item the window ends at, which moves on as a later page lands,
+ * and the hold on later pages: `holdLater` keeps the next one the list asks for, `laterAsked` says
+ * whether one waits, and `landLater` lands it at once and says whether one waited.
  */
 export function earlier(
   root: Root,
   intl: IntlShape,
-): { delta: () => void; windowEnd: () => string | undefined } {
+): {
+  delta: () => void;
+  windowEnd: () => string | undefined;
+  holdLater: () => void;
+  laterAsked: () => boolean;
+  landLater: () => boolean;
+} {
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
     sessionId: "ses_earlier",
@@ -239,6 +285,7 @@ export function earlier(
     loadingLater: false,
   });
   const { delta, replies } = work(total);
+  const later = answers();
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
@@ -249,7 +296,7 @@ export function earlier(
               <Conversation
                 turnOpen
                 onLoadEarlier={loadEarlier}
-                onLoadLater={laterOf(total, replies)}
+                onLoadLater={laterOf(total, replies, later)}
                 onJumpToLatest={nothing}
                 dock={() => null}
               />
@@ -259,5 +306,11 @@ export function earlier(
       </RawIntlProvider>,
     );
   });
-  return { delta, windowEnd: () => useConversationStore.getState().window.items.at(-1)?.itemId };
+  return {
+    delta,
+    windowEnd: () => useConversationStore.getState().window.items.at(-1)?.itemId,
+    holdLater: later.hold,
+    laterAsked: later.asked,
+    landLater: () => flushSync(later.land),
+  };
 }

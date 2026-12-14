@@ -1,4 +1,9 @@
-/** How long after a wheel, key, or drag a scroll counts as the reader's. */
+/**
+ * How long after a wheel, key, or drag a scroll counts as the reader's. Every listener counts it
+ * from the input's own time (`Event.timeStamp`, on the `performance.now()` clock), so each that
+ * asks whether the reader still scrolls gets one answer: what the list releases at their rest is
+ * what the view keeps at their rest (pli_39f42f88).
+ */
 const USER_SCROLL_MS = 300;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
@@ -20,16 +25,16 @@ export interface ReaderInput {
 export function readerInput(element: HTMLElement, onInput?: () => void): ReaderInput {
   let dragging = false;
   let at = Number.NEGATIVE_INFINITY;
-  const input = () => {
-    at = performance.now();
+  const input = (event: Event) => {
+    at = event.timeStamp;
     onInput?.();
   };
   const key = (event: KeyboardEvent) => {
-    if (SCROLL_KEYS.has(event.key)) input();
+    if (SCROLL_KEYS.has(event.key)) input(event);
   };
-  const press = () => {
+  const press = (event: PointerEvent) => {
     dragging = true;
-    input();
+    input(event);
   };
   const release = () => (dragging = false);
   element.addEventListener("wheel", input, { passive: true });
