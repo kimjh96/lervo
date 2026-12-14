@@ -78,7 +78,7 @@ function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent
   // A joined agent's items carry its session in their identifier, so only this conversation's
   // own streaming items find an arrival time here.
   const arrivedAt = useConversationStore((store) => store.grownAt[item.itemId]);
-  const text = usePacedText(item.text, arrivedAt);
+  const text = usePacedText(item.itemId, item.text, arrivedAt);
   // The reply streams until its item completes and the pacer has shown all of it.
   const live = item.state === "streaming" || text.length < item.text.length;
   // A message a later copy repeats gives its space back (`repeatedMessages`).

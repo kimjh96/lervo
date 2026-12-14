@@ -4,7 +4,7 @@
 // sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), and a finished
 // conversation to open lines in (`following.tsx`), the launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
-// (`mentions.tsx`).
+// (`mentions.tsx`), and a finished turn whose line tells its time (`turn-time.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -13,6 +13,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
@@ -32,6 +33,7 @@ import { following, followingAppend } from "./following";
 import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { mentions } from "./mentions";
 import { speakers } from "./speakers";
+import { type TurnCore, turnTime } from "./turn-time";
 
 /** What each agent does, in the order their turns started; the first leads. */
 const DOING: readonly (readonly [name: string, activity: string])[] = [
@@ -90,6 +92,7 @@ function backgroundOf(count: number, command: string) {
 
 await withMessages("conversation", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 // Every agent the scenes name is on the team, so the line shows their marks as the app does.
 useAgentStore.setState({
@@ -239,6 +242,9 @@ function notice(): void {
   });
 }
 
+/** The working agent's next delta in the earlier-pages scene, once it opens. */
+let earlierDelta: () => void = () => undefined;
+
 (
   globalThis as {
     __layout?: {
@@ -250,6 +256,7 @@ function notice(): void {
       following: () => void;
       followingAppend: () => void;
       earlier: () => void;
+      earlierDelta: () => void;
       marks: () => void;
       marksLaunch: () => void;
       marksPin: typeof marksPin;
@@ -258,6 +265,7 @@ function notice(): void {
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       mentions: () => void;
+      turnTime: (core: TurnCore) => void;
     };
   }
 ).__layout = {
@@ -268,7 +276,10 @@ function notice(): void {
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,
-  earlier: () => earlier(root, intl),
+  earlier: () => {
+    earlierDelta = earlier(root, intl);
+  },
+  earlierDelta: () => earlierDelta(),
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
   marksPin,
@@ -277,4 +288,5 @@ function notice(): void {
   marksActive,
   arrivals: arrivals(root, intl),
   mentions: () => mentions(root, intl),
+  turnTime: (core: TurnCore) => turnTime(root, intl, core),
 };

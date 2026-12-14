@@ -14,7 +14,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import { Button, Popover, PopoverMenu, usePopover } from "@lervo/ui";
+import { Button, Popover, PopoverMenu, startMotionsOnTheirFrame, usePopover } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame.module.css";
@@ -167,6 +167,7 @@ useAgentStore.setState({
   projectId: "prj_popovers",
   agents: TEAM.map((name) => ({ ...SUMMARY, agentId: `agt_${name}`, displayName: name })),
 });
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 document.documentElement.dataset.material = "opaque";
 

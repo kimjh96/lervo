@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3c27536c8ef88e89d364bc37"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A place that empties and fills again, such as the project list in the sidebar, now opens its space smoothly every time instead of only the first time"

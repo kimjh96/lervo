@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "@lervo/design-tokens";
 
+import { onItsWay, startMotion } from "./first-frame";
 import { fadeItem } from "./item-fade";
 import { markLeaving, unmarkLeaving } from "./leaving";
 import { reducedMotion } from "./reduced-motion";
@@ -128,7 +129,8 @@ export function moveSpace(
   // mark's ring, stays whole while an inline place closes.
   const clipped = block ? "overflow-y" : "overflow-x";
   element.style.setProperty(clipped, "clip");
-  const animation = element.animate(
+  const animation = startMotion(
+    element,
     [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)],
     {
       duration: move.duration,
@@ -256,7 +258,7 @@ export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
   const animation = useRef<Animation | null>(null);
   // Moves from the last height to the one laid out now; `widened` takes it at once instead.
   const follow = useCallback((node: T, widened: boolean) => {
-    const running = animation.current?.playState === "running";
+    const running = onItsWay(animation.current);
     const from = running ? sizeOf(node, "block") : (last.current?.height ?? null);
     animation.current?.cancel();
     const to = sizeOf(node, "block");
@@ -283,7 +285,7 @@ export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
       });
     const observer = new ResizeObserver(() => {
       // The element's own move changes its height every frame; the move's end settles it.
-      if (animation.current?.playState === "running") return;
+      if (onItsWay(animation.current)) return;
       const width = sizeOf(node, "inline");
       const height = sizeOf(node, "block");
       const before = last.current;

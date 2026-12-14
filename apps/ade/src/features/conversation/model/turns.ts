@@ -33,18 +33,20 @@ function asksWithChoices(item: ConversationItem | undefined): boolean {
  * last item that shows before the session host's `turn_ended` mark, where the agent stopped, so a
  * reply sent while the agent worked stays inside its turn (pli_f6518b82). Items before the first
  * mark, which a session host before the mark recorded, end a turn at the next message instead, and
- * the last turn ends at its last item once the agent stopped working. A turn that starts at an item
+ * the last turn ends at its last item only when nothing can follow it: `goesOn` says the agent
+ * still works or a later page holds more, since the items' end is then not the conversation's end
+ * and a line there would close again when the rest arrives. A turn that starts at an item
  * is named by it, so no two lines name one message. The answer to a question with choices goes on
  * with the turn that asked it. A line that shows nothing, such as the core's `work_mentions` after
  * a message, never ends a turn, so the summary stays with what shows.
  */
 export function turnEnds(
   items: readonly ConversationItem[],
-  turnOpen: boolean,
+  goesOn: boolean,
 ): ReadonlyMap<number, TurnEnd> {
   const ends = new Map<number, TurnEnd>();
   const own = items.flatMap((item, index) => (laneOf(item.itemId) === "" ? [index] : []));
-  laneEnds(items, own, turnOpen, ends);
+  laneEnds(items, own, goesOn, ends);
   return ends;
 }
 
@@ -52,7 +54,7 @@ export function turnEnds(
 function laneEnds(
   items: readonly ConversationItem[],
   indices: readonly number[],
-  turnOpen: boolean,
+  goesOn: boolean,
   ends: Map<number, TurnEnd>,
 ): void {
   const lane = indices.map((index) => items[index]!);
@@ -83,7 +85,7 @@ function laneEnds(
     const next = lane[after];
     const finished =
       next === undefined
-        ? !turnOpen
+        ? !goesOn
         : endsTurn(next) ||
           (at < markedFrom && next.kind === "user_message" && !asksWithChoices(item));
     if (start === undefined || !finished) return;

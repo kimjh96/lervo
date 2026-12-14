@@ -24,7 +24,7 @@ import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
-import { BackedWorkProvider, ReadsPeopleProvider } from "./mention-judgment";
+import { BackedWorkProvider } from "./mention-judgment";
 import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
@@ -263,24 +263,17 @@ function useStop(source: ConversationSource, working: boolean) {
 
 /**
  * Gives the conversation its reader of backed work. Only a core that advertises `work.read`,
- * through a session host whose contract knows its result, opens a backed name's work; a next step a
- * person gave or holds reads with the person as a null party, only from a core that advertises
- * `work.read_people` through a session host whose contract takes one.
+ * through a session host whose contract knows its result, opens a backed name's work.
  */
 function WorkReading(props: { workspaceId: string | null; children: ReactNode }) {
   const { workspaceId } = props;
   const commands = useApplicationCommands();
   const readsWork = useBothKnow("workRead", "work.read");
-  const readsPeople = useBothKnow("workReadPeople", "work.read_people");
   const read = useMemo(
     () => (workspaceId === null || !readsWork ? null : backedWorkReader(commands, workspaceId)),
     [commands, workspaceId, readsWork],
   );
-  return (
-    <BackedWorkProvider value={read}>
-      <ReadsPeopleProvider value={readsPeople}>{props.children}</ReadsPeopleProvider>
-    </BackedWorkProvider>
-  );
+  return <BackedWorkProvider value={read}>{props.children}</BackedWorkProvider>;
 }
 
 /** Whether the session host knows `feature` and the core advertises `command`. */

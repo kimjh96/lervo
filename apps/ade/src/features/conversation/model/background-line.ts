@@ -1,6 +1,6 @@
 // Work the conversation's agents left running after their turns (Lervo ADE rooms, "The working
 // line").
-import type { SessionBackground } from "../../workspaces/model";
+import { runsInBackground, type SessionBackground } from "../../workspaces/model";
 
 type Task = SessionBackground["tasks"][number];
 
@@ -33,7 +33,7 @@ export function backgroundLineOf(
   }[],
 ): BackgroundLine | null {
   const shown = agents.flatMap(({ agentId, name, working, background }) =>
-    name === null || working || background === undefined || background.tasks.length === 0
+    name === null || working || !runsInBackground(background)
       ? []
       : [
           {

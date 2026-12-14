@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 
 import { App } from "./app/App";
 import { restoreProjects } from "./features/projects";
@@ -30,6 +31,7 @@ if (container === null) throw new Error("index.html has no #root element.");
 
 bindVisibility();
 bindFirstClick();
+startMotionsOnTheirFrame(document);
 
 const notifier = tauriNotifier();
 const host = new SessionHostClient(tauriTransport());

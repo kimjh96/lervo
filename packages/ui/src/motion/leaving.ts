@@ -1,5 +1,6 @@
 import { motion } from "@lervo/design-tokens";
 
+import { startMotion, startOnItsFrame } from "./first-frame";
 import { reducedMotion } from "./reduced-motion";
 
 /** What marks a Presence layer, so a place tells its own layers from those of a nested place. */
@@ -122,7 +123,10 @@ export function restartLeaving(
     .map((fade) => [targetOf(fade), valuesOnScreen(fade)] as const)
     .filter((entry): entry is readonly [HTMLElement, Record<string, string>] => entry[0] !== null);
   for (const [target, values] of onScreen) hold(element, target, values);
-  for (const fade of fades) fade.currentTime = 0;
+  for (const fade of fades) {
+    fade.currentTime = 0;
+    startOnItsFrame(fade);
+  }
 }
 
 /**
@@ -139,7 +143,7 @@ export function turnAround(element: HTMLElement): Animation | null {
   const opacity = Number(getComputedStyle(element).opacity);
   unmarkLeaving(element);
   if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return null;
-  return element.animate([{ opacity }, { opacity: 1 }], {
+  return startMotion(element, [{ opacity }, { opacity: 1 }], {
     duration: motion.enterMs,
     easing: motion.fadeEasing,
   });
@@ -167,7 +171,7 @@ export function fadeOnFromFrozen(element: HTMLElement): void {
   unmarkLeaving(element);
   if (reducedMotion()) return;
   for (const [target, opacity] of values)
-    target.animate([{ opacity }, { opacity: 1 }], {
+    startMotion(target, [{ opacity }, { opacity: 1 }], {
       duration: motion.enterMs * (1 - opacity),
       easing: motion.fadeEasing,
     });
