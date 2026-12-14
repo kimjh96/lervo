@@ -95,10 +95,10 @@ export function useFollowLatest(input: {
     selfScrolled,
     mode: live ? "live" : holding ? "toggling" : "reading",
     base: laterRoom,
-    hear: () => {
+    hear: (scrollTop) => {
       if (list.current === null) return;
       measureRenderedRows(list.current);
-      scroll.hear(list.current);
+      scroll.hear(list.current, scrollTop);
     },
   });
   const newest = useMemo(() => [...input.items].reverse(), [input.items]);

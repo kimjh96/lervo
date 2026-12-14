@@ -197,10 +197,10 @@ export function useKeptPlace(input: {
   /** The room the window keeps under its rows at rest. */
   base: number;
   /**
-   * Brings the list's model the height each rendered row has now and the scroll the view wrote,
-   * so the commit of the room chooses its rows from the layout and the scroll the view keeps.
+   * Brings the list's model the height each rendered row has now and the scroll the view keeps
+   * (`scrollTop`), so the commit of the room chooses its rows from the layout and that scroll.
    */
-  hear: () => void;
+  hear: (scrollTop: number) => void;
 }): {
   /** The room the list keeps under its rows. */
   room: number;
@@ -217,7 +217,11 @@ export function useKeptPlace(input: {
   // A write decided with a room the list does not show yet waits for the commit that shows it.
   // Written first, it reached past the list's top under the old room, and the browser cut it there:
   // the row stood 442 px off, and the next commit read the cut scroll as the reader's own
-  // (2026-12-15, real window; pli_39f42f88).
+  // (2026-12-15, real window; pli_39f42f88). The list's model hears the waiting write before that
+  // commit, so the commit chooses its rows from it: heard only after the write, inside the
+  // observer's delivery, the model chose its rows again, the list changed its size once more in
+  // that delivery, and the browser reported a ResizeObserver loop at each such write (layout check
+  // under a runner's load, 14 in one run; 2026-12-15).
   const waiting = useRef<number | null>(null);
   // `outside` says the list changed with no commit of its own, so the room commits at once.
   const keep = useEffectEvent((outside: boolean) => {
@@ -226,7 +230,6 @@ export function useKeptPlace(input: {
     if (waiting.current !== null) {
       chosen.current = scrollTo(element, waiting.current, selfScrolled);
       waiting.current = null;
-      input.hear();
     }
     // The list's model hears a row that changed on its own only from its own observer, after this
     // one, and the view's scroll write only from its scroll event, after the commit. A commit of
@@ -235,7 +238,7 @@ export function useKeptPlace(input: {
     // row it still watched as a ResizeObserver loop (2026-12-14; pli_39f42f88).
     const apply = (next: number, wrote: boolean) => {
       if (next === room && !wrote) return;
-      input.hear();
+      input.hear(waiting.current ?? element.scrollTop);
       if (next === room) return;
       if (outside) flushSync(() => setRoom(next));
       else setRoom(next);

@@ -18,15 +18,14 @@ function listAt(scrollTop: number, isScrolling = false) {
 }
 
 describe("fromEndScroll", () => {
-  it("brings the virtualizer the distance from the end the view wrote, before its scroll event", () => {
+  it("brings the virtualizer the distance from the end the view keeps, before the view writes it", () => {
     const scroll = fromEndScroll();
-    const { element, list } = listAt(-120);
+    const { list } = listAt(-120);
     const heard: [number, boolean][] = [];
     const stop = scroll.observeElementOffset(list, (offset, scrolling) => {
       heard.push([offset, scrolling]);
     });
-    element.scrollTop = -156.5;
-    scroll.hear(list);
+    scroll.hear(list, -156.5);
     expect(heard).toEqual([[156.5, false]]);
     stop();
   });
@@ -36,7 +35,7 @@ describe("fromEndScroll", () => {
     const { list } = listAt(-40, true);
     const heard: boolean[] = [];
     const stop = scroll.observeElementOffset(list, (_offset, scrolling) => heard.push(scrolling));
-    scroll.hear(list);
+    scroll.hear(list, -40);
     expect(heard).toEqual([true]);
     stop();
   });
@@ -46,7 +45,7 @@ describe("fromEndScroll", () => {
     const { list } = listAt(-40);
     const heard: number[] = [];
     scroll.observeElementOffset(list, (offset) => heard.push(offset))();
-    scroll.hear(list);
+    scroll.hear(list, -40);
     expect(heard).toEqual([]);
   });
 });

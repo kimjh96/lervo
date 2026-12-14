@@ -18,11 +18,12 @@ interface FromEndScroll {
     instance: List,
   ) => void;
   /**
-   * Brings the virtualizer the view's distance from the end now, for a scroll the view wrote
-   * itself: its scroll event comes after the commit that must choose its rows from it
-   * (`useKeptPlace`). The event then brings the same distance, which the virtualizer ignores.
+   * Brings the virtualizer the view's distance from the end at `scrollTop`, for a scroll the view
+   * wrote itself or writes once the commit shows the room it was decided with: its scroll event
+   * comes after the commit that must choose its rows from it (`useKeptPlace`). The event then
+   * brings the same distance, which the virtualizer ignores.
    */
-  hear: (list: List) => void;
+  hear: (list: List, scrollTop: number) => void;
 }
 
 /**
@@ -58,10 +59,7 @@ export function fromEndScroll(): FromEndScroll {
         options.behavior === undefined ? { top } : { top, behavior: options.behavior },
       );
     },
-    hear: (list) => {
-      const element = list.scrollElement;
-      if (element !== null) heard?.(-element.scrollTop, list.isScrolling);
-    },
+    hear: (list, scrollTop) => heard?.(-scrollTop, list.isScrolling),
   };
 }
 
