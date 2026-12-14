@@ -24,7 +24,8 @@ import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { useToolLineOpens, useToolLineToggles } from "./ToolLinesProvider";
-import { queuedReplies, type TurnEnd, turnEnds, undecidedFrom } from "../model/turns";
+import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
+import { undecidedFrom } from "../model/undecided-rows";
 import { useTurnSummaryOpens, useTurnSummaryToggles } from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { MentionJudgmentProvider } from "./mention-judgment";
@@ -47,7 +48,8 @@ import { useDockHeight, useDockRoom } from "./dock-room";
  * The rows shown then never change when the page before them lands; they did, and their words
  * moved while the virtualizer held their tops in place (2026-11-28). A turn's closing line also
  * depends on what follows its last item, so a window with later history shows only the items whose
- * line is decided (`undecidedFrom`) and keeps the rest as context. The list lays out from its end,
+ * row is decided (`undecidedFrom`), its turn line and whether it still shows, and keeps the rest as
+ * context. The list lays out from its end,
  * so a line that opened on the last row as the later page landed moved every row above it, the
  * reader's too, by the line's 31.5 px (pli_39f42f88).
  */

@@ -32,6 +32,31 @@ interface Lane {
 
 /** The notices of `items` that are over, by item. */
 export function noticesOver(items: readonly ConversationItem[]): ReadonlySet<string> {
+  return readNotices(items).over;
+}
+
+/**
+ * The notices of `items` that a later item could still end, so they would give their space back
+ * once it lands: the line that messages wait, a stop line a fuller one could replace, the
+ * messages nobody can tell about until the owner writes, and the newest line that the repository
+ * has no work records.
+ */
+export function stillGoing(items: readonly ConversationItem[]): ReadonlySet<string> {
+  const going = new Set<string>();
+  for (const lane of readNotices(items).lanes) {
+    if (lane.waiting !== null) going.add(lane.waiting);
+    if (lane.stop !== null && lane.stop.code !== UNKEPT) going.add(lane.stop.itemId);
+    for (const itemId of lane.unsure.values()) going.add(itemId);
+    if (lane.inactive !== null) going.add(lane.inactive);
+  }
+  return going;
+}
+
+/** The notices of `items` that are over, and what each session's items showed at their end. */
+function readNotices(items: readonly ConversationItem[]): {
+  over: ReadonlySet<string>;
+  lanes: Iterable<Lane>;
+} {
   const over = new Set<string>();
   const lanes = new Map<string, Lane>();
   for (const item of items) {
@@ -54,7 +79,7 @@ export function noticesOver(items: readonly ConversationItem[]): ReadonlySet<str
       lane.unsure.clear();
     }
   }
-  return over;
+  return { over, lanes: lanes.values() };
 }
 
 function follow(lane: Lane, item: Notice, over: Set<string>): void {

@@ -18,6 +18,22 @@ const turnEnded = (item: ConversationItem): boolean =>
  * room shows no copy of the owner's message in a teammate's session (Orin, #1205).
  */
 export function repeatedMessages(items: readonly ConversationItem[]): ReadonlySet<string> {
+  return readRepeats(items).repeated;
+}
+
+/**
+ * The agent messages of `items` that a later item could still repeat, so they would give their
+ * space back once it lands: the whole messages since their session's words last started over.
+ */
+export function stillRepeatable(items: readonly ConversationItem[]): ReadonlySet<string> {
+  return readRepeats(items).open;
+}
+
+/** The repeated messages of `items`, and those a later item could still repeat. */
+function readRepeats(items: readonly ConversationItem[]): {
+  repeated: ReadonlySet<string>;
+  open: ReadonlySet<string>;
+} {
   const repeated = new Set<string>();
   const lanes = new Map<string, Map<string, string>>();
   for (const item of items) {
@@ -32,5 +48,6 @@ export function repeatedMessages(items: readonly ConversationItem[]): ReadonlySe
     if (earlier !== undefined) repeated.add(earlier);
     said.set(text, item.itemId);
   }
-  return repeated;
+  const open = new Set([...lanes.values()].flatMap((said) => [...said.values()]));
+  return { repeated, open };
 }

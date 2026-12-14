@@ -55,7 +55,7 @@ export function turnEnds(
  * nothing follows and goes on if more does, so a row of it would gain or lose its line when a later
  * page lands. Every item before it keeps its line whatever follows; `items.length` when none.
  */
-export function undecidedFrom(items: readonly ConversationItem[]): number {
+export function undecidedLineFrom(items: readonly ConversationItem[]): number {
   const open = turnEnds(items, true);
   let from = items.length;
   for (const index of turnEnds(items, false).keys())
