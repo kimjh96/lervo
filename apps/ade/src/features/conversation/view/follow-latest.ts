@@ -1,9 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { onItsWay } from "@lervo/ui";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
-  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -18,6 +16,7 @@ import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
 import { measureRenderedRows } from "./row-height";
 import { rowsAhead } from "./rows-ahead";
+import { useToggledLines } from "./toggled-lines";
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
@@ -210,95 +209,6 @@ function usePlacement(input: {
     return () => cancelAnimationFrame(frame);
   }, [scroller, placed, hasItems, continues]);
   return placed;
-}
-
-/**
- * The lines the user opened or closed in the list (`toggles`), which must not move the view: a
- * line is `holding` from its toggle until the view `judge`s where it left the end, which it does
- * once the line's space has `settled`. `opened` says whether any of those toggles since the last
- * judgment opened a line (`opens`).
- */
-function useToggledLines(
-  toggles: number,
-  opens: number,
-  scroller: RefObject<HTMLDivElement | null>,
-  /** The position the view last scrolled to itself, whose scroll event is not the user's. */
-  selfScrolled: RefObject<number | null>,
-): {
-  holding: boolean;
-  settled: boolean;
-  opened: boolean;
-  judge: (toggles: number, opens: number) => void;
-} {
-  /** The counts of toggled and opened lines the view last judged. */
-  const [judged, setJudged] = useState({ toggles: 0, opens: 0 });
-  /** The count of opened or closed lines whose spaces last settled. */
-  const [settled, setSettled] = useState(0);
-
-  // A line the user opens or closes stays under the pointer. Its space opens over the `enter`
-  // duration, and its first frames grow less than the live end's 4 px, so the view judges where
-  // the line left the end only once that space settles. Judging on the first frame kept a line
-  // opened at the end following it, so the line slid up the whole way (2026-12-07). Without a
-  // moving space, as under reduced motion, the line's height is measured within two frames.
-  //
-  // The list lays out from its end, so a line's space opening in view moves everything above it
-  // up, the line's own title too. Until the space settles, the view keeps its distance from the
-  // list's start instead, in the layout of each step of the space: the one scroll the view writes
-  // for the reader, for a move they made themselves.
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (toggles === 0 || element === null) return;
-    let current = true;
-    const fromStart = element.scrollTop + element.scrollHeight;
-    const keep = new ResizeObserver(() => {
-      const top = fromStart - element.scrollHeight;
-      if (Math.abs(top - element.scrollTop) < 1) return;
-      element.scrollTop = top;
-      selfScrolled.current = element.scrollTop;
-    });
-    for (const child of element.children) keep.observe(child);
-    const settle = () => {
-      keep.disconnect();
-      if (current) setSettled(toggles);
-    };
-    // A space's animation finishes as a frame starts, before that frame lays out the space's
-    // final height, so the keep lasts into the next frame. Let go when the animation finished,
-    // it missed that last step, and the line moved by it (41 px in WebKit).
-    let frame = 0;
-    const afterLayout = () =>
-      (frame = requestAnimationFrame(() => (frame = requestAnimationFrame(settle))));
-    const spaces = movingSpaces(element);
-    if (spaces.length > 0)
-      void Promise.all(spaces.map((space) => space.finished.catch(() => undefined))).then(() => {
-        if (current) afterLayout();
-      });
-    else afterLayout();
-    return () => {
-      current = false;
-      keep.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [toggles, scroller, selfScrolled]);
-
-  return {
-    holding: toggles !== judged.toggles,
-    settled: settled === toggles,
-    opened: opens !== judged.opens,
-    judge: useCallback((toggles: number, opens: number) => setJudged({ toggles, opens }), []),
-  };
-}
-
-/**
- * The spaces moving in the list as this commit lays out: each element whose height a Web Animation
- * moves (`moveSpace`), such as a tool line's details opening, including one still held until its
- * first frame. A runtime without Web Animations has none.
- */
-function movingSpaces(element: HTMLElement | null): readonly Animation[] {
-  if (element === null || typeof element.getAnimations !== "function") return [];
-  return element.getAnimations({ subtree: true }).filter((animation) => {
-    if (!onItsWay(animation) || !(animation.effect instanceof KeyframeEffect)) return false;
-    return animation.effect.getKeyframes().some((frame) => "height" in frame);
-  });
 }
 
 /**

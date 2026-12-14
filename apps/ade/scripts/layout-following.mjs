@@ -2,10 +2,10 @@
 // the person opens or closes stays where it stands while its details open or close below it, at
 // the live end as in the middle of the conversation. On 0.93.0 a line opened at the live end slid
 // up by its details' height over the opening. The list lays out from its end, so a space opening
-// in view moves everything above it, the line too; `follow-latest.ts` keeps the view's distance
-// from the list's start until the space settles, its final height included (pli_39f42f88). Each
-// check reads the line's top in every painted frame from the press until the space has long
-// settled.
+// in view moves everything above it, the line too; `toggled-lines.ts` undoes how far the layout
+// moved the space's top edge until the space settles, its final height included (pli_39f42f88), and
+// leaves the reader's own scroll during it alone (Bora on #1678). Each check reads the line's top in
+// every painted frame from the press until the space has long settled.
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -16,16 +16,19 @@ const STILL_PX = 1;
 
 /** The frame after the press at which a reply arrives, while the line's space still moves. */
 const APPEND_FRAME = 3;
+/** How far the reader scrolls up at `APPEND_FRAME` while the line's space still moves. */
+const READER_STEP_PX = 120;
 
 /**
  * Presses the tool line `which` ("last" or "middle" of those fully shown, or "same" as before),
  * after scrolling the list to `where` ("end" or "middle"), and reads every frame until
  * `WATCH_MS` has passed: the line's top, the height of the space under it, and how far the list
- * is from its end. With `append`, a reply arrives at the end while the space moves.
+ * is from its end. With `append`, a reply arrives at the end while the space moves; with
+ * `step`, the reader scrolls up by that many pixels then.
  */
-const press = (page, where, which, append = false) =>
+const press = (page, where, which, append = false, step = 0) =>
   page.evaluate(
-    async ({ where, which, watch, append, appendFrame }) => {
+    async ({ where, which, watch, append, appendFrame, step }) => {
       const log = document.querySelector('[role="log"]');
       let scroller = log;
       while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
@@ -62,6 +65,7 @@ const press = (page, where, which, append = false) =>
       while (performance.now() - started < watch) {
         await frame();
         if (append && frames.length === appendFrame) globalThis.__layout.followingAppend();
+        if (step > 0 && frames.length === appendFrame) scroller.scrollTop -= step;
         // A frame's animations advance before its frame callbacks, and the view keeps the line
         // in place only after layout, before the paint: the read waits for the painted frame, or
         // it saw a space that grew in that frame before the view kept the line.
@@ -71,7 +75,7 @@ const press = (page, where, which, append = false) =>
       const expanded = button.getAttribute("aria-expanded");
       return { before, frames, expanded, toEnd: toEnd() };
     },
-    { where, which, watch: WATCH_MS, append, appendFrame: APPEND_FRAME },
+    { where, which, watch: WATCH_MS, append, appendFrame: APPEND_FRAME, step },
   );
 
 /** Adds a reply at the end and returns how far the list is from its end once it settles. */
@@ -140,6 +144,30 @@ export const followingChecks = {
     assertStill("opened in the middle", await press(page, "middle", "middle"), true);
     await page.waitForTimeout(300);
     assertStill("closed in the middle", await press(page, "stay", "same"), false);
+  },
+
+  // The reader may scroll while a line's space opens. The view undoes only the layout's move of
+  // the space's edge, so their step stays: keeping the distance from the list's start wrote over it
+  // at the space's next step (Bora on #1678).
+  "a reader who scrolls while a line opens keeps their step": async (page) => {
+    await showConversation(page);
+    const { before, frames, expanded } = await press(
+      page,
+      "middle",
+      "middle",
+      false,
+      READER_STEP_PX,
+    );
+    assert.equal(expanded, "true", "the line did not open");
+    const after = frames.slice(APPEND_FRAME + 1);
+    const off = after.map(({ top }) => Math.abs(top - (before.top + READER_STEP_PX)));
+    const worst = Math.max(...off);
+    assert.ok(
+      worst < STILL_PX,
+      `the reader's ${READER_STEP_PX} px step was off by ${worst.toFixed(1)} px, frame by frame ${frames
+        .map(({ top }) => top.toFixed(0))
+        .join(", ")}`,
+    );
   },
 
   // A reply that arrives while a line's space moves grows the list at its end too. Only opened
