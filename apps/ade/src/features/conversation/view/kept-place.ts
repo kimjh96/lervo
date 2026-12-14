@@ -214,10 +214,20 @@ export function useKeptPlace(input: {
   // The browser's pull into a shrunk list fires its scroll event only after the keep.
   const chosen = useRef(0);
   const resting = useRef<() => boolean>(() => true);
+  // A write decided with a room the list does not show yet waits for the commit that shows it.
+  // Written first, it reached past the list's top under the old room, and the browser cut it there:
+  // the row stood 442 px off, and the next commit read the cut scroll as the reader's own
+  // (2026-12-15, real window; pli_39f42f88).
+  const waiting = useRef<number | null>(null);
   // `outside` says the list changed with no commit of its own, so the room commits at once.
   const keep = useEffectEvent((outside: boolean) => {
     const element = scroller.current;
     if (element === null) return;
+    if (waiting.current !== null) {
+      chosen.current = scrollTo(element, waiting.current, selfScrolled);
+      waiting.current = null;
+      input.hear();
+    }
     // The list's model hears a row that changed on its own only from its own observer, after this
     // one, and the view's scroll write only from its scroll event, after the commit. A commit of
     // the room chose its rows from the old heights and scroll under the new room: the top row it
@@ -253,7 +263,8 @@ export function useKeptPlace(input: {
         top: element.clientHeight - element.scrollHeight,
       },
     });
-    if (kept.to !== null) chosen.current = scrollTo(element, kept.to, selfScrolled);
+    if (kept.to !== null && kept.room !== room) waiting.current = kept.to;
+    else if (kept.to !== null) chosen.current = scrollTo(element, kept.to, selfScrolled);
     // The room's return moves the row, and the next keep writes that move with the rest.
     // Otherwise the row is held where it stands once the room took back what it could.
     if (kept.step !== "return") held.current = { ...was, at: at + room - kept.room };
