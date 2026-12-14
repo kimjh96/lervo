@@ -130,8 +130,11 @@ function cutOf(element: Element): number {
   const style = getComputedStyle(element);
   const mask = style.getPropertyValue("mask-image") || style.getPropertyValue("-webkit-mask-image");
   if (mask === "" || mask === "none") return 0;
-  // WebKit writes a circle by its radius alone: `radial-gradient(11px at 23px 50%, …)`.
-  const radius = /radial-gradient\((?:circle\s+)?(-?[\d.]+)px\s+at\s/.exec(mask);
+  // The cut is where the transparent stop ends, the first length after the circle's center:
+  // WebKit writes `radial-gradient(circle at 23px 50%, rgba(0, 0, 0, 0) 11px, rgb(…) 11px)`.
+  const radius = /radial-gradient\([^,]*\sat\s[^,]*,\s*(?:\w+\([^)]*\)|\w+)\s+(-?[\d.]+)px/.exec(
+    mask,
+  );
   if (radius === null) throw new Error(`a mask the harness cannot read: ${mask}`);
   return Math.round(Number(radius[1]) * 100) / 100;
 }

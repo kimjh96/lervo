@@ -80,6 +80,23 @@ describe("motion of the row's and the header's marks", () => {
     expect(stack).toContain("cut={shown.slice(index + 1).some((later) => !later.leaving)}");
   });
 
+  it("moves the cut by the mask's stops, so a whole mark's mask still has a circle (pli_f78f7541)", async () => {
+    const css = (
+      await readFile(
+        new URL("../src/features/agents/view/MarkStack.module.css", import.meta.url),
+        "utf8",
+      )
+    ).replace(/\/\*[\s\S]*?\*\//gu, "");
+    const mask = /mask-image:\s*radial-gradient\(([^;]*)\);/u.exec(css)?.[1] ?? "";
+    const [shape = "", ...stops] = mask.split(/,(?![^(]*\))/u).map((part) => part.trim());
+    // The app's WebKit paints a radial gradient whose circle has no size as transparent: a whole
+    // mark, whose cut is 0, took its circle's size from the cut, and the last place of every group
+    // painted nothing. The circle keeps the default size; the cut is where its stops are.
+    expect(shape).toMatch(/^circle at /u);
+    expect(shape).not.toContain("--mark-cut");
+    expect(stops).toEqual(["transparent var(--mark-cut)", "currentcolor var(--mark-cut)"]);
+  });
+
   it("gives a folded parent's row its own work and the work its fold hides (owner, 2026-12-02)", async () => {
     // Server rendering reads only the stores' initial state, so the wiring is checked here and the
     // agents a row shows are checked through `rowWorkingAgents` in the agents tests.
