@@ -6,6 +6,9 @@
 // clock: moved twice 100 ms apart, the stage showed 0.84 of an image 24 ms after the second move,
 // and moved back to an image that still left, 1.50 (Bora, pli_1099e63c).
 //
+// It also opens an image through the conversation's provider, whose viewer loads as its own chunk
+// so the start screen stays within its budget (ADE performance, "Size"), and sees the viewer open.
+//
 // It seeks the page's animations to each time instead of waiting for frames, so a slow runner reads
 // the same values as a fast one.
 //
@@ -81,6 +84,16 @@ function showsOneImage(samples, holds) {
 }
 
 const checks = {
+  "an image opened through the conversation shows its viewer": async (page) => {
+    await page.evaluate(() => globalThis.__viewer.conversation());
+    await page.click("[data-open]");
+    await page.waitForSelector("[role=dialog] img", { timeout: 5000 });
+    const shown = await page.evaluate(() =>
+      [...document.querySelectorAll("[role=dialog] img")].map((image) => image.alt),
+    );
+    assert.deepEqual(shown, ["Second image"]);
+  },
+
   "an image moved to crosses the one it replaces on one clock": async (page) => {
     showsOneImage(await moves(page, [1], 0), 2);
   },
