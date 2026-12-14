@@ -145,8 +145,8 @@ interface ScrollPlace {
 /**
  * Whether the list lets go of what it holds while the reader still scrolls: at the live end, where
  * the list follows what the agent adds, or within reach of the end of a window that ends before
- * the live end, where the room below its last row takes back what lands while they scroll
- * (`useKeptPlace`). A window that ends at the live end has no room, so what the agent added there
+ * the live end, where the room below its last row takes back what lands while they scroll, and one
+ * write a page the room cannot take (`useKeptPlace`). A window that ends at the live end has no room, so what the agent added there
  * waits until they rest, and the view takes it back in one write as they do. Let go while they still
  * scrolled, the reply an agent streams grew below them and moved their row by each word, 37 px in
  * the headless check (2026-12-14; pli_39f42f88).

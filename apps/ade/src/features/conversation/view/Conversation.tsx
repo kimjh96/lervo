@@ -35,6 +35,7 @@ import { ListPaces } from "./paced";
 import { listPaces } from "../model/pacing";
 import { type RowMarks, rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
+import { BeforeCommit } from "./BeforeCommit";
 import { useDockHeight, useDockRoom } from "./dock-room";
 import { useEndRow, useOver, useShownItems } from "./shown-rows";
 
@@ -227,7 +228,7 @@ export function Conversation(props: {
     [window.items, queuedSince],
   );
 
-  const { virtualizer, live, placed, follow } = useFollowLatest({
+  const { virtualizer, live, placed, follow, before } = useFollowLatest({
     scroller,
     items: shown,
     hasEarlier: window.hasEarlier,
@@ -273,36 +274,38 @@ export function Conversation(props: {
             style={{ paddingBlockEnd: rows[0]?.start ?? 0 }}
           >
             <div aria-hidden style={{ blockSize: above }} />
-            <ReaderHolds value={holding}>
-              <ListPaces value={paces}>
-                {[...rows].reverse().map((row, at, top) => {
-                  const index = shown.length - 1 - row.index;
-                  const item = shown[index];
-                  if (item === undefined) return null;
-                  return (
-                    <ConversationRow
-                      key={row.key}
-                      item={item}
-                      at={row.index}
-                      measure={virtualizer.measureElement}
-                      // The room between this row and the one above it, which stand for rows not
-                      // mounted.
-                      gap={(top[at - 1]?.start ?? row.end) - row.end}
-                      marks={rowMarks(window.items, index + behind, over)}
-                      last={index === end}
-                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                      room={room}
-                      over={over}
-                      history={window.items[0]?.itemId}
-                      queued={queued.has(item.itemId)}
-                      end={ends.get(index + behind)}
-                      leads={index === 0 && !window.hasEarlier}
-                      lead={props.lead}
-                    />
-                  );
-                })}
-              </ListPaces>
-            </ReaderHolds>
+            <BeforeCommit before={before}>
+              <ReaderHolds value={holding}>
+                <ListPaces value={paces}>
+                  {[...rows].reverse().map((row, at, top) => {
+                    const index = shown.length - 1 - row.index;
+                    const item = shown[index];
+                    if (item === undefined) return null;
+                    return (
+                      <ConversationRow
+                        key={row.key}
+                        item={item}
+                        at={row.index}
+                        measure={virtualizer.measureElement}
+                        // The room between this row and the one above it, which stand for rows not
+                        // mounted.
+                        gap={(top[at - 1]?.start ?? row.end) - row.end}
+                        marks={rowMarks(window.items, index + behind, over)}
+                        last={index === end}
+                        arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                        room={room}
+                        over={over}
+                        history={window.items[0]?.itemId}
+                        queued={queued.has(item.itemId)}
+                        end={ends.get(index + behind)}
+                        leads={index === 0 && !window.hasEarlier}
+                        lead={props.lead}
+                      />
+                    );
+                  })}
+                </ListPaces>
+              </ReaderHolds>
+            </BeforeCommit>
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>

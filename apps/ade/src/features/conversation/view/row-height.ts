@@ -51,17 +51,29 @@ function layoutHeight(element: Element): number {
  * handles first, and until then the spacers and the dropped rows' room stood for the old height.
  * Measured in the commit, the list's sizes agree with what it laid out in the task that made them.
  *
- * Every height is read before any is applied. A row not
- * yet measured is left to its own mount.
+ * A row that mounts while the reader scrolls is measured here too. The virtualizer measures a row
+ * as it mounts only while no scroll is under way, and leaves it to the row's resize observer
+ * otherwise; until that observer reports, the list's sizes held the row's estimate while the
+ * browser laid it out at its own height. A later page that landed during a scroll then mounted
+ * rows at 318 px estimates that laid out at 191.2 px, each row that mounted or unmounted moved the
+ * rows below it by the difference, and the room that kept the reader's place took each move back
+ * and chose another range, until React stopped at its update depth (error #185, pli_39f42f88). Such a
+ * row is measured through the virtualizer's own measure (`rowsAhead`), so it is noted as laid out
+ * and watched in the view like a row measured as it mounts.
+ *
+ * Every height is read before any is applied.
  */
 export function measureRenderedRows<Item extends Element>(
   list: Virtualizer<HTMLDivElement, Item>,
 ): void {
   const changed: [index: number, height: number][] = [];
   for (const [key, element] of list.elementsCache) {
+    if (!element.isConnected) continue;
     const known = list.itemSizeCache.get(key);
-    if (known === undefined || !element.isConnected) continue;
-    const height = layoutHeight(element);
+    const height =
+      known === undefined
+        ? list.options.measureElement(element, undefined, list)
+        : layoutHeight(element);
     if (height !== known) changed.push([list.indexFromElement(element), height]);
   }
   for (const [index, height] of changed) list.resizeItem(index, height);

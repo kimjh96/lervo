@@ -15,10 +15,45 @@ describe("keptPlace", () => {
     ).toEqual({ step: "absorb", room: 1150, to: null });
   });
 
-  it("takes back only as much as the room holds while the reader scrolls", () => {
+  it("writes a move the room cannot take while the reader scrolls and keeps the room", () => {
     expect(
       keptPlace({ room: 200, base: 900, moved: -500, resting: false, scroll: inRange }),
-    ).toEqual({ step: "absorb", room: 0, to: null });
+    ).toEqual({ step: "write", room: 200, to: -4500 });
+    // pli_39f42f88, real window c6: a later page of 100 items, 16,854 px, landed below a scrolling
+    // reader over a room of 1,157 px, and the row moved by the 15,697 px the room lacked. The room
+    // stays for the rows that mount after the page, which wrote again once it was spent.
+    expect(
+      keptPlace({ room: 1157, base: 1350, moved: -16854, resting: false, scroll: inRange }),
+    ).toEqual({ step: "write", room: 1157, to: -20854 });
+    // A part under a pixel stays in the room, which never goes below zero.
+    const kept = keptPlace({
+      room: 0,
+      base: 1350,
+      moved: -300.25,
+      resting: false,
+      scroll: inRange,
+    });
+    expect(kept.room).toBeGreaterThanOrEqual(0);
+    expect((kept.to ?? inRange.now) + kept.room).toBe(inRange.now - 300.25);
+  });
+
+  it("gives back the room under a window that reached the live end while the reader scrolls", () => {
+    // pli_39f42f88, layout check: a later page reached the live end below a scrolling reader over
+    // a room of 1,318.6 px, and the reader scrolled into the 1,178 px left of it, a view with no
+    // row, since nothing lands under that window until they rest.
+    expect(
+      keptPlace({ room: 1318.5625, base: 0, moved: -140.5625, resting: false, scroll: inRange }),
+    ).toEqual({ step: "return", room: 0, to: null });
+    // The room's return moves the row down by all it gave back, which one write takes back.
+    expect(keptPlace({ room: 0, base: 0, moved: 1178, resting: false, scroll: inRange })).toEqual({
+      step: "write",
+      room: 0,
+      to: -2822,
+    });
+    // A room under a pixel stays, and takes only what shrinks it.
+    expect(
+      keptPlace({ room: 0.5, base: 0, moved: -0.25, resting: false, scroll: inRange }),
+    ).toEqual({ step: "absorb", room: 0.25, to: null });
   });
 
   it("returns the room to the window's room first once the reader rests", () => {

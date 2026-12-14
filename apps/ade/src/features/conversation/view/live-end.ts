@@ -18,8 +18,8 @@ export const PREFETCH_VIEWPORTS = 1.5;
  * so a later page that landed while the reader rested at the end of such a window moved their rows
  * by all it added, 98 px to a page. With the room, that end is the live end alone. A later page loads
  * as many viewports before the window's last row, so a reader reaches the room's end only by
- * scrolling twice that distance while one page answers, and every page lands into the room while the
- * browser keeps their place.
+ * scrolling twice that distance while one page answers. A page taller than the room, as a page of
+ * 100 items mostly is, is taken back by one write, and the room stays (`keptPlace`).
  */
 export const LATER_ROOM_VIEWPORTS = PREFETCH_VIEWPORTS;
 

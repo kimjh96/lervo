@@ -70,6 +70,8 @@ export function useFollowLatest(input: {
   live: boolean;
   placed: "now" | "arrive" | null;
   follow: () => void;
+  /** Reads the reader's scroll before each commit of the list (`BeforeCommit`). */
+  before: () => void;
 } {
   const { scroller } = input;
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
@@ -88,7 +90,7 @@ export function useFollowLatest(input: {
   const live = following && !input.hasLater;
   const [scroll] = useState(fromEndScroll);
   const list = useRef<Virtualizer<HTMLDivElement, Element> | null>(null);
-  const room = useKeptPlace({
+  const { room, before } = useKeptPlace({
     scroller,
     selfScrolled,
     mode: live ? "live" : holding ? "toggling" : "reading",
@@ -177,7 +179,7 @@ export function useFollowLatest(input: {
 
   useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
 
-  return { virtualizer, live, placed, follow: () => setFollowing(true) };
+  return { virtualizer, live, placed, follow: () => setFollowing(true), before };
 }
 
 /**
