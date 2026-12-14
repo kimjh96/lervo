@@ -20,8 +20,9 @@
 // CI runner, is a reader who stopped: what waited lands inside it, and only the row they hold
 // judges that landing (pli_c053a5bb).
 // An agent works at the live end all the while, so what changes below the reader waits for the
-// scroll to rest and then lands without moving the row the reader holds; so does a later page, which
-// lands below the reader once they rest at the end of what the list shows. Last, the reader reads a
+// scroll to rest and then lands without moving the row the reader holds. A later page lands below
+// the reader while they scroll, into the room its rows left when an earlier page dropped them, and
+// moves no row they read (pli_39f42f88). Last, the reader reads a
 // little above the live end in short bursts, resting between them, while the agent's reply streams
 // below: each rest lets the reply's text land and start to flow in at its pace, and the reader's
 // next burst must hold that pace too, or the reply grows below them and the list writes over their
@@ -91,7 +92,6 @@ const rested = (page, wait) =>
       rows: log.querySelectorAll("[data-index]").length,
       scrollTop: log.scrollTop,
       scrollHeight: log.scrollHeight,
-      remainder: log.style.getPropertyValue("--scroll-remainder"),
     });
     globalThis.__wrote = [];
     const before = read();
@@ -223,6 +223,8 @@ const turn = (page, step) =>
         fromStart: fromStart(),
         fromEnd: fromEnd(),
         live: scroller.dataset.live === "true",
+        // The item the window ends at, which moves on as a later page lands below the reader.
+        windowEnd: globalThis.__layout.earlierEnd() ?? null,
         ended: log.querySelector("[data-last]") !== null,
         // The writes that came while the reader's scroll moved, before it rested.
         writes: wrote.filter((write) => write.since < rest).length,
@@ -271,9 +273,11 @@ const scrollUp = async (page) => {
 };
 
 /**
- * Turns the wheel down step by step to the live end. At the end of what the list shows, the reader
- * rests, the later page lands below them, and the row they hold must stay where it stands. The step
- * that reaches the live end follows the agent's reply from there, as the list does at the live end.
+ * Turns the wheel down step by step to the live end. Each later page lands below the reader while
+ * they scroll, into the room its rows left, and the row they hold must move by their scroll alone.
+ * Should the reader reach the end of what the list shows first, they rest, the page lands below
+ * them, and the row must stay where it stands. The step that reaches the live end follows the
+ * agent's reply from there, as the list does at the live end.
  */
 const scrollDown = async (page) => {
   const found = { strays: [], writes: [], rests: [] };
@@ -281,6 +285,7 @@ const scrollDown = async (page) => {
   let steps = 0;
   let landed = 0;
   let ended = false;
+  let end = null;
   for (; steps - landed < STEPS && !ended; steps += 1) {
     const after = await turn(page, -STEP_PX);
     // A later page that landed while the reader rested within reach of it can reach the live end,
@@ -291,12 +296,14 @@ const scrollDown = async (page) => {
       break;
     }
     note(steps, after, found);
-    // A step whose frame came after the scroll rested lands what waited inside it, a later page
-    // below the reader included, and the row they hold is judged by what they scrolled.
-    if (after.rested && after.wrote.length > 0) {
+    // A later page that joined the window in this step landed below the reader, and the row they
+    // hold is judged by what they scrolled.
+    if (end !== null && after.windowEnd !== end) {
+      // A row that left the view or the list moved by more than the reader scrolled.
       landings.push({ step: steps, moved: after.kept ? after.moved - after.scrolled : null });
       landed = steps;
     }
+    end = after.windowEnd;
     if (after.fromEnd > 0) continue;
     ended = after.ended;
     if (ended) break;

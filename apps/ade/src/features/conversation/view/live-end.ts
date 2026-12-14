@@ -20,14 +20,6 @@ export function fromEnd(element: HTMLElement): number {
 }
 
 /**
- * Whether the end of what the list shows is within the reach where the next page loads, so what
- * lands there lands out of sight before the reader reaches it.
- */
-export function endWithinReach(element: HTMLElement): boolean {
-  return fromEnd(element) < element.clientHeight * PREFETCH_VIEWPORTS;
-}
-
-/**
  * Whether the view stands at the conversation's live end: at the list's end, with no later item
  * still to load below it. A window that dropped its newest pages past its bound ends before the
  * live end, so a reader who scrolls down to the end of what it shows reads on as the later pages

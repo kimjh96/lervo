@@ -9,17 +9,14 @@
 /* The conversation runs under the dock and fades out at the bottom edge of the window. The working
    line stands where the agent's next item would, so the room above it is the room between a
    message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
-   It lays out from its end, so the browser keeps the reader's place as rows are measured and pages
-   land above them, on the thread that scrolls (kept-scroll.ts). The room under the rows also takes
-   the part of a pixel the view's last move could not, so the rows stand to the fraction. */
+   It lays out from its end, so the browser alone keeps the reader's place as rows above them are
+   measured and pages land above them, on the thread that scrolls (pli_39f42f88). The dock's room
+   holds still while the reader is away from the live end (dock-room.ts). */
 .scroller {
-  /* Set by kept-scroll.ts on the element and laid out by .list; none until a move leaves part of
-     a pixel. */
-  --scroll-remainder: 0px;
   display: flex;
   flex-direction: column-reverse;
   height: 100%;
-  padding-block: var(--space-24) calc(var(--dock-height) + var(--space-20));
+  padding-block: var(--space-24) calc(var(--dock-room) + var(--space-20));
   overflow-y: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;
@@ -47,18 +44,13 @@
   display: none;
 }
 
-/* A conversation shorter than its view starts at the top. */
+/* A conversation shorter than its view starts at the top. Its rows lie in its flow, between the
+   spacers that stand for the rows not mounted. */
 .list {
-  position: relative;
   flex: none;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
   margin-inline: auto;
   margin-block-end: auto;
-  /* The room under the rows for the part of a pixel a scroll move could not take, set by
-     kept-scroll.ts on the scroller. It is the list's own, not the scroller's padding: the
-     virtualizer watches the scroller's content box, and a padding changed while rows were
-     measured resized it inside that watch (pli_c053a5bb). */
-  padding-block-end: var(--scroll-remainder);
 }
 
 .list:not([data-placed]) {
@@ -75,9 +67,6 @@
 /* One column that never grows past the row: a code block's long lines scroll inside the block
    instead of widening the conversation past the window (2026-11-28). */
 .row {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;

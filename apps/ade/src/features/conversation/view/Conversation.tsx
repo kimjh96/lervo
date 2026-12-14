@@ -2,7 +2,6 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type CSSProperties,
   type ReactNode,
-  type RefObject,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -10,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import { FormattedMessage } from "react-intl";
 import { Arriving, FloatingButton, Presence } from "@lervo/ui";
 
@@ -26,7 +24,7 @@ import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { useToolLineOpens, useToolLineToggles } from "./ToolLinesProvider";
-import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
+import { queuedReplies, type TurnEnd, turnEnds, undecidedFrom } from "../model/turns";
 import { useTurnSummaryOpens, useTurnSummaryToggles } from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { MentionJudgmentProvider } from "./mention-judgment";
@@ -40,21 +38,37 @@ import { listPaces } from "../model/pacing";
 import { rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { showsNothing } from "../model/shown-items";
+import { useDockHeight, useDockRoom } from "./dock-room";
 
 /**
  * The items a window shows. A row depends on the items before it: its spacing and speaker line on
  * the one just before, and a turn's closing line on the turn's first message. So a window with
  * earlier history shows from its first whole turn, and keeps what comes before only as context.
  * The rows shown then never change when the page before them lands; they did, and their words
- * moved while the virtualizer held their tops in place (2026-11-28).
+ * moved while the virtualizer held their tops in place (2026-11-28). A turn's closing line also
+ * depends on what follows its last item, so a window with later history shows only the items whose
+ * line is decided (`undecidedFrom`) and keeps the rest as context. The list lays out from its end,
+ * so a line that opened on the last row as the later page landed moved every row above it, the
+ * reader's too, by the line's 31.5 px (pli_39f42f88).
  */
-function useShownItems(window: { items: readonly ConversationItem[]; hasEarlier: boolean }) {
+function useShownItems(window: {
+  items: readonly ConversationItem[];
+  hasEarlier: boolean;
+  hasLater: boolean;
+}) {
   const behind = useMemo(() => {
     if (!window.hasEarlier || window.items.length < 2) return 0;
     const turn = window.items.findIndex((item, index) => index > 0 && item.kind === "user_message");
     return turn === -1 ? 1 : turn;
   }, [window.items, window.hasEarlier]);
-  const shown = useMemo(() => window.items.slice(behind), [window.items, behind]);
+  const ahead = useMemo(
+    () => (window.hasLater ? undecidedFrom(window.items) : window.items.length),
+    [window.items, window.hasLater],
+  );
+  const shown = useMemo(
+    () => window.items.slice(behind, Math.max(ahead, behind + 1)),
+    [window.items, behind, ahead],
+  );
   return { behind, shown };
 }
 
@@ -160,32 +174,12 @@ export function SpeakerPlace(props: {
 }
 
 /**
- * The dock's height, which the list keeps as room below its last item and which follows the
- * reply's text. It is measured before the first paint, and each later height renders in the
- * rendering update that observed it, before that frame paints: as an ordinary update it came a
- * frame late, and the space under the log followed the card behind it (ADE motion, rule 5; audit
- * 15).
- */
-function useDockHeight(dock: RefObject<HTMLDivElement | null>): number {
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    const element = dock.current;
-    if (element === null) return;
-    const measure = () => setHeight(element.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(() => flushSync(measure));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [dock]);
-  return height;
-}
-
-/**
  * The native conversation, virtualized: only items near the viewport mount, and their heights
  * are measured once per item. It follows the live end until the user scrolls up, by however
  * little, and then offers "Jump to latest" (ADE motion, "Following the stream"). Pages load at
- * either edge of the window, and the item the user is reading stays in place when items are
- * added or dropped above it.
+ * either edge of the window. The rows lie in the list's own flow, between two spacers that stand
+ * for the rows not mounted, and the list lays out from its end, so the browser alone keeps the
+ * rows the user reads in place as rows above them mount, are measured, or land (pli_39f42f88).
  *
  * The conversation runs to the bottom of the window, and `dock`, such as the reply card, floats
  * over it on glass; the list keeps room for the dock below its last item. `dock` learns whether
@@ -254,16 +248,20 @@ export function Conversation(props: {
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
   });
-  const totalSize = virtualizer.getTotalSize();
+  // The room under the rows for the dock holds still while the reader is away from the live end.
+  const dockRoom = useDockRoom(dockHeight, live);
+  // The list counts its rows from the end: row 0 is the newest item, `start` its distance from it.
+  const rows = virtualizer.getVirtualItems();
+  const above = virtualizer.getTotalSize() - (rows.at(-1)?.end ?? 0);
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
-    if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
+    if (index !== -1) virtualizer.scrollToIndex(shown.length - 1 - index, { align: "center" });
   });
 
   return (
     <Questions view={questions}>
-      <div className={styles.frame} style={{ "--dock-height": `${dockHeight}px` } as CSSProperties}>
+      <div className={styles.frame} style={{ "--dock-room": `${dockRoom}px` } as CSSProperties}>
         <div
           ref={scroller}
           className={styles.scroller}
@@ -274,28 +272,28 @@ export function Conversation(props: {
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
         >
-          <div
-            className={styles.list}
-            data-placed={placed ?? undefined}
-            style={{ height: totalSize }}
-          >
+          <div className={styles.list} data-placed={placed ?? undefined}>
+            <div aria-hidden style={{ blockSize: above }} />
             <ReaderHolds value={holding}>
               <ListPaces value={paces}>
-                {virtualizer.getVirtualItems().map((row) => {
-                  const item = shown[row.index];
+                {[...rows].reverse().map((row, at, top) => {
+                  const index = shown.length - 1 - row.index;
+                  const item = shown[index];
                   if (item === undefined) return null;
+                  // The room between this row and the one above it, which stand for rows not mounted.
+                  const gap = (top[at - 1]?.start ?? row.end) - row.end;
                   return (
                     <ArrivingRow
                       key={row.key}
                       measure={virtualizer.measureElement}
                       data-index={row.index}
-                      {...rowMarks(window.items, row.index + behind, over)}
+                      {...rowMarks(window.items, index + behind, over)}
                       className={styles.row}
                       // The conversation's last row leaves the room below it to the dock, so the
                       // working line sits as far under a reply as under a tool line (pli_ddb19275).
-                      data-last={row.index === end ? "" : undefined}
+                      data-last={index === end ? "" : undefined}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                      style={{ transform: `translateY(${row.start}px)` }}
+                      style={{ marginBlockStart: gap }}
                     >
                       <RowItem
                         item={item}
@@ -308,9 +306,9 @@ export function Conversation(props: {
                           <FormattedMessage id="conversation.queued" />
                         ) : null}
                       </Presence>
-                      <TurnEndLine end={ends.get(row.index + behind)} />
+                      <TurnEndLine end={ends.get(index + behind)} />
                       {/* motion: Lervo notices in the conversation */}
-                      {row.index === 0 && !window.hasEarlier ? (
+                      {index === 0 && !window.hasEarlier ? (
                         <Presence className={styles.lead} enterOnMount={false}>
                           {props.lead ?? null}
                         </Presence>
@@ -320,6 +318,7 @@ export function Conversation(props: {
                 })}
               </ListPaces>
             </ReaderHolds>
+            <div aria-hidden style={{ blockSize: rows[0]?.start ?? 0 }} />
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>

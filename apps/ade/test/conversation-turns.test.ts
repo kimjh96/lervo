@@ -5,7 +5,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { roomView } from "../src/features/conversation/model/room";
-import { queuedReplies, turnEnds } from "../src/features/conversation/model/turns";
+import { queuedReplies, turnEnds, undecidedFrom } from "../src/features/conversation/model/turns";
 import { followedKind, showsNothing } from "../src/features/conversation/model/shown-items";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
 import { everyMessage } from "./every-message";
@@ -52,6 +52,16 @@ describe("turns in the conversation", () => {
     });
     // A message the agent has not answered ends no turn yet.
     expect(turnEnds([user("u1", 1)], false).size).toBe(0);
+  });
+
+  it("names the first item whose turn line what follows decides (pli_39f42f88)", () => {
+    const items = [user("u1", 1), agent("a1", 2), user("u2", 3), agent("a2", 4)];
+    // a1 ends its turn at u2 whatever follows; a2 ends one only if nothing does.
+    expect(undecidedFrom(items)).toBe(3);
+    // A line that shows nothing after the last reply leaves the reply undecided.
+    expect(undecidedFrom([...items, notice("n1", 5, "work_mentions")])).toBe(3);
+    // A message the agent has not answered ends no turn either way.
+    expect(undecidedFrom([...items, user("u3", 5)])).toBe(5);
   });
 
   it("ends a turn at the last item that shows, not at a line that shows nothing (Bora, #1003)", () => {

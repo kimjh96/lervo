@@ -1,7 +1,9 @@
 // The layout harness's long conversation, scrolled the ways a reader scrolls (ADE performance,
 // "Measurement"; pli_dff9c730). It builds the page of `harness/layout`, opens its long room in a
 // headless WebKit, and scrolls it frame by frame: a slow mouse wheel, a trackpad swipe with its
-// momentum, a fast flick, and a read up through every earlier page. Each frame records how long it
+// momentum, a fast flick, a read up through every earlier page, page keys up to the start and
+// down again to the live end, and a rest a little above the reply an agent streams at the live
+// end. Each frame records how long it
 // took, how long the page worked before the frame's callbacks and after them, where the list stood,
 // how far the reader asked it to move, and how far the row they held moved. A frame longer than
 // one display frame is a stutter; a held row that moves by anything but the scroll is a jump.
@@ -14,7 +16,7 @@
 //   node scripts/measure-room-scroll.mjs build <directory>
 //   node scripts/measure-room-scroll.mjs measure [--rounds 3] [--only <action>] [--frames] \
 //     <label>=<directory>... > results.json
-/* global document, Element, getComputedStyle, requestAnimationFrame, WheelEvent -- in the page */
+/* global document, Element, getComputedStyle, KeyboardEvent, requestAnimationFrame, WheelEvent -- in the page */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -39,7 +41,18 @@ function momentum(speed, falloff) {
 const repeat = (times, steps, rest) =>
   Array.from({ length: times }, () => [...steps, ...Array.from({ length: rest }, () => 0)]).flat();
 
-/** Each action: the pixels the reader scrolls up in each frame, `until` the start for a read. */
+/** How far a page key scrolls: most of the view, as WebKit pages it. */
+const PAGE_PX = 640;
+/** How many frames a reader waits after each page key, reading what it brought. */
+const PAGE_READ_FRAMES = 11;
+/** The most frames a read to the start and back may take, so a list that never ends fails. */
+const MAX_FRAMES = 20000;
+
+/**
+ * Each action: the pixels the reader scrolls up in each frame, `untilStart` for a read up to the
+ * start, `back` for one that then scrolls the same steps down until the live end, and `key` for a
+ * page key rather than a wheel.
+ */
 const ACTIONS = {
   // A mouse wheel turned slowly: one notch every tenth frame.
   "slow wheel": { steps: repeat(60, [40], 9) },
@@ -49,6 +62,17 @@ const ACTIONS = {
   "fast flick": { steps: repeat(3, momentum(220, 0.96), 10) },
   // A steady read up to the conversation's start, through every earlier page as it lands.
   "earlier pages": { steps: Array.from({ length: 1800 }, () => 24), untilStart: true },
+  // Page Up to the conversation's start, then Page Down back to the live end, through every later
+  // page that lands below the reader on the way (pli_39f42f88).
+  "page keys": {
+    steps: [PAGE_PX, ...Array.from({ length: PAGE_READ_FRAMES }, () => 0)],
+    untilStart: true,
+    back: true,
+    key: true,
+  },
+  // A few wheel notches up from the live end, then a long rest while the agent's reply streams
+  // below: the row the reader rests on stays where it is (pli_39f42f88).
+  "streaming below": { steps: [...repeat(6, [40], 9), ...Array.from({ length: 300 }, () => 0)] },
 };
 
 /** Not measured here: the page has no session host to send through or to end a session. */
@@ -57,7 +81,7 @@ const UNMEASURED = ["send", "send after the session ended"];
 /** Scrolls the page's conversation by `steps`, one a frame, and returns every frame's figures. */
 const scroll = (page, action) =>
   page.evaluate(
-    ({ steps, untilStart }) =>
+    ({ steps, untilStart, back, key, limit, STILL }) =>
       new Promise((done) => {
         const log = document.querySelector('[role="log"]');
         let scroller = log;
@@ -105,6 +129,9 @@ const scroll = (page, action) =>
         let asked = 0;
         let index = 0;
         let atStart = 0;
+        let atEnd = 0;
+        // Set once a read that comes `back` reached the start: its steps scroll down from there.
+        let down = false;
         const tick = (timestamp) => {
           const started = performance.now();
           if (previous !== null) {
@@ -115,6 +142,9 @@ const scroll = (page, action) =>
               scrollTop: scroller.scrollTop,
               asked,
               moved: kept ? held.getBoundingClientRect().top - heldTop : null,
+              // At the live end the list follows the agent's reply, which moves the rows by its
+              // growth, not by a jump.
+              live: scroller.dataset.live === "true",
               rows: log.querySelectorAll("[data-index]").length,
               writes,
             });
@@ -127,17 +157,32 @@ const scroll = (page, action) =>
               ? scroller.clientHeight - scroller.scrollHeight
               : 0;
           atStart = scroller.scrollTop === start ? atStart + 1 : 0;
-          const by = steps[index];
+          atEnd = down && Math.abs(scroller.scrollTop) <= STILL ? atEnd + 1 : 0;
+          if (back && !down && atStart > 30) down = true;
+          const step = back ? steps[index % steps.length] : steps[index];
           index += 1;
-          if (by === undefined || (untilStart && atStart > 30)) {
+          if (
+            step === undefined ||
+            frames.length >= limit ||
+            (untilStart && !back && atStart > 30) ||
+            atEnd > 30
+          ) {
             done(frames);
             return;
           }
+          const by = down ? -step : step;
           held = nearestMiddle();
           heldTop = held?.getBoundingClientRect().top ?? null;
           const from = scroller.scrollTop;
-          if (by > 0) {
-            scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
+          if (by !== 0) {
+            scroller.dispatchEvent(
+              key
+                ? new KeyboardEvent("keydown", {
+                    key: by > 0 ? "PageUp" : "PageDown",
+                    bubbles: true,
+                  })
+                : new WheelEvent("wheel", { deltaY: -by, bubbles: true }),
+            );
             ours = true;
             scroller.scrollTop = from - by;
             ours = false;
@@ -155,7 +200,7 @@ const scroll = (page, action) =>
         };
         requestAnimationFrame(tick);
       }),
-    action,
+    { ...action, limit: MAX_FRAMES, STILL: STILL_PX },
   );
 
 const percentile = (values, share) => {
@@ -169,7 +214,8 @@ const round = (value) => (value === null ? null : Math.round(value * 10) / 10);
 function figures(frames) {
   const dts = frames.map((frame) => frame.dt);
   const jumps = frames.filter(
-    (frame) => frame.moved !== null && Math.abs(frame.moved - frame.asked) >= STILL_PX,
+    (frame) =>
+      !frame.live && frame.moved !== null && Math.abs(frame.moved - frame.asked) >= STILL_PX,
   );
   return {
     frames: frames.length,

@@ -204,8 +204,14 @@ function laterOf(total: number, replies: ReadonlyMap<number, ConversationItem>):
   };
 }
 
-/** Shows the conversation's newest page at its live end, the window's full height. */
-export function earlier(root: Root, intl: IntlShape): () => void {
+/**
+ * Shows the conversation's newest page at its live end, the window's full height. Returns the
+ * working agent's next delta, and the item the window ends at, which moves on as a later page lands.
+ */
+export function earlier(
+  root: Root,
+  intl: IntlShape,
+): { delta: () => void; windowEnd: () => string | undefined } {
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
     sessionId: "ses_earlier",
@@ -236,5 +242,5 @@ export function earlier(root: Root, intl: IntlShape): () => void {
       </RawIntlProvider>,
     );
   });
-  return delta;
+  return { delta, windowEnd: () => useConversationStore.getState().window.items.at(-1)?.itemId };
 }

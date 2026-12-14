@@ -50,6 +50,19 @@ export function turnEnds(
   return ends;
 }
 
+/**
+ * The index of the first item whose turn line the items after `items` decide: it ends its turn if
+ * nothing follows and goes on if more does, so a row of it would gain or lose its line when a later
+ * page lands. Every item before it keeps its line whatever follows; `items.length` when none.
+ */
+export function undecidedFrom(items: readonly ConversationItem[]): number {
+  const open = turnEnds(items, true);
+  let from = items.length;
+  for (const index of turnEnds(items, false).keys())
+    if (!open.has(index)) from = Math.min(from, index);
+  return from;
+}
+
 /** Where one session's turns end, among `items` at `indices`, into `ends`. */
 function laneEnds(
   items: readonly ConversationItem[],

@@ -29,8 +29,7 @@ export function exactRowHeight<Item extends Element>(
 /**
  * A row's height as layout gave it, the same number its resize observer reports.
  *
- * Rows stand at `translateY(start)`, and a bounding rect carries that transform: on Linux WebKit, far
- * down a 3000-row conversation (scroll height about 290770 px), it rounds a row's height to 1/32 px
+ * A bounding rect is not that number: on Linux WebKit, far down a 3000-row conversation (scroll height about 290770 px), it rounds a row's height to 1/32 px
  * (93.90625 where layout gave 93.9375), while the resize observer brings 93.9375. Read from the rect,
  * each commit wrote one height and each resize the other, past 2995 corrections, until React stopped
  * at its update depth (error #185) and unmounted the app (CI runs 49142349414 and 49145061731,
@@ -49,11 +48,10 @@ function layoutHeight(element: Element): number {
  * live end takes the conversation's last row from the reply before it, whose room below it comes
  * back (`data-last`), and an item that changes renders its row again in place. The row's resize
  * observer reports that height only at the next frame's rendering, after the input the frame
- * handles first: under load, a reader's wheel came in that frame, and the scroll write that keeps
- * their place against the 14 px landed in their first scroll frame (pli_c053a5bb). Measured in the
- * commit, the change and its write land together, in the task that made them.
+ * handles first, and until then the spacers and the dropped rows' room stood for the old height.
+ * Measured in the commit, the list's sizes agree with what it laid out in the task that made them.
  *
- * Every height is read before any is applied, since applying one can write the scroll. A row not
+ * Every height is read before any is applied. A row not
  * yet measured is left to its own mount.
  */
 export function measureRenderedRows<Item extends Element>(

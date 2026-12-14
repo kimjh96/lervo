@@ -1,10 +1,11 @@
 // The layout check's lines opened in place (ADE motion, "Disclosure"; pli_7de46136). A tool line
 // the person opens or closes stays where it stands while its details open or close below it, at
 // the live end as in the middle of the conversation. On 0.93.0 a line opened at the live end slid
-// up by its details' height over the opening, since `@tanstack/virtual-core`, with the list
-// anchored to its end and within `scrollEndThreshold` of it, scrolls by the list's growth on every
-// measured size; `follow-latest.ts` turns that threshold off until the toggled space settles. Each
-// check reads the line's top in every frame from the press until the space has long settled.
+// up by its details' height over the opening. The list lays out from its end, so a space opening
+// in view moves everything above it, the line too; `follow-latest.ts` keeps the view's distance
+// from the list's start until the space settles, its final height included (pli_39f42f88). Each
+// check reads the line's top in every painted frame from the press until the space has long
+// settled.
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -61,6 +62,10 @@ const press = (page, where, which, append = false) =>
       while (performance.now() - started < watch) {
         await frame();
         if (append && frames.length === appendFrame) globalThis.__layout.followingAppend();
+        // A frame's animations advance before its frame callbacks, and the view keeps the line
+        // in place only after layout, before the paint: the read waits for the painted frame, or
+        // it saw a space that grew in that frame before the view kept the line.
+        await new Promise((done) => setTimeout(done));
         frames.push({ top: button.getBoundingClientRect().top, space: space() });
       }
       const expanded = button.getAttribute("aria-expanded");

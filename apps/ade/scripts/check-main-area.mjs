@@ -61,7 +61,8 @@ const roomAboveLine = (page) =>
   page.evaluate(() => {
     // The conversation ends at its last row that shows something; a mark after it draws nothing.
     const rows = [...document.querySelectorAll("[data-index]:not([data-silent])")];
-    const last = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
+    // The list lays its rows out in their order, the newest last.
+    const last = rows.at(-1);
     const box = last.querySelector("[data-row-room]") ?? last;
     const end =
       box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom);

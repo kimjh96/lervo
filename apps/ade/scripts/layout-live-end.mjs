@@ -38,7 +38,6 @@ const arrivals = (page) =>
     async ({ watch, touch }) => {
       const rows = document.querySelector('[role="log"] [data-index]').parentElement;
       const found = { gaveUp: 0, apart: [] };
-      const startOf = (row) => Number(/translateY\((-?[\d.]+)px\)/.exec(row.style.transform)?.[1]);
       // Both observers report one commit in the same checkpoint, so its rows are read once.
       let reading = false;
       const read = (records) => {
@@ -50,14 +49,13 @@ const arrivals = (page) =>
         queueMicrotask(() => {
           reading = false;
         });
-        const shown = [...rows.querySelectorAll(":scope > [data-index]")].sort(
-          (one, other) => Number(one.dataset.index) - Number(other.dataset.index),
-        );
+        // The list counts its rows from the end and lays them out in its flow, the newest last.
+        const shown = [...rows.querySelectorAll(":scope > [data-index]")];
         for (let at = 1; at < shown.length; at += 1) {
           const before = shown[at - 1];
           const row = shown[at];
-          if (Number(row.dataset.index) !== Number(before.dataset.index) + 1) continue;
-          const apart = startOf(row) - startOf(before) - before.getBoundingClientRect().height;
+          if (Number(row.dataset.index) !== Number(before.dataset.index) - 1) continue;
+          const apart = row.getBoundingClientRect().top - before.getBoundingClientRect().bottom;
           if (Math.abs(apart) >= touch)
             found.apart.push({
               row: Number(row.dataset.index),
