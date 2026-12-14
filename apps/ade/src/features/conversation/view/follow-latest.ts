@@ -9,8 +9,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { droppedRoom } from "./dropped-room";
 import { fromEndScroll, keepsView } from "./from-end";
+import { droppedRoom } from "./dropped-room";
+import { useKeptRoom } from "./kept-room";
 import { atLiveEnd, fromEnd, LIVE_END_PX, PREFETCH_VIEWPORTS } from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
@@ -34,9 +35,9 @@ const PLACE_FRAMES = 12;
  * normal flow between the room of the rows that are not mounted, and the virtualizer counts them
  * from the end (`fromEndScroll`), so nothing above the view moves the reader's rows and the view
  * writes no scroll to keep them. Below the view, the window holds what changes until the reader
- * returns to the live end (`useHeldWindow`), a dropped page leaves its room (`droppedRoom`), and
- * the dock's room stays as it was (`useDockRoom`). `virtualizer` counts its items from the end:
- * its index 0 is the newest item.
+ * returns to the live end (`useHeldWindow`), a dropped page leaves its room (`droppedRoom`), the
+ * room under the rows takes back what else changes there while the window ends before the live end
+ * (`useKeptRoom`), and the dock's room stays as it was (`useDockRoom`). `virtualizer` counts its items from the end: its index 0 is the newest item.
  */
 export function useFollowLatest(input: {
   scroller: RefObject<HTMLDivElement | null>;
@@ -71,7 +72,15 @@ export function useFollowLatest(input: {
     selfScrolled,
   );
   const [ahead] = useState(rowsAhead);
+  const [following, setFollowing] = useState(true);
+  const live = following && !input.hasLater;
   const [dropped] = useState(droppedRoom);
+  const kept = useKeptRoom(
+    scroller,
+    !live,
+    input.hasLater,
+    dropped.room(input.items, input.hasLater),
+  );
   const newest = useMemo(() => [...input.items].reverse(), [input.items]);
   const rangeExtractor = useMemo(() => ahead.rangeExtractor(newest), [ahead, newest]);
   const count = newest.length;
@@ -92,8 +101,8 @@ export function useFollowLatest(input: {
     rangeExtractor,
     // Each row keeps its exact height; the virtualizer's own measure rounds it.
     measureElement: ahead.measureElement,
-    // The newest items the window dropped below the reader keep their room under the rows.
-    paddingStart: dropped.room(input.items, input.hasLater),
+    // What changed below the reader while the window ends before the live end.
+    paddingStart: kept,
   });
   keepsView(virtualizer);
   useLayoutEffect(
@@ -103,8 +112,6 @@ export function useFollowLatest(input: {
   const room = virtualizer.options.paddingStart;
   const loaders = useRef({ ...input, room });
   loaders.current = { ...input, room };
-  const [following, setFollowing] = useState(true);
-  const live = following && !input.hasLater;
   const last = input.items.at(-1);
   const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
   const totalSize = virtualizer.getTotalSize();

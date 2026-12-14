@@ -4,18 +4,15 @@ import { useMemo } from "react";
 import { noticesOver } from "../model/notices-over";
 import { repeatedMessages } from "../model/repeated-messages";
 import { showsNothing } from "../model/shown-items";
-import { undecidedFrom } from "../model/undecided-rows";
 
 /**
  * The items a window shows. A row depends on the items before it: its spacing and speaker line on
  * the one just before, and a turn's closing line on the turn's first message. So a window with
  * earlier history shows from its first whole turn, and keeps what comes before only as context.
  * The rows shown then never change when the page before them lands; they did, and their words
- * moved while the virtualizer held their tops in place (2026-11-28). A turn's closing line also
- * depends on what follows its last item, so a window with later history shows only the items whose
- * row is decided (`undecidedFrom`), its turn line and whether it still shows, and keeps the rest as
- * context. The list lays out from its end, so a line that opened on the last row as the later page
- * landed moved every row above it, the reader's too, by the line's 31.5 px (pli_39f42f88).
+ * moved while the virtualizer held their tops in place (2026-11-28). A window with later history
+ * shows every item it holds: what the later page changes in its rows lands below the reader, and
+ * the room under the rows takes it back (`useKeptRoom`).
  */
 export function useShownItems(window: {
   items: readonly ConversationItem[];
@@ -27,14 +24,7 @@ export function useShownItems(window: {
     const turn = window.items.findIndex((item, index) => index > 0 && item.kind === "user_message");
     return turn === -1 ? 1 : turn;
   }, [window.items, window.hasEarlier]);
-  const ahead = useMemo(
-    () => (window.hasLater ? undecidedFrom(window.items) : window.items.length),
-    [window.items, window.hasLater],
-  );
-  const shown = useMemo(
-    () => window.items.slice(behind, Math.max(ahead, behind + 1)),
-    [window.items, behind, ahead],
-  );
+  const shown = useMemo(() => window.items.slice(behind), [window.items, behind]);
   return { behind, shown };
 }
 

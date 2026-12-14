@@ -21,12 +21,12 @@
 // judges that landing (pli_c053a5bb).
 // An agent works at the live end all the while, so what changes below the reader waits for the
 // scroll to rest and then lands without moving the row the reader holds. A later page lands below
-// the reader while they scroll, into the room its rows left when an earlier page dropped them, and
-// moves no row they read (pli_39f42f88). Last, the reader reads a
-// little above the live end in short bursts, resting between them, while the agent's reply streams
-// below: each rest lets the reply's text land and start to flow in at its pace, and the reader's
-// next burst must hold that pace too, or the reply grows below them and the list writes over their
-// scroll (pli_293eb314).
+// the reader while they scroll, with a long turn whose line it closes and a notice it ends, and
+// moves no row they read: the room under the rows takes back what it changes (pli_39f42f88).
+// Last, the reader reads a little above the live end in short bursts, resting between them, while
+// the agent's reply streams below: each rest lets the reply's text land and start to flow in at its
+// pace, and the reader's next burst must hold that pace too, or the reply grows below them and the
+// list writes over their scroll (pli_293eb314).
 /* global document, Element, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -279,7 +279,7 @@ const scrollUp = async (page) => {
 
 /**
  * Turns the wheel down step by step to the live end. Each later page lands below the reader while
- * they scroll, into the room its rows left, and the row they hold must move by their scroll alone.
+ * they scroll, and the row they hold must move by their scroll alone, whatever it changes there.
  * Should the reader reach the end of what the list shows first, they rest, the page lands below
  * them, and the row must stay where it stands. The step that reaches the live end follows the
  * agent's reply from there, as the list does at the live end.

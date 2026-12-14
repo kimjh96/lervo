@@ -43,8 +43,8 @@ export const ReaderHolds = createContext(false);
  *
  * A window that ends before the live end, or one that newly does, as when an earlier page passed
  * the window's bound or a later page reached the live end, is shown as it is, while the reader
- * scrolls too: what changed below them is a page that lands into the room it left or drops into
- * the room it leaves (`droppedRoom`), which moves none of their rows. Held until their scroll
+ * scrolls too: what changed below them, a page that lands or drops and the rows it changes there,
+ * is taken back by the room under the rows (`useKeptRoom`), which moves none of their rows. Held until their scroll
  * rested, a later page left a reader who scrolled on into that room with nothing to read
  * (pli_39f42f88). Between two windows that both reach the live end, what changed below the reader
  * is what the agent did there, which waits until they return to it.
@@ -106,7 +106,7 @@ function beforeLiveEnd<Window extends ShownWindow>(current: Window, start: Windo
  * takes only the earlier items a page adds above it. What the agent does at the live end waits for
  * them, as the view stays put while they read (ADE motion, "Following the stream"). Taken whenever
  * the reader's scroll rested, each streamed word moved their rows (pli_293eb314). Below the reader,
- * only pages land, into the room the window keeps for them (`droppedRoom`). What waited at the
+ * only pages land, and the room under the rows takes back what they change (`useKeptRoom`). What waited at the
  * live end lands when they reach it, where the list follows the end. Landed at rest within reach
  * of the end instead, it grew the list below the reader and moved their rows by all it added
  * (pli_39f42f88).

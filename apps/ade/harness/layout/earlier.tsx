@@ -1,7 +1,7 @@
 // The layout harness's long conversation, read back through its earlier pages (ADE motion,
 // "Following the stream"; pli_8ba71878, pli_293eb314). It mounts the real `Conversation` over the
 // real store with the newest page of a conversation eight pages long, of replies, messages, and tool
-// lines of many heights, and loads each earlier page and each turn's summary a moment after the list
+// lines of many heights, with a notice no later item ends and a turn longer than a page, and loads each earlier page and each turn's summary a moment after the list
 // asks, as the session host and the core answer. Eight pages pass the window's bound, so reading
 // back drops the newest pages, and an agent keeps working at the live end the whole time: its reply
 // grows by a few words each frame, as the session host streams it, and its items keep arriving.
@@ -30,11 +30,28 @@ const ANSWER_MS = 40;
 
 const sentence = "The change reads the limit from the configuration and keeps the old default.";
 
+/**
+ * Where the line that the repository has no work records stands. Only a newer such line ends it,
+ * and none comes, so a later page never decides it (Bora on #1678).
+ */
+const INACTIVE_AT = 3 * PAGE_ITEMS + 10;
+/** A turn longer than a page: the owner writes nothing from its start to its end. */
+const LONG_TURN = { from: 4 * PAGE_ITEMS, to: 5 * PAGE_ITEMS + 40 };
+
 /** The conversation's `position`th item: a mix of heights, the same on every run. */
 function item(position: number): ConversationItem {
   const id = String(position);
   const kind = position % 7;
-  if (kind === 0)
+  if (position === INACTIVE_AT)
+    return {
+      kind: "lervo_notice",
+      itemId: `n${id}`,
+      createdAtMs: position,
+      state: "complete",
+      code: "work_inactive",
+      parameters: {},
+    };
+  if (kind === 0 && !(position > LONG_TURN.from && position < LONG_TURN.to))
     return {
       kind: "user_message",
       itemId: `u${id}`,
