@@ -4,10 +4,21 @@ import { RequestFailure } from "../../../ports";
 const HELD_ELSEWHERE = "session_held_elsewhere";
 
 /**
- * What the open was for: the conversation's first open, or a reconnect of a conversation whose
- * live page had already shown, whose rows stay as they were and may miss newer messages.
+ * What the open was for, by what the conversation shows when it fails: an open of a conversation
+ * that shows none of its rows; a reconnect of one that shows rows its live session sent, here or
+ * when it was last open, which stay as they were and may miss newer messages; or a resume of a
+ * session that does not run, which shows the rows its index saved before it stopped.
  */
-export type OpenStep = "open" | "reconnect";
+export type OpenStep = "open" | "reconnect" | "resume";
+
+/** What the conversation shows: none of its rows, rows a live session sent, or saved rows. */
+export type Shown = "nothing" | "live" | "saved";
+
+/** The step a failure names over what the conversation shows. */
+export function openStep(shown: Shown): OpenStep {
+  if (shown === "live") return "reconnect";
+  return shown === "saved" ? "resume" : "open";
+}
 
 /** An open that failed: its code, the process that holds the session, and the step that failed. */
 export interface OpenFailed {

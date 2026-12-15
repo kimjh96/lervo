@@ -932,12 +932,12 @@
     "description": "Beside \"Lervo could not read the earlier messages\": reads that page again. It shows only when the read got no answer, so reading it again can succeed."
   },
   "conversation.heldElsewhere": {
-    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation} other {Lervo could not open this conversation}} ({code}). {process, select, none {Another Lervo app or session host runs it. Stop it there, then open it here again.} other {Process {process} runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again.}}",
-    "description": "A second session host refused to resume a session another process runs; {code} is session_held_elsewhere, and process is the holding process's ID, or none when a claim refused it. step is reconnect when the conversation's rows already showed and the reconnect failed, and open otherwise."
+    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation} resume {Lervo could not resume this conversation} other {Lervo could not open this conversation}} ({code}). {process, select, none {Another Lervo app or session host runs it. Stop it there, then open it here again.} other {Process {process} runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again.}}",
+    "description": "A second session host refused to resume a session another process runs; {code} is session_held_elsewhere, and process is the holding process's ID, or none when a claim refused it. step is reconnect when rows its live session sent show, resume when only the rows its index saved show, and open when none show."
   },
   "conversation.unavailable": {
-    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation ({code}). Messages since it was last connected may not show.} other {Lervo could not open this conversation ({code}).}}",
-    "description": "The session could not attach or start; the code names why. step is reconnect when the conversation's rows already showed and the reconnect failed, so newer messages may be missing; open otherwise."
+    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation ({code}). Messages since it was last connected may not show.} resume {Lervo could not resume this conversation ({code}). It shows the messages saved before it stopped.} other {Lervo could not open this conversation ({code}).}}",
+    "description": "The session could not attach or start; the code names why. step is reconnect when rows its live session sent show, so newer messages may be missing; resume when the session does not run and only the rows its index saved before it stopped show; open when none show."
   },
   "conversation.working.agent": {
     "defaultMessage": "{name} · {activity}",

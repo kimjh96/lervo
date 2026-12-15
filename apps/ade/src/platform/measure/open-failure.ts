@@ -1,6 +1,7 @@
 // The open failure in the real window (ADE sessions, "Reopening a conversation"; pli_1e55e429):
 // the card that says what Lervo could not do, over the conversation. The scene fails nothing
-// itself. Whoever runs it serves the scripted core `without-provider`, so the first open fails;
+// itself. Whoever runs it serves the scripted core `without-provider`, so resuming the seeded
+// session fails over the rows its index saved;
 // or serves it with its provider, waits for the scene's first report that the conversation shows,
 // and then serves one `without-provider` in its place, so the reconnect fails over shown rows.
 

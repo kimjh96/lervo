@@ -2,6 +2,7 @@ import type { ClientMessage, ConversationItem, HostMessage } from "@lervo/sessio
 import { describe, expect, it } from "vitest";
 
 import { ConversationController } from "../src/features/conversation/model/controller";
+import { RecentWindows } from "../src/features/conversation/model/recent";
 import {
   earlierRetryable,
   shownEarlierFailure,
@@ -343,6 +344,7 @@ describe("the conversation controller", () => {
       host.client,
       { workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
+      new RecentWindows(),
     );
     const opening = controller.open();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -502,6 +504,7 @@ describe("the conversation controller", () => {
       host.client,
       { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
       () => undefined,
+      new RecentWindows(),
     );
     await controller.open();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -512,6 +515,48 @@ describe("the conversation controller", () => {
     });
     expect(host.sent.filter((message) => message.kind === "session.open")).toHaveLength(1);
     expect(host.sent.some((message) => message.kind === "session.attach")).toBe(false);
+    controller.close();
+  });
+
+  it("names a reconnect that failed over the rows the conversation showed when it was last open", async () => {
+    const host = await scriptedHost({ heldElsewhere: true });
+    const recent = new RecentWindows();
+    recent.remember("ses_old", { items: [item(1, "Seen")], hasEarlier: false, hasLater: false });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      () => undefined,
+      recent,
+    );
+    await controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState().error).toEqual({
+      code: "session_held_elsewhere",
+      process: null,
+      step: "reconnect",
+    });
+    controller.close();
+  });
+
+  // A session that did not run showed the rows its index saved, and failing to start it read
+  // "could not open this conversation" over them (pli_1e55e429).
+  it("names a resume that failed over the rows a stopped session saved", async () => {
+    const host = await scriptedHost({ stored: true, heldElsewhere: true });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      () => undefined,
+      new RecentWindows(),
+    );
+    await controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState().error).toEqual({
+      code: "session_held_elsewhere",
+      process: null,
+      step: "resume",
+    });
+    const shown = useConversationStore.getState().window.items.map((entry) => entry.itemId);
+    expect(shown).toHaveLength(1);
     controller.close();
   });
 

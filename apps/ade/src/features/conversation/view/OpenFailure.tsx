@@ -9,8 +9,9 @@ const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
 };
 
 /**
- * Says what Lervo could not do, with its code: open the conversation, or reconnect one whose rows
- * already show and may miss newer messages; and what to do when the code says.
+ * Says what Lervo could not do, with its code: open the conversation, reconnect one whose rows may
+ * miss newer messages, or resume one that shows what it saved before it stopped; and what to do
+ * when the code says.
  */
 export function OpenFailure(props: { failure: OpenFailed }) {
   const { code, process, step } = props.failure;

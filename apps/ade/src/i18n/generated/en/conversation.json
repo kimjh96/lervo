@@ -328,6 +328,14 @@
             }
           ]
         },
+        "resume": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not resume this conversation"
+            }
+          ]
+        },
         "other": {
           "value": [
             {
@@ -2484,6 +2492,22 @@
             {
               "type": 0,
               "value": "). Messages since it was last connected may not show."
+            }
+          ]
+        },
+        "resume": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not resume this conversation ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). It shows the messages saved before it stopped."
             }
           ]
         },

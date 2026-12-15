@@ -43,4 +43,12 @@ describe("what a conversation that could not open says", () => {
       "Lervo could not reconnect this conversation (session_held_elsewhere). Process 60414 runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again.",
     );
   });
+  it("says a resume that failed shows only what the stopped session saved", () => {
+    expect(shown("provider_cli_unavailable", null, "resume")).toBe(
+      "Lervo could not resume this conversation (provider_cli_unavailable). It shows the messages saved before it stopped.",
+    );
+    expect(shown("session_held_elsewhere", null, "resume")).toBe(
+      "Lervo could not resume this conversation (session_held_elsewhere). Another Lervo app or session host runs it. Stop it there, then open it here again.",
+    );
+  });
 });
