@@ -4,7 +4,8 @@
 // tell the agent got, whose caret must stay while it is open (`layout-unsure.mjs`), keeps the opened
 // list within the line and the window (`layout-list-width.mjs`), keeps each tool line to one line
 // (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
-// keeps a line the person opens or closes where it stands (`layout-following.mjs`). It lets the
+// keeps a line the person opens or closes, and the row the reader reads when a row above it grows,
+// where it stands (`layout-following.mjs`). It lets the
 // launch view and the sidebar's moved and unfolded rows end on their own fades (`layout-marks.mjs`),
 // plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
 // closes mention suggestions every way a person does (`layout-mentions.mjs`), and shows a finished
