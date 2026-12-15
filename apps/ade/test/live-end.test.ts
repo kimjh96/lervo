@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   atLiveEnd,
+  endScroll,
   fromEnd,
   LIVE_END_PX,
   loadsLater,
@@ -35,6 +36,10 @@ describe("live end", () => {
     expect(atLiveEnd(past(200), false)).toBe(true);
     expect(fromEnd(past(0))).toBe(200);
     expect(atLiveEnd(past(0), false)).toBe(false);
+    // A move to the end lands past zero, where the view reads as at the live end.
+    expect(endScroll(past(0))).toBe(200);
+    expect(atLiveEnd(past(endScroll(past(0))), false)).toBe(true);
+    expect(endScroll(list(300))).toBe(0);
   });
 
   it("counts the reader within reach of the end as near as the next later page loads", () => {

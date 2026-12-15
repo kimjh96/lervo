@@ -8,7 +8,7 @@
 // only, so they never write into it.
 
 import { LOG, openWorkspace, quantile, type Report, rounded, shownProject, waitFor } from "./page";
-import { countWrites, fromStart, pageOf, type Read, read } from "./reading";
+import { ALERT, countWrites, fromStart, pageOf, type Read, read } from "./reading";
 
 /** The scripted core's workspace over its 100,000 seeded items. */
 export const HISTORY = "Design the desktop app";
@@ -53,8 +53,6 @@ export async function openHistory(
 
 /** The marks the conversation leaves at each step of opening it, a reopen's steps included. */
 const OPEN_MARK = "lervo:conversation-";
-/** The alerts the window shows where something failed, the conversation's open failure among them. */
-const ALERT = '[role="alert"]';
 
 /**
  * When the conversation passed each step of opening, read as `step@ms` from the page's start, and
@@ -80,7 +78,17 @@ export function readsReport(reads: readonly Read[]): Report {
       Array.from(document.querySelectorAll(ALERT), (alert) => alert.textContent.trim()).join(
         "; ",
       ) || "none",
+    // The read and step at which each alert first showed, so a stray can be matched to it.
+    alertsAt:
+      reads
+        .flatMap((found, index) =>
+          found.alertStep === null ? [] : [`read ${String(index)} step ${String(found.alertStep)}`],
+        )
+        .join("; ") || "none",
     anchoring: CSS.supports("overflow-anchor", "auto"),
+    pastEndMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastEndMaxPx))),
+    pastEndSteps: reads.reduce((sum, found) => sum + found.pastEndSteps, 0),
+    pastZeroMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastZeroMaxPx))),
     steps: reads.reduce((sum, found) => sum + found.steps, 0),
     strayCount: reads.reduce((sum, found) => sum + found.strays, 0),
     strayMaxPx: rounded(Math.max(0, ...reads.map((found) => found.maxPx))),

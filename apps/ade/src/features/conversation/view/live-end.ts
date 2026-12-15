@@ -19,7 +19,17 @@ export const PREFETCH_VIEWPORTS = 1.5;
  * (`roomLayout`) ends that much lower, where the scroll reaches past zero.
  */
 export function fromEnd(element: HTMLElement): number {
-  return pastEndOf(element.firstElementChild) - element.scrollTop;
+  return endScroll(element) - element.scrollTop;
+}
+
+/**
+ * The scroll at which the view stands at the list's end: zero, or past it by as far as the list
+ * draws its rows past its end (`roomLayout`). A move to the end that wrote zero there left the view
+ * that far above the end, which `fromEnd` read as a reader who had scrolled up (Bora on
+ * pli_95ae9d47).
+ */
+export function endScroll(element: HTMLElement): number {
+  return pastEndOf(element.firstElementChild);
 }
 
 /**

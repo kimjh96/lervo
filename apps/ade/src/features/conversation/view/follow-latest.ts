@@ -12,7 +12,14 @@ import {
 import { flushSync } from "react-dom";
 import { fromEndScroll, keepsView } from "./from-end";
 import { useKeptPlace } from "./kept-place";
-import { atLiveEnd, fromEnd, LIVE_END_PX, loadsLater, withinReachOfStart } from "./live-end";
+import {
+  atLiveEnd,
+  endScroll,
+  fromEnd,
+  LIVE_END_PX,
+  loadsLater,
+  withinReachOfStart,
+} from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
 import { measureRenderedRows } from "./row-height";
@@ -371,9 +378,10 @@ function loadWithinReach(
 
 /** Moves the view to the list's end, a scroll of the view's own that the user's scroll ignores. */
 function toEnd(element: HTMLElement, selfScrolled: RefObject<number | null>): void {
-  if (element.scrollTop === 0) return;
-  element.scrollTop = 0;
-  selfScrolled.current = 0;
+  const end = endScroll(element);
+  if (element.scrollTop === end) return;
+  element.scrollTop = end;
+  selfScrolled.current = end;
 }
 
 /**
