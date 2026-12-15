@@ -25,6 +25,7 @@ import { useToolLineOpens, useToolLineToggles } from "./ToolLinesProvider";
 import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
 import { useTurnSummaryOpens, useTurnSummaryToggles } from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
+import { useLaterPage } from "./later-page";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { roomLayout } from "./room-layout";
@@ -238,6 +239,7 @@ export function Conversation(props: {
   // Each finished turn's last item carries the turn's line: its time, and the core's summary of it
   // where the core keeps one. A window that ends before the live end ends no turn at its last item.
   const goesOn = window.turnOpen || window.hasLater;
+  const later = useLaterPage(window);
   const ends = useMemo(() => turnEnds(window.items, goesOn), [window.items, goesOn]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
@@ -298,7 +300,7 @@ export function Conversation(props: {
                         room={room}
                         over={over}
                         history={window.items[0]?.itemId}
-                        later={window.items.at(-1)?.itemId}
+                        later={later}
                         queued={queued.has(item.itemId)}
                         end={ends.get(index + behind)}
                         leads={index === 0 && !window.hasEarlier}
@@ -378,8 +380,8 @@ function useQuestionsView(
  * A finished turn's line under its last item. It comes when the turn ends and goes if the turn
  * opens again, fading with its space; a row that mounts with it shows it at once, and so does a
  * row whose line a page at the window's later edge brings or takes: the place starts again with
- * each last item of the window (`later`), so only a turn that ends or opens while the
- * conversation runs moves. A window that ends before the live end has no line at its last item,
+ * each such page (`useLaterPage`), so only a turn that ends or opens while the conversation runs
+ * moves, and a live item at the end, such as the turn's own end, keeps the place. A window that ends before the live end has no line at its last item,
  * and a later page gives it one: opened with its space, the line grew that row outside any
  * commit of the list, and each of the 11 strays of a scrollbar drag over later pages came at a
  * step where that row, 100 from the end, had grown by 1.3 to 4.0 px (real window, drag-busy

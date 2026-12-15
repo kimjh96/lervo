@@ -35,7 +35,7 @@ import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } f
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
 import { speakers } from "./speakers";
-import { type TurnCore, turnTime } from "./turn-time";
+import { type TurnCore, type TurnEnding, turnEnding, turnTime } from "./turn-time";
 
 /** What each agent does, in the order their turns started; the first leads. */
 const DOING: readonly (readonly [name: string, activity: string])[] = [
@@ -246,6 +246,7 @@ function notice(): void {
 
 /** The working agent's next delta in the earlier-pages scene, and where its window ends. */
 let earlierScene: ReturnType<typeof earlier> | undefined;
+let endTurn: (() => void) | undefined;
 
 (
   globalThis as {
@@ -279,6 +280,8 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       arrivals: ReturnType<typeof arrivals>;
       mentions: () => void;
       turnTime: (core: TurnCore) => void;
+      turnEnding: (how: TurnEnding) => void;
+      turnEnd: () => void;
     };
   }
 ).__layout = {
@@ -313,4 +316,8 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   arrivals: arrivals(root, intl),
   mentions: () => mentions(root, intl),
   turnTime: (core: TurnCore) => turnTime(root, intl, core),
+  turnEnding: (how: TurnEnding) => {
+    endTurn = turnEnding(root, intl, how);
+  },
+  turnEnd: () => endTurn?.(),
 };
