@@ -17,6 +17,7 @@
 //! itself, or slowly until stopped for a reply that starts with `slow`.
 
 mod core;
+mod providers;
 mod seed;
 
 use std::path::PathBuf;
@@ -42,8 +43,8 @@ fn main() -> ExitCode {
         arguments.next(),
         arguments.next().as_deref(),
     ) {
-        (Some("emit"), None, None) => core::emit(),
-        (Some("echo"), None, None) => core::echo(),
+        (Some("emit"), None, None) => providers::emit(),
+        (Some("echo"), None, None) => providers::echo(),
         (Some("serve"), Some(root), None) => serve(PathBuf::from(root), Provider::Present),
         (Some("serve"), Some(root), Some(WITHOUT_PROVIDER)) => {
             serve(PathBuf::from(root), Provider::Missing)

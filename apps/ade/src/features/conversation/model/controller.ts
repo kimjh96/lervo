@@ -5,11 +5,11 @@ import type {
   SentImage,
 } from "@lervo/session-host-contract";
 
-import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
+import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
-import { earlierRetryable, shownEarlierFailure } from "./earlier-failure";
+import { HistoryPages, type PageSide } from "./history-pages";
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { openFailed, openStep, type Shown } from "./open-failure";
@@ -53,6 +53,7 @@ export class ConversationController implements ConversationSource {
   private sessionId: string;
   private readonly unsubscribe: (() => void)[] = [];
   private readonly deltas: DeltaBuffer;
+  private readonly pages = new HistoryPages((side, anchor) => this.range(side, anchor));
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
   /** What the conversation shows, which names the step a failed open says it could not do. */
@@ -174,60 +175,20 @@ export class ConversationController implements ConversationSource {
     await this.client.request({ kind: "session.interrupt", sessionId: this.sessionId });
   }
 
-  /**
-   * Loads the page before the window's first item. A read that failed is not sent again by
-   * scrolling, only by `retryEarlier`, so a session host that does not answer is not asked again
-   * at every scroll; the failure keeps its code until then.
-   */
-  async loadEarlier(): Promise<void> {
-    const state = useConversationStore.getState();
-    const first = state.window.items[0];
-    if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
-    if (shownEarlierFailure(state.earlierFailure, state.window) !== null) return;
-    useConversationStore.setState({ loadingEarlier: true, earlierFailure: null });
-    try {
-      const page = await this.range("before", first.itemId);
-      useConversationStore.setState({
-        window: applyPage(useConversationStore.getState().window, page, "before"),
-      });
-    } catch (failure) {
-      useConversationStore.setState({
-        earlierFailure: { before: first.itemId, code: failureCode(failure) },
-      });
-    } finally {
-      useConversationStore.setState({ loadingEarlier: false });
-    }
+  loadEarlier(): Promise<void> {
+    return this.pages.loadEarlier();
   }
 
-  /** Reads the earlier page that failed again, when its failure says it can succeed. */
-  async retryEarlier(): Promise<void> {
-    const failure = useConversationStore.getState().earlierFailure;
-    if (failure === null || !earlierRetryable(failure.code)) return;
-    useConversationStore.setState({ earlierFailure: null });
-    await this.loadEarlier();
+  retryEarlier(): Promise<void> {
+    return this.pages.retryEarlier();
   }
 
-  /** Loads the page after the window's last item, when the window does not reach the live end. */
-  async loadLater(): Promise<void> {
-    const state = useConversationStore.getState();
-    const last = state.window.items.at(-1);
-    if (!state.window.hasLater || state.loadingLater || last === undefined) return;
-    useConversationStore.setState({ loadingLater: true });
-    try {
-      const page = await this.range("after", last.itemId);
-      useConversationStore.setState({
-        window: applyPage(useConversationStore.getState().window, page, "after"),
-      });
-    } finally {
-      useConversationStore.setState({ loadingLater: false });
-    }
+  loadLater(): Promise<void> {
+    return this.pages.loadLater();
   }
 
-  /** Replaces the window with the newest page, for "Jump to latest" after reading history. */
-  async showLatest(): Promise<void> {
-    if (!useConversationStore.getState().window.hasLater) return;
-    const page = await this.range("latest");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+  showLatest(): Promise<void> {
+    return this.pages.showLatest();
   }
 
   /**
@@ -346,7 +307,7 @@ export class ConversationController implements ConversationSource {
     });
   }
 
-  private async range(side: "latest" | "before" | "after", anchor?: string) {
+  private async range(side: PageSide, anchor?: string) {
     const answer = await this.client.request({
       kind: "conversation.range",
       sessionId: this.sessionId,
