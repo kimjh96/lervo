@@ -34,6 +34,20 @@ interface Scrolls {
   readonly top: number;
 }
 
+const BELOW = "data-below";
+
+/**
+ * The list's end padding: the room under the rows with the rows not mounted below the ones it
+ * renders, whose height it renders for the view (`useKeptPlace`). The room goes below zero only into
+ * those rows, so the padding stays at zero or more, real and reachable (`keptPlace`).
+ */
+export function listEnd(start: number | undefined, room: number) {
+  return {
+    style: { paddingBlockEnd: Math.max(0, start ?? 0) },
+    [BELOW]: start === undefined ? 0 : start - room,
+  };
+}
+
 /**
  * How the view keeps the reader's row once a change below it moved the row by `moved` px in the
  * list's layout, down for a positive move. While the reader scrolls, the room under the rows takes
@@ -300,8 +314,8 @@ export function useKeptPlace<
       return;
     }
     const at = placeOf(was.row, element);
-    // The list renders the height of the rows it does not mount below its own (`Conversation`).
-    const below = Number(element.firstElementChild?.getAttribute("data-below") ?? 0);
+    // The list renders the height of the rows it does not mount below its own (`listEnd`).
+    const below = Number(element.firstElementChild?.getAttribute(BELOW) ?? 0);
     const place = keptPlace({
       room,
       base: kept,
