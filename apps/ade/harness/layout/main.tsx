@@ -1,8 +1,9 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
-// sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), and a finished
-// conversation to open lines in (`following.tsx`), the launch view over the sidebar's list,
+// sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
+// speaker (`speakers.tsx`), and a finished conversation to open lines in (`following.tsx`), the
+// launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
 // (`mentions.tsx`), and a finished turn whose line tells its time (`turn-time.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
@@ -32,6 +33,7 @@ import { earlier } from "./earlier";
 import { following, followingAppend, followingGrow } from "./following";
 import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { mentions } from "./mentions";
+import { noticeDetail } from "./notice-detail";
 import { speakers } from "./speakers";
 import { type TurnCore, turnTime } from "./turn-time";
 
@@ -252,6 +254,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       unsure: typeof unsure;
       tools: typeof tools;
       notice: typeof notice;
+      noticeDetail: () => Promise<void>;
       speakers: () => void;
       following: () => void;
       followingAppend: () => void;
@@ -283,6 +286,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   unsure,
   tools,
   notice,
+  noticeDetail: () => noticeDetail(root, intl),
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,

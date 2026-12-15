@@ -4,6 +4,7 @@
 // and never through a store, so it measures what a person waits for.
 
 import { onceHiddenFor } from "../visibility";
+import { chunkRestart } from "./chunk-restart";
 import { dragBusy } from "./drag-busy";
 import { earlierHeld } from "./earlier-held";
 import { earlierPages, pageKeys } from "./earlier";
@@ -337,6 +338,9 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "room-page-keys-dark": inRoom((title, project) => pageKeys("dark", title, project)),
   "room-watch-light": inRoom((title, project) => roomWatch("light", title, project)),
   "room-watch-dark": inRoom((title, project) => roomWatch("dark", title, project)),
+  // Started through LaunchServices by a harness that replaces the program (chunk-restart.ts).
+  "chunk-restart-light": () => chunkRestart("light", "chunk-restart-light"),
+  "chunk-restart-dark": () => chunkRestart("dark", "chunk-restart-dark"),
   streaming,
   keystroke,
 };

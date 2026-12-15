@@ -29,6 +29,14 @@ export function openRoleSheet(roleId: string): void {
   useAgentStore.setState({ sheet: { kind: "role", roleId } });
 }
 
+/**
+ * Closes the open sheet when its window could not load, and names why on the agents' failure line,
+ * where the person opened it.
+ */
+export function sheetUnavailable(code: string): void {
+  useAgentStore.setState({ sheet: null, failure: code });
+}
+
 export function closeAgentSheet(): void {
   if (useAgentStore.getState().sheet !== null) useAgentStore.setState({ sheet: null });
 }
