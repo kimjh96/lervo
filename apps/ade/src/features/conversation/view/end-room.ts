@@ -20,7 +20,7 @@ interface Shown {
  * item that lands at its estimate and measures another height moves the rows by the difference,
  * which the view keeps by measuring the row it holds.
  */
-export function roomAfterEnd<T extends Shown>(
+function roomAfterEnd<T extends Shown>(
   room: number,
   was: readonly T[],
   now: readonly T[],
@@ -37,6 +37,44 @@ export function roomAfterEnd<T extends Shown>(
   // The window holds another end altogether, as when it jumps to the live end: no item of one end
   // stands in the other, and the view keeps the reader's row by measuring it.
   return room;
+}
+
+/**
+ * The room in the render that shows `now`, where the list showed `was` at its last render. While
+ * the view follows the live end (`following`), the window holds that end and no later page waits
+ * below it, so the room stays; otherwise a change at the newest end changes it by its items
+ * (`roomAfterEnd`).
+ */
+export function roomOnRender<T extends Shown>(input: {
+  readonly room: number;
+  readonly was: readonly T[];
+  readonly now: readonly T[];
+  readonly sizeOf: (item: T) => number;
+  readonly following: boolean;
+}): number {
+  if (input.following) return input.room;
+  return roomAfterEnd(input.room, input.was, input.now, input.sizeOf);
+}
+
+/**
+ * The room once a commit left no row held, so nothing measured a move, as when a fast read back up
+ * unmounted the reader's row in the commit that let a later page go. Under a window that ends
+ * before the live end (`base` above zero), the room keeps the place of the pages the window let go
+ * and only grows to `base` at rest: returned to `base`, it gave a page's place away, and that page
+ * landed over the reader's scroll as they read back down (11,701 px, CI layout check at 9d5430c03;
+ * pli_39f42f88). Under a window that holds the live end, the room returns at rest once it lies
+ * within one view below the reader (`near`).
+ */
+export function roomUnheld(input: {
+  readonly room: number;
+  readonly base: number;
+  readonly resting: boolean;
+  readonly near: boolean;
+}): number {
+  const { room, base } = input;
+  if (!input.resting) return room;
+  const returns = base > 0 ? room < base : input.near;
+  return returns ? base : room;
 }
 
 const heightOf = <T>(items: readonly T[], sizeOf: (item: T) => number) =>

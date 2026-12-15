@@ -9,7 +9,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { roomAfterEnd } from "./end-room";
+import { roomOnRender, roomUnheld } from "./end-room";
 import { readerInput } from "./reader-input";
 
 /**
@@ -206,7 +206,7 @@ function scrollTo(
  * below the reader, and returns, with one write, as their scroll brings it within a view.
  *
  * A later page the window lets go or that lands changes the room by its items' heights in the same
- * render, before the list commits it (`roomAfterEnd`), so the rows the list still shows keep their
+ * render, before the list commits it (`roomOnRender`), so the rows the list still shows keep their
  * places whatever rows are mounted; what the view measures after that commit is only what the
  * list's heights did not know.
  *
@@ -242,8 +242,13 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
   const [shown, setShown] = useState(input.items);
   if (shown !== input.items) {
     setShown(input.items);
-    const next =
-      input.mode === "live" ? room : roomAfterEnd(room, shown, input.items, input.sizeOf);
+    const next = roomOnRender({
+      room,
+      was: shown,
+      now: input.items,
+      sizeOf: input.sizeOf,
+      following: input.mode === "live",
+    });
     if (next !== room) setRoom(next);
   }
   const held = useRef<Held | null>(null);
@@ -289,10 +294,8 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
     const near = roomNear(element, room);
     if (was === null || !was.row.isConnected) {
       held.current = heldRow(element);
-      // With no row held, nothing measures a move: a room under a window before the live end keeps
-      // the place of the pages it let go, and only grows to the window's room.
-      const returns = input.base > 0 ? room < input.base : near;
-      if (resting.current() && returns) apply(input.base, false);
+      // With no row held, nothing measures a move (`roomUnheld`).
+      apply(roomUnheld({ room, base: input.base, resting: resting.current(), near }), false);
       return;
     }
     const at = placeOf(was.row, element);

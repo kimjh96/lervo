@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { roomOnRender, roomUnheld } from "../src/features/conversation/view/end-room";
 import { keptPlace } from "../src/features/conversation/view/kept-place";
 
 // A reader whose chosen scroll stands in the list's range, which starts at `top`.
@@ -309,5 +310,54 @@ describe("keptPlace", () => {
       expect(kept.room).toBeLessThan(1);
       expect((kept.to ?? inRange.now) + kept.room).toBe(inRange.now + moved);
     }
+  });
+});
+
+// The hook's order for one commit of the list: the render that shows `now` changes the room by its
+// items (`roomOnRender`); after the commit, the view keeps the row it holds (`keptPlace`), or, with
+// no row held, decides the room alone (`roomUnheld`). Rows lay out from the list's end, so a row's
+// place in the layout moves up by all that its distance from the end grows: the room under the rows
+// and the heights of the rows below it.
+describe("a later page the window lets go in the commit that unmounts the reader's row", () => {
+  interface Row {
+    readonly itemId: string;
+    readonly height: number;
+  }
+  const rows = (prefix: string, count: number, height: number): Row[] =>
+    Array.from({ length: count }, (_, at) => ({ itemId: `${prefix}${at}`, height }));
+  const sizeOf = (row: Row) => row.height;
+  const fromEnd = (room: number, shown: readonly Row[], reader: Row) =>
+    room + shown.slice(shown.indexOf(reader) + 1).reduce((total, row) => total + sizeOf(row), 0);
+
+  // pli_39f42f88, CI layout check at 9d5430c03: a fast drag up unmounted the held row in the commit
+  // that let the later page go, the room kept the window's room, and the page landed 11,701 px over
+  // the reader's scroll as they read back down.
+  it("keeps the page's place in the room, so the page lands again with no write", () => {
+    const base = 1350;
+    const earlier = rows("e", 40, 300);
+    const later = rows("l", 20, 585);
+    const window = [...earlier, ...later];
+    const reader = earlier[30];
+    const dragged = { room: base, was: window, now: earlier, sizeOf, following: false };
+    // The commit that lets the page go unmounts the held row: nothing measures a move.
+    let room = roomOnRender(dragged);
+    room = roomUnheld({ room, base, resting: false, near: false });
+    // The reader rests, and the first commit after the rest holds no row yet either.
+    room = roomUnheld({ room, base, resting: true, near: false });
+    expect(room).toBe(base + 20 * 585);
+    // The page lands again below the row the reader reads down to, while they scroll.
+    const was = fromEnd(room, earlier, reader);
+    const landed = roomOnRender({ room, was: earlier, now: window, sizeOf, following: false });
+    const moved = was - fromEnd(landed, window, reader);
+    const kept = keptPlace({
+      room: landed,
+      base,
+      moved,
+      resting: false,
+      near: false,
+      scroll: inRange,
+    });
+    expect(moved).toBe(0);
+    expect(kept).toEqual({ step: "absorb", room: base, to: null });
   });
 });
