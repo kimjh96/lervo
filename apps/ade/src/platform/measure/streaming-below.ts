@@ -1,9 +1,13 @@
 // A reader resting a little above the live end of the long conversation in the real window while
 // an agent's reply streams below them, then turning the wheel slowly up while it still streams
-// (ADE motion, "Following the stream"; pli_39f42f88). The row the reader rests on holds still as
-// the reply grows below it; each scroll the list writes itself to keep it there is counted. A
-// second reader reads slowly up from just above the end, where nothing but the room takes the
-// reply's growth, and never rests.
+// (ADE motion, "Following the stream"; pli_39f42f88). The list holds what it showed from the
+// reader's input until they rest (`useHeldWindow`), and the reply's row waits with it
+// (`ReaderHolds`), so the reply grows below the reader only at rest. The row the reader rests on
+// holds still as it does; each scroll the list writes itself to keep it there is counted. A second
+// reader reads slowly up from just above the end and never rests, so the reply never grows under
+// them: that read checks the hold, not the room. In the real window it grew in 0 of 600 steps in
+// each of 8 runs, before and after the room stopped writing under the hand (2026-12-16;
+// pli_570049f8), so no streaming scene reaches a write the room makes while the hand moves.
 
 import { HISTORY, openHistory, readsReport } from "./earlier";
 import { replyField, type Report, rounded, type, waitFor } from "./page";
@@ -77,9 +81,9 @@ export async function streamingBelow(theme: "light" | "dark"): Promise<Report> {
 
 /**
  * Once the reply streams, leaves the live end by a few pixels and reads slowly up from there while
- * it keeps streaming, the hand never resting. Every row between the reader and the reply is mounted
- * there, so nothing but the room can take the reply's growth: a view that writes the scroll when
- * the room runs out writes it under the moving hand (pli_bd3de1ae).
+ * it keeps streaming, the hand never resting. The list holds the reply while the hand moves, so the
+ * reader's rows stay put and the list writes no scroll; growth under the moving hand means the hold
+ * let the reply go (pli_bd3de1ae, pli_570049f8).
  */
 export async function streamingNearEnd(theme: "light" | "dark"): Promise<Report> {
   const log = await streamingReply(theme);
@@ -95,7 +99,8 @@ export async function streamingNearEnd(theme: "light" | "dark"): Promise<Report>
     ...readsReport([leave, near]),
     nearStrayCount: strayCount(near),
     nearWrites: near.writes,
-    // How far the reply grew under the moving hand: a read that saw no growth checked nothing.
+    // How far the list grew under the moving hand. The hold keeps the reply from it; rows mounted
+    // above the reader change it by their measured height.
     grewPx: rounded(grewPx),
     offEndPx: rounded(-log.scrollTop),
   };
