@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { localDrafts, localLists } from "../src/platform/storage";
-import { bindVisibility, whileSeen } from "../src/platform/visibility";
+import { bindVisibility, onceHiddenFor, whileSeen } from "../src/platform/visibility";
 
 /** An in-memory `Storage`. */
 function memory(): Storage {
@@ -112,6 +112,48 @@ describe("window visibility", () => {
       vi.advanceTimersByTime(5000);
       target.dispatchEvent(new Event("visibilitychange"));
       expect(check).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("calls once a window stays hidden for the whole while, counting again after it shows", () => {
+    vi.useFakeTimers();
+    try {
+      const target = new EventTarget();
+      const page = Object.assign(target, {
+        visibilityState: "hidden" as DocumentVisibilityState,
+        documentElement: { dataset: {} as DOMStringMap },
+      });
+      const turn = (state: DocumentVisibilityState) => {
+        page.visibilityState = state;
+        target.dispatchEvent(new Event("visibilitychange"));
+      };
+      const hidden = vi.fn();
+      onceHiddenFor(hidden, 2000, page as unknown as Parameters<typeof onceHiddenFor>[2]);
+      // A window that opens hidden and shows within the while is not counted.
+      vi.advanceTimersByTime(1500);
+      turn("visible");
+      vi.advanceTimersByTime(5000);
+      turn("hidden");
+      vi.advanceTimersByTime(1999);
+      expect(hidden).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(hidden).toHaveBeenCalledTimes(1);
+      turn("visible");
+      turn("hidden");
+      vi.advanceTimersByTime(5000);
+      expect(hidden).toHaveBeenCalledTimes(1);
+
+      const stopped = vi.fn();
+      const stop = onceHiddenFor(
+        stopped,
+        2000,
+        page as unknown as Parameters<typeof onceHiddenFor>[2],
+      );
+      stop();
+      vi.advanceTimersByTime(5000);
+      expect(stopped).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
