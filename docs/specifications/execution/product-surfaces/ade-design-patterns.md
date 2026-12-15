@@ -25,6 +25,7 @@ This specification is the patterns and content chapter of the [design system](ad
   - A failed mode switch shows in the header.
   - A failed send shows under the reply card and keeps the text.
   - A list that failed to reload keeps the last list and says so.
+  - A part of the window that loads on demand and failed to load, such as the conversation, the workspace header, or an agent's profile, shows `view_unavailable` with Try again where that part opens. A sheet that failed to load closes, and the failure shows where it was opened; opening the sheet again is the retry. The loader keeps no failed load, so each retry loads again.
 - **Parameters.** When the session host or the core names a stage or a reason, such as `stage: workstream` or `reason: command_unsupported`, the explanation uses it.
 - **Recovery.** A failure keeps what the person made, so trying again is one action. The ADE never offers a retry that cannot succeed.
 
