@@ -14,7 +14,7 @@
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-image-viewer.mjs
-/* global document, getComputedStyle -- handed to the page */
+/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -84,13 +84,24 @@ function showsOneImage(samples, holds) {
 }
 
 const checks = {
-  "an image opened through the conversation shows its viewer": async (page) => {
+  "an image opened through the conversation shows its viewer in the next frame": async (page) => {
     await page.evaluate(() => globalThis.__viewer.conversation());
-    await page.click("[data-open]");
-    await page.waitForSelector("[role=dialog] img", { timeout: 5000 });
-    const shown = await page.evaluate(() =>
-      [...document.querySelectorAll("[role=dialog] img")].map((image) => image.alt),
+    // The viewer's chunk has loaded once its module has run. Importing the same chunk again
+    // resolves after the provider's own import, which the page started first, has settled.
+    await page.waitForFunction(() =>
+      performance.getEntriesByType("resource").some((entry) => /image-viewer/u.test(entry.name)),
     );
+    // A loaded chunk renders at once. React.lazy suspended even then, and the viewer opened
+    // about 830 ms after the press (Orin, pli_3438bc9f), which a wait for the dialog never saw.
+    const shown = await page.evaluate(async () => {
+      const chunk = performance
+        .getEntriesByType("resource")
+        .find((entry) => /image-viewer/u.test(entry.name)).name;
+      await import(chunk);
+      document.querySelector("[data-open]").click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return [...document.querySelectorAll("[role=dialog] img")].map((image) => image.alt);
+    });
     assert.deepEqual(shown, ["Second image"]);
   },
 
