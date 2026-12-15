@@ -251,6 +251,40 @@
       "pluralType": "cardinal"
     }
   ],
+  "chunk.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not load this part of the window ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "chunk.restart": [
+    {
+      "type": 0,
+      "value": "Restart"
+    }
+  ],
+  "chunk.restartFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restart ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
   "connection.notice.connecting": [
     {
       "type": 0,
@@ -636,6 +670,20 @@
     {
       "type": 0,
       "value": "Choose a project folder"
+    }
+  ],
+  "projects.addFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not add the project ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
     }
   ],
   "projects.current": [
