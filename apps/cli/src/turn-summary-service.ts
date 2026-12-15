@@ -6,7 +6,11 @@ import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-st
 import { sha256 } from "@lervo/repository-knowledge";
 import { knowledgeStoreWritable } from "@lervo/repository-knowledge-runtime";
 import type { EventEnvelope } from "@lervo/schemas";
-import type { TurnSummary, TurnSummaryResult } from "@lervo/session-host-contract";
+import {
+  TURN_SUMMARY_MAX_TURNS,
+  type TurnSummary,
+  type TurnSummaryResult,
+} from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
 import { hostedSessionRunId } from "./hosted-session-events.js";
@@ -20,8 +24,6 @@ import {
 } from "./turn-summary-records.js";
 import { locateWorkspaceSession } from "./workspace-launch-service.js";
 
-/** Turns one request summarizes at most. */
-const MAX_TURNS = 20;
 /** How long before the interface's message time a prompt's context may be recorded: clock skew. */
 const CLOCK_SKEW_MS = 5_000;
 const MAX_SEARCHED_PATHS = 10;
@@ -70,11 +72,11 @@ function turnWindows(arguments_: Record<string, unknown>): {
     !WORKSPACE.test(workspaceId) ||
     windows.length === 0 ||
     windows.length !== (Array.isArray(turns) ? turns.length : 0) ||
-    windows.length > MAX_TURNS
+    windows.length > TURN_SUMMARY_MAX_TURNS
   )
     throw new CommandFailure(
       "turn_summary_invalid",
-      "turn.summary takes workspaceId and 1 to 20 turns with ascending startedAtMs.",
+      `turn.summary takes workspaceId and 1 to ${TURN_SUMMARY_MAX_TURNS} turns with ascending startedAtMs.`,
     );
   return { workspaceId, windows };
 }
