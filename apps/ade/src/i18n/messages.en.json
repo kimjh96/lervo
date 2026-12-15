@@ -891,10 +891,6 @@
     "defaultMessage": "{count} cited",
     "description": "How many documents the agent's answer cited, on the turn summary line."
   },
-  "conversation.turn.details": {
-    "defaultMessage": "Details",
-    "description": "The turn summary line when the turn did nothing beyond the usual; it opens to the card."
-  },
   "conversation.turn.files": {
     "defaultMessage": "{count, plural, one {# file changed} other {# files changed}}",
     "description": "How many files the turn changed in the repository, on the turn summary line."

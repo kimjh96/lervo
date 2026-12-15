@@ -2236,12 +2236,6 @@
       "value": " cited"
     }
   ],
-  "conversation.turn.details": [
-    {
-      "type": 0,
-      "value": "Details"
-    }
-  ],
   "conversation.turn.files": [
     {
       "type": 6,

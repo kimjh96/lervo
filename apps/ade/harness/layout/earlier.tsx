@@ -111,11 +111,28 @@ const SUMMARY: TurnSummary = {
 };
 
 /**
- * Answers a turn's summary a moment after its line asks, as the core does: the line mounts empty
- * and opens its space when the answer comes, often while its row stands above the view.
+ * How long the core takes to answer a turn's summary: long after its line mounts, as a core busy
+ * with other reads does (r24: 50 to 514 s), so answers land while the reader scrolls past their
+ * rows, below the reader as well as above.
  */
-const summarize = () =>
-  new Promise<TurnSummary>((answer) => setTimeout(() => answer(SUMMARY), ANSWER_MS));
+const SUMMARY_MS = 1500;
+/** What the core answers for a turn, by its start: a summary, nothing recorded, or a failure. */
+const ANSWERS = ["summary", "none", "failed"] as const;
+
+/**
+ * Answers a turn's summary late, as a busy core does, with every kind of answer the line takes in
+ * place: a summary, `null`, and a failure. A line that reserved, gave back, or wrapped its room for
+ * one of them changed a row below the reader mid-scroll, and the list wrote their scroll to keep
+ * their place (a held row 5 of 1,322 steps off with a late `null`; pli_4bf6ab12).
+ */
+const summarize = (window: { readonly startedAtMs: number }) =>
+  new Promise<TurnSummary | null>((answer, fail) =>
+    setTimeout(() => {
+      const kind = ANSWERS[window.startedAtMs % ANSWERS.length];
+      if (kind === "failed") fail(new Error("turn.summary timed out"));
+      else answer(kind === "summary" ? SUMMARY : null);
+    }, SUMMARY_MS),
+  );
 
 /**
  * Reads of the page before the window's first item. Each loads a moment after the list asks, as

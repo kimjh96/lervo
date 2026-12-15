@@ -30,7 +30,7 @@ const renderLine = (
     | { readonly ready: TurnSummary | null; readonly opened?: string[] }
     | "answering"
     | "keeps no summaries",
-  elapsedMs?: number,
+  elapsedMs = 400,
 ) =>
   renderToStaticMarkup(
     createElement(
@@ -130,8 +130,8 @@ describe("the Lervo turn summary", () => {
     ] as const)
       expect(render(ordinary, [], ms)).toContain(`>${shown}<`);
     expect(render(summary, [], 48_000)).toMatch(/>48s<.*2 documents found/u);
-    // Without a time, the line still opens to the card, which shows only what it has.
-    expect(render(ordinary)).toContain("Details");
+    // Under a second, the line reads 0s and still opens to the card, which shows only what it has.
+    expect(render(ordinary)).toMatch(/aria-expanded="false".*>0s</u);
     const card = render(ordinary, ["t1"]);
     expect(card).not.toContain("Used by the agent");
     expect(card).not.toContain("Outcome");
@@ -148,15 +148,16 @@ describe("the Lervo turn summary", () => {
     }
   });
 
-  it("takes no space for a turn with nothing to show, and one line's room while the core answers", () => {
-    // Under a second there is no time to tell, and the core recorded nothing: no place at all.
-    expect(renderLine({ ready: null }, 400)).toBe("");
+  it("settles the line when its row mounts, so the core's answer never changes its height", () => {
+    // A turn the core summarizes has its line from the first frame, under a second too, and the
+    // same line whatever the core answers: nothing reserved, nothing given back.
+    for (const core of [{ ready: null }, { ready: summary }, "answering"] as const) {
+      const line = renderLine(core, 400);
+      expect(line).toContain(">0s<");
+      expect(line).not.toMatch(/answering/u);
+    }
+    // Without the core, a turn under a second has nothing to tell and no line.
     expect(renderLine("keeps no summaries", 400)).toBe("");
-    expect(renderLine("keeps no summaries")).toBe("");
-    // While the core answers, the line keeps its room, so the facts never push the conversation.
-    expect(renderLine("answering", 400)).toMatch(/class="[^"]*answering[^"]*" aria-hidden="true"/u);
-    // A time already on the line holds that room itself.
-    expect(renderLine("answering", 12_400)).not.toMatch(/answering/u);
   });
 
   it("asks the core once per turn", async () => {
