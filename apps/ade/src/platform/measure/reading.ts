@@ -4,6 +4,8 @@
 // anything else is the view jumping under the reader. The scenes that read this way are
 // `earlier.ts` and `streaming-below.ts`.
 
+import { motion } from "@lervo/design-tokens";
+
 import { nextPaint, rounded } from "./page";
 
 /** How far a row may stray in a step and still read as standing still: subpixel rounding. */
@@ -135,26 +137,52 @@ async function paintedFrame(): Promise<number> {
  * The scroll writes the list makes itself. The reading's own steps stand for the reader's input
  * and go through `own`, so they are not counted. In the real window each counted write races the
  * platform's own scrolling, which may have moved the list on since the page last heard.
+ *
+ * `moving` counts the writes that came while the reader's scroll still moved: within the rest time
+ * of their last step, as the view itself hears their rest (`hearList`). A read's total counted the
+ * writes at the reader's rests as well, so it could not show whether the list wrote over their
+ * hand (r23 in the team room, 77 writes, 2026-12-15; pli_570049f8). `named` keeps the first of
+ * them: how long after the step, and how far the write moved the scroll.
  */
 export interface Writes {
   own: (write: () => void) => void;
   count: () => number;
+  moving: () => number;
+  named: () => readonly string[];
   stop: () => void;
 }
+
+/** The most writes over the reader's scroll a run names. */
+const NAMED_WRITES = 12;
 
 const WRITE_METHODS = ["scrollBy", "scrollTo"] as const;
 
 /** Counts the scroll writes made to `log` until `stop`. */
 export function countWrites(log: HTMLElement): Writes {
   let count = 0;
+  let moving = 0;
+  const named: string[] = [];
   let ours = false;
+  let stepAt = Number.NEGATIVE_INFINITY;
   const position = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+  const read = () => position?.get?.call(log) as number;
+  const counted = (from: number) => {
+    count += 1;
+    const since = performance.now() - stepAt;
+    if (since >= motion.scrollRestMs) return;
+    moving += 1;
+    if (named.length < NAMED_WRITES)
+      named.push(
+        `${String(rounded(since))} ms after a step, by ${String(rounded(read() - from))} px`,
+      );
+  };
   Object.defineProperty(log, "scrollTop", {
     configurable: true,
-    get: () => position?.get?.call(log) as number,
+    get: read,
     set: (value: number) => {
-      if (!ours) count += 1;
+      const from = read();
       position?.set?.call(log, value);
+      if (!ours) counted(from);
     },
   });
   for (const name of WRITE_METHODS) {
@@ -162,8 +190,9 @@ export function countWrites(log: HTMLElement): Writes {
     Object.defineProperty(log, name, {
       configurable: true,
       value: (...values: unknown[]) => {
-        count += 1;
+        const from = read();
         Reflect.apply(write, log, values);
+        counted(from);
       },
     });
   }
@@ -174,9 +203,12 @@ export function countWrites(log: HTMLElement): Writes {
         write();
       } finally {
         ours = false;
+        stepAt = performance.now();
       }
     },
     count: () => count,
+    moving: () => moving,
+    named: () => named,
     stop: () => {
       for (const name of ["scrollTop", ...WRITE_METHODS]) Reflect.deleteProperty(log, name);
     },
@@ -204,6 +236,10 @@ export interface Read {
   maxPx: number;
   letGo: number;
   writes: number;
+  /** The writes that came while the reader's scroll still moved (`Writes.moving`). */
+  movingWrites: number;
+  /** The writes over the reader's scroll this read named (`Writes.named`). */
+  movingNamed: readonly string[];
   frames: number[];
   named: string[];
 }
@@ -232,10 +268,14 @@ export async function read(
     maxPx: 0,
     letGo: 0,
     writes: 0,
+    movingWrites: 0,
+    movingNamed: [],
     frames: [],
     named: [],
   };
   const writesBefore = writes.count();
+  const movingBefore = writes.moving();
+  const namedBefore = writes.named().length;
   let held = middleRow(log);
   let top = held === null ? null : topOf(held);
   let height = log.scrollHeight;
@@ -292,5 +332,7 @@ export async function read(
     top = held === null ? null : topOf(held);
   }
   found.writes = writes.count() - writesBefore;
+  found.movingWrites = writes.moving() - movingBefore;
+  found.movingNamed = writes.named().slice(namedBefore);
   return found;
 }
