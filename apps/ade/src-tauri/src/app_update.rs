@@ -20,6 +20,9 @@ use crate::window::LaunchFocus;
 /// The argument a relaunch passes when the new instance restarts the session host next.
 const RESTART_HOST_ARGUMENT: &str = "--restart-host";
 
+/// What a restart answers when it could not start the new instance.
+const RESTART_FAILED: &str = "app_restart_failed";
+
 /// Whether this instance was launched to restart the session host, until the interface clears it
 /// after handling. The shell reads `--restart-host` once at startup and the window reads only this
 /// state, never the arguments, which stay in the process for its whole life; so once cleared, a
@@ -81,6 +84,36 @@ pub fn app_clear_planned_host_restart(plan: State<'_, LaunchPlan>) {
     plan.host_restart.store(false, Ordering::SeqCst);
 }
 
+/// How this instance relaunches its bundle: with the focus this launch chose, which the shell binds
+/// once at startup, so the restart command never picks a focus of its own.
+pub struct Relaunch {
+    focus: LaunchFocus,
+}
+
+impl Relaunch {
+    pub fn new(focus: LaunchFocus) -> Self {
+        Self { focus }
+    }
+
+    /// Starts a new instance of the bundle whose program is `executable` by calling `open` with the
+    /// arguments of `/usr/bin/open`. `open` answers whether the new instance started.
+    fn start(
+        &self,
+        executable: &Path,
+        restart_host: bool,
+        open: impl FnOnce(&[OsString]) -> bool,
+    ) -> Result<(), String> {
+        let bundle = bundle_contents(executable)
+            .and_then(|contents| contents.parent().map(Path::to_path_buf))
+            .ok_or(RESTART_FAILED)?;
+        if open(&open_arguments(&bundle, restart_host, self.focus)) {
+            Ok(())
+        } else {
+            Err(RESTART_FAILED.to_owned())
+        }
+    }
+}
+
 /// Starts a new instance of the bundle on disk through LaunchServices, then exits, so no answer
 /// reaches the interface. With `restart_host`, the new instance restarts the session host once it
 /// offers that restart. A launch that leaves focus, a measured one, relaunches the same way. When
@@ -88,30 +121,21 @@ pub fn app_clear_planned_host_restart(plan: State<'_, LaunchPlan>) {
 #[tauri::command]
 pub fn app_restart<R: Runtime>(
     app: AppHandle<R>,
-    focus: State<'_, LaunchFocus>,
+    relaunch: State<'_, Relaunch>,
     restart_host: Option<bool>,
 ) -> Result<(), String> {
-    let bundle = std::env::current_exe()
-        .ok()
-        .and_then(|executable| bundle_contents(&executable))
-        .and_then(|contents| contents.parent().map(Path::to_path_buf))
-        .ok_or("app_restart_failed")?;
-    // `open` returns once LaunchServices has started the new instance, which owns its own
-    // session and process group.
-    let started = Command::new("/usr/bin/open")
-        .args(open_arguments(
-            &bundle,
-            restart_host.unwrap_or(false),
-            *focus,
-        ))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
-    if !started {
-        return Err("app_restart_failed".to_owned());
-    }
+    let executable = std::env::current_exe().map_err(|_| RESTART_FAILED)?;
+    relaunch.start(&executable, restart_host.unwrap_or(false), |arguments| {
+        // `open` returns once LaunchServices has started the new instance, which owns its own
+        // session and process group.
+        Command::new("/usr/bin/open")
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    })?;
     app.cleanup_before_exit();
     std::process::exit(0);
 }
@@ -212,7 +236,8 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::{
-        LaunchFocus, LaunchPlan, SETTLED, bundle_contents, installed_version, open_arguments,
+        LaunchFocus, LaunchPlan, RESTART_FAILED, Relaunch, SETTLED, bundle_contents,
+        installed_version, open_arguments,
     };
 
     const LIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
@@ -325,6 +350,59 @@ mod tests {
                 "--args",
                 "--restart-host"
             ]
+        );
+    }
+
+    /// The arguments `relaunch` hands to `open` for the bundle's program, and its answer.
+    fn relaunched(relaunch: &Relaunch, started: bool) -> (Vec<String>, Result<(), String>) {
+        let mut seen = Vec::new();
+        let answer = relaunch.start(
+            Path::new("/Applications/Lervo.app/Contents/MacOS/Lervo"),
+            true,
+            |arguments| {
+                seen = arguments
+                    .iter()
+                    .map(|argument| argument.to_string_lossy().into_owned())
+                    .collect();
+                started
+            },
+        );
+        (seen, answer)
+    }
+
+    #[test]
+    fn a_restart_relaunches_with_the_focus_its_launch_chose() {
+        let (measured, answer) = relaunched(&Relaunch::new(LaunchFocus::for_launch(true)), true);
+        assert_eq!(
+            measured,
+            [
+                "-n",
+                "-g",
+                "/Applications/Lervo.app",
+                "--args",
+                "--restart-host"
+            ]
+        );
+        assert_eq!(answer, Ok(()));
+        let (person, _) = relaunched(&Relaunch::new(LaunchFocus::for_launch(false)), true);
+        assert_eq!(
+            person,
+            ["-n", "/Applications/Lervo.app", "--args", "--restart-host"]
+        );
+    }
+
+    #[test]
+    fn a_restart_that_starts_nothing_answers_its_failure() {
+        let relaunch = Relaunch::new(LaunchFocus::Take);
+        assert_eq!(
+            relaunched(&relaunch, false).1,
+            Err(RESTART_FAILED.to_owned())
+        );
+        assert_eq!(
+            relaunch.start(Path::new("/repo/target/debug/Lervo"), false, |_| {
+                panic!("a program outside a bundle opens nothing")
+            }),
+            Err(RESTART_FAILED.to_owned())
         );
     }
 
