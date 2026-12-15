@@ -16,8 +16,10 @@ import {
   endScroll,
   followTurn,
   fromEnd,
+  heardScroll,
   LIVE_END_PX,
   loadsLater,
+  movedUnheard,
   withinReachOfStart,
 } from "./live-end";
 import { readerInput } from "./reader-input";
@@ -236,9 +238,8 @@ function useFollowEnd(input: {
       return;
     }
     // The browser reports a scroll in the next frame it renders, after this commit: a reader's move
-    // up while the newest row grew was written back to the end before its scroll was heard, which
-    // then counted as the view's own, so the reader never left (past-end scene, 150 of 150 steps;
-    // 2026-12-16, pli_570049f8). That scroll decides; the next growth follows if it stays live.
+    // up while the newest row grew was written back to the end before its scroll was heard (past-end
+    // scene, 150 of 150 steps; pli_570049f8). That scroll decides; the next growth follows if live.
     if (live && !unheardRef.current()) toEnd(element, selfScrolled);
   }, [
     scroller,
@@ -331,7 +332,7 @@ function useUserScroll(input: {
   scroller: RefObject<HTMLDivElement | null>;
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   selfScrolled: RefObject<number | null>;
-  /** Set to tell whether the reader moved the view by a scroll not heard yet. */
+  /** Set to tell whether a scroll not heard yet moved the view from where it knows it to stand. */
   unheardRef: RefObject<() => boolean>;
   /**
    * The pages' loaders, whether the window ends before the live end, the room under the rows, and
@@ -351,19 +352,18 @@ function useUserScroll(input: {
     const element = scroller.current;
     if (element === null) return;
     const input = readerInput(element);
-    let previousTop = element.scrollTop;
-    unheardRef.current = () => input.recent() && element.scrollTop !== previousTop;
+    let heard = element.scrollTop;
+    const known = () => ({ heard, own: selfScrolled.current });
+    unheardRef.current = () => input.recent() && movedUnheard(known(), element.scrollTop);
     // Only the user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by
     // however little. Scrolls the view makes itself, such as following new text or correcting
     // measured heights, never count. The user returns to the live end by reaching it.
     const scrolled = (event: Event) => {
       if (event.target !== element) return;
       const top = element.scrollTop;
-      const movedUp = top < previousTop;
-      previousTop = top;
-      const own = selfScrolled.current !== null && Math.abs(top - selfScrolled.current) < 1;
+      const { byUser, movedUp } = heardScroll(known(), top, input.recent());
+      heard = top;
       selfScrolled.current = null;
-      const byUser = !own && input.recent();
       const turn = followTurn(element, { byUser, movedUp, hasLater: loaders.current.hasLater });
       if (turn === "leave") flushSync(() => setFollowing(false));
       else if (turn === "return") setFollowing(true);

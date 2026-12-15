@@ -187,6 +187,56 @@ const slowReadUp = (page) =>
     { step: SLOW_STEP_PX, steps: SLOW_STEPS },
   );
 
+/** How far the reader stands inside the live end before the view writes it, and their move up. */
+const MARGIN_PX = 3;
+const UNHEARD_UP_PX = 2;
+
+/**
+ * A reader moves down into the live end's margin, the view writes the end on returning to it, and
+ * the reader moves up a little before that write's scroll is heard. Reports where the view stands
+ * from the list's end once the newest row grew, and whether it still follows. Judged from the last
+ * scroll heard, the move up counted as a move down and the reader was held at the end (Bora on
+ * pli_4daf09fb, 2026-12-16).
+ */
+const moveUpBeforeHeard = (page) =>
+  page.evaluate(
+    async ({ margin, up }) => {
+      const log = document.querySelector('[role="log"]');
+      const list = log.firstElementChild;
+      const row = log.querySelector('[data-index="0"]');
+      const frame = () => new Promise((done) => globalThis.requestAnimationFrame(() => done()));
+      const task = () => new Promise((done) => globalThis.setTimeout(done, 0));
+      const wheel = (by) => {
+        log.dispatchEvent(new WheelEvent("wheel", { deltaY: by, bubbles: true }));
+        log.scrollTop += by;
+      };
+      const away = 5 * margin;
+      wheel(-away);
+      for (let at = 0; at < 3; at += 1) await frame();
+      wheel(away - margin);
+      const inMargin = log.scrollTop;
+      let tasks = 0;
+      while (log.scrollTop === inMargin && tasks < 200) {
+        await task();
+        tasks += 1;
+      }
+      const wrote = log.scrollTop !== inMargin;
+      wheel(-up);
+      for (let at = 0; at < 3; at += 1) {
+        row.style.paddingBlockEnd = `${String(8 * (at + 1))}px`;
+        await frame();
+        await frame();
+      }
+      const pastEnd = Number(list.getAttribute("data-past-end") ?? 0);
+      return {
+        wrote,
+        fromEnd: pastEnd - log.scrollTop,
+        live: document.querySelector("[data-live]") !== null,
+      };
+    },
+    { margin: MARGIN_PX, up: UNHEARD_UP_PX },
+  );
+
 /** The checks; each opens the layout page itself. */
 export const liveEndChecks = {
   "a reader's slow move up from the live end while its row grows leaves it": async (page) => {
@@ -202,6 +252,20 @@ export const liveEndChecks = {
     assert.ok(
       found.fromEnd >= SLOW_STEP_PX * SLOW_STEPS - 1,
       `the view stood ${found.fromEnd.toFixed(1)} px from the end after ${String(SLOW_STEPS)} steps of ${String(SLOW_STEP_PX)} px up`,
+    );
+  },
+  "a reader's move up before the view's write to the end is heard leaves the live end": async (
+    page,
+  ) => {
+    await page.evaluate(() => globalThis.__layout.earlier());
+    await page.waitForSelector('[role="log"] [data-index="0"]');
+    await page.waitForTimeout(800);
+    const found = await moveUpBeforeHeard(page);
+    assert.ok(found.wrote, "the view wrote no end when the reader moved into the live end");
+    assert.equal(found.live, false, "the view still followed after the reader's move up");
+    assert.ok(
+      found.fromEnd >= UNHEARD_UP_PX - 1,
+      `the view stood ${found.fromEnd.toFixed(1)} px from the end after the reader moved ${String(UNHEARD_UP_PX)} px up`,
     );
   },
   "a reply that arrives at the live end leaves the row before it laid out in the same commit":
