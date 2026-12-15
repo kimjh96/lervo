@@ -148,19 +148,29 @@ interface Held {
   readonly height: number;
 }
 
-/** The first row whose top stands in the view, else the first row reaching into it. */
+/**
+ * The row in the view whose top stands nearest the view's middle, where the reader reads. The
+ * list lays out from its end, so a row that grows pushes only the rows above it; keeping the held
+ * row's top takes that growth back from the room and moves the rows below it instead. Held at the
+ * view's top, a row there that grew by 2.2 px moved every row the reader read below it (real window,
+ * page keys, 2026-12-15; pli_570049f8). Held at the middle, a change on either side moves only the
+ * rows beyond it, away from where the reader reads.
+ */
 function heldRow(element: HTMLElement): Held | null {
   const view = element.getBoundingClientRect();
-  let reaching: Held | null = null;
+  const middle = (view.top + view.bottom) / 2;
+  let held: Held | null = null;
+  let nearest = Infinity;
   for (const row of element.querySelectorAll(":scope > * > [data-index]")) {
     const box = row.getBoundingClientRect();
     if (box.bottom <= view.top) continue;
     if (box.top >= view.bottom) break;
-    const held = { row, at: box.top - view.top + element.scrollTop, height: box.height };
-    if (box.top >= view.top) return held;
-    reaching ??= held;
+    const off = Math.abs(box.top - middle);
+    if (off >= nearest) continue;
+    nearest = off;
+    held = { row, at: box.top - view.top + element.scrollTop, height: box.height };
   }
-  return reaching;
+  return held;
 }
 
 /** Where `row` stands in the list's layout: its top in the view plus the view's scroll. */
@@ -194,8 +204,9 @@ function scrollTo(
  * anchoring (`CSS.supports("overflow-anchor", "auto")` is false in the installed app), and a later
  * page that landed below a reader moved their row by 11,797 px (pli_39f42f88). So the view keeps
  * the row itself, in the layout that changed it, before the frame paints: after each commit of the
- * list, and when a row changes its own height. It holds the first row whose top stands in the view
- * and that row's place in the list's layout, which the reader's own scroll does not move.
+ * list, and when a row changes its own height. It holds the row whose top stands nearest the view's
+ * middle (`heldRow`) and that row's place in the list's layout, which the reader's own scroll does
+ * not move.
  *
  * While the reader scrolls, the platform owns the scroll position on its own thread, and a write
  * landed a frame late or over their next step (pli_40fa7ee0): the room under the rows takes the
