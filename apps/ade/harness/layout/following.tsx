@@ -123,3 +123,27 @@ export function followingAppend(): void {
     },
   });
 }
+
+/**
+ * Lengthens the reply `itemId` in place, as a reply that streams on or an edited message would,
+ * so `scripts/layout-following.mjs` can grow a row between the view's top and its middle.
+ */
+export function followingGrow(itemId: string): void {
+  const { window } = useConversationStore.getState();
+  useConversationStore.setState({
+    window: {
+      ...window,
+      items: window.items.map((item) =>
+        item.itemId === itemId && item.kind === "agent_message"
+          ? {
+              ...item,
+              text: `${item.text}\n\n${Array.from(
+                { length: 6 },
+                (_, line) => `Line ${String(line + 1)} the reply added in place.`,
+              ).join("\n\n")}`,
+            }
+          : item,
+      ),
+    },
+  });
+}

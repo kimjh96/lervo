@@ -27,6 +27,7 @@ import { useTurnSummaryOpens, useTurnSummaryToggles } from "./TurnSummariesProvi
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
+import { type BelowMark, roomLayout } from "./room-layout";
 import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
@@ -97,6 +98,8 @@ function ConversationRow(props: {
   at: number;
   measure: (node: HTMLDivElement | null) => void;
   gap: number;
+  /** The mark of the rows not mounted below this one (`roomLayout`). */
+  below: BelowMark;
   marks: RowMarks | undefined;
   last: boolean;
   arrived: boolean;
@@ -112,6 +115,7 @@ function ConversationRow(props: {
     <ArrivingRow
       measure={props.measure}
       data-index={props.at}
+      {...props.below}
       {...props.marks}
       className={styles.row}
       // The conversation's last row leaves the room below it to the dock, so the working line sits
@@ -248,6 +252,7 @@ export function Conversation(props: {
   // The list counts its rows from the end: row 0 is the newest item, `start` its distance from it.
   const rows = virtualizer.getVirtualItems();
   const above = virtualizer.getTotalSize() - (rows.at(-1)?.end ?? 0);
+  const layout = roomLayout(rows, virtualizer.options.paddingStart);
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
@@ -273,13 +278,13 @@ export function Conversation(props: {
             // The room under the rows is the list's padding, outside the box the view watches for
             // rows that change on their own: the view sets the room as it hears them, and a room
             // inside that box changed it again in the same delivery (`useKeptPlace`).
-            style={{ paddingBlockEnd: rows[0]?.start ?? 0 }}
+            style={{ paddingBlockEnd: layout.padding }}
           >
             <div aria-hidden style={{ blockSize: above }} />
             <BeforeCommit before={before}>
               <ReaderHolds value={holding}>
                 <ListPaces value={paces}>
-                  {[...rows].reverse().map((row, at, top) => {
+                  {[...layout.rows].reverse().map(({ row, ...place }) => {
                     const index = shown.length - 1 - row.index;
                     const item = shown[index];
                     if (item === undefined) return null;
@@ -289,9 +294,7 @@ export function Conversation(props: {
                         item={item}
                         at={row.index}
                         measure={virtualizer.measureElement}
-                        // The room between this row and the one above it, which stand for rows not
-                        // mounted.
-                        gap={(top[at - 1]?.start ?? row.end) - row.end}
+                        {...place}
                         marks={rowMarks(window.items, index + behind, over)}
                         last={index === end}
                         arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}

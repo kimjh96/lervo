@@ -54,6 +54,7 @@ export async function earlierHeld(theme: "light" | "dark"): Promise<Report> {
     fromStartPx: rounded(fromStart(log)),
     steps,
     listWrites: writes.count(),
+    movingWrites: writes.moving(),
   };
 }
 

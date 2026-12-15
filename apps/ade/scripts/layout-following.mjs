@@ -6,7 +6,7 @@
 // moved the space's top edge until the space settles, its final height included (pli_39f42f88), and
 // leaves the reader's own scroll during it alone (Bora on #1678). Each check reads the line's top in
 // every painted frame from the press until the space has long settled.
-/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+/* global document, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 /** Longer than `enter` and `leave` together, so a late move of the line still counts. */
@@ -14,6 +14,8 @@ const WATCH_MS = 650;
 /** How far a line may move in a frame and still read as standing still: subpixel rounding. */
 const STILL_PX = 1;
 
+/** How far one wheel step scrolls the reader in `growAboveMiddle`, a short step of a real wheel. */
+const WHEEL_STEP_PX = 60;
 /** The frame after the press at which a reply arrives, while the line's space still moves. */
 const APPEND_FRAME = 3;
 /** How far the reader scrolls up at `APPEND_FRAME` while the line's space still moves. */
@@ -76,6 +78,72 @@ const press = (page, where, which, append = false, step = 0) =>
       return { before, frames, expanded, toEnd: toEnd() };
     },
     { where, which, watch: WATCH_MS, append, appendFrame: APPEND_FRAME, step },
+  );
+
+/**
+ * Scrolls the list up by more than a view in wheel steps, grows the reply nearest above the row
+ * nearest the view's middle, where the reader reads, and reads that middle row's top in every
+ * painted frame until `WATCH_MS` has passed, with how far the grown row grew.
+ */
+const growAboveMiddle = (page) =>
+  page.evaluate(
+    async ({ watch, step }) => {
+      const log = document.querySelector('[role="log"]');
+      let scroller = log;
+      while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+        scroller = scroller.parentElement;
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const reversed = getComputedStyle(scroller).flexDirection === "column-reverse";
+      // The reader scrolls up in wheel steps, each move after its wheel event as a real wheel's:
+      // a write alone is not the reader's scroll, and the list keeps following its live end (see
+      // `layout-earlier.mjs`). The view chooses the row it keeps when the reader starts reading and
+      // again when their scroll takes it out of view, from the rows mounted then: one jump chose it
+      // from the rows mounted before the jump. The frames after the last step outlast the scroll's
+      // rest, so the view keeps its row as at rest.
+      const up = reversed ? -1 : 1;
+      const far = Math.min(
+        scroller.scrollHeight - scroller.clientHeight,
+        scroller.clientHeight * 1.2,
+      );
+      for (let moved = 0; moved < far; moved += step) {
+        scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: up * step, bubbles: true }));
+        scroller.scrollTop += up * step;
+        await frame();
+        await frame();
+      }
+      for (let wait = 0; wait < 20; wait += 1) await frame();
+      const view = scroller.getBoundingClientRect();
+      const middle = (view.top + view.bottom) / 2;
+      const rows = [...scroller.querySelectorAll(":scope > * > [data-index]")].filter((row) => {
+        const box = row.getBoundingClientRect();
+        return box.bottom > view.top && box.top < view.bottom;
+      });
+      const offMiddle = (row) => Math.abs(row.getBoundingClientRect().top - middle);
+      const read = rows.reduce((nearest, row) =>
+        offMiddle(row) < offMiddle(nearest) ? row : nearest,
+      );
+      const readTop = read.getBoundingClientRect().top;
+      // The reply nearest above the reader's row: the view kept at the view's top keeps a row above it.
+      const grown = rows.findLast((row) => {
+        const box = row.getBoundingClientRect();
+        return box.top > view.top && box.bottom <= readTop && /Step \d+:/.test(row.textContent);
+      });
+      if (grown === undefined) return { found: false };
+      const reply = Number(/Step (\d+):/.exec(grown.textContent)[1]);
+      const height = grown.getBoundingClientRect().height;
+      const before = read.getBoundingClientRect().top;
+      const frames = [];
+      const started = performance.now();
+      globalThis.__layout.followingGrow(`a${String(reply - 1)}`);
+      while (performance.now() - started < watch) {
+        await frame();
+        // The read waits for the painted frame, after the view kept its row (see `press`).
+        await new Promise((done) => setTimeout(done));
+        frames.push(read.isConnected ? read.getBoundingClientRect().top : Number.NaN);
+      }
+      return { found: true, before, frames, grew: grown.getBoundingClientRect().height - height };
+    },
+    { watch: WATCH_MS, step: WHEEL_STEP_PX },
   );
 
 /** Adds a reply at the end and returns how far the list is from its end once it settles. */
@@ -166,6 +234,27 @@ export const followingChecks = {
       worst < STILL_PX,
       `the reader's ${READER_STEP_PX} px step was off by ${worst.toFixed(1)} px, frame by frame ${frames
         .map(({ top }) => top.toFixed(0))
+        .join(", ")}`,
+    );
+  },
+
+  // The list lays out from its end, so a row that grows pushes the rows above it. The view keeps
+  // the row nearest its middle, where the reader reads: kept at the view's top, a row that grew
+  // between the top and the middle moved every row the reader read below it, by the growth
+  // (real window, page keys, 2026-12-15; Bora on #1687 at ad30bab38).
+  "a row that grows above the reader's middle row leaves that row where it stands": async (
+    page,
+  ) => {
+    await showConversation(page);
+    const { found, before, frames, grew } = await growAboveMiddle(page);
+    assert.ok(found, "no reply stands between the view's top and its middle row");
+    assert.ok(grew > 40, `the reply grew only ${grew} px`);
+    const moved = frames.map((top) => Math.abs(top - before));
+    const worst = Math.max(...moved);
+    assert.ok(
+      worst < STILL_PX,
+      `the middle row moved ${worst.toFixed(1)} px after a row above it grew ${grew.toFixed(0)} px, frame by frame ${frames
+        .map((top) => top.toFixed(0))
         .join(", ")}`,
     );
   },

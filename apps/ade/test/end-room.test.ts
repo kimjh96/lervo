@@ -51,6 +51,14 @@ describe("roomOnRender", () => {
     expect(reading(dropped, items("a1", "a2"), window, sizeOf)).toBe(1350);
   });
 
+  it("keeps a room below zero for a change before the newest item, and adds a page let go", () => {
+    expect(reading(-68, items("a2", "a3"), items("a0", "a1", "a2", "a3"), sizeOf)).toBe(-68);
+    expect(reading(-68, items("a1", "a2", "a30", "a400"), items("a1", "a2"), sizeOf)).toBe(
+      -68 + 30 + 400,
+    );
+    expect(reading(-68, items("a1"), items("a1", "a300"), sizeOf)).toBe(0);
+  });
+
   it("keeps the room while the view follows the live end", () => {
     const window = items("a1", "a2", "a30", "a400");
     expect(
@@ -136,6 +144,18 @@ describe("landsWhole", () => {
     expect(landsWhole({ room: 7.5, keeps: false, was: window, now, sizeOf })).toBe(true);
     expect(landsWhole({ room: 8, keeps: false, was: window, now, sizeOf })).toBe(false);
     expect(landsWhole({ room: 8, keeps: true, was: window, now, sizeOf })).toBe(true);
+  });
+
+  it("takes a change that leaves a room below zero no lower, and waits with a page that lands", () => {
+    expect(
+      landsWhole({ room: -68, keeps: false, was: window, now: items("a0", "a1", "a2"), sizeOf }),
+    ).toBe(true);
+    expect(landsWhole({ room: -68, keeps: true, was: window, now: items("a1"), sizeOf })).toBe(
+      true,
+    );
+    expect(
+      landsWhole({ room: -68, keeps: false, was: window, now: items("a1", "a2", "a3"), sizeOf }),
+    ).toBe(false);
   });
 
   it("takes a window that holds another end altogether, which no room keeps a place for", () => {

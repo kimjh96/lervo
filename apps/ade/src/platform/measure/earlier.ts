@@ -87,6 +87,9 @@ export function readsReport(reads: readonly Read[]): Report {
     // Strays whose row the list removed: how far they went is unknown, not zero.
     strayLetGoCount: reads.reduce((sum, found) => sum + found.letGo, 0),
     listWrites: reads.reduce((sum, found) => sum + found.writes, 0),
+    // The writes over the reader's moving scroll, apart from those at their rests.
+    movingWrites: reads.reduce((sum, found) => sum + found.movingWrites, 0),
+    movingNamed: reads.flatMap((found) => found.movingNamed).join("; ") || "none",
     strays: reads
       .flatMap((found) => found.named.slice(0, Math.ceil(NAMED_STRAYS / reads.length)))
       .join("; "),

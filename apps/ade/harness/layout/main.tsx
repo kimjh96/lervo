@@ -29,7 +29,7 @@ import { WholeMessages } from "../../src/features/conversation/view/whole-messag
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
 import { earlier } from "./earlier";
-import { following, followingAppend } from "./following";
+import { following, followingAppend, followingGrow } from "./following";
 import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { mentions } from "./mentions";
 import { speakers } from "./speakers";
@@ -255,6 +255,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       speakers: () => void;
       following: () => void;
       followingAppend: () => void;
+      followingGrow: (itemId: string) => void;
       earlier: () => void;
       earlierDelta: () => void;
       earlierEnd: () => string | undefined;
@@ -285,6 +286,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,
+  followingGrow,
   earlier: () => {
     earlierScene = earlier(root, intl);
   },
