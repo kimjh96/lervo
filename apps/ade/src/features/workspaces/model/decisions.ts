@@ -123,3 +123,19 @@ export function notificationFor(
   if (previous === "working" && next === "idle") return "finished";
   return null;
 }
+
+/**
+ * Whether the sidebar waits for the first lists: the session host is connected, so the footer
+ * names no wait or failure of its own, yet the core has sent no lists, none are kept from the last
+ * launch, and no reload failed, whose code shows instead.
+ */
+export function awaitsFirstLists(
+  lists: {
+    readonly loaded: boolean;
+    readonly cached: boolean;
+    readonly listFailure: string | null;
+  },
+  connected: boolean,
+): boolean {
+  return connected && !lists.loaded && !lists.cached && lists.listFailure === null;
+}

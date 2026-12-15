@@ -70,7 +70,7 @@ function render(root: Root, intl: IntlShape, children: ReactNode): void {
         <AdaptersProvider adapters={NOTHING as Adapters}>
           <Fragment key={shown}>
             <div style={{ width: "260px" }}>
-              <WorkspaceList projectId={PROJECT} />
+              <WorkspaceList projectId={PROJECT} connected />
             </div>
             {children}
           </Fragment>
