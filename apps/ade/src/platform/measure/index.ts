@@ -17,6 +17,7 @@ import {
   type,
   waitFor,
 } from "./page";
+import { roomWatch } from "./room-watch";
 import { streamingBelow } from "./streaming-below";
 
 /** The session host's messages, as the composition root's client delivers them. */
@@ -275,6 +276,14 @@ async function keystroke(): Promise<Report> {
   };
 }
 
+/** The room a room scene reads, as the shell injected it from `LERVO_ADE_MEASURE_ROOM`. */
+function room(): string {
+  const title = (globalThis as { __LERVO_MEASURE__?: { room?: string | null } }).__LERVO_MEASURE__
+    ?.room;
+  if (typeof title !== "string") throw new Error("measure_room_unnamed");
+  return title;
+}
+
 const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "cold-start": coldStart,
   "idle-visible": (host) => idle("field", host),
@@ -291,6 +300,13 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "page-keys-dark": () => pageKeys("dark"),
   "streaming-below-light": () => streamingBelow("light"),
   "streaming-below-dark": () => streamingBelow("dark"),
+  // The same reads over a room of the app's own session host, which they only scroll.
+  "room-earlier-pages-light": () => earlierPages("light", room()),
+  "room-earlier-pages-dark": () => earlierPages("dark", room()),
+  "room-page-keys-light": () => pageKeys("light", room()),
+  "room-page-keys-dark": () => pageKeys("dark", room()),
+  "room-watch-light": () => roomWatch("light", room()),
+  "room-watch-dark": () => roomWatch("dark", room()),
   streaming,
   keystroke,
 };

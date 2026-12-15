@@ -2,7 +2,8 @@
 //! `LERVO_ADE_MEASURE=<scenario>` and `LERVO_ADE_MEASURE_OUT=<absolute path>`, the page learns its
 //! scenario before its first script runs, measures it in this webview, and writes one report.
 //! Without both variables nothing is injected and the commands refuse, so a user's app never
-//! measures.
+//! measures. `LERVO_ADE_MEASURE_ROOM=<title>` names the conversation a room scenario reads, so the
+//! same scenes read a room of the app's own session host, which the harness never writes into.
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,11 +19,18 @@ fn scenario_name(value: &str) -> bool {
         && value.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
 }
 
+/// A conversation title a room scenario reads, as the sidebar shows it.
+fn room_title(value: &str) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= 200
+}
+
 /// The measurement this process runs, when the harness started it.
 #[derive(Clone)]
 pub struct Measurement {
     scenario: String,
     out: PathBuf,
+    /// The conversation a room scenario reads, or none for the scripted core's conversations.
+    room: Option<String>,
     /// When `main` began, in Unix milliseconds, so the harness splits the time before navigation.
     main_epoch_ms: u128,
 }
@@ -33,9 +41,15 @@ impl Measurement {
         let scenario = std::env::var("LERVO_ADE_MEASURE").ok()?;
         let out = PathBuf::from(std::env::var_os("LERVO_ADE_MEASURE_OUT")?);
         let main_epoch_ms = main_started.duration_since(UNIX_EPOCH).ok()?.as_millis();
+        let room = match std::env::var("LERVO_ADE_MEASURE_ROOM") {
+            Ok(title) if room_title(&title) => Some(title),
+            Ok(_) => return None,
+            Err(_) => None,
+        };
         (scenario_name(&scenario) && out.is_absolute()).then_some(Self {
             scenario,
             out,
+            room,
             main_epoch_ms,
         })
     }
@@ -47,12 +61,19 @@ pub fn plugin<R: Runtime>(measurement: Option<&Measurement>) -> TauriPlugin<R> {
     match measurement {
         Some(measurement) => builder
             .js_init_script(format!(
-                "globalThis.__LERVO_MEASURE__ = {{ scenario: \"{}\", mainEpochMs: {} }};",
-                measurement.scenario, measurement.main_epoch_ms
+                "globalThis.__LERVO_MEASURE__ = {{ scenario: \"{}\", mainEpochMs: {}, room: {} }};",
+                measurement.scenario,
+                measurement.main_epoch_ms,
+                room_literal(measurement.room.as_deref())
             ))
             .build(),
         None => builder.build(),
     }
+}
+
+/// The room's title as a script literal: JSON escapes every quote and line break in it.
+fn room_literal(room: Option<&str>) -> String {
+    serde_json::to_string(&room).unwrap_or_else(|_| "null".to_owned())
 }
 
 /// Writes the page's report, a JSON document of at most 1 MiB, where the harness reads it.
@@ -94,7 +115,7 @@ pub fn measure_opaque(
 
 #[cfg(test)]
 mod tests {
-    use super::scenario_name;
+    use super::{room_literal, room_title, scenario_name};
 
     #[test]
     fn accepts_only_plain_scenario_names() {
@@ -102,5 +123,18 @@ mod tests {
         assert!(!scenario_name(""));
         assert!(!scenario_name("x\"; alert(1); \""));
         assert!(!scenario_name(&"a".repeat(33)));
+    }
+
+    #[test]
+    fn injects_a_room_title_only_as_an_escaped_literal() {
+        assert_eq!(room_literal(None), "null");
+        assert_eq!(room_literal(Some("제품 개발")), "\"제품 개발\"");
+        assert_eq!(
+            room_literal(Some("x\"; alert(1); \"\n")),
+            "\"x\\\"; alert(1); \\\"\\n\""
+        );
+        assert!(room_title("제품 개발"));
+        assert!(!room_title(" "));
+        assert!(!room_title(&"가".repeat(201)));
     }
 }

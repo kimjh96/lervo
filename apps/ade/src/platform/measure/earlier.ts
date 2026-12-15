@@ -3,7 +3,9 @@
 // with a slow wheel and a quick one, or with Page Up and Page Down. The headless check
 // (`scripts/layout-earlier.mjs`) turns the wheel over a scripted page source; these scenes read the
 // same in the release shell's own webview, while the scripted core's 100,000-item conversation
-// lands its earlier pages above the reader and the later pages the window let go below them.
+// lands its earlier pages above the reader and the later pages the window let go below them. Given
+// a room's title, they read that conversation of the app's own session host instead, by scrolling
+// only, so they never write into it.
 
 import { LOG, openWorkspace, quantile, type Report, rounded, waitFor } from "./page";
 import { countWrites, fromStart, pageOf, type Read, read } from "./reading";
@@ -30,10 +32,10 @@ const PAGE_REST_FRAMES = 11;
 /** The strays a report names one by one, an even share from each read; the count covers them all. */
 const NAMED_STRAYS = 12;
 
-/** Opens the long conversation in `theme` and waits until its list is placed at the live end. */
-export async function openHistory(theme: "light" | "dark"): Promise<HTMLElement> {
+/** Opens the conversation titled `title` in `theme` and waits until its list is placed at the live end. */
+export async function openHistory(theme: "light" | "dark", title = HISTORY): Promise<HTMLElement> {
   document.documentElement.dataset.theme = theme;
-  await openWorkspace(HISTORY);
+  await openWorkspace(title);
   const log = await waitFor(() => document.querySelector<HTMLElement>(`${LOG}:has([data-placed])`));
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
   return log;
@@ -60,8 +62,8 @@ export function readsReport(reads: readonly Read[]): Report {
  * then a quick one, and back down through the later pages the window let go, a slow wheel and then
  * a quick one. Each read counts the steps whose held row moved by anything but the scroll.
  */
-export async function earlierPages(theme: "light" | "dark"): Promise<Report> {
-  const log = await openHistory(theme);
+export async function earlierPages(theme: "light" | "dark", title = HISTORY): Promise<Report> {
+  const log = await openHistory(theme, title);
   const writes = countWrites(log);
   const slowUp = await read(log, writes, "slow up", [-SLOW_STEP_PX], SLOW_STEPS);
   const up = await read(log, writes, "up", [-STEP_PX], STEPS);
@@ -70,6 +72,7 @@ export async function earlierPages(theme: "light" | "dark"): Promise<Report> {
   writes.stop();
   return {
     theme,
+    workspace: title,
     ...readsReport([slowUp, up, slowDown, down]),
     landings: up.landings,
     landingsDown: slowDown.landings + down.landings,
@@ -84,8 +87,8 @@ export async function earlierPages(theme: "light" | "dark"): Promise<Report> {
  * back down with Page Down through the later pages the window let go. A row the reader rests on
  * holds still while a page lands above or below it.
  */
-export async function pageKeys(theme: "light" | "dark"): Promise<Report> {
-  const log = await openHistory(theme);
+export async function pageKeys(theme: "light" | "dark", title = HISTORY): Promise<Report> {
+  const log = await openHistory(theme, title);
   const page = pageOf(log);
   const rest = Array.from({ length: PAGE_REST_FRAMES }, () => 0);
   const writes = countWrites(log);
@@ -95,6 +98,7 @@ export async function pageKeys(theme: "light" | "dark"): Promise<Report> {
   writes.stop();
   return {
     theme,
+    workspace: title,
     ...readsReport([up, down]),
     pagePx: rounded(page),
     landings: up.landings,
