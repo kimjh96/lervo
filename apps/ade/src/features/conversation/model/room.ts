@@ -123,11 +123,13 @@ export function roomView(
   });
   const { speakers, changes } = speakersOf(kept, null, senderOf);
   const last = kept.at(-1)?.item.itemId;
+  // The room's end joined live only when its last item did; the lead's own end says nothing here.
+  const { liveEnd: _leadEnd, ...shared } = lead;
   return {
     window: {
-      ...lead,
+      ...shared,
       items: kept.map(({ item }) => item),
-      liveEnd: last !== undefined && liveEnds.has(last) ? last : undefined,
+      ...(last !== undefined && liveEnds.has(last) ? { liveEnd: last } : {}),
     },
     speakers,
     changes,

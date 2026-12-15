@@ -98,8 +98,9 @@ export function applyAppended(
   incoming: readonly ConversationItem[],
 ): ConversationWindow {
   const { items, fresh } = replaceKnown(window.items, incoming);
-  if (window.hasLater || fresh.length === 0) return { ...window, items };
-  return trim({ ...window, items: [...items, ...fresh], liveEnd: fresh.at(-1)?.itemId }, "end");
+  const end = fresh.at(-1);
+  if (window.hasLater || end === undefined) return { ...window, items };
+  return trim({ ...window, items: [...items, ...fresh], liveEnd: end.itemId }, "end");
 }
 
 /** Applies streamed text to the item it extends, if the window holds it. */
