@@ -41,10 +41,34 @@ export async function openHistory(theme: "light" | "dark", title = HISTORY): Pro
   return log;
 }
 
+/** The marks the conversation leaves at each step of opening it, a reopen's steps included. */
+const OPEN_MARK = "lervo:conversation-";
+/** The alerts the window shows where something failed, the conversation's open failure among them. */
+const ALERT = '[role="alert"]';
+
+/**
+ * When the conversation passed each step of opening, read as `step@ms` from the page's start, and
+ * when the reads ended: a step missing before a failure names the request that ran out.
+ */
+function openSteps(): string {
+  return performance
+    .getEntriesByType("mark")
+    .filter((mark) => mark.name.startsWith(OPEN_MARK))
+    .map((mark) => `${mark.name.slice(OPEN_MARK.length)}@${String(rounded(mark.startTime))}`)
+    .join(" ");
+}
+
 /** What a scene's reads found together: their steps, strays, writes, and frames. */
 export function readsReport(reads: readonly Read[]): Report {
   const frames = reads.flatMap((found) => found.frames);
   return {
+    openSteps: openSteps(),
+    readsEndedMs: rounded(performance.now()),
+    // What the window says failed when the reads end, its code included, or none.
+    alerts:
+      Array.from(document.querySelectorAll(ALERT), (alert) => alert.textContent.trim()).join(
+        "; ",
+      ) || "none",
     anchoring: CSS.supports("overflow-anchor", "auto"),
     steps: reads.reduce((sum, found) => sum + found.steps, 0),
     strayCount: reads.reduce((sum, found) => sum + found.strays, 0),
