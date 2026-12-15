@@ -27,20 +27,28 @@ describe("keptPlace", () => {
     ).toEqual({ step: "absorb", room: 1150, to: null });
   });
 
-  it("takes a move past the room below zero while the reader scrolls, and writes no scroll", () => {
+  it("writes a move the room cannot take while the reader scrolls and keeps the room", () => {
     expect(
       keptPlace({ room: 200, base: 900, moved: -500, resting: false, scroll: inRange }),
-    ).toEqual({ step: "absorb", room: -300, to: null });
+    ).toEqual({ step: "write", room: 200, to: -4500 });
     // pli_39f42f88, real window c6: a later page of 100 items, 16,854 px, landed below a scrolling
-    // reader over a room of 1,157 px. Written, the 15,697 px the room lacked landed over their
-    // scroll; below zero, the rows reach past the scroll's zero by as much, and nothing is written.
+    // reader over a room of 1,157 px, and the row moved by the 15,697 px the room lacked. The room
+    // stays for the rows that mount after the page, which wrote again once it was spent. It cannot
+    // go below zero instead: rows pushed past the list's end are overflow the reader cannot reach
+    // (Bora on #1687).
     expect(
       keptPlace({ room: 1157, base: 1350, moved: -16854, resting: false, scroll: inRange }),
-    ).toEqual({ step: "absorb", room: -15697, to: null });
-    // At rest, the room returns to the let-go place, and the next keep writes the row's move once.
-    expect(
-      keptPlace({ room: -300.25, base: 1350, moved: 0, resting: true, scroll: inRange }),
-    ).toEqual({ step: "return", room: 1350, to: null });
+    ).toEqual({ step: "write", room: 1157, to: -20854 });
+    // A part under a pixel stays in the room, which never goes below zero.
+    const kept = keptPlace({
+      room: 0,
+      base: 1350,
+      moved: -300.25,
+      resting: false,
+      scroll: inRange,
+    });
+    expect(kept.room).toBeGreaterThanOrEqual(0);
+    expect((kept.to ?? inRange.now) + kept.room).toBe(inRange.now - 300.25);
   });
 
   it("keeps the room under a window at the live end while the reader scrolls beyond a view of it", () => {

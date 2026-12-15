@@ -54,15 +54,6 @@ export function roomOnRender<T extends Shown>(input: {
 }
 
 /**
- * The list's end in its style for `start`, the room under the rows with the rows not mounted
- * below the reader: its padding at or above zero, its margin below zero, where the rows reach past
- * the scroll's zero (`overhang`).
- */
-export function endRoom(start: number): { paddingBlockEnd: number; marginBlockEnd: number } {
-  return { paddingBlockEnd: Math.max(0, start), marginBlockEnd: Math.min(0, start) };
-}
-
-/**
  * The place of the later items the window let go, in the render that shows `now`, where the list
  * showed `was` at its last render and the place was `place`. The room under the rows holds this
  * place for the pages to land into again, and it takes back each row below the reader that grows
