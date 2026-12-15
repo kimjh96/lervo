@@ -39,6 +39,7 @@ fn main() -> ExitCode {
         .manage(relay)
         .manage(measurement)
         .manage(focus)
+        .manage(app_update::Relaunch::new(focus))
         .manage(app_update::LaunchPlan::from_arguments(std::env::args_os()))
         .setup(|_app| {
             #[cfg(debug_assertions)]
