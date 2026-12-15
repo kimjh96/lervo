@@ -18,7 +18,9 @@ const RECORDING_ORDER_MARGIN_MS = 2 * 60 * 1000;
 /**
  * How long after the span a delivery's observation is looked for: Lervo records it when it reads
  * the turn's transcript, at most 10.5 hours after the turn's last delivery in the lervo knowledge
- * store on 2026-12-15 (p99 20 minutes). An observation recorded later is not counted.
+ * store on 2026-12-15 (p99 20 minutes). Two other repositories on the same Mac had 14 observations
+ * later than a day (at most 79.4 hours), none of which reached a rule, so no count changed. An
+ * observation recorded later is not counted.
  */
 const DELIVERY_OBSERVATION_REACH_MS = 24 * 60 * 60 * 1000;
 
