@@ -27,7 +27,7 @@ import { useTurnSummaryOpens, useTurnSummaryToggles } from "./TurnSummariesProvi
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
-import { type BelowMark, roomLayout } from "./room-layout";
+import { roomLayout } from "./room-layout";
 import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
@@ -98,8 +98,6 @@ function ConversationRow(props: {
   at: number;
   measure: (node: HTMLDivElement | null) => void;
   gap: number;
-  /** The mark of the rows not mounted below this one (`roomLayout`). */
-  below: BelowMark;
   marks: RowMarks | undefined;
   last: boolean;
   arrived: boolean;
@@ -115,7 +113,6 @@ function ConversationRow(props: {
     <ArrivingRow
       measure={props.measure}
       data-index={props.at}
-      {...props.below}
       {...props.marks}
       className={styles.row}
       // The conversation's last row leaves the room below it to the dock, so the working line sits
@@ -252,7 +249,7 @@ export function Conversation(props: {
   // The list counts its rows from the end: row 0 is the newest item, `start` its distance from it.
   const rows = virtualizer.getVirtualItems();
   const above = virtualizer.getTotalSize() - (rows.at(-1)?.end ?? 0);
-  const layout = roomLayout(rows, virtualizer.options.paddingStart);
+  const layout = roomLayout(rows);
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
@@ -275,10 +272,8 @@ export function Conversation(props: {
           <div
             className={styles.list}
             data-placed={placed ?? undefined}
-            // The room under the rows is the list's padding, outside the box the view watches for
-            // rows that change on their own: the view sets the room as it hears them, and a room
-            // inside that box changed it again in the same delivery (`useKeptPlace`).
-            style={{ paddingBlockEnd: layout.padding }}
+            // The room under the rows (`roomLayout`).
+            {...layout.list}
           >
             <div aria-hidden style={{ blockSize: above }} />
             <BeforeCommit before={before}>

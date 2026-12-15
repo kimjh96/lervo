@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   atLiveEnd,
+  fromEnd,
   LIVE_END_PX,
   loadsLater,
   PREFETCH_VIEWPORTS,
@@ -19,6 +20,21 @@ describe("live end", () => {
     expect(atLiveEnd(list(LIVE_END_PX), false)).toBe(true);
     expect(atLiveEnd(list(LIVE_END_PX + 1), false)).toBe(false);
     expect(atLiveEnd(list(0), true)).toBe(false);
+  });
+
+  it("counts from the end of the rows drawn past the list's end, where the scroll reaches past zero", () => {
+    // A room 200 px below zero draws the rows that far past the list's end (pli_bd3de1ae).
+    const past = (scrollTop: number) =>
+      ({
+        scrollTop,
+        clientHeight: 600,
+        scrollHeight: 0,
+        firstElementChild: { getAttribute: () => "200" },
+      }) as unknown as HTMLElement;
+    expect(fromEnd(past(200))).toBe(0);
+    expect(atLiveEnd(past(200), false)).toBe(true);
+    expect(fromEnd(past(0))).toBe(200);
+    expect(atLiveEnd(past(0), false)).toBe(false);
   });
 
   it("counts the reader within reach of the end as near as the next later page loads", () => {

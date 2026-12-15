@@ -1,3 +1,5 @@
+import { pastEndOf } from "./room-layout";
+
 /**
  * How close to the bottom counts as the live end, so a bounce at the bottom stays there. The list
  * lays out from its end, where its scroll position is zero, and scrolls up to negative positions.
@@ -13,10 +15,11 @@ export const PREFETCH_VIEWPORTS = 1.5;
 
 /**
  * How far the view stands above the list's end. The list lays out from its end, where its scroll
- * position is zero, and scrolls up to negative positions.
+ * position is zero, and scrolls up to negative positions. A list that draws its rows past its end
+ * (`roomLayout`) ends that much lower, where the scroll reaches past zero.
  */
 export function fromEnd(element: HTMLElement): number {
-  return -element.scrollTop;
+  return pastEndOf(element.firstElementChild) - element.scrollTop;
 }
 
 /**
