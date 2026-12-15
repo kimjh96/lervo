@@ -2,8 +2,9 @@
 //! `LERVO_ADE_MEASURE=<scenario>` and `LERVO_ADE_MEASURE_OUT=<absolute path>`, the page learns its
 //! scenario before its first script runs, measures it in this webview, and writes one report.
 //! Without both variables nothing is injected and the commands refuse, so a user's app never
-//! measures. `LERVO_ADE_MEASURE_ROOM=<title>` names the conversation a room scenario reads, so the
-//! same scenes read a room of the app's own session host, which the harness never writes into.
+//! measures. `LERVO_ADE_MEASURE_ROOM=<project>/<title>` names the conversation a room scenario
+//! reads and the project that holds it, so the same scenes read a room of the app's own session
+//! host, which the harness never writes into.
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,7 +20,8 @@ fn scenario_name(value: &str) -> bool {
         && value.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
 }
 
-/// A conversation title a room scenario reads, as the sidebar shows it.
+/// A room a room scenario reads, its project's name and its title as the sidebar shows them; the
+/// page splits them at the first slash.
 fn room_title(value: &str) -> bool {
     !value.trim().is_empty() && value.chars().count() <= 200
 }

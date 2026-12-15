@@ -66,8 +66,12 @@ function watchSidebar(): { stop: () => number | null } {
  * Opens the room titled `title` in `theme`, pages up from the live end, and rests there while the
  * room's agents stream below. A rest that saw the room grow by nothing checked nothing.
  */
-export async function roomWatch(theme: "light" | "dark", title: string): Promise<Report> {
-  const log = await openHistory(theme, title);
+export async function roomWatch(
+  theme: "light" | "dark",
+  title: string,
+  project: string,
+): Promise<Report> {
+  const log = await openHistory(theme, title, project);
   const writes = countWrites(log);
   const up = await read(log, writes, "page up", [-pageOf(log)], PAGES_UP, "page key");
   const box = watchBox(log);

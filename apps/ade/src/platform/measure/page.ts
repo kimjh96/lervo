@@ -46,17 +46,41 @@ export async function startScreen(): Promise<number> {
   return nextPaint();
 }
 
+/**
+ * The switcher row's accessible name after the selected project's name ("projects.current"), so a
+ * scene reads the selected project the way a screen reader does.
+ */
+const SWITCH_PROJECT = ", switch project";
+
+/** The project the switcher shows as selected, or "unknown" before it shows one. */
+export function shownProject(): string {
+  const label = document
+    .querySelector(`[aria-label$="${SWITCH_PROJECT}"]`)
+    ?.getAttribute("aria-label");
+  return label === null || label === undefined ? "unknown" : label.slice(0, -SWITCH_PROJECT.length);
+}
+
 /** The keys a room is looked for under: none for the selected project, then `⌘1` to `⌘9`. */
 const PROJECT_KEYS = ["", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 /** How long a project's list is given to show the row before the next project is tried. */
 const PROJECT_WAIT_MS = 5_000;
 
+/** Waits for `find` until `ms` passes, then answers null; any other failure rejects. */
+function within<T>(find: () => T | null, ms: number): Promise<T | null> {
+  return waitFor(find, ms).catch((error: unknown) => {
+    if (error instanceof Error && error.message === WAIT_TIMEOUT) return null;
+    throw error;
+  });
+}
+
 /**
  * Opens the workspace whose row reads `title` in the workspace list. A row the selected project
  * does not list is looked for in each project `⌘1` to `⌘9` selects, as a person switches projects:
- * the window's own storage may select another project than the one that holds the room.
+ * the window's own storage may select another project than the one that holds the room. Given a
+ * `project`, only that project's list counts: two projects can each hold a room of one title, as the
+ * lervo and kimjh96-github-io team rooms both read "제품 개발" (pli_77110321).
  */
-export async function openWorkspace(title: string): Promise<void> {
+export async function openWorkspace(title: string, project?: string): Promise<void> {
   const rowOf = () =>
     [...document.querySelectorAll<HTMLButtonElement>("nav button")].find((button) =>
       (button.textContent ?? "").includes(title),
@@ -67,10 +91,12 @@ export async function openWorkspace(title: string): Promise<void> {
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key, metaKey: isMac, ctrlKey: !isMac, bubbles: true }),
       );
-    const row = await waitFor(rowOf, PROJECT_WAIT_MS).catch((error: unknown) => {
-      if (error instanceof Error && error.message === WAIT_TIMEOUT) return null;
-      throw error;
-    });
+    if (
+      project !== undefined &&
+      (await within(() => (shownProject() === project ? true : null), PROJECT_WAIT_MS)) === null
+    )
+      continue;
+    const row = await within(rowOf, PROJECT_WAIT_MS);
     if (row !== null) return row.click();
   }
   throw new Error("measure_workspace_not_listed");
