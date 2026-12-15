@@ -1,6 +1,4 @@
 const PAST_END = "data-past-end";
-/** The room at zero or more, which the list's stylesheet adds to its end padding. */
-const ROOM_END = "--room-end";
 
 /** A mounted row's place in the virtualizer: its start and end, counted from the list's end. */
 interface Placed {
@@ -16,7 +14,11 @@ interface RoomLayout<Row> {
    */
   readonly list: {
     readonly [PAST_END]: number;
-    readonly style: { readonly [ROOM_END]: string; readonly translate?: string };
+    readonly style: {
+      /** The room at zero or more, which the list's stylesheet adds to its end padding. */
+      readonly "--room-end": string;
+      readonly translate?: string;
+    };
   };
   /**
    * Each row the list renders, counted from the list's end, with the gap drawn above it, which
@@ -56,7 +58,7 @@ export function roomLayout<Row extends Placed>(rows: readonly Row[]): RoomLayout
     list: {
       [PAST_END]: pastEnd,
       style: {
-        [ROOM_END]: `${String(Math.max(0, start))}px`,
+        "--room-end": `${String(Math.max(0, start))}px`,
         ...(pastEnd === 0 ? {} : { translate: `0 ${String(pastEnd)}px` }),
       },
     },
