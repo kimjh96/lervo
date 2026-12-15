@@ -19,15 +19,17 @@ function pageEndOf(window: WindowEnd): PageEnd {
 }
 
 /**
- * Names the page that last moved the window's end. Items after the end join from a page only while
- * the window says more exists after it, and a live item joins only while it does not
- * (`applyAppended`), so the name changes when a page from history moves the end, the last such
- * page included, and never when the conversation goes on at the live end.
+ * Names the page that last moved the window's end. A live item joins only while the window is at
+ * the live end and leaves it there (`applyAppended`), so an end that moves while the window is off
+ * the live end, before or after the move, was moved by a page: a later page that brings items, the
+ * last one that reaches the live end included, or an earlier page that trims the end to keep the
+ * window bounded (`trim`). The name changes with each such page and never when the conversation
+ * goes on at the live end.
  */
 export function nextPageEnd(seen: PageEnd, window: WindowEnd): PageEnd {
   const last = window.items.at(-1)?.itemId;
   if (last === seen.last && window.hasLater === seen.hasLater) return seen;
-  const paged = seen.hasLater && last !== seen.last;
+  const paged = (seen.hasLater || window.hasLater) && last !== seen.last;
   return { last, hasLater: window.hasLater, page: paged ? last : seen.page };
 }
 

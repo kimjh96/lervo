@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyAppended,
   applyPage,
+  MAX_WINDOW_ITEMS,
   type ConversationWindow,
 } from "../src/features/conversation/model/window";
 import { nextPageEnd, type PageEnd } from "../src/features/conversation/view/later-page";
@@ -70,6 +71,24 @@ describe("the page that last moved the window's end", () => {
     expect(atEnd.page).toBe("a249");
     const live = applyAppended(end, [turnEnded(250)]);
     expect(nextPageEnd(atEnd, live).page).toBe("a249");
+  });
+
+  it("changes when an earlier page trims the end of a full window at the live end", () => {
+    const full: ConversationWindow = {
+      items: [...range(100, MAX_WINDOW_ITEMS - 1), turnEnded(100 + MAX_WINDOW_ITEMS)],
+      hasEarlier: true,
+      hasLater: false,
+    };
+    const seen = seenAt(full);
+    const earlier = applyPage(
+      full,
+      { items: range(0, 100), hasEarlier: false, hasLater: true },
+      "before",
+    );
+    expect(earlier.hasLater).toBe(true);
+    const moved = nextPageEnd(seen, earlier);
+    expect(moved.page).toBe(earlier.items.at(-1)?.itemId);
+    expect(moved.page).not.toBe(seen.last);
   });
 
   it("keeps its state object when nothing at the end changed", () => {
