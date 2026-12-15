@@ -15,6 +15,8 @@ const STEP_PX = 60;
 const STEPS_PER_READ = 600;
 /** How long the reader reads up for a failed read: past the hold and the read's 30 s deadline. */
 const LIMIT_MS = 120_000;
+/** How long after the reader rests the line is judged: several times any motion's length. */
+const SETTLE_MS = 1_000;
 /** The failure line's alert, inside the conversation's log. */
 const ALERT = '[role="alert"]';
 
@@ -38,14 +40,52 @@ export async function earlierHeld(theme: "light" | "dark"): Promise<Report> {
   // The line can show while the reader is still a few steps below the start; rest beside it.
   steps += (await read(log, writes, "up", [-STEP_PX], STEPS_PER_READ)).steps;
   writes.stop();
-  const view = log.getBoundingClientRect();
-  const box = line.getBoundingClientRect();
+  await nextPaint();
+  const resting = seen(log, line);
+  // The line's motion lasts far less than this, so the line is whole by then unless it is stuck.
+  await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+  await nextPaint();
   return {
     failureShownMs: shownMs,
     failureText: line.textContent.trim(),
-    lineInView: box.top >= view.top && box.bottom <= view.bottom,
+    restingMotions: resting["lineMotions"] ?? "unknown",
+    restingPlaceHeightPx: resting["placeHeightPx"] ?? "unknown",
+    ...seen(log, line),
     fromStartPx: rounded(fromStart(log)),
     steps,
     listWrites: writes.count(),
+  };
+}
+
+/**
+ * Whether a person sees the line, not only whether its box lies in the view: the box of a line
+ * whose place is closed, clipped, or transparent still lies there. The line shows when the topmost
+ * element at its center is inside it, its place is as tall as it, and every element from it up to
+ * the log is opaque. The place's height and the motions still on the place and the line say why
+ * it does not.
+ */
+function seen(log: Element, line: Element): Report {
+  const view = log.getBoundingClientRect();
+  const box = line.getBoundingClientRect();
+  const layer = line.closest("[data-layer]");
+  const place = layer?.parentElement ?? null;
+  const placeHeight = place === null ? 0 : place.getBoundingClientRect().height;
+  let opacity = 1;
+  for (let at: Element | null = line; at !== null && at !== log; at = at.parentElement)
+    opacity *= Number.parseFloat(getComputedStyle(at).opacity);
+  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  const hit = top !== null && line.contains(top);
+  const motions = [place, layer]
+    .flatMap((element) => (element === null ? [] : element.getAnimations()))
+    .map((motion) => `${motion.playState}@${String(motion.currentTime ?? "unknown")}`);
+  const inView = box.top >= view.top && box.bottom <= view.bottom;
+  return {
+    lineInView: inView,
+    lineHeightPx: rounded(box.height),
+    placeHeightPx: rounded(placeHeight),
+    lineOpacity: rounded(opacity),
+    lineHit: hit,
+    lineMotions: motions.length === 0 ? "none" : motions.join(" "),
+    lineShown: inView && hit && opacity === 1 && box.height > 0 && placeHeight >= box.height,
   };
 }
