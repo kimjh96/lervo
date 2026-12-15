@@ -1,0 +1,90 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { IntlProvider } from "react-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ChunkFailure, viewChunk } from "../src/chunks";
+import { everyMessage } from "./every-message";
+
+/** An import that rejects the first `failures` times, then resolves to `view`. */
+function flakyImport<View>(view: View, failures = 1) {
+  let calls = 0;
+  const importView = vi.fn(() => {
+    calls += 1;
+    return calls <= failures
+      ? Promise.reject(new Error("Failed to fetch dynamically imported module"))
+      : Promise.resolve(view);
+  });
+  return importView;
+}
+
+describe("a view loaded as its own chunk (pli_f916baa2)", () => {
+  it("keeps no rejected import, so loading again succeeds", async () => {
+    const importView = flakyImport("view");
+    const chunk = viewChunk(importView);
+    const seen: string[] = [];
+    chunk.subscribe(() => seen.push(chunk.state().kind));
+
+    await expect(chunk.load()).resolves.toBeNull();
+    expect(chunk.state()).toEqual({ kind: "failed", code: "view_unavailable" });
+
+    await expect(chunk.load()).resolves.toBe("view");
+    expect(chunk.state()).toEqual({ kind: "loaded", view: "view" });
+    expect(importView).toHaveBeenCalledTimes(2);
+    // The failure, the wait of the retry, then the view.
+    expect(seen).toEqual(["failed", "waiting", "loaded"]);
+  });
+
+  it("imports once for loads that overlap and never again once loaded", async () => {
+    const importView = flakyImport("view", 0);
+    const chunk = viewChunk(importView);
+    const [first, second] = await Promise.all([chunk.load(), chunk.load()]);
+    expect([first, second]).toEqual(["view", "view"]);
+    await chunk.load();
+    expect(importView).toHaveBeenCalledTimes(1);
+  });
+
+  it("says where the view opens that it could not load, with its code and Try again", () => {
+    const chunk = viewChunk(flakyImport("view"));
+    const html = renderToStaticMarkup(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages: everyMessage },
+        createElement(ChunkFailure, {
+          chunk,
+          code: "view_unavailable",
+          size: "meta",
+          place: "content",
+        }),
+      ),
+    );
+    expect(html.replace(/<[^>]+>/gu, "")).toBe(
+      "Lervo could not load this part of the window (view_unavailable).Try again",
+    );
+    expect(html).toContain('data-place="content"');
+  });
+});
+
+describe("a view's messages loaded with it", () => {
+  afterEach(() => {
+    vi.doUnmock("../src/i18n/generated/en/agent-profile.json");
+    vi.resetModules();
+  });
+
+  it("imports the messages again after a failed load", async () => {
+    let calls = 0;
+    vi.resetModules();
+    vi.doMock("../src/i18n/generated/en/agent-profile.json", () => {
+      calls += 1;
+      if (calls === 1) throw new Error("Failed to fetch dynamically imported module");
+      return { default: { "probe.message": [{ type: 0, value: "Probe" }] } };
+    });
+    const catalog = await import("../src/i18n/catalog");
+    const view = () => Promise.resolve("view");
+
+    await expect(catalog.withMessages("agent-profile", view)).rejects.toThrow();
+    await expect(catalog.withMessages("agent-profile", view)).resolves.toBe("view");
+    expect(calls).toBe(2);
+    expect(catalog.messagesFor("en")).toHaveProperty("probe.message");
+  });
+});

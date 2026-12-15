@@ -1,32 +1,34 @@
-import { type ComponentProps, useEffect, useState } from "react";
+import type { ComponentProps } from "react";
 
+import { ChunkFailure, useViewChunk, viewChunk } from "../../../chunks";
 import { withMessages } from "../../../i18n/catalog";
 import type { NoticeDetail as Detail } from "./NoticeDetail";
 
-type DetailView = typeof Detail;
-
 // A notice's detail shows only once a person opens the footer's line, so it and its sentences load
 // as their own chunk and the start screen's bundle carries none of them (ADE performance, "Size").
-// The footer loads it when a line that opens first shows, and opens the line only once it is in,
-// so the details' space opens to its full size (ADE motion, "Space").
-let loaded: DetailView | null = null;
-let loading: Promise<DetailView> | null = null;
-const load = (): Promise<DetailView> =>
-  (loading ??= withMessages("notice-detail", () => import("./NoticeDetail")).then(
-    (module) => (loaded = module.NoticeDetail),
-  ));
+// The footer loads it when a line that opens first shows, and opens the line only once the load
+// settled, so the details' space opens to its full size (ADE motion, "Space").
+const chunk = viewChunk(() =>
+  withMessages("notice-detail", () => import("./NoticeDetail")).then(
+    (module) => module.NoticeDetail,
+  ),
+);
 
-/** Loads the details' chunk; resolves once a detail renders at once. */
+/**
+ * Loads the details' chunk; resolves once it settled, so a detail, or why it could not load,
+ * renders at once.
+ */
 export function loadNoticeDetails(): Promise<void> {
-  return load().then(() => undefined);
+  return chunk.load().then(() => undefined);
 }
 
-/** A footer notice's detail, from its chunk. */
-export function NoticeDetail(props: ComponentProps<DetailView>) {
-  const [View, setView] = useState<DetailView | null>(() => loaded);
-  useEffect(() => {
-    if (View === null) void load().then((view) => setView(() => view));
-  }, [View]);
+/** A footer notice's detail, from its chunk, or why the chunk could not load in its place. */
+export function NoticeDetail(props: ComponentProps<typeof Detail>) {
+  const state = useViewChunk(chunk);
+  if (state.kind === "failed")
+    return <ChunkFailure chunk={chunk} code={state.code} size="caption" place="inline" />;
+  if (state.kind === "waiting") return null;
+  const View = state.view;
   // motion: Details open only after loadNoticeDetails resolves, so this renders at once
-  return View === null ? null : <View {...props} />;
+  return <View {...props} />;
 }

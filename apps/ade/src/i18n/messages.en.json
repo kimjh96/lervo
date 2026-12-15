@@ -2562,5 +2562,17 @@
   "conversation.status.open": {
     "defaultMessage": "{sentence}, show everyone on it",
     "description": "The accessible name of the status line above the reply card when pressing it opens the list of everyone on it: {sentence} is what the line says."
+  },
+  "chunk.failed": {
+    "defaultMessage": "Lervo could not load this part of the window ({code}).",
+    "description": "Where a part of the window that loads after the start screen opens, such as a conversation, a workspace's header, an agent's profile, a sheet, or a notice's details, when its code could not be loaded; {code} is view_unavailable."
+  },
+  "chunk.retry": {
+    "defaultMessage": "Try again",
+    "description": "Beside \"Lervo could not load this part of the window\": loads it again. A failed load is not kept, so loading again can succeed."
+  },
+  "projects.addFailed": {
+    "defaultMessage": "Lervo could not add the project ({code}).",
+    "description": "One line under the project switcher when adding a project it started failed, or its Clone Repository or New Project window could not load; {code} is the stable failure code."
   }
 }
