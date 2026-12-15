@@ -56,6 +56,8 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
  * (ADR-0670). The owner's turn sent to several agents shows once, however late the last one
  * joined. A member's items older than the lead's window wait until that window reaches them, so
  * earlier pages stay in order. A conversation without members keeps the lead's window as it is.
+ * The timeline's end joined live only when its last item is the item that last joined live in its
+ * own session (`liveEnd`).
  */
 export function roomView(
   lead: ConversationWindow,
@@ -72,6 +74,10 @@ export function roomView(
     return { window: lead, speakers, changes, lanes: lead.items, copies: new Map() };
   }
   const start = lead.hasEarlier ? (lead.items[0]?.createdAtMs ?? 0) : 0;
+  const liveEnds = new Set(lead.liveEnd === undefined ? [] : [lead.liveEnd]);
+  for (const member of members)
+    if (member.window.liveEnd !== undefined)
+      liveEnds.add(`${member.sessionId}:${member.window.liveEnd}`);
   const tagged: { item: ConversationItem; agentId: string | null; order: number }[] = [];
   lead.items.forEach((item, order) => tagged.push({ item, agentId: leadAgentId, order }));
   for (const member of members)
@@ -116,8 +122,13 @@ export function roomView(
     return true;
   });
   const { speakers, changes } = speakersOf(kept, null, senderOf);
+  const last = kept.at(-1)?.item.itemId;
   return {
-    window: { ...lead, items: kept.map(({ item }) => item) },
+    window: {
+      ...lead,
+      items: kept.map(({ item }) => item),
+      liveEnd: last !== undefined && liveEnds.has(last) ? last : undefined,
+    },
     speakers,
     changes,
     lanes: sorted.map(({ item }) => item),

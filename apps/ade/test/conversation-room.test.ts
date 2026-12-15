@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import { roomView } from "../src/features/conversation/model/room";
+import { applyAppended, applyLatest } from "../src/features/conversation/model/window";
 
 function item(itemId: string, at: number, content: Partial<ConversationItem>): ConversationItem {
   return { itemId, createdAtMs: at, state: "complete", ...content } as ConversationItem;
@@ -191,6 +192,28 @@ describe("a conversation of several agents' sessions", () => {
       "i9",
       "ses_arin:i2",
     ]);
+  });
+
+  it("names the timeline's live end only when its last item joined live in its own session", () => {
+    const lead = { items: [said("i1", 1000, "start")], hasEarlier: false, hasLater: false };
+    const arinWindow = { items: [said("i1", 2000, "early")], hasEarlier: false, hasLater: false };
+    const arin = (window: typeof arinWindow) => ({
+      agentId: "agt_arin",
+      sessionId: "ses_arin",
+      window,
+    });
+    const live = applyAppended(arinWindow, [said("i2", 3000, "live")]);
+    expect(roomView(lead, "agt_ciel", [arin(live)]).window.liveEnd).toBe("ses_arin:i2");
+    const restored = applyLatest(arinWindow, {
+      items: [said("i1", 2000, "early"), said("i2", 3000, "restored")],
+      hasEarlier: false,
+      hasLater: false,
+    });
+    expect(roomView(lead, "agt_ciel", [arin(restored)]).window.liveEnd).toBeUndefined();
+    const leadLive = applyAppended(lead, [said("i3", 4000, "lead live")]);
+    expect(roomView(leadLive, "agt_ciel", [arin(live)]).window.liveEnd).toBe("i3");
+    const leadBehind = applyAppended(lead, [said("i3", 2500, "lead live, then arin")]);
+    expect(roomView(leadBehind, "agt_ciel", [arin(restored)]).window.liveEnd).toBeUndefined();
   });
 
   it("gives every message from another conversation its sender's speaker line with its marker", () => {

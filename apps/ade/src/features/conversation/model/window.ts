@@ -12,6 +12,11 @@ export interface ConversationWindow {
   readonly items: readonly ConversationItem[];
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
+  /**
+   * The item that last joined live at the end (`applyAppended`). An end that differs was moved by
+   * a page, a reconnect, or a trim, so its content was loaded, not watched.
+   */
+  readonly liveEnd?: string;
 }
 
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
@@ -94,7 +99,7 @@ export function applyAppended(
 ): ConversationWindow {
   const { items, fresh } = replaceKnown(window.items, incoming);
   if (window.hasLater || fresh.length === 0) return { ...window, items };
-  return trim({ ...window, items: [...items, ...fresh] }, "end");
+  return trim({ ...window, items: [...items, ...fresh], liveEnd: fresh.at(-1)?.itemId }, "end");
 }
 
 /** Applies streamed text to the item it extends, if the window holds it. */

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyAppended,
+  applyLatest,
   applyPage,
   MAX_WINDOW_ITEMS,
   type ConversationWindow,
@@ -35,7 +36,6 @@ const range = (from: number, count: number) =>
 
 const seenAt = (window: ConversationWindow): PageEnd => ({
   last: window.items.at(-1)?.itemId,
-  hasLater: window.hasLater,
   page: undefined,
 });
 
@@ -89,6 +89,19 @@ describe("the page that last moved the window's end", () => {
     const moved = nextPageEnd(seen, earlier);
     expect(moved.page).toBe(earlier.items.at(-1)?.itemId);
     expect(moved.page).not.toBe(seen.last);
+  });
+
+  it("changes when a reconnect brings the end of a window at the live end", () => {
+    const live: ConversationWindow = { items: range(0, 10), hasEarlier: false, hasLater: false };
+    const seen = seenAt(live);
+    const restored = applyLatest(live, {
+      items: [...range(5, 6), turnEnded(11)],
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(restored.items.at(-1)?.itemId).toBe("n11");
+    expect(restored.hasLater).toBe(false);
+    expect(nextPageEnd(seen, restored).page).toBe("n11");
   });
 
   it("keeps its state object when nothing at the end changed", () => {
