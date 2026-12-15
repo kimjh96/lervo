@@ -15,6 +15,8 @@ use std::time::{Duration, SystemTime};
 use serde::Serialize;
 use tauri::{AppHandle, Runtime, State};
 
+use crate::window::LaunchFocus;
+
 /// The argument a relaunch passes when the new instance restarts the session host next.
 const RESTART_HOST_ARGUMENT: &str = "--restart-host";
 
@@ -81,11 +83,12 @@ pub fn app_clear_planned_host_restart(plan: State<'_, LaunchPlan>) {
 
 /// Starts a new instance of the bundle on disk through LaunchServices, then exits, so no answer
 /// reaches the interface. With `restart_host`, the new instance restarts the session host once it
-/// offers that restart. When the new instance cannot be started, this one keeps running and
-/// answers `app_restart_failed`.
+/// offers that restart. A launch that leaves focus, a measured one, relaunches the same way. When
+/// the new instance cannot be started, this one keeps running and answers `app_restart_failed`.
 #[tauri::command]
 pub fn app_restart<R: Runtime>(
     app: AppHandle<R>,
+    focus: State<'_, LaunchFocus>,
     restart_host: Option<bool>,
 ) -> Result<(), String> {
     let bundle = std::env::current_exe()
@@ -96,7 +99,11 @@ pub fn app_restart<R: Runtime>(
     // `open` returns once LaunchServices has started the new instance, which owns its own
     // session and process group.
     let started = Command::new("/usr/bin/open")
-        .args(open_arguments(&bundle, restart_host.unwrap_or(false)))
+        .args(open_arguments(
+            &bundle,
+            restart_host.unwrap_or(false),
+            *focus,
+        ))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -110,9 +117,14 @@ pub fn app_restart<R: Runtime>(
 }
 
 /// The arguments of `open` that start a new instance of `bundle`, which restarts the session host
-/// when `restart_host` is set.
-fn open_arguments(bundle: &Path, restart_host: bool) -> Vec<OsString> {
-    let mut arguments = vec![OsString::from("-n"), bundle.as_os_str().to_owned()];
+/// when `restart_host` is set. LaunchServices brings the instance it starts to the front unless
+/// told `-g`, so an instance that leaves focus starts one that leaves it too.
+fn open_arguments(bundle: &Path, restart_host: bool, focus: LaunchFocus) -> Vec<OsString> {
+    let mut arguments = vec![OsString::from("-n")];
+    if !focus.takes() {
+        arguments.push(OsString::from("-g"));
+    }
+    arguments.push(bundle.as_os_str().to_owned());
     if restart_host {
         arguments.extend([
             OsString::from("--args"),
@@ -199,7 +211,9 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::{Duration, SystemTime};
 
-    use super::{LaunchPlan, SETTLED, bundle_contents, installed_version, open_arguments};
+    use super::{
+        LaunchFocus, LaunchPlan, SETTLED, bundle_contents, installed_version, open_arguments,
+    };
 
     const LIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
         <key>CFBundleExecutable</key><string>Lervo</string>\
@@ -286,12 +300,31 @@ mod tests {
     fn a_relaunch_that_restarts_the_session_host_passes_its_argument() {
         let bundle = Path::new("/Applications/Lervo.app");
         assert_eq!(
-            open_arguments(bundle, false),
+            open_arguments(bundle, false, LaunchFocus::Take),
             ["-n", "/Applications/Lervo.app"]
         );
         assert_eq!(
-            open_arguments(bundle, true),
+            open_arguments(bundle, true, LaunchFocus::Take),
             ["-n", "/Applications/Lervo.app", "--args", "--restart-host"]
+        );
+    }
+
+    #[test]
+    fn a_launch_that_leaves_focus_relaunches_in_the_background() {
+        let bundle = Path::new("/Applications/Lervo.app");
+        assert_eq!(
+            open_arguments(bundle, false, LaunchFocus::Leave),
+            ["-n", "-g", "/Applications/Lervo.app"]
+        );
+        assert_eq!(
+            open_arguments(bundle, true, LaunchFocus::Leave),
+            [
+                "-n",
+                "-g",
+                "/Applications/Lervo.app",
+                "--args",
+                "--restart-host"
+            ]
         );
     }
 
