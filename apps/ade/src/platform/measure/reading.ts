@@ -43,6 +43,31 @@ function rowTops(log: HTMLElement): Map<Element, number> {
   return new Map([...log.querySelectorAll("[data-index]")].map((row) => [row, topOf(row)]));
 }
 
+/** How tall each row the list rendered stands. */
+function rowHeights(log: HTMLElement): Map<Element, number> {
+  return new Map(
+    [...log.querySelectorAll("[data-index]")].map((row) => [
+      row,
+      row.getBoundingClientRect().height,
+    ]),
+  );
+}
+
+/**
+ * The rows that kept their element over a step but changed height, read as `index before>after`:
+ * a row that grew or shrank after it was placed moves every row laid out after it.
+ */
+function rowResizes(was: Map<Element, number>, log: HTMLElement): string {
+  const resized: string[] = [];
+  for (const [row, height] of rowHeights(log)) {
+    const before = was.get(row);
+    if (before === undefined || Math.abs(height - before) < STILL_PX) continue;
+    const index = row.getAttribute("data-index") ?? "";
+    resized.push(`${index} ${String(rounded(before))}>${String(rounded(height))}`);
+  }
+  return resized.length === 0 ? "none" : resized.join(" ");
+}
+
 /**
  * How the rows rendered before and after a step moved, as runs of neighbouring rows that moved
  * alike, read as `first..last move` by their index after the step: a view that moved whole has
@@ -167,11 +192,17 @@ function inputEvent(input: Input, scrolled: number): Event {
     : new KeyboardEvent("keydown", { key: scrolled < 0 ? "PageUp" : "PageDown", bubbles: true });
 }
 
-/** What one read of the log found: its steps, the pages that landed, the strays, and the writes. */
+/**
+ * What one read of the log found: its steps, the pages that landed, the strays, and the writes.
+ * `maxPx` is the farthest a held row strayed, and `letGo` counts the strays whose row the list
+ * removed, whose distance is unknown.
+ */
 export interface Read {
   steps: number;
   landings: number;
   strays: number;
+  maxPx: number;
+  letGo: number;
   writes: number;
   frames: number[];
   named: string[];
@@ -194,7 +225,16 @@ export async function read(
   steps: number,
   input: Input = "wheel",
 ): Promise<Read> {
-  const found: Read = { steps: 0, landings: 0, strays: 0, writes: 0, frames: [], named: [] };
+  const found: Read = {
+    steps: 0,
+    landings: 0,
+    strays: 0,
+    maxPx: 0,
+    letGo: 0,
+    writes: 0,
+    frames: [],
+    named: [],
+  };
   const writesBefore = writes.count();
   let held = middleRow(log);
   let top = held === null ? null : topOf(held);
@@ -211,6 +251,8 @@ export async function read(
     const before = log.scrollTop;
     const was = held === null ? null : belowOf(log, held);
     const tops = rowTops(log);
+    const heights = rowHeights(log);
+    const writesAt = writes.count();
     if (step !== 0) {
       const room = step < 0 ? fromStart(log) : -log.scrollTop - NEAR_END_PX;
       if (room <= 0) break;
@@ -232,13 +274,16 @@ export async function read(
       const moved = held.isConnected ? topOf(held) - top : Number.NaN;
       if (!(Math.abs(moved + taken) < STILL_PX)) {
         found.strays += 1;
+        if (Number.isNaN(moved)) found.letGo += 1;
+        else found.maxPx = Math.max(found.maxPx, Math.abs(moved + taken));
         found.named.push(
           `${label} step ${String(found.steps)} moved ${String(rounded(moved))} px, scrolled ` +
             `${String(rounded(taken))} px, then ${String(rounded(log.scrollTop - before - taken))} px` +
             (was === null
               ? ""
               : ` (${changed(was, belowOf(log, held))}, height ${String(height)}>${String(log.scrollHeight)},` +
-                ` held ${held.getAttribute("data-index") ?? ""}, rows ${rowMoves(tops, log)})`),
+                ` held ${held.getAttribute("data-index") ?? ""}, rows ${rowMoves(tops, log)},` +
+                ` resized ${rowResizes(heights, log)}, writes ${String(writes.count() - writesAt)})`),
         );
       }
     }

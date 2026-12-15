@@ -30,7 +30,7 @@ const PAGES = 120;
 /** The frames a reader rests on each page before the next press, as the headless check does. */
 const PAGE_REST_FRAMES = 11;
 /** The strays a report names one by one, an even share from each read; the count covers them all. */
-const NAMED_STRAYS = 12;
+const NAMED_STRAYS = 40;
 
 /** Opens the conversation titled `title` in `theme` and waits until its list is placed at the live end. */
 export async function openHistory(theme: "light" | "dark", title = HISTORY): Promise<HTMLElement> {
@@ -48,6 +48,9 @@ export function readsReport(reads: readonly Read[]): Report {
     anchoring: CSS.supports("overflow-anchor", "auto"),
     steps: reads.reduce((sum, found) => sum + found.steps, 0),
     strayCount: reads.reduce((sum, found) => sum + found.strays, 0),
+    strayMaxPx: rounded(Math.max(0, ...reads.map((found) => found.maxPx))),
+    // Strays whose row the list removed: how far they went is unknown, not zero.
+    strayLetGoCount: reads.reduce((sum, found) => sum + found.letGo, 0),
     listWrites: reads.reduce((sum, found) => sum + found.writes, 0),
     strays: reads
       .flatMap((found) => found.named.slice(0, Math.ceil(NAMED_STRAYS / reads.length)))
