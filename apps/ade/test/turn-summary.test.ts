@@ -5,7 +5,10 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
 
 import { elapsedOf } from "../src/features/conversation/model/elapsed";
-import { createTurnSummariesStore } from "../src/features/conversation/model/turn-summaries";
+import {
+  createTurnSummariesStore,
+  type Summarize,
+} from "../src/features/conversation/model/turn-summaries";
 import { TurnSummariesProvider } from "../src/features/conversation/view/TurnSummariesProvider";
 import { RequestFailure } from "../src/ports";
 import { TurnSummaryLine } from "../src/features/conversation/view/TurnSummaryLine";
@@ -41,11 +44,12 @@ const renderLine = (
         typeof core === "string"
           ? {
               conversation: {},
-              summarize: core === "answering" ? async () => null : undefined,
+              summarize:
+                core === "answering" ? async (windows) => windows.map(() => null) : undefined,
             }
           : {
               conversation: {},
-              summarize: async () => core.ready,
+              summarize: async (windows) => windows.map(() => core.ready),
               ready: { t1: core.ready },
               opened: core.opened ?? [],
             },
@@ -160,7 +164,7 @@ describe("the Lervo turn summary", () => {
   });
 
   it("asks the core once per turn", async () => {
-    const summarize = vi.fn<() => Promise<TurnSummary | null>>().mockResolvedValue(summary);
+    const summarize = vi.fn<Summarize>().mockResolvedValue([summary]);
     const store = createTurnSummariesStore(summarize);
     store.getState().load("t1", { startedAtMs: 1 });
     store.getState().load("t1", { startedAtMs: 1 });
@@ -171,11 +175,55 @@ describe("the Lervo turn summary", () => {
     expect(summarize).toHaveBeenCalledTimes(1);
   });
 
+  it("asks for a page's turns together, in start order, at most the core's limit per request", async () => {
+    // Each turn's summary says when it started, so a summary that lands on another turn shows.
+    const summaryOf = (startedAtMs: number): TurnSummary => ({
+      ...summary,
+      given: { ...summary.given, workstreamRevision: startedAtMs },
+    });
+    const summarize = vi.fn<Summarize>(async (windows) =>
+      windows.map(({ startedAtMs }) => (startedAtMs === 7 ? null : summaryOf(startedAtMs))),
+    );
+    const store = createTurnSummariesStore(summarize);
+    // A page of 25 turn lines asks while it renders, latest first, as the reversed list mounts.
+    for (let startedAtMs = 25; startedAtMs >= 1; startedAtMs -= 1)
+      store.getState().load(`t${startedAtMs}`, { startedAtMs, endedAtMs: startedAtMs + 1 });
+    expect(summarize).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(Object.values(store.getState().entries).every((e) => e.state === "ready")).toBe(true),
+    );
+    expect(summarize.mock.calls.map(([windows]) => windows.map((w) => w.startedAtMs))).toEqual([
+      Array.from({ length: 20 }, (_, index) => index + 1),
+      [21, 22, 23, 24, 25],
+    ]);
+    expect(store.getState().entries.t3).toEqual({ state: "ready", summary: summaryOf(3) });
+    expect(store.getState().entries.t7).toEqual({ state: "ready", summary: null });
+    expect(store.getState().entries.t25).toEqual({ state: "ready", summary: summaryOf(25) });
+  });
+
+  it("fails only the turns of the request that failed", async () => {
+    const summarize = vi
+      .fn<Summarize>()
+      .mockRejectedValueOnce(new RequestFailure("application_unavailable"))
+      .mockImplementation(async (windows) => windows.map(() => summary));
+    const store = createTurnSummariesStore(summarize);
+    for (let startedAtMs = 1; startedAtMs <= 21; startedAtMs += 1)
+      store.getState().load(`t${startedAtMs}`, { startedAtMs });
+    await vi.waitFor(() => expect(store.getState().entries.t21?.state).toBe("ready"));
+    await vi.waitFor(() =>
+      expect(store.getState().entries.t1).toEqual({
+        state: "failed",
+        code: "application_unavailable",
+      }),
+    );
+    expect(store.getState().entries.t20?.state).toBe("failed");
+  });
+
   it("keeps a failure's code and asks again only when the conversation reopens", async () => {
     const summarize = vi
-      .fn<() => Promise<TurnSummary | null>>()
+      .fn<Summarize>()
       .mockRejectedValueOnce(new RequestFailure("application_unavailable"));
-    summarize.mockResolvedValue(summary);
+    summarize.mockResolvedValue([summary]);
     const store = createTurnSummariesStore(summarize);
     store.getState().load("t1", { startedAtMs: 1 });
     await vi.waitFor(() =>

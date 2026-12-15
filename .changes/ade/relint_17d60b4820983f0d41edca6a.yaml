@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_17d60b4820983f0d41edca6a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The ADE asks for the turn summaries of the lines a page renders in one request in start order instead of one request per line."

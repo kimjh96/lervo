@@ -94,11 +94,13 @@ const SUMMARY: TurnSummary = {
 };
 
 /**
- * Answers a turn's summary a moment after its line asks, as the core does: the line mounts empty
- * and opens its space when the answer comes, often while its row stands above the view.
+ * Answers a page's turn summaries a moment after its lines ask, as the core does: a line mounts
+ * empty and opens its space when the answer comes, often while its row stands above the view.
  */
-const summarize = () =>
-  new Promise<TurnSummary>((answer) => setTimeout(() => answer(SUMMARY), ANSWER_MS));
+const summarize = (windows: readonly unknown[]) =>
+  new Promise<TurnSummary[]>((answer) =>
+    setTimeout(() => answer(windows.map(() => SUMMARY)), ANSWER_MS),
+  );
 
 /** Loads the page before the window's first item, a moment later, as the controller does. */
 function loadEarlier(): void {
