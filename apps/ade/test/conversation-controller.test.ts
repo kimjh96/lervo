@@ -34,6 +34,8 @@ const item = (
 async function scriptedHost(
   options: {
     stored?: boolean;
+    /** Whether the index's pages wait until a test answers them late. */
+    lateStored?: boolean;
     heldElsewhere?: boolean;
     /** Why each `session.send` fails, in order; the ones after them succeed. */
     refusals?: ("session_ended" | "session_not_found" | "application_timeout")[];
@@ -85,8 +87,12 @@ async function scriptedHost(
           code: "session_not_found",
           parameters: {},
         });
+      const answerStored =
+        options.lateStored === true
+          ? (reply: HostMessage) => late.push(() => answer(reply))
+          : answer;
       if (message.kind === "conversation.range" && message.sessionId !== "ses_new")
-        answer(
+        answerStored(
           options.stored === true
             ? {
                 kind: "conversation.page",
@@ -477,6 +483,7 @@ describe("the conversation controller", () => {
       host.client,
       { workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
+      new RecentWindows(),
     );
     await controller.open();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -557,6 +564,49 @@ describe("the conversation controller", () => {
     });
     const shown = useConversationStore.getState().window.items.map((entry) => entry.itemId);
     expect(shown).toHaveLength(1);
+    controller.close();
+  });
+
+  // The open failed before the index answered, and the saved rows that arrived later kept the
+  // failure's "could not open" over them (pli_df3096ea).
+  it("names a resume once the index answers with saved rows after the open failed", async () => {
+    const host = await scriptedHost({ stored: true, lateStored: true, heldElsewhere: true });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      () => undefined,
+      new RecentWindows(),
+    );
+    await controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState().error?.step).toBe("open");
+
+    for (const page of host.late.splice(0)) page();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState().window.items).toHaveLength(1);
+    expect(useConversationStore.getState().error).toEqual({
+      code: "session_held_elsewhere",
+      process: null,
+      step: "resume",
+    });
+    controller.close();
+  });
+
+  it("names a resume when the attach found the session gone and its saved rows showed", async () => {
+    const host = await scriptedHost({ stored: true, heldElsewhere: true });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_old" },
+      () => undefined,
+      new RecentWindows(),
+    );
+    await controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState().error).toEqual({
+      code: "session_held_elsewhere",
+      process: null,
+      step: "resume",
+    });
     controller.close();
   });
 
