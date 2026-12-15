@@ -205,6 +205,7 @@ const SOURCE: ConversationSource = {
   readImage: () => Promise.reject(new Error("no images")),
   readMessage: () => Promise.reject(new Error("no messages")),
   loadEarlier: () => Promise.resolve(),
+  retryEarlier: () => Promise.resolve(),
   loadLater: () => Promise.resolve(),
   showLatest: () => Promise.resolve(),
 } as unknown as ConversationSource;

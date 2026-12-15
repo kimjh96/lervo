@@ -9,10 +9,12 @@ import { type TurnWindow, useTurnSummary } from "./TurnSummariesProvider";
 
 /**
  * How long the turn took, which the conversation tells from its own items, so it shows whether or
- * not the core summarizes the turn. A turn under a second has no time to tell.
+ * not the core summarizes the turn. A turn the core summarizes always tells it, `0s` under a
+ * second, so its line stands from the first frame and the core's answer only joins it in place.
+ * Without the core, a turn under a second has nothing to tell and no line.
  */
-function took(elapsedMs: number | undefined): ReactNode[] {
-  if (elapsedMs === undefined || elapsedMs < 1000) return [];
+function took(elapsedMs: number, summarizes: boolean): ReactNode[] {
+  if (!summarizes && elapsedMs < 1000) return [];
   return [
     <FormattedMessage key="took" id="conversation.turn.took" values={elapsedOf(elapsedMs)} />,
   ];
@@ -295,20 +297,14 @@ function SummaryLine(props: {
 }) {
   const shown = [...props.took, ...facts(props.summary)];
   return (
-    <div className={styles.summary}>
+    <div className={styles.summary} data-turn-line="">
       <LineButton room="hover" width="line" expanded={props.opened} onClick={props.toggle}>
         <span className={styles.line}>
           <span className={styles.caret}>
             <DisclosureCaret open={props.opened} closed="end" />
           </span>
           {/* motion: A message arrives live */}
-          <Facts
-            shown={
-              shown.length > 0
-                ? shown
-                : [<FormattedMessage key="details" id="conversation.turn.details" />]
-            }
-          />
+          <Facts shown={shown} />
         </span>
       </LineButton>
       {/* The card opens its space and fades in, and closes it as it fades out; a card open in
@@ -323,24 +319,27 @@ function SummaryLine(props: {
 /**
  * The quiet line at a turn's end: how long the turn took, then what Lervo gave, what the agent
  * used, and what changed, from the core's records, read once the turn is over (approved mockup 3,
- * "The Lervo turn summary"). The time shows at once, since the conversation tells it; the core's
- * facts join it in place when the core answers, so nothing on the line moves. A turn with nothing
- * to show, no time and no summary, takes no space: while the core answers, the line keeps one
- * line's room so the facts never push the conversation, and gives it back if the core has none.
- * Its card opens and closes like a disclosure.
+ * "The Lervo turn summary"). Its height is settled when its row mounts, from what the conversation
+ * itself knows: a turn the core summarizes always has its line with the time, and the core's
+ * answer, its facts, none, or a failure's code, joins that one line in place, never wrapping. The
+ * core answers each line after its row mounts, up to minutes later on a busy core (r24: 50 to
+ * 514 s), so an answer that reserved, gave back, or wrapped a line changed a row below a reader
+ * scrolling through history, and the list could keep their place only by writing their scroll
+ * (headless layout check: a held row 5 of 1,322 steps off with a late `null`; pli_4bf6ab12). Its
+ * card opens and closes like a disclosure.
  */
 export function TurnSummaryLine(props: {
   turn: string;
   window: TurnWindow;
   /** How long the turn took, from its message to its last item. */
-  elapsedMs?: number | undefined;
+  elapsedMs: number;
 }) {
   const { summarizes, entry, opened, load, toggle } = useTurnSummary(props.turn);
   const { startedAtMs, endedAtMs } = props.window;
   useEffect(() => {
     load(endedAtMs === undefined ? { startedAtMs } : { startedAtMs, endedAtMs });
   }, [load, startedAtMs, endedAtMs]);
-  const time = took(props.elapsedMs);
+  const time = took(props.elapsedMs, summarizes);
   const summary = entry?.state === "ready" ? entry.summary : null;
   // A summary the core could not read says so quietly, after the time.
   const failed =
@@ -354,26 +353,19 @@ export function TurnSummaryLine(props: {
         ]
       : [];
   const plain = [...time, ...failed];
-  const answering = summarizes && (entry === undefined || entry.state === "loading");
   const content =
     summary !== null ? (
       <SummaryLine summary={summary} took={time} opened={opened} toggle={toggle} />
     ) : plain.length > 0 ? (
       // The line without its press target: nothing to open, but the caret's place is kept.
-      <p className={styles.plain}>
+      <p className={styles.plain} data-turn-line="">
         <Facts shown={plain} />
       </p>
-    ) : answering ? (
-      <div className={styles.answering} aria-hidden />
     ) : null;
   return (
-    // A line that shows when its row mounts shows at once; one that comes later fades in, and
-    // the core's facts joining a line already there change it in place (ADE motion, principle 8).
-    <Presence
-      enterOnMount={false}
-      dwell={false}
-      contentKey={content === null || summary !== null || plain.length > 0 ? "line" : "answering"}
-    >
+    // A line that shows when its row mounts shows at once, and the core's facts joining it change
+    // it in place (ADE motion, principle 8).
+    <Presence enterOnMount={false} dwell={false} contentKey="line">
       {content}
     </Presence>
   );

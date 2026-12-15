@@ -20,14 +20,6 @@ export function fromEnd(element: HTMLElement): number {
 }
 
 /**
- * Whether the end of what the list shows is within the reach where the next page loads, so what
- * lands there lands out of sight before the reader reaches it.
- */
-export function endWithinReach(element: HTMLElement): boolean {
-  return fromEnd(element) < element.clientHeight * PREFETCH_VIEWPORTS;
-}
-
-/**
  * Whether the view stands at the conversation's live end: at the list's end, with no later item
  * still to load below it. A window that dropped its newest pages past its bound ends before the
  * live end, so a reader who scrolls down to the end of what it shows reads on as the later pages
@@ -36,4 +28,38 @@ export function endWithinReach(element: HTMLElement): boolean {
  */
 export function atLiveEnd(element: HTMLElement, hasLater: boolean): boolean {
   return !hasLater && fromEnd(element) <= LIVE_END_PX;
+}
+
+/**
+ * Whether the view stands within reach of the list's end: as near as the next later page loads,
+ * not counting the `room` a window that ends before the live end keeps below its last row. What
+ * waits below the reader lands here, out of sight and away from the list's end, where the browser
+ * keeps their place. Held until they reached the live end instead, everything the agent added
+ * while they scrolled landed at the one place where the browser keeps no reader's place, and
+ * moved the row they read by all it added, about 23,000 px after 76 replies (pli_39f42f88).
+ */
+export function withinReach(element: HTMLElement, room = 0): boolean {
+  return fromEnd(element) - room < element.clientHeight * PREFETCH_VIEWPORTS;
+}
+
+/**
+ * Whether the next later page is to load: the view stands within reach of the window's last row
+ * (`withinReach`), and no window given waits for the reader's rest to land. Asked for by the end of
+ * the window shown while one waited, each step at that end loaded one more page, and 272 items
+ * whose heights nobody knew landed at one rest; the reader's row unmounted under the writes that
+ * followed (layout check under load, 2026-12-15; pli_39f42f88).
+ */
+export function loadsLater(element: HTMLElement, page: { room: number; waits: boolean }): boolean {
+  return !page.waits && withinReach(element, page.room);
+}
+
+/**
+ * Whether the view stands within reach of the list's start, as near as the next earlier page
+ * loads.
+ */
+export function withinReachOfStart(element: HTMLElement): boolean {
+  return (
+    element.scrollHeight - element.clientHeight - fromEnd(element) <
+    element.clientHeight * PREFETCH_VIEWPORTS
+  );
 }

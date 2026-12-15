@@ -11,12 +11,13 @@ const FAILED = "Lervo could not read this turn's summary (application_unavailabl
 
 /** The text of the conversation's row that holds the reply, once `shown` is in it. */
 const replyRow = async (page, shown) => {
-  await page.waitForFunction(
-    (text) => document.querySelector("[data-index='1']")?.textContent?.includes(text) === true,
-    shown,
-    { timeout: 5_000 },
-  );
-  return page.evaluate(() => document.querySelector("[data-index='1']").textContent);
+  // The page has none of this module's names, so the row is found inside what runs there.
+  const row = (text) =>
+    [...document.querySelectorAll("[data-index]")]
+      .map((element) => element.textContent ?? "")
+      .find((content) => content.includes(text));
+  await page.waitForFunction(row, shown, { timeout: 5_000 });
+  return page.evaluate(row, shown);
 };
 
 /** The checks; each opens the layout page itself. */

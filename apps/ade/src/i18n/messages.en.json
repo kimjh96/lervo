@@ -891,10 +891,6 @@
     "defaultMessage": "{count} cited",
     "description": "How many documents the agent's answer cited, on the turn summary line."
   },
-  "conversation.turn.details": {
-    "defaultMessage": "Details",
-    "description": "The turn summary line when the turn did nothing beyond the usual; it opens to the card."
-  },
   "conversation.turn.files": {
     "defaultMessage": "{count, plural, one {# file changed} other {# files changed}}",
     "description": "How many files the turn changed in the repository, on the turn summary line."
@@ -926,6 +922,14 @@
   "conversation.turn.workstream": {
     "defaultMessage": "Workstream updated",
     "description": "The turn advanced the workstream, on the turn summary line."
+  },
+  "conversation.earlierFailed": {
+    "defaultMessage": "Lervo could not read the earlier messages ({code}).",
+    "description": "Where the conversation's list ends, above its first message, when the page before it could not be read; {code} is the session host's code, such as request_timeout."
+  },
+  "conversation.earlierRetry": {
+    "defaultMessage": "Try again",
+    "description": "Beside \"Lervo could not read the earlier messages\": reads that page again. It shows only when the read got no answer, so reading it again can succeed."
   },
   "conversation.heldElsewhere": {
     "defaultMessage": "{process, select, none {This conversation is already running in another Lervo app or session host. Stop it there, then open it here again ({code}).} other {Process {process} is running this conversation, in another Lervo app, session host, or terminal. Stop it there, then open it here again ({code}).}}",

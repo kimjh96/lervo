@@ -242,8 +242,8 @@ function notice(): void {
   });
 }
 
-/** The working agent's next delta in the earlier-pages scene, once it opens. */
-let earlierDelta: () => void = () => undefined;
+/** The working agent's next delta in the earlier-pages scene, and where its window ends. */
+let earlierScene: ReturnType<typeof earlier> | undefined;
 
 (
   globalThis as {
@@ -257,6 +257,15 @@ let earlierDelta: () => void = () => undefined;
       followingAppend: () => void;
       earlier: () => void;
       earlierDelta: () => void;
+      earlierEnd: () => string | undefined;
+      earlierLaterLanded: () => number;
+      earlierHoldsLiveEnd: () => boolean;
+      earlierHoldLater: () => void;
+      earlierLaterAsked: () => boolean;
+      earlierLandLater: () => boolean;
+      earlierHoldEarlier: () => void;
+      earlierEarlierAsked: () => boolean;
+      earlierFailEarlier: () => boolean;
       marks: () => void;
       marksLaunch: () => void;
       marksPin: typeof marksPin;
@@ -277,9 +286,18 @@ let earlierDelta: () => void = () => undefined;
   following: () => following(root, intl),
   followingAppend,
   earlier: () => {
-    earlierDelta = earlier(root, intl);
+    earlierScene = earlier(root, intl);
   },
-  earlierDelta: () => earlierDelta(),
+  earlierDelta: () => earlierScene?.delta(),
+  earlierEnd: () => earlierScene?.windowEnd(),
+  earlierLaterLanded: () => earlierScene?.laterLanded() ?? 0,
+  earlierHoldsLiveEnd: () => earlierScene?.holdsLiveEnd() ?? true,
+  earlierHoldLater: () => earlierScene?.holdLater(),
+  earlierLaterAsked: () => earlierScene?.laterAsked() ?? false,
+  earlierLandLater: () => earlierScene?.landLater() ?? false,
+  earlierHoldEarlier: () => earlierScene?.holdEarlier(),
+  earlierEarlierAsked: () => earlierScene?.earlierAsked() ?? false,
+  earlierFailEarlier: () => earlierScene?.failEarlier() ?? false,
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
   marksPin,

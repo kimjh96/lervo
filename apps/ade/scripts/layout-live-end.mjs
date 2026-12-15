@@ -20,7 +20,11 @@
 // its own commit had ended them kept pacing the text it started with, set the reply back to that
 // text's end each frame, and the reply shrank by up to 300 characters at the live end
 // (pli_c71799a3); the check reads every row whose text became a shorter start of what it showed.
-/* global document, Element, MutationObserver -- handed to the page */
+//
+// Both read a reply's own text, without its turn's line: the core answers that line's summary
+// whenever it can, outside any frame, into a line whose height was settled when its row mounted
+// (pli_4bf6ab12), so its facts joining it are no step of a reply's pace.
+/* global document, Element, MutationObserver, NodeFilter -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How long the arrivals at the live end are watched: the agent's next reply comes each second. */
@@ -38,7 +42,6 @@ const arrivals = (page) =>
     async ({ watch, touch }) => {
       const rows = document.querySelector('[role="log"] [data-index]').parentElement;
       const found = { gaveUp: 0, apart: [] };
-      const startOf = (row) => Number(/translateY\((-?[\d.]+)px\)/.exec(row.style.transform)?.[1]);
       // Both observers report one commit in the same checkpoint, so its rows are read once.
       let reading = false;
       const read = (records) => {
@@ -50,14 +53,13 @@ const arrivals = (page) =>
         queueMicrotask(() => {
           reading = false;
         });
-        const shown = [...rows.querySelectorAll(":scope > [data-index]")].sort(
-          (one, other) => Number(one.dataset.index) - Number(other.dataset.index),
-        );
+        // The list counts its rows from the end and lays them out in its flow, the newest last.
+        const shown = [...rows.querySelectorAll(":scope > [data-index]")];
         for (let at = 1; at < shown.length; at += 1) {
           const before = shown[at - 1];
           const row = shown[at];
-          if (Number(row.dataset.index) !== Number(before.dataset.index) + 1) continue;
-          const apart = startOf(row) - startOf(before) - before.getBoundingClientRect().height;
+          if (Number(row.dataset.index) !== Number(before.dataset.index) - 1) continue;
+          const apart = row.getBoundingClientRect().top - before.getBoundingClientRect().bottom;
           if (Math.abs(apart) >= touch)
             found.apart.push({
               row: Number(row.dataset.index),
@@ -95,6 +97,14 @@ const paceSteps = (page) =>
     const rows = document.querySelector('[role="log"] [data-index]').parentElement;
     const texts = new Map();
     const found = { framed: 0, outside: [], shrank: [] };
+    // A row's reply text, every text in it outside its turn's line.
+    const replyText = (row) => {
+      const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      let text = "";
+      for (let node = walk.nextNode(); node !== null; node = walk.nextNode())
+        if (node.parentElement?.closest("[data-turn-line]") == null) text += node.data;
+      return text;
+    };
     // The rows whose text lengthened, keeping what it showed, since they were last read.
     const steps = (records) => {
       const changed = new Set();
@@ -106,7 +116,7 @@ const paceSteps = (page) =>
       const stepped = [];
       for (const row of changed) {
         const before = texts.get(row) ?? "";
-        const now = row.textContent;
+        const now = replyText(row);
         texts.set(row, now);
         if (now.length > before.length && now.startsWith(before)) stepped.push(row.dataset.index);
         else if (now.length < before.length && before.startsWith(now))
@@ -130,7 +140,7 @@ const paceSteps = (page) =>
       await new Promise((done) => globalThis.requestAnimationFrame(done));
     changes.takeRecords();
     for (const row of rows.querySelectorAll(":scope > [data-index]"))
-      texts.set(row, row.textContent);
+      texts.set(row, replyText(row));
     found.framed = 0;
     found.outside.length = 0;
     found.shrank.length = 0;

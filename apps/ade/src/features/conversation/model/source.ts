@@ -30,6 +30,8 @@ export interface ConversationSource {
   /** The whole of a message of the owner's that Lervo keeps, by its number; rejects without it. */
   readMessage(messageId: string): Promise<string>;
   loadEarlier(): Promise<void>;
+  /** Reads the earlier page that failed again, when its failure says it can succeed. */
+  retryEarlier(): Promise<void>;
   loadLater(): Promise<void>;
   showLatest(): Promise<void>;
 }

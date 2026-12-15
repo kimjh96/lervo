@@ -80,15 +80,28 @@ jobs:
   # The catalog's accessibility pass shares that install; it joined CI after 12 of its findings
   # reached main (ADR-0742), and runs from the catalog's package (ADR-0760). The motion checks run
   # beside it on a second runner: together they took about 383 s of this job's 15 minutes
-  # (PR #1460), and each half now takes about 200 s (pli_48f21e6b).
+  # (PR #1460), and each half took about 200 s (pli_48f21e6b). The scroll scenes, which read a long
+  # room step by step, run on a third: with them the layout half outran the 15 minutes (2026-12-14).
+  # The scroll runner has its own budget. Its second scene drags to the conversation's start and
+  # reads down to the live end at 60 px a step, resting after each later page: 2,907 steps took
+  # 6 min 19 s on a Mac loaded as a runner is, and on the runner it was still reading after
+  # 12 min 21 s, so the 15 minutes cut it off unfinished (run 49350346778). A split of the scenes
+  # leaves that one scene past 15 minutes, so the runner keeps every scene and a longer budget.
   layout:
     name: ADE ${{ matrix.suite }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
       matrix:
-        suite: [layout, motion]
+        suite: [layout, motion, scroll]
+        include:
+          - suite: layout
+            minutes: 15
+          - suite: motion
+            minutes: 15
+          - suite: scroll
+            minutes: 40
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

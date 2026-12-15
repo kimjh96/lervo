@@ -1,9 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { onItsWay } from "@lervo/ui";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
-  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -11,32 +9,52 @@ import {
   useRef,
   useState,
 } from "react";
-import { keptScroll } from "./kept-scroll";
-import { atLiveEnd, fromEnd, LIVE_END_PX, PREFETCH_VIEWPORTS } from "./live-end";
+import { flushSync } from "react-dom";
+import { fromEndScroll, keepsView } from "./from-end";
+import { useKeptPlace } from "./kept-place";
+import { atLiveEnd, fromEnd, LIVE_END_PX, loadsLater, withinReachOfStart } from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
 import { measureRenderedRows } from "./row-height";
 import { rowsAhead } from "./rows-ahead";
+import { rowsInView } from "./rows-in-view";
+import { useShownItems } from "./shown-rows";
+import { useToggledLines } from "./toggled-lines";
+
+/** A window of the conversation's items, and whether pages lie before or after it. */
+interface ShownWindow {
+  readonly items: readonly ConversationItem[];
+  readonly hasEarlier: boolean;
+  readonly hasLater: boolean;
+}
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
 /** The most frames a list stays hidden while its measured height settles. */
 const PLACE_FRAMES = 12;
-/** How close to its end the virtualizer keeps the end in place, its own default. */
-const END_THRESHOLD_PX = 1;
 
 /**
  * The conversation's virtualized list, following its live end (ADE motion, "Following the
  * stream"): only items near the viewport mount, and their heights are measured once per item. The
- * newest text stays in view until the user scrolls up, by however little; the item the user reads
- * stays in place when items are added or dropped above it; and pages load near either edge. The
- * list is `placed` once its measured height settles at the end, so its first layout never shows.
+ * newest text stays in view until the user scrolls up, by however little; and pages load near
+ * either edge. The list is `placed` once its measured height settles at the end, so its first
+ * layout never shows.
+ *
+ * The browser keeps the reader's place for every change above the view (pli_39f42f88): the list
+ * lays out from its end, its rows stand in normal flow between the room of the rows that are not
+ * mounted, and the virtualizer counts them from the end (`fromEndScroll`). For a change below the
+ * view, the view keeps the row the reader reads itself (`useKeptPlace`), since the WebKit the app
+ * runs on has no scroll anchoring; a line the reader opens keeps its own edge (`useToggledLines`).
+ * A window that ends before the live end keeps room under its rows only for the later items it let
+ * go, whose heights the list knows; a later page the room cannot take whole lands once the reader
+ * rests (`useKeptPlace`). The dock's room
+ * stays as it was while the reader is away from the live end (`useDockRoom`). `virtualizer` counts
+ * its items from the end: its index 0 is the newest item.
  */
-export function useFollowLatest(input: {
+export function useFollowLatest<W extends ShownWindow>(input: {
   scroller: RefObject<HTMLDivElement | null>;
-  items: readonly ConversationItem[];
-  hasEarlier: boolean;
-  hasLater: boolean;
+  /** The window the list is to show, which a page that lands below the reader may wait out. */
+  window: W;
   /** Shows the list at once, when the view continues one already on screen. */
   continues: boolean;
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
@@ -50,105 +68,178 @@ export function useFollowLatest(input: {
   onLoadEarlier: () => void;
   onLoadLater: () => void;
 }): {
+  /**
+   * The window the list shows, from which the rows read their items, turn lines, and end: a page
+   * that waits for the reader's rest waits for all of them (`useKeptPlace`).
+   */
+  window: W;
+  /** The items it shows, from its first whole turn (`useShownItems`), and how many come before. */
+  shown: readonly ConversationItem[];
+  behind: number;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   live: boolean;
   placed: "now" | "arrive" | null;
   follow: () => void;
+  /** Reads the reader's scroll before each commit of the list (`BeforeCommit`). */
+  before: () => void;
 } {
   const { scroller } = input;
-  const { holding, settled, opened, judge } = useToggledLines(input.toggles, input.opens, scroller);
-  const [kept] = useState(keptScroll);
-  const [ahead] = useState(rowsAhead);
-  const rangeExtractor = useMemo(() => ahead.rangeExtractor(input.items), [ahead, input.items]);
+  /** The position the view last scrolled to itself, whose scroll event is not the user's. */
+  const selfScrolled = useRef<number | null>(null);
+  const { holding, settled, opened, judge } = useToggledLines(
+    input.toggles,
+    input.opens,
+    scroller,
+    selfScrolled,
+  );
+  const [ahead] = useState(() => rowsAhead(rowsInView()));
+  const [following, setFollowing] = useState(true);
+  const live = following && !input.window.hasLater;
+  const [scroll] = useState(fromEndScroll);
+  const list = useRef<Virtualizer<HTMLDivElement, Element> | null>(null);
+  const { window, room, before, waits } = useKeptPlace({
+    scroller,
+    selfScrolled,
+    mode: live ? "live" : holding ? "toggling" : "reading",
+    window: input.window,
+    sizeOf: (item) => list.current?.itemSizeCache.get(item.itemId) ?? estimatedRowHeight(item),
+    hear: (scrollTop) => {
+      if (list.current === null) return;
+      measureRenderedRows(list.current);
+      scroll.hear(list.current, scrollTop);
+    },
+  });
+  const { behind, shown: items } = useShownItems(window);
+  const newest = useMemo(() => [...items].reverse(), [items]);
+  const rangeExtractor = useMemo(() => ahead.rangeExtractor(newest), [ahead, newest]);
+  const count = newest.length;
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
-    count: input.items.length,
+    count,
     getScrollElement: () => scroller.current,
-    observeElementOffset: kept.observeElementOffset,
-    scrollToFn: kept.scrollToFn,
-    estimateSize: (index) => estimatedRowHeight(input.items[index]),
+    observeElementOffset: scroll.observeElementOffset,
+    scrollToFn: scroll.scrollToFn,
+    estimateSize: (index) => estimatedRowHeight(newest[index]),
     // The conversation's first item keeps one key, so the session's copy of the first message
     // replaces the stand-in of work just sent in place instead of mounting its row again.
     getItemKey: (index) =>
-      index === 0 && !input.hasEarlier ? FIRST_ROW : (input.items[index]?.itemId ?? index),
+      index === count - 1 && !window.hasEarlier ? FIRST_ROW : (newest[index]?.itemId ?? index),
     overscan: 8,
     // Rows below the reader are laid out while they rest, not as they scroll to them.
     rangeExtractor,
     // Each row keeps its exact height; the virtualizer's own measure rounds it.
     measureElement: ahead.measureElement,
-    // A conversation grows at its end and loads earlier pages at its start, so the virtualizer
-    // keeps the item the reader is on in place whenever items are added or dropped around it, in
-    // the same step that tracks its own scroll offset. The view's own correction of an earlier
-    // page, run after the virtualizer's, moved the view against it (2026-11-28).
-    anchorTo: "end",
-    // At the end, the virtualizer also keeps the end in place as any row's height changes. A line
-    // the user opens or closes stays under the pointer instead, so the end is not kept until the
-    // view judges where that line left it. Kept, a line opened at the end slid up as its space
-    // opened (2026-12-07).
-    scrollEndThreshold: holding ? Number.NEGATIVE_INFINITY : END_THRESHOLD_PX,
+    // The virtualizer counts from the end, so the room under the rows comes first.
+    paddingStart: room,
   });
-  /** The position the view last scrolled to itself, whose scroll event is not the user's. */
-  const selfScrolled = useRef<number | null>(null);
-  const loaders = useRef(input);
-  loaders.current = input;
-  const [following, setFollowing] = useState(true);
-  const live = following && !input.hasLater;
-  const last = input.items.at(-1);
+  keepsView(virtualizer);
+  list.current = virtualizer;
+  const pages = { ...input, hasLater: window.hasLater, room, waits };
+  const loaders = useRef(pages);
+  loaders.current = pages;
+  const last = items.at(-1);
   const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
   const totalSize = virtualizer.getTotalSize();
-  // Each layout first applies what the browser did not keep of the reader's place. The list lays
-  // out from its end, so the end stays on the dock's room to the fraction of a pixel (pli_ddb19275).
-  useLayoutEffect(() => {
-    // A row this commit changed is known at its new height before the next input, and the render
-    // that places it settles the view in this same task (`measureRenderedRows`).
-    measureRenderedRows(virtualizer);
-    const element = scroller.current;
-    if (element !== null) kept.settle(element, totalSize, input.dockHeight, live && !holding);
-  });
-  // While following, the newest text stays in view as items arrive and heights are measured.
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element === null) return;
-    if (holding) {
-      if (!settled) return;
-      judge(input.toggles, input.opens);
-      // An opened line that leaves the end below the view means the user is reading, and the view
-      // stops following until they return to the end. Only opened details push the end away: text
-      // that arrived while the space moved grows the end too, so a line only closed keeps
-      // following, and the next run follows that text to the end.
-      if (live && opened && fromEnd(element) > LIVE_END_PX) setFollowing(false);
-      return;
-    }
-    if (live) toEnd(element, selfScrolled);
-  }, [
+  // A row this commit changed is known at its new height before the next input, so the room of
+  // rows that unmount is their height as laid out.
+  useLayoutEffect(() => measureRenderedRows(virtualizer));
+  useFollowEnd({
     scroller,
+    selfScrolled,
     live,
-    input.items.length,
-    lastLength,
-    totalSize,
-    input.dockHeight,
-    holding,
-    settled,
-    opened,
-    judge,
-    input.toggles,
-    input.opens,
-  ]);
+    lines: { holding, settled, opened, judge, toggles: input.toggles, opens: input.opens },
+    grew: [items.length, lastLength, totalSize, input.dockHeight],
+    setFollowing,
+  });
 
   const placed = usePlacement({
     scroller,
     selfScrolled,
-    hasItems: input.items.length > 0,
+    hasItems: items.length > 0,
     continues: input.continues,
     arriving: input.arriving,
     live,
   });
 
   useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
+  // A page that lands can show no row, as one inside a turn longer than a page, whose rows show
+  // once its start lands: the list keeps its height and hears no scroll, so a reader at its edge
+  // waited there with no next page asked for (pli_39f42f88). The pages near the reader are asked for
+  // whenever the window changes too, by the same reach as their scroll.
+  useEffect(() => {
+    const element = scroller.current;
+    if (element !== null) loadWithinReach(element, loaders.current);
+  }, [scroller, window.items]);
 
-  return { virtualizer, live, placed, follow: () => setFollowing(true) };
+  return {
+    window,
+    shown: items,
+    behind,
+    virtualizer,
+    live,
+    placed,
+    follow: () => setFollowing(true),
+    before,
+  };
+}
+
+/**
+ * While following, the newest text stays in view as items arrive and heights are measured. Once a
+ * line the user opened or closed settles, an opened line that leaves the end below the view means
+ * the user is reading, and the view stops following until they return to the end.
+ */
+function useFollowEnd(input: {
+  scroller: RefObject<HTMLDivElement | null>;
+  /** The position the view last scrolled to itself, whose scroll event is not the user's. */
+  selfScrolled: RefObject<number | null>;
+  live: boolean;
+  /** The lines the user opened or closed, as `useToggledLines` tells them. */
+  lines: {
+    holding: boolean;
+    settled: boolean;
+    opened: boolean;
+    judge: (toggles: number, opens: number) => void;
+    toggles: number;
+    opens: number;
+  };
+  /** What grows the list's end: its item count, the newest text's length, its size, the dock. */
+  grew: readonly [number, number, number, number];
+  setFollowing: (following: boolean) => void;
+}): void {
+  const { scroller, selfScrolled, live, setFollowing } = input;
+  const { holding, settled, opened, judge, toggles, opens } = input.lines;
+  const [count, length, size, dock] = input.grew;
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    if (holding) {
+      if (!settled) return;
+      judge(toggles, opens);
+      // Only opened details push the end away: text that arrived while the space moved grows the
+      // end too, so a line only closed keeps following, and the next run follows that text to the
+      // end.
+      if (live && opened && fromEnd(element) > LIVE_END_PX) setFollowing(false);
+      return;
+    }
+    if (live) toEnd(element, selfScrolled);
+  }, [
+    scroller,
+    selfScrolled,
+    live,
+    count,
+    length,
+    size,
+    dock,
+    holding,
+    settled,
+    opened,
+    judge,
+    toggles,
+    opens,
+    setFollowing,
+  ]);
 }
 
 /**
@@ -208,81 +299,32 @@ function usePlacement(input: {
 }
 
 /**
- * The lines the user opened or closed in the list (`toggles`), which must not move the view: a
- * line is `holding` from its toggle until the view `judge`s where it left the end, which it does
- * once the line's space has `settled`. `opened` says whether any of those toggles since the last
- * judgment opened a line (`opens`).
- */
-function useToggledLines(
-  toggles: number,
-  opens: number,
-  scroller: RefObject<HTMLDivElement | null>,
-): {
-  holding: boolean;
-  settled: boolean;
-  opened: boolean;
-  judge: (toggles: number, opens: number) => void;
-} {
-  /** The counts of toggled and opened lines the view last judged. */
-  const [judged, setJudged] = useState({ toggles: 0, opens: 0 });
-  /** The count of opened or closed lines whose spaces last settled. */
-  const [settled, setSettled] = useState(0);
-
-  // A line the user opens or closes stays under the pointer. Its space opens over the `enter`
-  // duration, and its first frames grow less than the live end's 4 px, so the view judges where
-  // the line left the end only once that space settles. Judging on the first frame kept a line
-  // opened at the end following it, so the line slid up the whole way (2026-12-07). Without a
-  // moving space, as under reduced motion, the line's height is measured within two frames.
-  useLayoutEffect(() => {
-    if (toggles === 0) return;
-    let current = true;
-    const settle = () => {
-      if (current) setSettled(toggles);
-    };
-    const spaces = movingSpaces(scroller.current);
-    let frame = 0;
-    if (spaces.length > 0)
-      void Promise.all(spaces.map((space) => space.finished.catch(() => undefined))).then(settle);
-    else frame = requestAnimationFrame(() => (frame = requestAnimationFrame(settle)));
-    return () => {
-      current = false;
-      cancelAnimationFrame(frame);
-    };
-  }, [toggles, scroller]);
-
-  return {
-    holding: toggles !== judged.toggles,
-    settled: settled === toggles,
-    opened: opens !== judged.opens,
-    judge: useCallback((toggles: number, opens: number) => setJudged({ toggles, opens }), []),
-  };
-}
-
-/**
- * The spaces moving in the list as this commit lays out: each element whose height a Web Animation
- * moves (`moveSpace`), such as a tool line's details opening, including one still held until its
- * first frame. A runtime without Web Animations has none.
- */
-function movingSpaces(element: HTMLElement | null): readonly Animation[] {
-  if (element === null || typeof element.getAnimations !== "function") return [];
-  return element.getAnimations({ subtree: true }).filter((animation) => {
-    if (!onItsWay(animation) || !(animation.effect instanceof KeyframeEffect)) return false;
-    return animation.effect.getKeyframes().some((frame) => "height" in frame);
-  });
-}
-
-/**
  * Tells the user's scrolls from the view's own (ADE motion, "Following the stream"): only the
  * user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by however
  * little; reaching the live end returns to it, whatever moved the view there. It also loads pages
  * near either edge.
+ *
+ * The view decides before the list hears the scroll. The virtualizer hears it at the scroller and
+ * commits its new range at once, and that commit follows the end while the view is live: decided
+ * after it, a reader's first wheel up from the live end into rows not measured yet was written back
+ * to the end in the same event (popovers check, a 600 px wheel held at 0; 2026-12-15). So the view
+ * hears the scroll on its way to the scroller, and the reader's leaving commits before the list's.
  */
 function useUserScroll(input: {
   scroller: RefObject<HTMLDivElement | null>;
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   selfScrolled: RefObject<number | null>;
-  /** The pages' loaders, and whether the window ends before the live end. */
-  loaders: RefObject<{ onLoadEarlier: () => void; onLoadLater: () => void; hasLater: boolean }>;
+  /**
+   * The pages' loaders, whether the window ends before the live end, the room under the rows, and
+   * whether a window given waits for the reader's rest.
+   */
+  loaders: RefObject<{
+    onLoadEarlier: () => void;
+    onLoadLater: () => void;
+    hasLater: boolean;
+    room: number;
+    waits: boolean;
+  }>;
   setFollowing: (following: boolean) => void;
 }): void {
   const { scroller, selfScrolled, loaders, setFollowing } = input;
@@ -294,28 +336,37 @@ function useUserScroll(input: {
     // Only the user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by
     // however little. Scrolls the view makes itself, such as following new text or correcting
     // measured heights, never count. The user returns to the live end by reaching it.
-    const scrolled = () => {
+    const scrolled = (event: Event) => {
+      if (event.target !== element) return;
       const top = element.scrollTop;
       const movedUp = top < previousTop;
       previousTop = top;
       const own = selfScrolled.current !== null && Math.abs(top - selfScrolled.current) < 1;
       selfScrolled.current = null;
       const byUser = !own && input.recent();
-      const bottom = fromEnd(element);
       // At the live end the view follows, whatever moved it there.
       if (atLiveEnd(element, loaders.current.hasLater)) setFollowing(true);
-      else if (byUser && movedUp) setFollowing(false);
-      const ahead = element.clientHeight * PREFETCH_VIEWPORTS;
-      if (bottom < ahead) loaders.current.onLoadLater();
-      if (element.scrollHeight - element.clientHeight - bottom < ahead)
-        loaders.current.onLoadEarlier();
+      else if (byUser && movedUp) flushSync(() => setFollowing(false));
+      loadWithinReach(element, loaders.current);
     };
-    element.addEventListener("scroll", scrolled, { passive: true });
+    // A scroll does not bubble, but it passes the document on its way to the scroller.
+    const root = element.ownerDocument;
+    root.addEventListener("scroll", scrolled, { capture: true, passive: true });
     return () => {
       input.stop();
-      element.removeEventListener("scroll", scrolled);
+      root.removeEventListener("scroll", scrolled, { capture: true });
     };
   }, [scroller, selfScrolled, loaders, setFollowing]);
+}
+
+/** Asks for the page at each edge of the window the view is within reach of. */
+function loadWithinReach(
+  element: HTMLElement,
+  loaders: { onLoadEarlier: () => void; onLoadLater: () => void; room: number; waits: boolean },
+): void {
+  // The next later page loads by the distance from the window's last row, above its room.
+  if (loadsLater(element, loaders)) loaders.onLoadLater();
+  if (withinReachOfStart(element)) loaders.onLoadEarlier();
 }
 
 /** Moves the view to the list's end, a scroll of the view's own that the user's scroll ignores. */

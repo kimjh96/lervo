@@ -84,6 +84,7 @@ interface Rendered {
 function rendered(rows: Rendered[]) {
   const steps: string[] = [];
   const indexOf = new Map<Element, number>();
+  const measures = new Map<Element, () => number>();
   const elementsCache = new Map<string, Element>();
   for (const one of rows) {
     const element = laidOut(
@@ -93,6 +94,10 @@ function rendered(rows: Rendered[]) {
       { isConnected: one.connected ?? true },
     );
     indexOf.set(element, one.index);
+    measures.set(element, () => {
+      steps.push(`measure ${one.key}`);
+      return one.height;
+    });
     elementsCache.set(one.key, element);
   }
   const itemSizeCache = new Map(
@@ -102,6 +107,8 @@ function rendered(rows: Rendered[]) {
     elementsCache,
     itemSizeCache,
     indexFromElement: (element: Element) => indexOf.get(element),
+    // The virtualizer's own measure, which notes a row as laid out and watches it.
+    options: { measureElement: (element: Element) => measures.get(element)?.() },
     resizeItem: (index: number, size: number) => {
       steps.push(`resize ${String(index)} to ${String(size)}`);
     },
@@ -110,14 +117,17 @@ function rendered(rows: Rendered[]) {
 }
 
 describe("the rows a commit rendered", () => {
-  it("brings the list each measured row whose height changed, and only those", () => {
+  it("brings the list each row whose height changed or was never measured, and only those", () => {
     const { list, steps } = rendered([
       { key: "a1090", index: 0, height: 191.2, measured: 177.2 },
       { key: "a1091", index: 1, height: 44.64, measured: 44.64 },
       { key: "a1092", index: 2, height: 30, measured: undefined },
     ]);
     measureRenderedRows(list);
-    expect(steps.filter((step) => step.startsWith("resize"))).toEqual(["resize 0 to 191.2"]);
+    expect(steps.filter((step) => step.startsWith("resize"))).toEqual([
+      "resize 0 to 191.2",
+      "resize 2 to 30",
+    ]);
   });
 
   it("reads every row's height before it brings the list any", () => {
@@ -138,12 +148,21 @@ describe("the rows a commit rendered", () => {
     expect(steps.filter((step) => step.startsWith("resize"))).toEqual([]);
   });
 
-  it("leaves a row that has left the page, and a row not yet measured, unread", () => {
+  it("leaves a row that has left the page unread", () => {
     const { list, steps } = rendered([
       { key: "gone", index: 0, height: 60, measured: 50, connected: false },
-      { key: "new", index: 1, height: 70, measured: undefined },
     ]);
     measureRenderedRows(list);
     expect(steps).toEqual([]);
+  });
+
+  it("measures a row that mounted unmeasured through the virtualizer's own measure", () => {
+    // pli_39f42f88: rows that mounted while the reader scrolled kept their 318 px estimates
+    // against 191.2 px in the layout until React stopped at its update depth (error #185).
+    const { list, steps } = rendered([
+      { key: "new", index: 1, height: 191.2, measured: undefined },
+    ]);
+    measureRenderedRows(list);
+    expect(steps).toEqual(["measure new", "resize 1 to 191.2"]);
   });
 });

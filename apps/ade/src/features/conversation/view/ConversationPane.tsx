@@ -131,6 +131,7 @@ export function ConversationPane(props: {
               <WholeMessages read={readMessage}>
                 <Conversation
                   onLoadEarlier={() => void source.loadEarlier()}
+                  onRetryEarlier={() => void source.retryEarlier()}
                   onLoadLater={() => void source.loadLater()}
                   onJumpToLatest={() => void source.showLatest()}
                   continues={props.continues}

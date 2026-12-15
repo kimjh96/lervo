@@ -5,12 +5,13 @@ import type {
   SentImage,
 } from "@lervo/session-host-contract";
 
-import { RequestFailure, type SessionHost } from "../../../ports";
+import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
-import { dataUrl } from "./images";
+import { earlierRetryable, shownEarlierFailure } from "./earlier-failure";
 import { appendLive } from "./live-append";
+import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { openFailureCode, openFailureProcess } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
@@ -90,6 +91,7 @@ export class ConversationController implements ConversationSource {
           ? (this.recent.get(this.target.sessionId) ?? emptyWindow)
           : standInWindow(first, Date.now(), this.target.firstImages),
       loadingEarlier: false,
+      earlierFailure: null,
       loadingLater: false,
       arrived: new Set(),
       grownAt: {},
@@ -152,45 +154,53 @@ export class ConversationController implements ConversationSource {
     }
   }
 
-  async readImage(imageId: string): Promise<string> {
-    const answer = await this.client.request({
-      kind: "image.read",
-      sessionId: this.sessionId,
-      imageId,
-    });
-    if (answer.kind !== "image.data") throw new RequestFailure("answer_unexpected");
-    return dataUrl(answer.mediaType, answer.data);
+  readImage(imageId: string): Promise<string> {
+    return readSessionImage(this.client, this.sessionId, imageId);
   }
 
-  async checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent"> {
-    const answer = await this.client.request({ kind: "message.check", messageId });
-    if (answer.kind !== "message.checked") throw new RequestFailure("answer_unexpected");
-    return answer.outcome;
+  checkMessage(messageId: string): ReturnType<typeof checkSentMessage> {
+    return checkSentMessage(this.client, messageId);
   }
 
-  async readMessage(messageId: string): Promise<string> {
-    const answer = await this.client.request({ kind: "message.read", messageId });
-    if (answer.kind !== "message.text") throw new RequestFailure("answer_unexpected");
-    return answer.text;
+  readMessage(messageId: string): Promise<string> {
+    return readSentMessage(this.client, messageId);
   }
 
   async interrupt(): Promise<void> {
     await this.client.request({ kind: "session.interrupt", sessionId: this.sessionId });
   }
 
+  /**
+   * Loads the page before the window's first item. A read that failed is not sent again by
+   * scrolling, only by `retryEarlier`, so a session host that does not answer is not asked again
+   * at every scroll; the failure keeps its code until then.
+   */
   async loadEarlier(): Promise<void> {
     const state = useConversationStore.getState();
     const first = state.window.items[0];
     if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
-    useConversationStore.setState({ loadingEarlier: true });
+    if (shownEarlierFailure(state.earlierFailure, state.window) !== null) return;
+    useConversationStore.setState({ loadingEarlier: true, earlierFailure: null });
     try {
       const page = await this.range("before", first.itemId);
       useConversationStore.setState({
         window: applyPage(useConversationStore.getState().window, page, "before"),
       });
+    } catch (failure) {
+      useConversationStore.setState({
+        earlierFailure: { before: first.itemId, code: failureCode(failure) },
+      });
     } finally {
       useConversationStore.setState({ loadingEarlier: false });
     }
+  }
+
+  /** Reads the earlier page that failed again, when its failure says it can succeed. */
+  async retryEarlier(): Promise<void> {
+    const failure = useConversationStore.getState().earlierFailure;
+    if (failure === null || !earlierRetryable(failure.code)) return;
+    useConversationStore.setState({ earlierFailure: null });
+    await this.loadEarlier();
   }
 
   /** Loads the page after the window's last item, when the window does not reach the live end. */

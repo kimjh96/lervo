@@ -3,7 +3,9 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
-import { earlierPages } from "./earlier";
+import { onceHiddenFor } from "../visibility";
+import { earlierHeld } from "./earlier-held";
+import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
 import {
   LOG,
@@ -17,6 +19,9 @@ import {
   type,
   waitFor,
 } from "./page";
+import { roomWatch } from "./room-watch";
+import { watchStartup } from "./startup";
+import { streamingBelow } from "./streaming-below";
 
 /** The session host's messages, as the composition root's client delivers them. */
 interface HostMessages {
@@ -274,6 +279,28 @@ async function keystroke(): Promise<Report> {
   };
 }
 
+/**
+ * The room a room scene reads, as the shell injected it from `LERVO_ADE_MEASURE_ROOM`: the
+ * project's name, a slash, and the room's title. Titles repeat across projects, so a room without
+ * its project refuses.
+ */
+function room(): { project: string; title: string } {
+  const named = (globalThis as { __LERVO_MEASURE__?: { room?: string | null } }).__LERVO_MEASURE__
+    ?.room;
+  if (typeof named !== "string") throw new Error("measure_room_unnamed");
+  const slash = named.indexOf("/");
+  if (slash <= 0 || slash === named.length - 1) throw new Error("measure_room_project_unnamed");
+  return { project: named.slice(0, slash), title: named.slice(slash + 1) };
+}
+
+/** Runs a room scene over the named room. */
+function inRoom(scene: (title: string, project: string) => Promise<Report>): () => Promise<Report> {
+  return () => {
+    const { project, title } = room();
+    return scene(title, project);
+  };
+}
+
 const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "cold-start": coldStart,
   "idle-visible": (host) => idle("field", host),
@@ -286,19 +313,67 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "long-conversation-dark": () => longConversation("dark"),
   "earlier-pages-light": () => earlierPages("light"),
   "earlier-pages-dark": () => earlierPages("dark"),
+  "page-keys-light": () => pageKeys("light"),
+  "page-keys-dark": () => pageKeys("dark"),
+  // The scripted core is held by whoever runs these, so an earlier read fails (earlier-held.ts).
+  "earlier-held-light": () => earlierHeld("light"),
+  "earlier-held-dark": () => earlierHeld("dark"),
+  "streaming-below-light": () => streamingBelow("light"),
+  "streaming-below-dark": () => streamingBelow("dark"),
+  // The same reads over a room of the app's own session host, which they only scroll.
+  "room-earlier-pages-light": inRoom((title, project) => earlierPages("light", title, project)),
+  "room-earlier-pages-dark": inRoom((title, project) => earlierPages("dark", title, project)),
+  "room-page-keys-light": inRoom((title, project) => pageKeys("light", title, project)),
+  "room-page-keys-dark": inRoom((title, project) => pageKeys("dark", title, project)),
+  "room-watch-light": inRoom((title, project) => roomWatch("light", title, project)),
+  "room-watch-dark": inRoom((title, project) => roomWatch("dark", title, project)),
   streaming,
   keystroke,
 };
 
-/** Runs `scenario` and hands its report to the shell, which writes it where the harness reads. */
+/** The scenarios that hide the window themselves; every other one reads a window a person sees. */
+const HIDES_ITSELF: ReadonlySet<string> = new Set(["idle-hidden"]);
+/**
+ * How long a window that a scenario reads may stay hidden or covered before the scenario stops:
+ * longer than the shell takes to show a window it opened hidden, and short of every wait.
+ */
+const COVERED_MS = 2_000;
+
+/**
+ * Fails once the window has stayed hidden or covered for `COVERED_MS`, naming when. WebKit stops a
+ * covered window's frames, and every wait here counts its limit in frames, so a covered scenario
+ * otherwise never reports (pli_f16e819f: a preview covered by another window from 2 s on).
+ */
+function whenCovered(): { covered: Promise<never>; stop: () => void } {
+  let stop = () => {};
+  const covered = new Promise<never>((_, reject) => {
+    stop = onceHiddenFor(() => {
+      reject(new Error(`measure_window_covered: ${String(Math.round(performance.now()))} ms`));
+    }, COVERED_MS);
+  });
+  return { covered, stop };
+}
+
+/**
+ * Runs `scenario` and hands its report to the shell, which writes it where the harness reads. A
+ * scenario whose window is covered stops with `measure_window_covered`, since nothing it reads
+ * then is what a person sees.
+ */
 export async function runMeasurement(scenario: string, host: HostMessages): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
   const run = scenarios[scenario];
+  const startup = watchStartup(host);
+  const watch = HIDES_ITSELF.has(scenario) ? null : whenCovered();
   let report: Report;
   try {
-    report = run === undefined ? { error: "scenario_unknown" } : await run(host);
+    report =
+      run === undefined
+        ? { error: "scenario_unknown" }
+        : await Promise.race([run(host), ...(watch === null ? [] : [watch.covered])]);
   } catch (error) {
     report = { error: error instanceof Error ? error.message : "measure_failed" };
+  } finally {
+    watch?.stop();
   }
-  await invoke("measure_report", { report: JSON.stringify({ scenario, ...report }) });
+  await invoke("measure_report", { report: JSON.stringify({ scenario, ...startup(), ...report }) });
 }

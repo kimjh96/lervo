@@ -312,6 +312,7 @@ createRoot(container).render(
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
         <Conversation
           onLoadEarlier={nothing}
+          onRetryEarlier={nothing}
           onLoadLater={nothing}
           onJumpToLatest={nothing}
           turnOpen

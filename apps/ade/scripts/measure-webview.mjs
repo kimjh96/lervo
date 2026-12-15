@@ -36,6 +36,10 @@ const scenarios = [
   "long-conversation-dark",
   "earlier-pages-light",
   "earlier-pages-dark",
+  "page-keys-light",
+  "page-keys-dark",
+  "streaming-below-light",
+  "streaming-below-dark",
   "streaming",
   "keystroke",
 ];
@@ -44,6 +48,11 @@ const IDLE_SAMPLE_MS = 30_000;
 // `ps` counts CPU time in hundredths of a second, so 30 seconds resolve 0.03% per process. The
 // hidden budget of 0.1% across three processes needs a longer sample.
 const IDLE_HIDDEN_SAMPLE_MS = 120_000;
+// How long the window may take to report. A reader of the long conversation takes thousands of
+// steps, each in its own painted frame, so those scenarios take longer than the others.
+const REPORT_WAIT_MS = 90_000;
+const READER_REPORT_WAIT_MS = 480_000;
+const READER_SCENARIOS = ["earlier-pages", "page-keys", "streaming-below"];
 
 const FRAME_MS = 1000 / 60;
 const PACE_MS = 120;
@@ -148,7 +157,12 @@ async function measure(scenario) {
       stdio: "ignore",
     });
     try {
-      await waitForFile(report, 90_000);
+      await waitForFile(
+        report,
+        READER_SCENARIOS.some((reader) => scenario.startsWith(reader))
+          ? READER_REPORT_WAIT_MS
+          : REPORT_WAIT_MS,
+      );
       const page = JSON.parse(readFileSync(report, "utf8"));
       const result = { ...page };
       if (page.error !== undefined) return result;
@@ -247,8 +261,9 @@ function verdicts(results) {
       by["long-conversation-dark"]?.problemCount,
       0,
     ],
-    // A row the reader holds moves only by the scroll while earlier pages land above it; each
-    // step it moved by anything else counts once (`src/platform/measure/earlier.ts`).
+    // A row the reader holds moves only by the scroll while earlier pages land above it and later
+    // ones below it, under a slow wheel and a quick one; each step it moved by anything else
+    // counts once (`src/platform/measure/earlier.ts`).
     [
       "Rows jumping under a reader of earlier pages, light (steps)",
       by["earlier-pages-light"]?.strayCount,
@@ -257,6 +272,29 @@ function verdicts(results) {
     [
       "Rows jumping under a reader of earlier pages, dark (steps)",
       by["earlier-pages-dark"]?.strayCount,
+      0,
+    ],
+    // The same held row while Page Up and Page Down move through those pages, resting on each.
+    [
+      "Rows jumping under a reader paging with keys, light (steps)",
+      by["page-keys-light"]?.strayCount,
+      0,
+    ],
+    [
+      "Rows jumping under a reader paging with keys, dark (steps)",
+      by["page-keys-dark"]?.strayCount,
+      0,
+    ],
+    // A reader a few notches above the live end, resting and then reading slowly up, while a
+    // reply streams below them (`src/platform/measure/streaming-below.ts`).
+    [
+      "Rows jumping above a reply streaming below, light (steps)",
+      by["streaming-below-light"]?.strayCount,
+      0,
+    ],
+    [
+      "Rows jumping above a reply streaming below, dark (steps)",
+      by["streaming-below-dark"]?.strayCount,
       0,
     ],
     ["Streamed delta to the page, p95", by.streaming?.deltaToPageP95Ms, budgets.deltaToPageP95Ms],
