@@ -16,6 +16,7 @@ import { questionThreads } from "../model/question-fates";
 import { mentionJudgments } from "../model/mention-judgments";
 import { type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
+import { shownEarlierFailure } from "../model/earlier-failure";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
@@ -36,6 +37,7 @@ import { listPaces } from "../model/pacing";
 import { type RowMarks, rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { BeforeCommit } from "./BeforeCommit";
+import { EarlierFailureLine } from "./EarlierFailureLine";
 import { useDockHeight, useDockRoom } from "./dock-room";
 import { useEndRow, useOver } from "./shown-rows";
 
@@ -181,6 +183,8 @@ export function SpeakerPlace(props: {
  */
 export function Conversation(props: {
   onLoadEarlier: () => void;
+  /** Reads the earlier page that failed again; its line offers it only when it can succeed. */
+  onRetryEarlier: () => void;
   onLoadLater: () => void;
   onJumpToLatest: () => void;
   dock: (live: boolean) => ReactNode;
@@ -228,6 +232,10 @@ export function Conversation(props: {
     onLoadLater: () => props.onLoadLater(),
   });
   const over = useOver(window.items);
+  const earlierFailure = shownEarlierFailure(
+    useConversationStore((store) => store.earlierFailure),
+    window,
+  );
   const end = useEndRow(shown, over, window.hasLater);
   // Each finished turn's last item carries the turn's line: its time, and the core's summary of it
   // where the core keeps one. A window that ends before the live end ends no turn at its last item.
@@ -306,6 +314,8 @@ export function Conversation(props: {
               </ReaderHolds>
             </BeforeCommit>
           </div>
+          {/* The scroller lays out from its end, so this line stands above the list. */}
+          <EarlierFailureLine failure={earlierFailure} onRetry={props.onRetryEarlier} />
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
           <Presence arrival="rise" className={styles.jump}>

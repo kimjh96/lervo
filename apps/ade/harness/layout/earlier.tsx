@@ -306,6 +306,7 @@ export function earlier(
               <Conversation
                 turnOpen
                 onLoadEarlier={loadEarlier}
+                onRetryEarlier={nothing}
                 onLoadLater={laterOf(total, replies, later)}
                 onJumpToLatest={nothing}
                 dock={() => null}

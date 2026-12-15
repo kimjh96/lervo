@@ -2,6 +2,10 @@ import type { ClientMessage, ConversationItem, HostMessage } from "@lervo/sessio
 import { describe, expect, it } from "vitest";
 
 import { ConversationController } from "../src/features/conversation/model/controller";
+import {
+  earlierRetryable,
+  shownEarlierFailure,
+} from "../src/features/conversation/model/earlier-failure";
 import { useConversationStore } from "../src/features/conversation/model/store";
 import {
   type HostTransport,
@@ -32,6 +36,11 @@ async function scriptedHost(
     heldElsewhere?: boolean;
     /** Why each `session.send` fails, in order; the ones after them succeed. */
     refusals?: ("session_ended" | "session_not_found" | "application_timeout")[];
+    /**
+     * With it, the newest page has an earlier one, and each read of it fails with these codes in
+     * order; the reads after them answer it.
+     */
+    earlier?: string[];
   } = {},
 ) {
   let emit: (message: ShellMessage) => void = () => undefined;
@@ -69,15 +78,29 @@ async function scriptedHost(
                 parameters: {},
               },
         );
-      if (message.kind === "conversation.range" && message.sessionId === "ses_new")
-        answer({
-          kind: "conversation.page",
-          requestId: message.requestId,
-          sessionId: "ses_new",
-          items: [item(1, "Earlier"), item(2, "Hel", "streaming")],
-          hasEarlier: false,
-          hasLater: false,
-        });
+      if (message.kind === "conversation.range" && message.sessionId === "ses_new") {
+        const refused = message.anchorItemId === undefined ? undefined : options.earlier?.shift();
+        answer(
+          refused !== undefined
+            ? {
+                kind: "request.failed",
+                requestId: message.requestId,
+                code: refused,
+                parameters: {},
+              }
+            : {
+                kind: "conversation.page",
+                requestId: message.requestId,
+                sessionId: "ses_new",
+                items:
+                  message.anchorItemId === undefined
+                    ? [item(1, "Earlier"), item(2, "Hel", "streaming")]
+                    : [item(0, "Read before")],
+                hasEarlier: message.anchorItemId === undefined && options.earlier !== undefined,
+                hasLater: false,
+              },
+        );
+      }
       if (message.kind === "session.send") {
         const refused = options.refusals?.shift();
         answer(
@@ -221,6 +244,58 @@ describe("the conversation controller", () => {
     expect(kept.items.map((entry) => entry.itemId)).toEqual(["i0", "i1", "i2"]);
     expect(kept.items[0]).toBe(earlier);
     expect(kept.hasEarlier).toBe(true);
+    controller.close();
+  });
+
+  // A failed earlier read only cleared its wait, so the list's end said nothing and every scroll
+  // near the top asked the session host again (pli_f95bf0dc).
+  it("keeps an earlier read's failure at the window's start, and reads it again only on retry", async () => {
+    const host = await scriptedHost({ earlier: ["request_timeout"] });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    const reads = () =>
+      host.sent.filter((sent) => sent.kind === "conversation.range" && sent.anchorItemId === "i1")
+        .length;
+    await controller.loadEarlier();
+    expect(useConversationStore.getState()).toMatchObject({
+      loadingEarlier: false,
+      earlierFailure: { before: "i1", code: "request_timeout" },
+    });
+    await controller.loadEarlier();
+    expect(reads()).toBe(1);
+    await controller.retryEarlier();
+    expect(reads()).toBe(2);
+    const state = useConversationStore.getState();
+    expect(state.earlierFailure).toBeNull();
+    expect(state.window.items.map((entry) => entry.itemId)).toEqual(["i0", "i1", "i2"]);
+    controller.close();
+  });
+
+  it("offers no retry for an earlier read the session host refused", async () => {
+    const host = await scriptedHost({ earlier: ["range_invalid"] });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    await controller.loadEarlier();
+    const failure = useConversationStore.getState().earlierFailure;
+    expect(failure).toEqual({ before: "i1", code: "range_invalid" });
+    expect(earlierRetryable("range_invalid")).toBe(false);
+    expect(earlierRetryable("request_timeout")).toBe(true);
+    const sent = host.sent.length;
+    await controller.retryEarlier();
+    expect(host.sent.length).toBe(sent);
+    expect(useConversationStore.getState().earlierFailure).toEqual(failure);
+    // The failure belongs to that read: a window that starts at another item shows none.
+    const { window } = useConversationStore.getState();
+    expect(shownEarlierFailure(failure, window)).toEqual(failure);
+    expect(shownEarlierFailure(failure, { ...window, items: window.items.slice(1) })).toBeNull();
     controller.close();
   });
 

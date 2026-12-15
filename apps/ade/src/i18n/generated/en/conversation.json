@@ -289,6 +289,26 @@
       "value": "May have ended"
     }
   ],
+  "conversation.earlierFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not read the earlier messages ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "conversation.earlierRetry": [
+    {
+      "type": 0,
+      "value": "Try again"
+    }
+  ],
   "conversation.files.missing": [
     {
       "type": 0,

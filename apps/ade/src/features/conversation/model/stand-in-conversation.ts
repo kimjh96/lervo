@@ -22,6 +22,7 @@ export class StandInConversation implements ConversationSource {
       sessionId: null,
       window: standInWindow(this.firstMessage, this.now(), this.firstImages),
       loadingEarlier: false,
+      earlierFailure: null,
       loadingLater: false,
       arrived: new Set(),
       error: null,
@@ -53,6 +54,8 @@ export class StandInConversation implements ConversationSource {
   }
 
   async loadEarlier(): Promise<void> {}
+
+  async retryEarlier(): Promise<void> {}
 
   async loadLater(): Promise<void> {}
 

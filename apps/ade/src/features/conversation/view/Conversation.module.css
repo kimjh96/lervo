@@ -61,6 +61,22 @@
   visibility: hidden;
 }
 
+/* Why the earlier page could not be read stands above the list, as wide as it, with the room
+   between messages under it. Its "Try again" follows the sentence on the same line. */
+.earlier {
+  flex: none;
+  width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  margin-inline: auto;
+}
+
+.earlierLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+  padding-block-end: var(--space-20);
+}
+
 /* A conversation placed after its view arrived fades in on its own; one placed while its view
    arrives shows with it, on the view's clock alone. The reply card stays where it is (ADE motion,
    "Switching workspaces"). */

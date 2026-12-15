@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import type { EarlierFailure } from "./earlier-failure";
 import { type ConversationWindow, emptyWindow } from "./window";
 
 interface ConversationStore {
@@ -7,6 +8,8 @@ interface ConversationStore {
   readonly sessionId: string | null;
   readonly window: ConversationWindow;
   readonly loadingEarlier: boolean;
+  /** The last earlier page that could not be read, until a read of it succeeds or is sent again. */
+  readonly earlierFailure: EarlierFailure | null;
   readonly loadingLater: boolean;
   /** Items that arrived while the user watched; only these animate (ADE motion). */
   readonly arrived: ReadonlySet<string>;
@@ -24,6 +27,7 @@ export const useConversationStore = create<ConversationStore>(() => ({
   sessionId: null,
   window: emptyWindow,
   loadingEarlier: false,
+  earlierFailure: null,
   loadingLater: false,
   arrived: new Set(),
   grownAt: {},

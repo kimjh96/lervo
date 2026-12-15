@@ -147,6 +147,7 @@ The native conversation's structured stream carries the same kinds of events tha
 ## The conversation in the interface
 
 - The interface keeps a window of at most 600 items for the open conversation and loads pages of 100 with `conversation.range`. Scrolling near the top loads the previous page, and the window trims the side away from what the user reads.
+- An earlier page that could not be read shows where the list ends: "Lervo could not read the earlier messages", with its code. Scrolling does not ask for that page again, so a session host that does not answer is not asked at every scroll. "Try again" shows only when the read got no answer (`request_timeout`, `session_host_unavailable`), since a refusal such as `range_invalid` or `conversation_index_corrupt` answers the same again. The line belongs to that read: it leaves once the window starts at another item, as after "Jump to latest" (pli_f95bf0dc).
 - Only items near the viewport mount: the list is virtualized, and rows measure their own height.
 - Streamed text applies at most once per frame. A new item, or a repeat of a streaming item, flushes the pending text first, so the order never changes.
 - When the workspace's session does not run, the interface opens it with `session.open`, which resumes the provider's session through the core, and attaches again.

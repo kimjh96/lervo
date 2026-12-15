@@ -87,6 +87,7 @@ export function following(root: Root, intl: IntlShape): void {
           <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
             <Conversation
               onLoadEarlier={nothing}
+              onRetryEarlier={nothing}
               onLoadLater={nothing}
               onJumpToLatest={nothing}
               dock={() => null}

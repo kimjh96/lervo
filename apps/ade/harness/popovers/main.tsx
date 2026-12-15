@@ -191,6 +191,7 @@ function show(theme: "light" | "dark"): void {
                 <ToolLinesProvider conversation={CONVERSATION}>
                   <Conversation
                     onLoadEarlier={nothing}
+                    onRetryEarlier={nothing}
                     onLoadLater={nothing}
                     onJumpToLatest={nothing}
                     dock={dock}
