@@ -88,8 +88,6 @@ export const scrollDown = async (page, { open = true, rest = false } = {}) => {
   let ended = false;
   // How many later pages had landed before the step.
   let pages = null;
-  // The one write the room under a window at the live end may make while the reader scrolls.
-  let returns = 1;
   let opened = null;
   // Rests at the end of what the list shows since a later page last landed, and the last step.
   let idle = 0;
@@ -109,18 +107,13 @@ export const scrollDown = async (page, { open = true, rest = false } = {}) => {
       break;
     }
     const paged = pages !== null && after.laterLanded !== pages;
-    // Once the window holds the live end, no later item is left for the room it kept below its
-    // last row, and that room returns with one write that takes back the row's move as it comes
-    // within a view of the reader, even while they scroll (ADE motion, "Following the stream"):
-    // held until they rested, it left 1,178 px with no row below a reader who scrolled on. Where
-    // that falls depends on when the last page lands and how far the reader read, so it is not
-    // tied to one step: the pass may hold that one write once the window holds the live end, and a
-    // second, or a write before then, is not the list's to make. Tied to the step that rendered the
-    // last row, it missed the write the page brought 13,000 px above it (2026-12-15; pli_39f42f88).
-    // The held row is judged by the reader's scroll in every step.
-    const returned = after.holdsLiveEnd ? Math.min(after.writes, returns) : 0;
-    returns -= returned;
-    note(steps, { ...after, writes: after.writes - returned }, found);
+    // No write is the list's to make while the reader scrolls, the step that lands the last later
+    // page included: the room under the rows holds only the place of the pages the window let go,
+    // and a page it cannot take whole, or one that would leave room below the live end, waits for
+    // the reader's rest (`landsWhole`). Allowed one write once the window held the live end, the
+    // pass hid 1,318.5 px written over the reader's scroll in 5 of 5 runs (Bora on #1678). The held
+    // row is judged by the reader's scroll in every step.
+    note(steps, after, found);
     // A later page that joined the window in this step landed below the reader, and the row they
     // hold is judged by what they scrolled. The agent's replies move the window's end too, about one
     // each second, once the window reaches the live end: counted as pages, each rested and began the

@@ -12,19 +12,6 @@ export const LIVE_END_PX = 4;
 export const PREFETCH_VIEWPORTS = 1.5;
 
 /**
- * How many viewports of room a window that ends before the live end keeps below its last row, for
- * the later items it does not hold (pli_39f42f88). The list lays out from its end, and at its end,
- * where its scroll position is zero, the browser keeps no reader's place: it holds the end in view,
- * so a later page that landed while the reader rested at the end of such a window moved their rows
- * by all it added, 98 px to a page. With the room, that end is the live end alone. A later page loads
- * as many viewports before the window's last row, so a reader reaches the room's end only by
- * scrolling twice that distance while one page answers. The room also keeps the place of each later
- * page the window lets go, so that page lands into it again (`keptPlace`); a later page the window
- * never held, taller than the room, is taken back by one write, and the room stays.
- */
-export const LATER_ROOM_VIEWPORTS = PREFETCH_VIEWPORTS;
-
-/**
  * How far the view stands above the list's end. The list lays out from its end, where its scroll
  * position is zero, and scrolls up to negative positions.
  */
@@ -53,6 +40,17 @@ export function atLiveEnd(element: HTMLElement, hasLater: boolean): boolean {
  */
 export function withinReach(element: HTMLElement, room = 0): boolean {
   return fromEnd(element) - room < element.clientHeight * PREFETCH_VIEWPORTS;
+}
+
+/**
+ * Whether the next later page is to load: the view stands within reach of the window's last row
+ * (`withinReach`), and no window given waits for the reader's rest to land. Asked for by the end of
+ * the window shown while one waited, each step at that end loaded one more page, and 272 items
+ * whose heights nobody knew landed at one rest; the reader's row unmounted under the writes that
+ * followed (layout check under load, 2026-12-15; pli_39f42f88).
+ */
+export function loadsLater(element: HTMLElement, page: { room: number; waits: boolean }): boolean {
+  return !page.waits && withinReach(element, page.room);
 }
 
 /**

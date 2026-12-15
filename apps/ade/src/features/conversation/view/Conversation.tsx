@@ -37,7 +37,7 @@ import { type RowMarks, rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { BeforeCommit } from "./BeforeCommit";
 import { useDockHeight, useDockRoom } from "./dock-room";
-import { useEndRow, useOver, useShownItems } from "./shown-rows";
+import { useEndRow, useOver } from "./shown-rows";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
 function useTimeline() {
@@ -203,12 +203,9 @@ export function Conversation(props: {
   const turnOpen = props.turnOpen === true;
   // Whether the agent still works is shown at the live end, so the list holds it with the window.
   const current = useMemo(() => ({ ...room.window, turnOpen }), [room.window, turnOpen]);
-  const { window, holding } = useHeldWindow(current, scroller);
+  const { window: held, holding } = useHeldWindow(current, scroller);
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
-  const { behind, shown } = useShownItems(window);
-  const over = useOver(window.items);
-  const end = useEndRow(shown, over, window.hasLater);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
@@ -217,6 +214,21 @@ export function Conversation(props: {
   // A tool line or a turn's summary card the user opens or closes keeps its line in place.
   const toggles = useToolLineToggles() + useTurnSummaryToggles();
   const opens = useToolLineOpens() + useTurnSummaryOpens();
+  // The rows read the window the list shows, which a page that lands below the reader may wait out
+  // (`useKeptPlace`): their items, turn lines, and end change with it, never before it.
+  const { window, shown, behind, virtualizer, live, placed, follow, before } = useFollowLatest({
+    scroller,
+    window: held,
+    continues: props.continues === true,
+    arriving: useContext(Arriving),
+    dockHeight,
+    toggles,
+    opens,
+    onLoadEarlier: () => props.onLoadEarlier(),
+    onLoadLater: () => props.onLoadLater(),
+  });
+  const over = useOver(window.items);
+  const end = useEndRow(shown, over, window.hasLater);
   // Each finished turn's last item carries the turn's line: its time, and the core's summary of it
   // where the core keeps one. A window that ends before the live end ends no turn at its last item.
   const goesOn = window.turnOpen || window.hasLater;
@@ -228,20 +240,6 @@ export function Conversation(props: {
     [window.items, queuedSince],
   );
 
-  const { virtualizer, live, placed, follow, before } = useFollowLatest({
-    scroller,
-    items: shown,
-    windowItems: window.items,
-    hasEarlier: window.hasEarlier,
-    hasLater: window.hasLater,
-    continues: props.continues === true,
-    arriving: useContext(Arriving),
-    dockHeight,
-    toggles,
-    opens,
-    onLoadEarlier: () => props.onLoadEarlier(),
-    onLoadLater: () => props.onLoadLater(),
-  });
   // The room under the rows for the dock holds still while the reader is away from the live end.
   const dockRoom = useDockRoom(dockHeight, live);
   // The list counts its rows from the end: row 0 is the newest item, `start` its distance from it.

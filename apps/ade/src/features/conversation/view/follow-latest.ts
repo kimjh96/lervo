@@ -12,20 +12,21 @@ import {
 import { flushSync } from "react-dom";
 import { fromEndScroll, keepsView } from "./from-end";
 import { useKeptPlace } from "./kept-place";
-import {
-  atLiveEnd,
-  fromEnd,
-  LATER_ROOM_VIEWPORTS,
-  LIVE_END_PX,
-  withinReach,
-  withinReachOfStart,
-} from "./live-end";
+import { atLiveEnd, fromEnd, LIVE_END_PX, loadsLater, withinReachOfStart } from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
 import { measureRenderedRows } from "./row-height";
 import { rowsAhead } from "./rows-ahead";
 import { rowsInView } from "./rows-in-view";
+import { useShownItems } from "./shown-rows";
 import { useToggledLines } from "./toggled-lines";
+
+/** A window of the conversation's items, and whether pages lie before or after it. */
+interface ShownWindow {
+  readonly items: readonly ConversationItem[];
+  readonly hasEarlier: boolean;
+  readonly hasLater: boolean;
+}
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
@@ -44,21 +45,16 @@ const PLACE_FRAMES = 12;
  * mounted, and the virtualizer counts them from the end (`fromEndScroll`). For a change below the
  * view, the view keeps the row the reader reads itself (`useKeptPlace`), since the WebKit the app
  * runs on has no scroll anchoring; a line the reader opens keeps its own edge (`useToggledLines`).
- * A window that ends before the live end keeps room under its rows for the later items
- * (`LATER_ROOM_VIEWPORTS`), so that the end the browser pins is the live end alone. The dock's room
+ * A window that ends before the live end keeps room under its rows only for the later items it let
+ * go, whose heights the list knows; a later page the room cannot take whole lands once the reader
+ * rests (`useKeptPlace`). The dock's room
  * stays as it was while the reader is away from the live end (`useDockRoom`). `virtualizer` counts
  * its items from the end: its index 0 is the newest item.
  */
-export function useFollowLatest(input: {
+export function useFollowLatest<W extends ShownWindow>(input: {
   scroller: RefObject<HTMLDivElement | null>;
-  items: readonly ConversationItem[];
-  /**
-   * The items the window holds, of which `items` shows from its first whole turn: a page can land
-   * there and show no row.
-   */
-  windowItems: readonly ConversationItem[];
-  hasEarlier: boolean;
-  hasLater: boolean;
+  /** The window the list is to show, which a page that lands below the reader may wait out. */
+  window: W;
   /** Shows the list at once, when the view continues one already on screen. */
   continues: boolean;
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
@@ -72,6 +68,14 @@ export function useFollowLatest(input: {
   onLoadEarlier: () => void;
   onLoadLater: () => void;
 }): {
+  /**
+   * The window the list shows, from which the rows read their items, turn lines, and end: a page
+   * that waits for the reader's rest waits for all of them (`useKeptPlace`).
+   */
+  window: W;
+  /** The items it shows, from its first whole turn (`useShownItems`), and how many come before. */
+  shown: readonly ConversationItem[];
+  behind: number;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   live: boolean;
   placed: "now" | "arrive" | null;
@@ -90,18 +94,14 @@ export function useFollowLatest(input: {
   );
   const [ahead] = useState(() => rowsAhead(rowsInView()));
   const [following, setFollowing] = useState(true);
-  /** The view's height, which the room for later items counts in. */
-  const [viewHeight, setViewHeight] = useState(0);
-  const laterRoom = input.hasLater ? viewHeight * LATER_ROOM_VIEWPORTS : 0;
-  const live = following && !input.hasLater;
+  const live = following && !input.window.hasLater;
   const [scroll] = useState(fromEndScroll);
   const list = useRef<Virtualizer<HTMLDivElement, Element> | null>(null);
-  const { room, before } = useKeptPlace({
+  const { window, room, before, waits } = useKeptPlace({
     scroller,
     selfScrolled,
     mode: live ? "live" : holding ? "toggling" : "reading",
-    base: laterRoom,
-    items: input.items,
+    window: input.window,
     sizeOf: (item) => list.current?.itemSizeCache.get(item.itemId) ?? estimatedRowHeight(item),
     hear: (scrollTop) => {
       if (list.current === null) return;
@@ -109,7 +109,8 @@ export function useFollowLatest(input: {
       scroll.hear(list.current, scrollTop);
     },
   });
-  const newest = useMemo(() => [...input.items].reverse(), [input.items]);
+  const { behind, shown: items } = useShownItems(window);
+  const newest = useMemo(() => [...items].reverse(), [items]);
   const rangeExtractor = useMemo(() => ahead.rangeExtractor(newest), [ahead, newest]);
   const count = newest.length;
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
@@ -124,62 +125,39 @@ export function useFollowLatest(input: {
     // The conversation's first item keeps one key, so the session's copy of the first message
     // replaces the stand-in of work just sent in place instead of mounting its row again.
     getItemKey: (index) =>
-      index === count - 1 && !input.hasEarlier ? FIRST_ROW : (newest[index]?.itemId ?? index),
+      index === count - 1 && !window.hasEarlier ? FIRST_ROW : (newest[index]?.itemId ?? index),
     overscan: 8,
     // Rows below the reader are laid out while they rest, not as they scroll to them.
     rangeExtractor,
     // Each row keeps its exact height; the virtualizer's own measure rounds it.
     measureElement: ahead.measureElement,
-    onChange: (list) => {
-      setViewHeight(list.scrollRect?.height ?? 0);
-    },
     // The virtualizer counts from the end, so the room under the rows comes first.
     paddingStart: room,
   });
   keepsView(virtualizer);
   list.current = virtualizer;
-  const loaders = useRef({ ...input, room });
-  loaders.current = { ...input, room };
-  const last = input.items.at(-1);
+  const pages = { ...input, hasLater: window.hasLater, room, waits };
+  const loaders = useRef(pages);
+  loaders.current = pages;
+  const last = items.at(-1);
   const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
   const totalSize = virtualizer.getTotalSize();
   // A row this commit changed is known at its new height before the next input, so the room of
   // rows that unmount is their height as laid out.
   useLayoutEffect(() => measureRenderedRows(virtualizer));
-  // While following, the newest text stays in view as items arrive and heights are measured.
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element === null) return;
-    if (holding) {
-      if (!settled) return;
-      judge(input.toggles, input.opens);
-      // An opened line that leaves the end below the view means the user is reading, and the view
-      // stops following until they return to the end. Only opened details push the end away: text
-      // that arrived while the space moved grows the end too, so a line only closed keeps
-      // following, and the next run follows that text to the end.
-      if (live && opened && fromEnd(element) > LIVE_END_PX) setFollowing(false);
-      return;
-    }
-    if (live) toEnd(element, selfScrolled);
-  }, [
+  useFollowEnd({
     scroller,
+    selfScrolled,
     live,
-    input.items.length,
-    lastLength,
-    totalSize,
-    input.dockHeight,
-    holding,
-    settled,
-    opened,
-    judge,
-    input.toggles,
-    input.opens,
-  ]);
+    lines: { holding, settled, opened, judge, toggles: input.toggles, opens: input.opens },
+    grew: [items.length, lastLength, totalSize, input.dockHeight],
+    setFollowing,
+  });
 
   const placed = usePlacement({
     scroller,
     selfScrolled,
-    hasItems: input.items.length > 0,
+    hasItems: items.length > 0,
     continues: input.continues,
     arriving: input.arriving,
     live,
@@ -193,9 +171,75 @@ export function useFollowLatest(input: {
   useEffect(() => {
     const element = scroller.current;
     if (element !== null) loadWithinReach(element, loaders.current);
-  }, [scroller, input.windowItems]);
+  }, [scroller, window.items]);
 
-  return { virtualizer, live, placed, follow: () => setFollowing(true), before };
+  return {
+    window,
+    shown: items,
+    behind,
+    virtualizer,
+    live,
+    placed,
+    follow: () => setFollowing(true),
+    before,
+  };
+}
+
+/**
+ * While following, the newest text stays in view as items arrive and heights are measured. Once a
+ * line the user opened or closed settles, an opened line that leaves the end below the view means
+ * the user is reading, and the view stops following until they return to the end.
+ */
+function useFollowEnd(input: {
+  scroller: RefObject<HTMLDivElement | null>;
+  /** The position the view last scrolled to itself, whose scroll event is not the user's. */
+  selfScrolled: RefObject<number | null>;
+  live: boolean;
+  /** The lines the user opened or closed, as `useToggledLines` tells them. */
+  lines: {
+    holding: boolean;
+    settled: boolean;
+    opened: boolean;
+    judge: (toggles: number, opens: number) => void;
+    toggles: number;
+    opens: number;
+  };
+  /** What grows the list's end: its item count, the newest text's length, its size, the dock. */
+  grew: readonly [number, number, number, number];
+  setFollowing: (following: boolean) => void;
+}): void {
+  const { scroller, selfScrolled, live, setFollowing } = input;
+  const { holding, settled, opened, judge, toggles, opens } = input.lines;
+  const [count, length, size, dock] = input.grew;
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    if (holding) {
+      if (!settled) return;
+      judge(toggles, opens);
+      // Only opened details push the end away: text that arrived while the space moved grows the
+      // end too, so a line only closed keeps following, and the next run follows that text to the
+      // end.
+      if (live && opened && fromEnd(element) > LIVE_END_PX) setFollowing(false);
+      return;
+    }
+    if (live) toEnd(element, selfScrolled);
+  }, [
+    scroller,
+    selfScrolled,
+    live,
+    count,
+    length,
+    size,
+    dock,
+    holding,
+    settled,
+    opened,
+    judge,
+    toggles,
+    opens,
+    setFollowing,
+  ]);
 }
 
 /**
@@ -270,12 +314,16 @@ function useUserScroll(input: {
   scroller: RefObject<HTMLDivElement | null>;
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   selfScrolled: RefObject<number | null>;
-  /** The pages' loaders, whether the window ends before the live end, and the room under the rows. */
+  /**
+   * The pages' loaders, whether the window ends before the live end, the room under the rows, and
+   * whether a window given waits for the reader's rest.
+   */
   loaders: RefObject<{
     onLoadEarlier: () => void;
     onLoadLater: () => void;
     hasLater: boolean;
     room: number;
+    waits: boolean;
   }>;
   setFollowing: (following: boolean) => void;
 }): void {
@@ -314,10 +362,10 @@ function useUserScroll(input: {
 /** Asks for the page at each edge of the window the view is within reach of. */
 function loadWithinReach(
   element: HTMLElement,
-  loaders: { onLoadEarlier: () => void; onLoadLater: () => void; room: number },
+  loaders: { onLoadEarlier: () => void; onLoadLater: () => void; room: number; waits: boolean },
 ): void {
   // The next later page loads by the distance from the window's last row, above its room.
-  if (withinReach(element, loaders.room)) loaders.onLoadLater();
+  if (loadsLater(element, loaders)) loaders.onLoadLater();
   if (withinReachOfStart(element)) loaders.onLoadEarlier();
 }
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   atLiveEnd,
   LIVE_END_PX,
+  loadsLater,
   PREFETCH_VIEWPORTS,
   withinReach,
   withinReachOfStart,
@@ -32,6 +33,14 @@ describe("live end", () => {
     const reach = 600 * PREFETCH_VIEWPORTS;
     expect(withinReach(list(reach + 100), 100 + 1)).toBe(true);
     expect(withinReach(list(reach + 100), 100)).toBe(false);
+  });
+
+  it("asks for no later page while one waits for the reader's rest, wherever the view stands", () => {
+    // pli_39f42f88, layout check under load, 2026-12-15: asked for by the end of the window shown
+    // while one waited, 272 items whose heights nobody knew landed at one rest.
+    expect(loadsLater(list(0), { room: 177, waits: false })).toBe(true);
+    expect(loadsLater(list(0), { room: 177, waits: true })).toBe(false);
+    expect(loadsLater(list(600 * PREFETCH_VIEWPORTS), { room: 0, waits: false })).toBe(false);
   });
 
   it("counts the reader within reach of the start as near as the next earlier page loads", () => {

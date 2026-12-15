@@ -1,16 +1,9 @@
-import { motion } from "@lervo/design-tokens";
-import {
-  type RefObject,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 
-import { letGoOnRender, roomAtRest, roomOnRender, roomUnheld } from "./end-room";
-import { readerInput } from "./reader-input";
+import { roomUnheld } from "./end-room";
+import { useLandedWindow } from "./landed-window";
+import { hearList } from "./list-heard";
 
 /**
  * What the view does with the reader's place: it follows the live end, a line the reader opened or
@@ -20,7 +13,7 @@ export type PlaceMode = "live" | "toggling" | "reading";
 
 /**
  * How the view keeps the reader's row: the room under the rows takes the change back, the room
- * returns to the window's room, or one scroll write takes back the move.
+ * returns to the place of the pages the window let go, or one scroll write takes back the move.
  */
 type KeptStep = "absorb" | "return" | "write";
 
@@ -49,27 +42,22 @@ interface Scrolls {
  * rows that mounted after the page, and each of them wrote again in the reader's next steps (31.5 px
  * in the layout check).
  *
- * A window that holds the live end keeps no room at rest (`base` zero), yet the rows between the
- * reader and that end still mount and measure as the reader scrolls toward them: the later page
- * that brings the window there lands at estimated heights. So a room left under such a window
- * stays, and takes those changes back like any room, as long as it lies more than one view below
- * the reader's view (`near` false). Returned as soon as the window reached the live end, it left
- * nothing to take them, and a row below a reader 13,000 px above the end wrote 32 px over their
- * scroll (layout check, 2026-12-15; pli_39f42f88). Once it comes within a view, it returns at once,
- * even while the reader scrolls, and one write takes back the row's move: kept until they rested,
- * it left 1,178 px with no row in a view the reader scrolled into (layout check, 2026-12-15).
+ * A window that holds the live end keeps no room at rest (`base` zero), yet the room the last
+ * page left, as a row below the reader shrank, stays while the reader scrolls: it returns at their
+ * next rest, with one write while nothing scrolls, or as their scroll brings it within a view,
+ * before it shows as blank: kept until they rested, it left 1,178 px with no row in a view the
+ * reader scrolled into (layout check, 2026-12-15).
  *
- * Under a window that ends before the live end (`base` above zero), `base` is the place of the
- * later items the window let go plus the window's own room for rows that grow below the reader
- * (`letGoOnRender`), and the room keeps every pixel above `base` it took, at rest as well. A later page the window lets go below a reader who reads back moves their row down by the
+ * Under a window that ends before the live end, `base` is the place of the later items the window
+ * let go (`letGoOnRender`), and the room keeps every pixel above `base` it took, at rest as well.
+ * A later page the window lets go below a reader who reads back moves their row down by the
  * page's height, and the room takes that height; the page lands again as they read down, into the
  * room it left. A room returned to `base` at rest gave that place away, and each later page landed
  * below the reader while they scrolled with nothing to take it: 11,797 px written over their scroll
  * at every page in the layout check, which passed only while the write came after their input
  * rested (CI, 2026-12-14; pli_39f42f88). So at rest, and when the browser pulled the scroll, the
  * room takes every move that leaves it at `base` or more; only what would take it below `base`
- * returns the room to `base`, and one write takes back the move. A later page the window never
- * held, taller than the room, is still taken back by one write while the reader scrolls.
+ * returns the room to `base`, and one write takes back the move.
  *
  * A list that shrank past the chosen scroll makes the browser pull the scroll into its new range,
  * which already moved the reader's row. The view then keeps the row at once, even while the reader
@@ -83,7 +71,7 @@ interface Scrolls {
  *
  * The scroll moves in whole pixels and the layout in fractions of one, so the room keeps the part
  * of the move under a pixel that the write cannot take: a rest that wrote only the rounded move
- * left the row 0.16 px off (pli_39f42f88). A room within a pixel of the window's room is that part.
+ * left the row 0.16 px off (pli_39f42f88). A room within a pixel of the let-go place is that part.
  * The write takes the nearest whole scroll whose part left over keeps the room at zero or more: a
  * room below zero has no height to show, so the list kept the room it showed, and each rest chased
  * a move it predicted and never made, writing back and forth between two pixels until the page
@@ -91,7 +79,7 @@ interface Scrolls {
  */
 export function keptPlace(input: {
   readonly room: number;
-  /** The room the window keeps at rest; zero under a window that holds the live end. */
+  /** The room the window keeps at rest, the place of the later items it let go. */
   readonly base: number;
   readonly moved: number;
   readonly resting: boolean;
@@ -102,11 +90,11 @@ export function keptPlace(input: {
   const { room, base, moved, scroll } = input;
   const pulled = scroll.chosen < scroll.top;
   const next = room + moved;
-  // The room holds a place below the rows: the later items the window does not hold, or the rows
-  // still to measure below a reader the room cannot reach in one view. A room the window keeps no
-  // more holds only what it still has: returned, it holds nothing, so its return's own move is
-  // written, not taken back into it to return once more, without end.
-  const holds = base > 0 || (room >= 1 && !input.near);
+  // The room holds a place below the rows: the later items the window let go, or, while the reader
+  // scrolls, what the last page left below a reader the room cannot reach in one view. A room the
+  // window keeps no more holds only what it still has: returned, it holds nothing, so its return's
+  // own move is written, not taken back into it to return once more, without end.
+  const holds = base > 0 || (room >= 1 && !input.resting && !input.near);
   if (!input.resting && !pulled) {
     // A room the window keeps no more, within a view of the reader, would show as blank below the
     // rows: it returns, and the next keep writes.
@@ -118,7 +106,7 @@ export function keptPlace(input: {
     if (!pulled) return { step: "absorb", room: next, to: null };
     return written(scroll.chosen, next, scroll.now);
   }
-  // The room off the window's room. At rest, a part under a pixel is what one write folds in.
+  // The room off the let-go place. At rest, a part under a pixel is what one write folds in.
   const off = room - base;
   if (pulled) return written(scroll.chosen + moved + off, base, scroll.now);
   if (Math.abs(off) >= 1) return { step: "return", room: base, to: null };
@@ -199,13 +187,17 @@ function scrollTo(
  * While the reader scrolls, the platform owns the scroll position on its own thread, and a write
  * landed a frame late or over their next step (pli_40fa7ee0): the room under the rows takes the
  * change back instead. Under a window that ends before the live end, the room keeps the place of
- * the later pages the window let go, so each lands again into it as the reader reads down, and the
- * window's own room (`base`) besides, for the rows below the reader that grow while they scroll.
- * Once their scroll rests, a room spent below the two returns to them, and one write takes back
- * the row's move. A change larger than the room, such as a later page the window
- * never held, is taken back by one write while they scroll, and the room stays for the changes
- * after it. Under a window that holds the live end, the room stays while it lies more than one view
- * below the reader, and returns, with one write, as their scroll brings it within a view.
+ * the later pages the window let go, so each lands again into it as the reader reads down. The room
+ * holds only heights the list knows, so a page it cannot take whole, as one the window never held,
+ * or one whose place a growing row took, waits for their rest (`landsWhole`): the list shows the
+ * window it showed until then, whole, since its rows read more of it than its items. Held as items
+ * alone, the rows counted from the held end while the view drew the new window's items, and the
+ * turn's line and the end row it drew changed below the reader: 185.8 px under their scroll, and
+ * the room left by it was written back over their next step, 300 px (layout check under load,
+ * 2026-12-15; pli_39f42f88). Once their scroll rests, a room spent below the place returns to it, the
+ * page lands, and one write takes back the row's move. Under a window that holds the live end, a
+ * room left stays while the reader scrolls and returns, with one write, once they rest, or as their
+ * scroll brings it within a view first.
  *
  * A later page the window lets go or that lands changes the room by its items' heights in the same
  * render, before the list commits it (`roomOnRender`), so the rows the list still shows keep their
@@ -215,45 +207,41 @@ function scrollTo(
  * At the live end the view follows the end, and the room is gone. While a toggled line moves, the
  * room stays as it is, and the row is chosen again once the line rests.
  */
-export function useKeptPlace<T extends { readonly itemId: string }>(input: {
+export function useKeptPlace<
+  W extends { readonly items: readonly { readonly itemId: string }[]; readonly hasLater: boolean },
+>(input: {
   scroller: RefObject<HTMLDivElement | null>;
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   selfScrolled: RefObject<number | null>;
   mode: PlaceMode;
-  /** The room the window keeps under its rows at rest, besides the place of the later items it let go. */
-  base: number;
-  /** The items the list shows, oldest first. */
-  items: readonly T[];
+  /**
+   * The window the list is to show: its items, oldest first, and whether it ends before the live
+   * end, so the room keeps the place of what it let go.
+   */
+  window: W;
   /** The height the list lays an item out at: its measured height, else its estimate. */
-  sizeOf: (item: T) => number;
+  sizeOf: (item: W["items"][number]) => number;
   /**
    * Brings the list's model the height each rendered row has now and the scroll the view keeps
    * (`scrollTop`), so the commit of the room chooses its rows from the layout and that scroll.
    */
   hear: (scrollTop: number) => void;
 }): {
+  /** The window the list shows: the one given, once the room takes its change below the reader. */
+  window: W;
   /** The room the list keeps under its rows. */
   room: number;
   /** Reads the scroll the reader chose, before a commit of the list changes the page. */
   before: () => void;
+  /** Whether the window given waits for the reader's rest to land (`loadsLater`). */
+  waits: boolean;
 } {
   const { scroller, selfScrolled } = input;
-  const [room, setRoom] = useState(input.base);
-  // The items the list showed at its last render: a change at their newest end changes the room
-  // in this render, so the commit that shows it moves no row.
-  const [shown, setShown] = useState(input.items);
-  // The place of the later items the window let go, counted apart from the room (`letGoOnRender`).
-  const [letGo, setLetGo] = useState(0);
-  if (shown !== input.items) {
-    setShown(input.items);
-    const change = { was: shown, now: input.items, sizeOf: input.sizeOf };
-    const following = input.mode === "live";
-    const next = roomOnRender({ room, ...change, following });
-    if (next !== room) setRoom(next);
-    const place = input.base > 0 ? letGoOnRender({ place: letGo, ...change, following }) : 0;
-    if (place !== letGo) setLetGo(place);
-  }
-  const kept = roomAtRest({ base: input.base, letGo });
+  const { shown, room, setRoom, kept, setScrolling } = useLandedWindow(
+    input.window,
+    input.mode === "live",
+    input.sizeOf,
+  );
   const held = useRef<Held | null>(null);
   // The scroll the reader or the view last chose, as its scroll event or the view's write said.
   // The browser's pull into a shrunk list fires its scroll event only after the keep.
@@ -298,7 +286,7 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
     if (was === null || !was.row.isConnected) {
       held.current = heldRow(element);
       // With no row held, nothing measures a move (`roomUnheld`).
-      apply(roomUnheld({ room, base: kept, resting: resting.current(), near }), false);
+      apply(roomUnheld({ room, base: kept, resting: resting.current() }), false);
       return;
     }
     const at = placeOf(was.row, element);
@@ -333,11 +321,13 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
     const element = scroller.current;
     const list = element?.firstElementChild;
     if (element === null || list === null || list === undefined) return;
-    const reader = readerInput(element);
-    resting.current = () => !reader.recent();
-    chosen.current = element.scrollTop;
-    return listen(element, list, reader, {
+    const heard = hearList(element, list, {
+      input: () => setScrolling(true),
       changed: () => keep(true),
+      rested: () => {
+        setScrolling(false);
+        keep(true);
+      },
       // The reader's own scroll takes the held row out of view; the row in view is held then,
       // before anything below it changes.
       scrolled: () => {
@@ -347,7 +337,10 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
         approached();
       },
     });
-  }, [scroller]);
+    resting.current = () => !heard.recent();
+    chosen.current = element.scrollTop;
+    return heard.stop;
+  }, [scroller, setScrolling]);
   // A page that lands while the reader scrolls can commit before the scroll event that says where
   // their scroll went, and a list that shrank in that commit pulls the scroll before the view reads
   // it: counted from the scroll before their last step, the write undid that step, 60 px in the
@@ -356,41 +349,5 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
     const element = scroller.current;
     if (element !== null) chosen.current = element.scrollTop;
   };
-  return { room, before };
-}
-
-/**
- * Hears what changes the list with no commit of its own: a row that grows or shrinks on its own,
- * as when its summary arrives, and the reader's scroll, whose rest it also tells as a change.
- * Returns what stops hearing them.
- *
- * The room is the list's padding, outside the content box watched here: set inside that box, it
- * changed the box again in the same delivery, which the browser reported as a ResizeObserver loop
- * (2026-12-14; pli_39f42f88).
- */
-function listen(
-  element: HTMLElement,
-  list: Element,
-  reader: ReturnType<typeof readerInput>,
-  on: { changed: () => void; scrolled: () => void },
-): () => void {
-  const observer = new ResizeObserver(on.changed);
-  observer.observe(list);
-  let rest: ReturnType<typeof setTimeout> | undefined;
-  const rested = () => {
-    if (reader.recent()) rest = setTimeout(rested, motion.scrollRestMs);
-    else on.changed();
-  };
-  const scrolled = () => {
-    on.scrolled();
-    clearTimeout(rest);
-    rest = setTimeout(rested, motion.scrollRestMs);
-  };
-  element.addEventListener("scroll", scrolled, { passive: true });
-  return () => {
-    clearTimeout(rest);
-    reader.stop();
-    observer.disconnect();
-    element.removeEventListener("scroll", scrolled);
-  };
+  return { window: shown, room, before, waits: shown !== input.window };
 }

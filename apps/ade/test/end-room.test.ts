@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  landsWhole,
   letGoOnRender,
-  roomAtRest,
   roomOnRender,
   roomUnheld,
 } from "../src/features/conversation/view/end-room";
@@ -61,28 +61,28 @@ describe("roomOnRender", () => {
 
 describe("roomUnheld", () => {
   it("keeps every room while the reader scrolls", () => {
-    for (const [room, base, near] of [
-      [200, 1350, false],
-      [13_350, 1350, true],
-      [600, 0, true],
+    for (const [room, base] of [
+      [200, 1350],
+      [13_350, 1350],
+      [600, 0],
     ] as const)
-      expect(roomUnheld({ room, base, resting: false, near })).toBe(room);
+      expect(roomUnheld({ room, base, resting: false })).toBe(room);
   });
 
   it("keeps the place of the pages a window before the live end let go, at rest as well", () => {
     // pli_39f42f88, CI layout check at 9d5430c03: returned to the window's room here, the page's
     // place was given away and the page landed 11,701 px over the reader's scroll.
-    expect(roomUnheld({ room: 13_350, base: 1350, resting: true, near: true })).toBe(13_350);
-    expect(roomUnheld({ room: 13_350, base: 1350, resting: true, near: false })).toBe(13_350);
+    expect(roomUnheld({ room: 13_350, base: 1350, resting: true })).toBe(13_350);
   });
 
-  it("grows a room spent below a window's room back to it at rest", () => {
-    expect(roomUnheld({ room: 200, base: 1350, resting: true, near: false })).toBe(1350);
+  it("grows a room spent below the let-go place back to it at rest", () => {
+    expect(roomUnheld({ room: 200, base: 1350, resting: true })).toBe(1350);
   });
 
-  it("returns a room under a window at the live end at rest only within a view", () => {
-    expect(roomUnheld({ room: 600, base: 0, resting: true, near: true })).toBe(0);
-    expect(roomUnheld({ room: 600, base: 0, resting: true, near: false })).toBe(600);
+  it("returns a room under a window at the live end at rest, wherever it lies", () => {
+    // Bora on #1678 at 481955571: kept at rest until it came within a view, it returned in the
+    // middle of the reader's scroll.
+    expect(roomUnheld({ room: 600, base: 0, resting: true })).toBe(0);
   });
 });
 
@@ -115,13 +115,32 @@ describe("letGoOnRender", () => {
   });
 });
 
-describe("roomAtRest", () => {
-  it("keeps the place of the later items besides the window's own room", () => {
-    expect(roomAtRest({ base: 1350, letGo: 23_680 })).toBe(25_030);
-    expect(roomAtRest({ base: 1350, letGo: 0 })).toBe(1350);
+describe("landsWhole", () => {
+  const window = items("a1", "a2");
+
+  it("takes a page whose items' heights the room holds", () => {
+    const now = items("a1", "a2", "a3", "a4");
+    expect(landsWhole({ room: 7, keeps: true, was: window, now, sizeOf })).toBe(true);
+    expect(landsWhole({ room: 6.5, keeps: true, was: window, now, sizeOf })).toBe(false);
   });
 
-  it("keeps no room under a window that holds the live end", () => {
-    expect(roomAtRest({ base: 0, letGo: 180 })).toBe(0);
+  it("takes every page the window lets go, and every change that keeps the newest item", () => {
+    expect(landsWhole({ room: 0, keeps: true, was: window, now: items("a1"), sizeOf })).toBe(true);
+    expect(landsWhole({ room: 0, keeps: true, was: window, now: items("a0", "a2"), sizeOf })).toBe(
+      true,
+    );
+  });
+
+  it("waits with a page that leaves room under a window that keeps no place after it", () => {
+    const now = items("a1", "a2", "a3", "a4");
+    expect(landsWhole({ room: 7.5, keeps: false, was: window, now, sizeOf })).toBe(true);
+    expect(landsWhole({ room: 8, keeps: false, was: window, now, sizeOf })).toBe(false);
+    expect(landsWhole({ room: 8, keeps: true, was: window, now, sizeOf })).toBe(true);
+  });
+
+  it("takes a window that holds another end altogether, which no room keeps a place for", () => {
+    expect(landsWhole({ room: 0, keeps: true, was: window, now: items("a8", "a9"), sizeOf })).toBe(
+      true,
+    );
   });
 });

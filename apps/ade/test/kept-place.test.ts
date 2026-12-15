@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  landsWhole,
   letGoOnRender,
-  roomAtRest,
   roomOnRender,
   roomUnheld,
 } from "../src/features/conversation/view/end-room";
@@ -65,11 +65,12 @@ describe("keptPlace", () => {
     expect((kept.to ?? inRange.now) + kept.room).toBe(inRange.now - 300.25);
   });
 
-  it("keeps the room under a window at the live end while it lies beyond a view of the reader", () => {
+  it("keeps the room under a window at the live end while the reader scrolls beyond a view of it", () => {
     // pli_39f42f88, layout check (2026-12-15): the later page that brought the window to the live
     // end landed below a reader 13,000 px above it, over a room of 12,005 px. Returned at once, it
     // left nothing for the page's rows that measured below the reader, and one wrote 32 px over
-    // their scroll. Beyond a view of the reader, the room takes those changes, scrolling or at rest.
+    // their scroll. While they scroll beyond a view of it, the room takes those changes; once they
+    // rest, it returns, and the next keep writes the row's move while nothing scrolls.
     expect(
       keptPlace({
         room: 12005,
@@ -92,7 +93,7 @@ describe("keptPlace", () => {
     ).toEqual({ step: "absorb", room: 11796.25, to: null });
     expect(
       keptPlace({ room: 11796.25, base: 0, moved: 0, resting: true, near: false, scroll: inRange }),
-    ).toEqual({ step: "absorb", room: 11796.25, to: null });
+    ).toEqual({ step: "return", room: 0, to: null });
   });
 
   it("gives back the room under a window at the live end once it comes within a view", () => {
@@ -134,7 +135,7 @@ describe("keptPlace", () => {
     ).toEqual({ step: "absorb", room: 0.25, to: null });
   });
 
-  it("returns the room to the window's room first once the reader rests", () => {
+  it("returns the room to the let-go place first once the reader rests", () => {
     expect(
       keptPlace({ room: 600, base: 900, moved: -40, resting: true, near: false, scroll: inRange }),
     ).toEqual({ step: "return", room: 900, to: null });
@@ -147,7 +148,7 @@ describe("keptPlace", () => {
     });
   });
 
-  it("writes one scroll for the whole move once the room is the window's room", () => {
+  it("writes one scroll for the whole move once the room is the let-go place", () => {
     expect(
       keptPlace({ room: 900, base: 900, moved: -340, resting: true, near: false, scroll: inRange }),
     ).toEqual({ step: "write", room: 900, to: -4340 });
@@ -335,35 +336,38 @@ describe("a later page the window lets go in the commit that unmounts the reader
     room + shown.slice(shown.indexOf(reader) + 1).reduce((total, row) => total + sizeOf(row), 0);
 
   // pli_39f42f88, CI layout check at 9d5430c03: a fast drag up unmounted the held row in the commit
-  // that let the later page go, the room kept the window's room, and the page landed 11,701 px over
-  // the reader's scroll as they read back down.
+  // that let the later page go, the room returned to the window's room, and the page landed
+  // 11,701 px over the reader's scroll as they read back down.
   it("keeps the page's place in the room, so the page lands again with no write", () => {
-    const base = 1350;
     const earlier = rows("e", 40, 300);
     const later = rows("l", 20, 585);
     const window = [...earlier, ...later];
     const reader = earlier[30];
-    const dragged = { room: base, was: window, now: earlier, sizeOf, following: false };
+    const dragged = { was: window, now: earlier, sizeOf, following: false };
     // The commit that lets the page go unmounts the held row: nothing measures a move.
-    let room = roomOnRender(dragged);
-    room = roomUnheld({ room, base, resting: false, near: false });
+    let room = roomOnRender({ room: 0, ...dragged });
+    let letGo = letGoOnRender({ place: 0, ...dragged });
+    room = roomUnheld({ room, base: letGo, resting: false });
     // The reader rests, and the first commit after the rest holds no row yet either.
-    room = roomUnheld({ room, base, resting: true, near: false });
-    expect(room).toBe(base + 20 * 585);
+    room = roomUnheld({ room, base: letGo, resting: true });
+    expect(room).toBe(20 * 585);
     // The page lands again below the row the reader reads down to, while they scroll.
     const was = fromEnd(room, earlier, reader);
-    const landed = roomOnRender({ room, was: earlier, now: window, sizeOf, following: false });
+    const landing = { was: earlier, now: window, sizeOf, following: false };
+    expect(landsWhole({ room, keeps: false, ...landing })).toBe(true);
+    const landed = roomOnRender({ room, ...landing });
+    letGo = letGoOnRender({ place: letGo, ...landing });
     const moved = was - fromEnd(landed, window, reader);
     const kept = keptPlace({
       room: landed,
-      base,
+      base: letGo,
       moved,
       resting: false,
       near: false,
       scroll: inRange,
     });
     expect(moved).toBe(0);
-    expect(kept).toEqual({ step: "absorb", room: base, to: null });
+    expect(kept).toEqual({ step: "absorb", room: 0, to: null });
   });
 });
 
@@ -375,7 +379,6 @@ describe("later pages a window let go from the live end, landing again as the re
   const rows = (prefix: string, count: number, height: number): Row[] =>
     Array.from({ length: count }, (_, at) => ({ itemId: `${prefix}${at}`, height }));
   const sizeOf = (row: Row) => row.height;
-  const base = 1350;
   const earlier = rows("e", 40, 300);
   const third = rows("c", 20, 590);
   const second = rows("b", 20, 585);
@@ -389,64 +392,95 @@ describe("later pages a window let go from the live end, landing again as the re
   const reader = earlier[30];
   const fromEnd = (room: number, shown: readonly Row[]) =>
     room + shown.slice(shown.indexOf(reader) + 1).reduce((total, row) => total + sizeOf(row), 0);
+  const last = { was: windows[1], now: windows[0], sizeOf, following: false };
 
   /**
    * Replays the commits from the live end, where the room is zero, up past three later pages and
-   * back down, with a row below the reader growing by `grown` px before the last page lands. Each
-   * rest returns the room to `atRest(letGo)`. Returns how the view keeps the row as the last page
-   * lands.
+   * back down to the last one, with a row below the reader growing by `grown` px while they scroll.
+   * The room keeps the place of the pages let go (`letGoOnRender`). Returns the room and that place
+   * as the last page comes.
    */
-  const replay = (atRest: (letGo: number) => number, grown: number) => {
+  const replay = (grown: number) => {
     let room = 0;
     let letGo = 0;
     const render = (was: readonly Row[], now: readonly Row[]) => {
-      room = roomOnRender({ room, was, now, sizeOf, following: false });
-      letGo = letGoOnRender({ place: letGo, was, now, sizeOf, following: false });
+      const change = { was, now, sizeOf, following: false };
+      expect(landsWhole({ room, keeps: true, ...change })).toBe(true);
+      room = roomOnRender({ room, ...change });
+      letGo = letGoOnRender({ place: letGo, ...change });
     };
     for (let at = 1; at < windows.length; at += 1) render(windows[at - 1], windows[at]);
-    const rested = keptPlace({
-      room,
-      base: atRest(letGo),
-      moved: 0,
-      resting: true,
-      near: false,
-      scroll: inRange,
-    });
-    room = rested.room;
+    const rested = { room, base: letGo, moved: 0, resting: true, near: false, scroll: inRange };
+    expect(keptPlace(rested)).toEqual({ step: "absorb", room: letGo, to: null });
     for (let at = windows.length - 1; at > 1; at -= 1) render(windows[at], windows[at - 1]);
     // A row below the reader grows while they scroll, and the room takes it back.
     const absorbed = keptPlace({
       room,
-      base: atRest(letGo),
+      base: letGo,
       moved: -grown,
       resting: false,
       near: false,
       scroll: inRange,
     });
-    expect(absorbed.step).toBe("absorb");
-    room = absorbed.room;
-    const was = fromEnd(room, windows[1]);
-    render(windows[1], windows[0]);
-    return keptPlace({
-      room,
-      base: atRest(letGo),
-      moved: was - fromEnd(room, windows[0]),
-      resting: false,
+    expect(absorbed).toEqual({ step: "absorb", room: room - grown, to: null });
+    return { room: absorbed.room, letGo };
+  };
+
+  it("lands the last page into its place while the reader scrolls and leaves no room", () => {
+    const { room, letGo } = replay(0);
+    expect(landsWhole({ room, keeps: false, ...last })).toBe(true);
+    const landed = roomOnRender({ room, ...last });
+    const place = letGoOnRender({ place: letGo, ...last });
+    const moved = fromEnd(room, windows[1]) - fromEnd(landed, windows[0]);
+    expect([landed, place, moved]).toEqual([0, 0, 0]);
+    const kept = { room: landed, base: place, moved, near: false, scroll: inRange };
+    expect(keptPlace({ ...kept, resting: false })).toEqual({ step: "absorb", room: 0, to: null });
+    // They read on to the live end and rest there: no room is left to return, and nothing is
+    // written over their scroll or at their rest (Bora on #1678 at 481955571).
+    for (const resting of [false, true])
+      for (const near of [false, true])
+        expect(
+          keptPlace({ room: 0, base: 0, moved: 0, resting, near, scroll: inRange }).to,
+        ).toBeNull();
+  });
+
+  it("holds the last page until the reader rests when rows below them shrank, leaving room past its place", () => {
+    const { room } = replay(-40);
+    expect(landsWhole({ room, keeps: true, ...last })).toBe(true);
+    expect(landsWhole({ room, keeps: false, ...last })).toBe(false);
+    expect(roomOnRender({ room, ...last })).toBe(40);
+  });
+
+  // pli_39f42f88, layout check under load at 1dbc0da2c, 1 of 3 runs: a row below the reader grew
+  // 31.5 px into the place of the last page, which landed that much taller than the room, 32 px
+  // written over the reader's scroll. Bora on #1678 at 481955571: a room guessed besides that place,
+  // 1,350 px, took the page whole, and the 1,318.5 px it did not spend stayed below the live end,
+  // which only a write could take back, 1,318.5 px over the reader's scroll in 5 of 5 runs.
+  it("holds the last page a grown row left the room short of until the reader rests, then writes once", () => {
+    const { room, letGo } = replay(31.5);
+    expect(landsWhole({ room, keeps: false, ...last })).toBe(false);
+    const guessed = room + 1350;
+    expect(landsWhole({ room: guessed, keeps: true, ...last })).toBe(true);
+    expect(roomOnRender({ room: guessed, ...last })).toBe(1318.5);
+    // The reader rests, and the page lands: the room holds nothing more, and one write keeps the
+    // row while nothing scrolls.
+    const landed = roomOnRender({ room, ...last });
+    const place = letGoOnRender({ place: letGo, ...last });
+    const moved = fromEnd(room, windows[1]) - fromEnd(landed, windows[0]);
+    expect([landed, place, moved]).toEqual([0, 0, -31.5]);
+    const kept = keptPlace({
+      room: landed,
+      base: place,
+      moved,
+      resting: true,
       near: false,
       scroll: inRange,
     });
-  };
-
-  // pli_39f42f88, layout check under load at 1dbc0da2c, 1 of 3 runs: the room held only the place
-  // of the pages let go, a row below the reader grew 31.5 px into it, and the last page landed that
-  // much taller than the room, 32 px written over the reader's scroll.
-  it("keeps the window's own room besides the pages' place, so the last page lands with no write", () => {
-    const kept = replay((letGo) => roomAtRest({ base, letGo }), 31.5);
-    expect(kept.step).toBe("absorb");
-    expect(kept.to).toBeNull();
-  });
-
-  it("writes over the reader's scroll when the room at rest holds only the window's own room", () => {
-    expect(replay(() => base, 31.5).step).toBe("write");
+    expect(kept).toEqual({ step: "write", room: 0.5, to: -4032 });
+    // They read on to the live end: no room is left to return, and nothing is written.
+    for (const near of [false, true])
+      expect(
+        keptPlace({ room: kept.room, base: 0, moved: 0, resting: false, near, scroll: inRange }).to,
+      ).toBeNull();
   });
 });
