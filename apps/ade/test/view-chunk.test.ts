@@ -29,8 +29,8 @@ function flakyImport<View>(view: View, failures = 1) {
 
 describe("a view loaded as its own chunk (pli_f916baa2)", () => {
   it("keeps a failed load as its state and never imports again (pli_6e6faee6)", async () => {
-    // WebKit never fetches a module again once it could not, through a reload too, so a second
-    // import in the same process fails without a request; only a new process loads the view.
+    // In headless WebKit a second import of a module that could not be fetched failed without a
+    // request in the same page (pli_6e6faee6), so the loader keeps the failure and Restart loads it.
     const importView = flakyImport("view");
     const chunk = viewChunk(importView);
     const seen: string[] = [];

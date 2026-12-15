@@ -32,8 +32,8 @@ import styles from "./ProjectSwitcher.module.css";
 // The list, the menu, and the name field load when the row is first pointed at or focused, so the
 // start screen's bundle carries only the row (ADE performance, bundle budget). The list shows only
 // once its module is loaded, so its space opens to its full size (ADE motion, "Space"). A module
-// that could not load says so in the switcher's failure line, which offers Restart: the window's
-// process never fetches a module it could not load again.
+// that could not load says so in the switcher's failure line, which offers Restart, since in
+// headless WebKit a module that could not load failed again in the same page.
 const surfaceChunk = viewChunk(() => withMessages("project-switcher", () => import("./surface")));
 
 /**

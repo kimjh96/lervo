@@ -2569,7 +2569,7 @@
   },
   "chunk.restart": {
     "defaultMessage": "Restart",
-    "description": "Beside \"Lervo could not load this part of the window\": relaunches the window, the only way the part can load, since the window's process never fetches a part it could not load again. The session host and its agents keep running, and unsent text is kept."
+    "description": "Beside \"Lervo could not load this part of the window\": relaunches the window, whose new process loads the part; importing it again in the same page failed in headless WebKit. The session host and its agents keep running, and unsent text is kept."
   },
   "chunk.restartFailed": {
     "defaultMessage": "Lervo could not restart ({code}).",

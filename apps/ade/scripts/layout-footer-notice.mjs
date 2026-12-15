@@ -4,8 +4,8 @@
 // A detail whose chunk could not load keeps its failure line, and "Restart" relaunches the window,
 // whose new process loads it (pli_6e6faee6). In #1689 mounting the detail loaded the chunk a
 // second time, so the line went away and came back and one press imported twice; and its "Try
-// again" imported again in the same process, which WebKit fails without a request once a module
-// could not be fetched, through a reload too, so the detail never opened.
+// again" imported again in the same page, which headless WebKit failed without a request once the
+// module could not be fetched (pli_6e6faee6), so the detail never opened.
 /* global document, Element, getComputedStyle, MutationObserver -- handed to the page */
 import assert from "node:assert/strict";
 

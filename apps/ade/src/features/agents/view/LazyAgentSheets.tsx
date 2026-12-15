@@ -20,7 +20,7 @@ export function preloadAgentSheets(): void {
 /**
  * The agents' sheets, from their chunk once it loaded. When the chunk could not load, opening a
  * sheet closes it, and the agents' failure line, where the person opened it, says why and offers
- * Restart: the window's process never fetches a module it could not load again.
+ * Restart, since in headless WebKit a module that could not load failed again in the same page.
  */
 export function AgentSheets() {
   const opened = useAgentStore((store) => store.sheet !== null);

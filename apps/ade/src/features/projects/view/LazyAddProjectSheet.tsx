@@ -22,7 +22,7 @@ export function preloadProjectSheet(): void {
 /**
  * The project sheet, from its chunk once it loaded. When the chunk could not load, opening the sheet
  * closes it, and the add's failure line, where the person started adding, says why and offers
- * Restart: the window's process never fetches a module it could not load again.
+ * Restart, since in headless WebKit a module that could not load failed again in the same page.
  */
 export function AddProjectSheet() {
   const opened = useProjectStore((store) => store.sheet !== null);
