@@ -9,9 +9,18 @@ import {
   withinReachOfStart,
 } from "../src/features/conversation/view/live-end";
 
-/** A list that lays out from its end, standing `above` pixels above it. */
-function list(above: number, clientHeight = 600, scrollHeight = 0): HTMLElement {
-  return { scrollTop: -above, clientHeight, scrollHeight } as unknown as HTMLElement;
+/**
+ * A list that lays out from its end, standing `above` pixels above it, whose rows reach `past` px
+ * past the scroll's zero.
+ */
+function list(above: number, clientHeight = 600, scrollHeight = 0, past = 0): HTMLElement {
+  const firstElementChild = { style: { marginBlockEnd: past > 0 ? `${String(-past)}px` : "" } };
+  return {
+    scrollTop: past - above,
+    clientHeight,
+    scrollHeight,
+    firstElementChild,
+  } as unknown as HTMLElement;
 }
 
 describe("live end", () => {
@@ -41,6 +50,17 @@ describe("live end", () => {
     expect(loadsLater(list(0), { room: 177, waits: false })).toBe(true);
     expect(loadsLater(list(0), { room: 177, waits: true })).toBe(false);
     expect(loadsLater(list(600 * PREFETCH_VIEWPORTS), { room: 0, waits: false })).toBe(false);
+  });
+
+  it("counts the rows that reach past the scroll's zero into the view's distance from the end", () => {
+    // pli_570049f8: a room below zero moves the list's end below the scroll's zero, and the scroll
+    // runs past zero to it. Read from the scroll alone, a reader 300 px above that end stood at
+    // the live end, and the list followed the end over their scroll.
+    expect(atLiveEnd(list(300, 600, 0, 300), false)).toBe(false);
+    expect(atLiveEnd(list(0, 600, 0, 300), false)).toBe(true);
+    expect(withinReach(list(600 * PREFETCH_VIEWPORTS, 600, 0, 300), -300)).toBe(false);
+    expect(withinReachOfStart(list(9400, 600, 10_000, 300))).toBe(true);
+    expect(withinReachOfStart(list(9400 - 600 * PREFETCH_VIEWPORTS, 600, 10_000, 300))).toBe(false);
   });
 
   it("counts the reader within reach of the start as near as the next earlier page loads", () => {

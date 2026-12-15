@@ -12,11 +12,25 @@ export const LIVE_END_PX = 4;
 export const PREFETCH_VIEWPORTS = 1.5;
 
 /**
+ * How far the rows reach past the scroll's zero, where the list lays out from: a room under the
+ * rows below zero, which the list shows as its end margin below zero (`useKeptPlace`). The scroll
+ * then runs past zero by as much, to the rows' end. Read from the style the list rendered, so it
+ * asks for no layout.
+ */
+export function overhang(element: HTMLElement): number {
+  // The scroller's only child is the list, whose style the conversation renders.
+  const list = element.firstElementChild as HTMLElement | null;
+  const margin = Number.parseFloat(list?.style.marginBlockEnd ?? "");
+  return Number.isFinite(margin) && margin < 0 ? -margin : 0;
+}
+
+/**
  * How far the view stands above the list's end. The list lays out from its end, where its scroll
- * position is zero, and scrolls up to negative positions.
+ * position is zero, and scrolls up to negative positions; rows that reach past that zero
+ * (`overhang`) move the end below it.
  */
 export function fromEnd(element: HTMLElement): number {
-  return -element.scrollTop;
+  return overhang(element) - element.scrollTop;
 }
 
 /**
@@ -39,7 +53,7 @@ export function atLiveEnd(element: HTMLElement, hasLater: boolean): boolean {
  * moved the row they read by all it added, about 23,000 px after 76 replies (pli_39f42f88).
  */
 export function withinReach(element: HTMLElement, room = 0): boolean {
-  return fromEnd(element) - room < element.clientHeight * PREFETCH_VIEWPORTS;
+  return fromEnd(element) - Math.max(0, room) < element.clientHeight * PREFETCH_VIEWPORTS;
 }
 
 /**

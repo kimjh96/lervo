@@ -38,6 +38,7 @@ import { ArrivingRow } from "./ArrivingRow";
 import { BeforeCommit } from "./BeforeCommit";
 import { EarlierFailureLine } from "./EarlierFailureLine";
 import { useDockHeight, useDockRoom } from "./dock-room";
+import { endRoom } from "./end-room";
 import { useEndRow, useOver } from "./shown-rows";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
@@ -272,8 +273,9 @@ export function Conversation(props: {
             data-placed={placed ?? undefined}
             // The room under the rows is the list's padding, outside the box the view watches for
             // rows that change on their own: the view sets the room as it hears them, and a room
-            // inside that box changed it again in the same delivery (`useKeptPlace`).
-            style={{ paddingBlockEnd: rows[0]?.start ?? 0 }}
+            // inside that box changed it again in the same delivery (`useKeptPlace`). A room below
+            // zero is the list's end margin below zero, so the rows reach past the scroll's zero.
+            style={endRoom(rows[0]?.start ?? 0)}
           >
             <div aria-hidden style={{ blockSize: above }} />
             <BeforeCommit before={before}>
