@@ -10,8 +10,8 @@ import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
 import { earlierRetryable, shownEarlierFailure } from "./earlier-failure";
-import { dataUrl } from "./images";
 import { appendLive } from "./live-append";
+import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { openFailureCode, openFailureProcess } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
@@ -154,26 +154,16 @@ export class ConversationController implements ConversationSource {
     }
   }
 
-  async readImage(imageId: string): Promise<string> {
-    const answer = await this.client.request({
-      kind: "image.read",
-      sessionId: this.sessionId,
-      imageId,
-    });
-    if (answer.kind !== "image.data") throw new RequestFailure("answer_unexpected");
-    return dataUrl(answer.mediaType, answer.data);
+  readImage(imageId: string): Promise<string> {
+    return readSessionImage(this.client, this.sessionId, imageId);
   }
 
-  async checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent"> {
-    const answer = await this.client.request({ kind: "message.check", messageId });
-    if (answer.kind !== "message.checked") throw new RequestFailure("answer_unexpected");
-    return answer.outcome;
+  checkMessage(messageId: string): ReturnType<typeof checkSentMessage> {
+    return checkSentMessage(this.client, messageId);
   }
 
-  async readMessage(messageId: string): Promise<string> {
-    const answer = await this.client.request({ kind: "message.read", messageId });
-    if (answer.kind !== "message.text") throw new RequestFailure("answer_unexpected");
-    return answer.text;
+  readMessage(messageId: string): Promise<string> {
+    return readSentMessage(this.client, messageId);
   }
 
   async interrupt(): Promise<void> {
