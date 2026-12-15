@@ -2319,6 +2319,10 @@
     "defaultMessage": "Working",
     "description": "Status text for assistive technology: the agent is working."
   },
+  "workspaces.opening": {
+    "defaultMessage": "Opening the projects",
+    "description": "In the sidebar where the projects and conversations will appear, once the session host is connected, while the core has not yet sent the first lists and none are kept from the last launch."
+  },
   "workspaces.unavailable": {
     "defaultMessage": "Lervo could not load the workspaces ({code}). It tries again on the next connection.",
     "description": "The workspace list could not reload; {code} is the protocol code."

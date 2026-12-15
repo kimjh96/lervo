@@ -1167,6 +1167,12 @@
       "value": "N"
     }
   ],
+  "workspaces.opening": [
+    {
+      "type": 0,
+      "value": "Opening the projects"
+    }
+  ],
   "workspaces.pinned": [
     {
       "type": 0,
