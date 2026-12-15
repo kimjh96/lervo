@@ -7,7 +7,7 @@
 
 import { HISTORY, openHistory, readsReport } from "./earlier";
 import { replyField, type Report, rounded, type, waitFor } from "./page";
-import { countWrites, read } from "./reading";
+import { countWrites, read, strayCount } from "./reading";
 
 /** A reply the scripted core streams one line at a time, every 150 ms, for about 90 seconds. */
 const SLOW_REPLY = "slow reply streaming below the reader";
@@ -64,8 +64,8 @@ export async function streamingBelow(theme: "light" | "dark"): Promise<Report> {
     theme,
     workspace: HISTORY,
     ...readsReport([notches, rest, slow]),
-    restStrayCount: rest.strays,
-    slowStrayCount: slow.strays,
+    restStrayCount: strayCount(rest),
+    slowStrayCount: strayCount(slow),
     restWrites: rest.writes,
     slowWrites: slow.writes,
     // How far the reply grew below the resting reader, and how far they stood above the end: a
@@ -93,7 +93,7 @@ export async function streamingNearEnd(theme: "light" | "dark"): Promise<Report>
     theme,
     workspace: HISTORY,
     ...readsReport([leave, near]),
-    nearStrayCount: near.strays,
+    nearStrayCount: strayCount(near),
     nearWrites: near.writes,
     // How far the reply grew under the moving hand: a read that saw no growth checked nothing.
     grewPx: rounded(grewPx),

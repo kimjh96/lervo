@@ -7,11 +7,17 @@
 
 import { HISTORY, readsReport } from "./earlier";
 import { type Report, rounded } from "./page";
-import { countWrites, read } from "./reading";
+import { countWrites, read, strayCount } from "./reading";
 import { streamingReply } from "./streaming-below";
 
-/** How far each frame of the drag moves the list: several viewports, a quick drag. */
-const DRAG_PX = 2_400;
+/**
+ * How far each frame of the drag moves the list, as a share of the view: about 29,000 px a second
+ * at 60 frames in a 1,200 px view, a quick drag. The held row is taken from the view's middle, so
+ * a step under half the view leaves it in view to be read. A fixed 2,400 px step carried it out of
+ * every step but those held at the window's edge, and the drag down read none of its 600 steps in
+ * 7 of 8 real-window runs while reporting 0 strays (d1, 2026-12-15; pli_2d58d28f).
+ */
+const DRAG_VIEW_SHARE = 0.4;
 /** The frames each way, far enough that earlier pages land and the window lets later ones go. */
 const DRAG_STEPS = 600;
 /** The frames the reader rests at the top, the scroll bar let go, before dragging back down. */
@@ -43,9 +49,10 @@ export async function dragBusy(theme: "light" | "dark"): Promise<Report> {
   const log = await streamingReply(theme);
   const writes = countWrites(log);
   const started = log.scrollHeight;
-  const up = await read(log, writes, "drag up", [-DRAG_PX], DRAG_STEPS, "drag");
+  const step = Math.round(log.clientHeight * DRAG_VIEW_SHARE);
+  const up = await read(log, writes, "drag up", [-step], DRAG_STEPS, "drag");
   const rest = await read(log, writes, "rest", [0], REST_FRAMES);
-  const down = await read(log, writes, "drag down", [DRAG_PX], DRAG_STEPS, "drag");
+  const down = await read(log, writes, "drag down", [step], DRAG_STEPS, "drag");
   writes.stop();
   return {
     theme,
@@ -53,8 +60,12 @@ export async function dragBusy(theme: "light" | "dark"): Promise<Report> {
     ...readsReport([up, rest, down]),
     landings: up.landings,
     landingsDown: down.landings,
-    upStrayCount: up.strays,
-    downStrayCount: down.strays,
+    dragStepPx: step,
+    // The steps whose held row was read; the strays cover these alone.
+    upReadSteps: up.readSteps,
+    downReadSteps: down.readSteps,
+    upStrayCount: strayCount(up),
+    downStrayCount: strayCount(down),
     upWrites: up.writes,
     downWrites: down.writes,
     // Each step in order, by drag: the held row's stray in px, and the list's writes.

@@ -8,7 +8,7 @@
 // only, so they never write into it.
 
 import { LOG, openWorkspace, quantile, type Report, rounded, shownProject, waitFor } from "./page";
-import { ALERT, countWrites, fromStart, pageOf, type Read, read } from "./reading";
+import { ALERT, countWrites, fromStart, pageOf, type Read, read, strayCount } from "./reading";
 
 /** The scripted core's workspace over its 100,000 seeded items. */
 export const HISTORY = "Design the desktop app";
@@ -90,7 +90,8 @@ export function readsReport(reads: readonly Read[]): Report {
     pastEndSteps: reads.reduce((sum, found) => sum + found.pastEndSteps, 0),
     pastZeroMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastZeroMaxPx))),
     steps: reads.reduce((sum, found) => sum + found.steps, 0),
-    strayCount: reads.reduce((sum, found) => sum + found.strays, 0),
+    readSteps: reads.reduce((sum, found) => sum + found.readSteps, 0),
+    strayCount: strayCount(...reads),
     strayMaxPx: rounded(Math.max(0, ...reads.map((found) => found.maxPx))),
     // Strays whose row the list removed: how far they went is unknown, not zero.
     strayLetGoCount: reads.reduce((sum, found) => sum + found.letGo, 0),
@@ -130,8 +131,8 @@ export async function earlierPages(
     landings: up.landings,
     landingsDown: slowDown.landings + down.landings,
     fromStart: rounded(fromStart(log)),
-    slowStrayCount: slowUp.strays + slowDown.strays,
-    downStrayCount: slowDown.strays + down.strays,
+    slowStrayCount: strayCount(slowUp, slowDown),
+    downStrayCount: strayCount(slowDown, down),
   };
 }
 
@@ -160,6 +161,6 @@ export async function pageKeys(
     pagePx: rounded(page),
     landings: up.landings,
     landingsDown: down.landings,
-    downStrayCount: down.strays,
+    downStrayCount: strayCount(down),
   };
 }

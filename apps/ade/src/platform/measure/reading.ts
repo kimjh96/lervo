@@ -269,6 +269,11 @@ function inputEvent(input: Exclude<Input, "drag">, scrolled: number): Event {
 export interface Read {
   steps: number;
   landings: number;
+  /**
+   * The steps whose held row stood in view and was read, a let-go row included. A step that carried
+   * the row out of view checks nothing, so `strays` covers these steps alone.
+   */
+  readSteps: number;
   strays: number;
   maxPx: number;
   letGo: number;
@@ -304,6 +309,17 @@ export interface Read {
  * near the live end. A step whose held row moved by anything but the scroll the browser took for
  * it is a stray.
  */
+/**
+ * The strays of `reads` together, or "unknown" when one of them took steps and read none: a read
+ * whose held row never stood in view checked nothing, so its count is not 0. The d1 drag reported
+ * 0 strays while reading none of its 600 steps down (2026-12-15; pli_2d58d28f).
+ */
+export function strayCount(...reads: readonly Read[]): number | "unknown" {
+  return reads.some((found) => found.steps > 0 && found.readSteps === 0)
+    ? "unknown"
+    : reads.reduce((sum, found) => sum + found.strays, 0);
+}
+
 export async function read(
   log: HTMLElement,
   writes: Writes,
@@ -315,6 +331,7 @@ export async function read(
   const found: Read = {
     steps: 0,
     landings: 0,
+    readSteps: 0,
     strays: 0,
     maxPx: 0,
     letGo: 0,
@@ -386,6 +403,7 @@ export async function read(
     if (held !== null && top !== null && within(log, top - taken)) {
       const moved = held.isConnected ? topOf(held) - top : Number.NaN;
       offset = moved + taken;
+      found.readSteps += 1;
       if (!(Math.abs(moved + taken) < STILL_PX)) {
         found.strays += 1;
         if (Number.isNaN(moved)) found.letGo += 1;

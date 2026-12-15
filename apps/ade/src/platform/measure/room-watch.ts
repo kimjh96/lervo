@@ -6,7 +6,7 @@
 
 import { openHistory, readsReport } from "./earlier";
 import { nextPaint, type Report, rounded } from "./page";
-import { countWrites, pageOf, read } from "./reading";
+import { countWrites, pageOf, read, strayCount } from "./reading";
 
 /** The pages the reader moves up from the live end with Page Up before resting. */
 const PAGES_UP = 2;
@@ -86,7 +86,7 @@ export async function roomWatch(
     theme,
     workspace: title,
     ...readsReport([up, rest]),
-    restStrayCount: rest.strays,
+    restStrayCount: strayCount(rest),
     restWrites: rest.writes,
     restLandings: rest.landings,
     grewPx: rounded(grewPx),
