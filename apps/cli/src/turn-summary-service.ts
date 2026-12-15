@@ -2,27 +2,28 @@
 // sessions, "The turn summary"). A hosted turn has no provider turn ID, so a turn is the session's
 // first prepared prompt context at or after the time the interface sent its message, and before
 // the next turn's. Every field comes from the repository's records, read on demand.
-import {
-  openKnowledgeStoreStorage,
-  openProjectStorage,
-  type ProjectStorage,
-} from "@lervo/project-storage";
+import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import { knowledgeStoreWritable } from "@lervo/repository-knowledge-runtime";
 import type { EventEnvelope } from "@lervo/schemas";
 import type { TurnSummary, TurnSummaryResult } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
+import { hostedSessionRunId } from "./hosted-session-events.js";
 import { deliveredOwnerRules, type KnowledgeDeliveryRecords } from "./turn-summary-owner-rules.js";
 import { knowledgeObservable } from "./terminal-knowledge-reading.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
+import {
+  readSessionTurnRecords,
+  readTurnDeliveries,
+  type TurnSpan,
+} from "./turn-summary-records.js";
 import { locateWorkspaceSession } from "./workspace-launch-service.js";
 
 /** Turns one request summarizes at most. */
 const MAX_TURNS = 20;
 /** How long before the interface's message time a prompt's context may be recorded: clock skew. */
 const CLOCK_SKEW_MS = 5_000;
-const PAGE = 500;
 const MAX_SEARCHED_PATHS = 10;
 /** How long before its first prompt a session's start delivery is looked for. */
 const SESSION_START_REACH_MS = 60 * 60 * 1000;
@@ -76,33 +77,6 @@ function turnWindows(arguments_: Record<string, unknown>): {
       "turn.summary takes workspaceId and 1 to 20 turns with ascending startedAtMs.",
     );
   return { workspaceId, windows };
-}
-
-const timeOfFirstContext = (session: readonly EventEnvelope[]) => {
-  const first = session.find((event) => event.type === "terminal.context.prepared");
-  return first === undefined ? undefined : timeOf(first);
-};
-
-/** Every event of `types`, in the run when one is named, after `from`, oldest first. */
-function runEvents(
-  storage: Pick<ProjectStorage, "events">,
-  runId: string | undefined,
-  types: readonly string[],
-  from = 0,
-): EventEnvelope[] {
-  const events: EventEnvelope[] = [];
-  let afterSeq = from;
-  for (;;) {
-    const page = storage.events.list({
-      ...(runId === undefined ? {} : { runId }),
-      types,
-      afterSeq,
-      limit: PAGE,
-    });
-    events.push(...page);
-    if (page.length < PAGE) return events;
-    afterSeq = page.at(-1)!.seq;
-  }
 }
 
 function summary(
@@ -236,9 +210,21 @@ export function summarizeSessionTurns(
 }
 
 /**
+ * The records' span: from the skew before the first message to the last turn's end. It holds every
+ * turn's window; the summary keeps each turn to its own.
+ */
+function turnSpan(windows: readonly TurnWindow[]): TurnSpan {
+  const end = windows.at(-1)!.endedAtMs;
+  return {
+    sinceMs: windows[0]!.startedAtMs - CLOCK_SKEW_MS,
+    ...(end === undefined ? {} : { untilMs: end }),
+  };
+}
+
+/**
  * Summarizes the turns of the workspace's current hosted session that started at the given times,
- * from the repository's records. A turn the core did not record, such as one whose prompt hook did
- * not run, is null.
+ * from the repository's records in the turns' span. A turn the core did not record, such as one
+ * whose prompt hook did not run, is null.
  */
 export async function summarizeWorkspaceTurns(
   arguments_: Record<string, unknown>,
@@ -250,40 +236,27 @@ export async function summarizeWorkspaceTurns(
     previous.sessionId,
   );
   const runId = `run_unmanaged_${digest.slice("sha256:".length, "sha256:".length + 24)}`;
+  const span = turnSpan(windows);
   const storage = await openProjectStorage(repositoryRoot);
   try {
-    const session = runEvents(storage, runId, [
-      "terminal.context.prepared",
-      "terminal.turn.observed",
-      "context.selected",
-    ]);
-    // Usage and changes are read only after the first context the request can name.
-    const first = session.find(
-      (event) =>
-        event.type === "terminal.context.prepared" &&
-        timeOf(event) >= windows[0]!.startedAtMs - CLOCK_SKEW_MS,
+    const records = readSessionTurnRecords(
+      storage.events,
+      { session: runId, usage: hostedSessionRunId(workspaceId) },
+      span,
     );
-    const after = first === undefined ? undefined : first.seq - 1;
+    // The session start's delivery precedes its first prompt; an hour bounds the reach back.
+    const opening = records.session.find((event) => event.type === "terminal.context.prepared");
+    const opens =
+      opening !== undefined &&
+      timeOf(opening) >= span.sinceMs &&
+      (span.untilMs === undefined || timeOf(opening) < span.untilMs);
     return summarizeSessionTurns(
       {
-        session,
-        deliveries: await sessionDeliveries(
-          repositoryRoot,
-          previous.sessionId,
-          // The session start's delivery can precede its first prompt; an hour bounds the reach.
-          Math.min(
-            windows[0]!.startedAtMs,
-            timeOfFirstContext(session) ?? windows[0]!.startedAtMs,
-          ) - SESSION_START_REACH_MS,
-        ),
-        usage:
-          after === undefined
-            ? []
-            : runEvents(storage, undefined, ["resource.usage.recorded"], after),
-        changes:
-          after === undefined
-            ? []
-            : runEvents(storage, undefined, ["repository.change.completed"], after),
+        ...records,
+        deliveries: await sessionDeliveries(repositoryRoot, previous.sessionId, {
+          ...span,
+          ...(opens ? { sinceMs: timeOf(opening) - SESSION_START_REACH_MS } : {}),
+        }),
       },
       digest,
       windows,
@@ -294,55 +267,24 @@ export async function summarizeWorkspaceTurns(
 }
 
 /**
- * Events of `types` recorded at or after `sinceMs`, oldest first. A store that reads newest first
- * stops at the first older page, so a request reads the recent records, not the whole history.
- */
-function recentEvents(
-  store: Pick<ProjectStorage, "events">,
-  types: readonly string[],
-  sinceMs: number,
-): EventEnvelope[] {
-  const newestFirst = store.events.listNewestFirst?.bind(store.events);
-  if (newestFirst === undefined)
-    return runEvents(store, undefined, types).filter((event) => timeOf(event) >= sinceMs);
-  const events: EventEnvelope[] = [];
-  let beforeSeq: number | undefined;
-  for (;;) {
-    const page = newestFirst({
-      types,
-      limit: PAGE,
-      ...(beforeSeq === undefined ? {} : { beforeSeq }),
-    });
-    for (const event of page) {
-      if (timeOf(event) < sinceMs) return events.reverse();
-      events.push(event);
-    }
-    if (page.length < PAGE) return events.reverse();
-    beforeSeq = page.at(-1)!.seq;
-  }
-}
-
-/**
  * The session's owner-rule deliveries in the project's knowledge store, or nothing while that store
  * records none: a delivery is recorded only once the repository's writer is at schema 20.
  */
 async function sessionDeliveries(
   repositoryRoot: string,
   providerSessionId: string,
-  sinceMs: number,
+  span: TurnSpan,
 ): Promise<KnowledgeDeliveryRecords | undefined> {
   const store = await openKnowledgeStoreStorage(repositoryRoot).catch(() => undefined);
   if (store === undefined) return undefined;
   try {
     if (!knowledgeStoreWritable(store)) return undefined;
     // The delivery records the provider session only as this digest.
-    const session = sha256(providerSessionId);
-    const types = ["knowledge.delivery.recorded", "knowledge.delivery.observed"];
-    const events = recentEvents(store, types, sinceMs).filter(
-      (event) => payload(event).sessionDigest === session,
+    const { recorded, observed } = readTurnDeliveries(
+      store.events,
+      sha256(providerSessionId),
+      span,
     );
-    const recorded = events.filter((event) => event.type === types[0]);
-    const observed = events.filter((event) => event.type === types[1]);
     return {
       recorded,
       observed,

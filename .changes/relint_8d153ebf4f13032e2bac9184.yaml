@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8d153ebf4f13032e2bac9184"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn summary reads only the records around the asked turns, not the session's whole run and all later usage, so reading a conversation's earlier pages no longer holds up every other core command."
