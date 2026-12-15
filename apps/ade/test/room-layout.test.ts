@@ -9,7 +9,7 @@ const gaps = (layout: ReturnType<typeof roomLayout>) => layout.rows.map((row) =>
 describe("roomLayout", () => {
   it("has no padding, nothing past the end, and no rows when none are mounted", () => {
     expect(roomLayout([])).toEqual({
-      list: { "data-past-end": 0, style: { paddingBlockEnd: 0 } },
+      list: { "data-past-end": 0, style: { "--room-end": "0px" } },
       rows: [],
     });
   });
@@ -17,7 +17,7 @@ describe("roomLayout", () => {
   it("pads the list's end up to the first row and draws every gap", () => {
     // A room and the rows not mounted below the first, 1300 px, then 2000 px between the next two.
     const layout = roomLayout(placed([1300, 1400], [3400, 3500], [3500, 3600]));
-    expect(layout.list).toEqual({ "data-past-end": 0, style: { paddingBlockEnd: 1300 } });
+    expect(layout.list).toEqual({ "data-past-end": 0, style: { "--room-end": "1300px" } });
     expect(gaps(layout)).toEqual([2000, 0, 0]);
   });
 
@@ -29,14 +29,14 @@ describe("roomLayout", () => {
     const layout = roomLayout(placed([-68, 400], [5400, 5500]));
     expect(layout.list).toEqual({
       "data-past-end": 68,
-      style: { paddingBlockEnd: 0, translate: "0 68px" },
+      style: { "--room-end": "0px", translate: "0 68px" },
     });
     expect(gaps(layout)).toEqual([5000, 0]);
   });
 
   it("draws a room past every row not mounted below without a floor", () => {
     const layout = roomLayout(placed([-15697, -15000], [-14980, -14900]));
-    expect(layout.list.style).toEqual({ paddingBlockEnd: 0, translate: "0 15697px" });
+    expect(layout.list.style).toEqual({ "--room-end": "0px", translate: "0 15697px" });
     expect(gaps(layout)).toEqual([20, 0]);
   });
 });

@@ -7,6 +7,8 @@ import { rounded } from "./page";
 
 /** How far a row may change in a step and still read as unchanged: subpixel rounding. */
 const STILL_PX = 1;
+/** The list's room for rows not mounted below the reader, as its stylesheet reads it (`roomLayout`). */
+const ROOM_END = "--room-end";
 
 /** What stands between a row and the list's end, and the room the list keeps for rows not mounted there. */
 function belowOf(log: HTMLElement, row: Element): { below: number; own: number; room: number } {
@@ -15,7 +17,8 @@ function belowOf(log: HTMLElement, row: Element): { below: number; own: number; 
   return {
     below: (list?.getBoundingClientRect().bottom ?? 0) - box.bottom,
     own: box.height,
-    room: list === null ? 0 : Number.parseFloat(getComputedStyle(list).paddingBlockEnd),
+    // The room the list renders for rows not mounted, apart from the dock's in the same padding.
+    room: list === null ? 0 : Number.parseFloat(getComputedStyle(list).getPropertyValue(ROOM_END)),
   };
 }
 
