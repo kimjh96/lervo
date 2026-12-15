@@ -25,7 +25,8 @@ export function loadNoticeDetails(): Promise<void> {
 /**
  * A footer notice's detail, from its chunk, or why the chunk could not load in its place. The
  * footer's press loads the chunk before it opens the detail, so mounting the detail loads nothing:
- * after a failed press it keeps its failure line, and only "Try again" or the next press loads.
+ * after a failed press it keeps its failure line. The chunk keeps its failure, so a later press
+ * loads nothing either; only Restart loads it, in a new process.
  */
 export function NoticeDetail(props: ComponentProps<typeof Detail>) {
   const state = useViewChunk(chunk, false);

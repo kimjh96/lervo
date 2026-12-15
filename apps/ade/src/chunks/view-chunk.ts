@@ -26,9 +26,10 @@ const failed = { kind: "failed", code: VIEW_UNAVAILABLE } as const;
 /**
  * A view chunk loaded by `importView`, which loads the module with its messages
  * (`withMessages`). A failed load is kept as the failed state, never as a rejected promise, so
- * every view that waits on it shows the failure. It is not imported again: WebKit keeps a module it
- * could not fetch as failed in the window's process, through a reload too, so only a new process
- * loads it (`ChunkFailure`'s Restart).
+ * every view that waits on it shows the failure. It is not imported again: in headless WebKit, a
+ * module whose fetch failed failed again without a request when imported again in the same page
+ * (pli_6e6faee6), so a new process loads it (`ChunkFailure`'s Restart). A reload and the real
+ * window were not measured.
  */
 export function viewChunk<View>(importView: () => Promise<View>): ViewChunk<View> {
   let state: ChunkState<View> = waiting;
