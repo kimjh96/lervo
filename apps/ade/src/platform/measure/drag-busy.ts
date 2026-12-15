@@ -7,7 +7,8 @@
 
 import { HISTORY, readsReport } from "./earlier";
 import { type Report, rounded } from "./page";
-import { countWrites, read, strayCount } from "./reading";
+import { read, strayCount } from "./reading";
+import { countWrites } from "./writes";
 import { streamingReply } from "./streaming-below";
 
 /**

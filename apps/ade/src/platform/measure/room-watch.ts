@@ -6,7 +6,8 @@
 
 import { openHistory, readsReport } from "./earlier";
 import { nextPaint, type Report, rounded } from "./page";
-import { countWrites, pageOf, read, strayCount } from "./reading";
+import { pageOf, read, strayCount } from "./reading";
+import { countWrites } from "./writes";
 
 /** The pages the reader moves up from the live end with Page Up before resting. */
 const PAGES_UP = 2;

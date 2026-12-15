@@ -7,7 +7,8 @@
 
 import { openHistory } from "./earlier";
 import { nextPaint, type Report, rounded } from "./page";
-import { countWrites, fromStart, read } from "./reading";
+import { fromStart, read } from "./reading";
+import { countWrites } from "./writes";
 
 /** How far one step of the wheel scrolls, as the quick read of the earlier-pages scene. */
 const STEP_PX = 60;

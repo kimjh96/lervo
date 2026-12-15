@@ -11,7 +11,8 @@
 
 import { HISTORY, openHistory, readsReport } from "./earlier";
 import { replyField, type Report, rounded, type, waitFor } from "./page";
-import { countWrites, read, strayCount } from "./reading";
+import { read, strayCount } from "./reading";
+import { countWrites } from "./writes";
 
 /** A reply the scripted core streams one line at a time, every 150 ms, for about 90 seconds. */
 const SLOW_REPLY = "slow reply streaming below the reader";

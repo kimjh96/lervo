@@ -8,7 +8,8 @@
 // only, so they never write into it.
 
 import { LOG, openWorkspace, quantile, type Report, rounded, shownProject, waitFor } from "./page";
-import { ALERT, countWrites, fromStart, pageOf, type Read, read, strayCount } from "./reading";
+import { ALERT, fromStart, pageOf, type Read, read, strayCount } from "./reading";
+import { countWrites } from "./writes";
 
 /** The scripted core's workspace over its 100,000 seeded items. */
 export const HISTORY = "Design the desktop app";
