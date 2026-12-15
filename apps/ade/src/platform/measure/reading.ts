@@ -199,7 +199,13 @@ export async function read(
   let held = middleRow(log);
   let top = held === null ? null : topOf(held);
   let height = log.scrollHeight;
-  let previous = await paintedFrame();
+  // The read begins with its first step, so each read's writes are the list's under that read's
+  // steps alone. A frame awaited before that step is one the reader still rests in, and a streamed
+  // line kept there with one write at their rest counted as written while they scrolled: the write
+  // read the resting scroll, -1920 px, before the step's 4 px (slow up, 2 of 4 light runs in the
+  // real window, 2026-12-15; pli_39f42f88). The first frame is timed from the read's start, which
+  // follows the last painted frame of the read before it.
+  let previous = performance.now();
   for (; found.steps < steps; found.steps += 1) {
     const step = pattern[found.steps % pattern.length] ?? 0;
     const before = log.scrollTop;
