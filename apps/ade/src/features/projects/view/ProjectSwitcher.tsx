@@ -182,7 +182,8 @@ export function ProjectSwitcher() {
 /**
  * The switcher's one failure line: a project change that failed, the list's module that could not
  * load, or an add the switcher started, while no sheet shows its own. A module that could not load,
- * the add's sheet's included, offers Restart, the only way it can load.
+ * the add's sheet's included, offers Restart, since in headless WebKit a module that could not load
+ * failed again in the same page.
  */
 function SwitcherFailure(props: { surface: ChunkState<typeof Surface> }) {
   const failure = useProjectStore((store) => store.failure);
