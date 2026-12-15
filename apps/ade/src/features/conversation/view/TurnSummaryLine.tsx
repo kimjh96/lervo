@@ -297,7 +297,7 @@ function SummaryLine(props: {
 }) {
   const shown = [...props.took, ...facts(props.summary)];
   return (
-    <div className={styles.summary}>
+    <div className={styles.summary} data-turn-line="">
       <LineButton room="hover" width="line" expanded={props.opened} onClick={props.toggle}>
         <span className={styles.line}>
           <span className={styles.caret}>
@@ -358,7 +358,7 @@ export function TurnSummaryLine(props: {
       <SummaryLine summary={summary} took={time} opened={opened} toggle={toggle} />
     ) : plain.length > 0 ? (
       // The line without its press target: nothing to open, but the caret's place is kept.
-      <p className={styles.plain}>
+      <p className={styles.plain} data-turn-line="">
         <Facts shown={plain} />
       </p>
     ) : null;
