@@ -2,6 +2,8 @@
 // frames and elements, opening a workspace from the list, and typing into the reply card through the
 // DOM, as a person would.
 
+import { isMac } from "../environment";
+
 /** What one scenario measured: milliseconds unless the name says otherwise. */
 export type Report = Record<string, number | boolean | string>;
 
@@ -15,13 +17,15 @@ export function nextPaint(): Promise<number> {
   return new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
+const WAIT_TIMEOUT = "measure_wait_timeout";
+
 /** Resolves once `found` returns an element, checking once per frame, or rejects at `limitMs`. */
 export async function waitFor<T>(found: () => T | null, limitMs = 15_000): Promise<T> {
   const deadline = performance.now() + limitMs;
   for (;;) {
     const value = found();
     if (value !== null) return value;
-    if (performance.now() > deadline) throw new Error("measure_wait_timeout");
+    if (performance.now() > deadline) throw new Error(WAIT_TIMEOUT);
     await nextPaint();
   }
 }
@@ -42,15 +46,34 @@ export async function startScreen(): Promise<number> {
   return nextPaint();
 }
 
-/** Opens the workspace whose row reads `title` in the workspace list. */
+/** The keys a room is looked for under: none for the selected project, then `⌘1` to `⌘9`. */
+const PROJECT_KEYS = ["", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+/** How long a project's list is given to show the row before the next project is tried. */
+const PROJECT_WAIT_MS = 5_000;
+
+/**
+ * Opens the workspace whose row reads `title` in the workspace list. A row the selected project
+ * does not list is looked for in each project `⌘1` to `⌘9` selects, as a person switches projects:
+ * the window's own storage may select another project than the one that holds the room.
+ */
 export async function openWorkspace(title: string): Promise<void> {
-  const row = await waitFor(
-    () =>
-      [...document.querySelectorAll<HTMLButtonElement>("nav button")].find((button) =>
-        (button.textContent ?? "").includes(title),
-      ) ?? null,
-  );
-  row.click();
+  const rowOf = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("nav button")].find((button) =>
+      (button.textContent ?? "").includes(title),
+    ) ?? null;
+  await waitFor(() => document.querySelector("nav button"));
+  for (const key of PROJECT_KEYS) {
+    if (key !== "")
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key, metaKey: isMac, ctrlKey: !isMac, bubbles: true }),
+      );
+    const row = await waitFor(rowOf, PROJECT_WAIT_MS).catch((error: unknown) => {
+      if (error instanceof Error && error.message === WAIT_TIMEOUT) return null;
+      throw error;
+    });
+    if (row !== null) return row.click();
+  }
+  throw new Error("measure_workspace_not_listed");
 }
 
 /**
