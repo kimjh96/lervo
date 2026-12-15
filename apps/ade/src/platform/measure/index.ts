@@ -10,6 +10,7 @@ import { earlierHeld } from "./earlier-held";
 import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
 import { openFailure } from "./open-failure";
+import { pastEnd } from "./past-end";
 import {
   LOG,
   nextPaint,
@@ -331,6 +332,9 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   // that showed the conversation, so the open or the reconnect fails (open-failure.ts).
   "open-failure-light": () => openFailure("light", "open-failure-light"),
   "open-failure-dark": () => openFailure("dark", "open-failure-dark"),
+  // The last row grows under the reader outside any commit, so the list draws past its end.
+  "past-end-light": () => pastEnd("light"),
+  "past-end-dark": () => pastEnd("dark"),
   // The same reads over a room of the app's own session host, which they only scroll.
   "room-earlier-pages-light": inRoom((title, project) => earlierPages("light", title, project)),
   "room-earlier-pages-dark": inRoom((title, project) => earlierPages("dark", title, project)),

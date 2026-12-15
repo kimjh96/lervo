@@ -26,7 +26,7 @@ export const ALERT = '[role="alert"]';
  * below zero draws the list past the end (`roomLayout`), and the scroller's range then reaches above
  * zero. Read from the rendered style, so the report shows the path the real window took.
  */
-function pastEndOf(log: HTMLElement): number {
+export function pastEndOf(log: HTMLElement): number {
   const list = log.firstElementChild;
   if (list === null) return 0;
   const [, y] = getComputedStyle(list).translate.split(" ");
@@ -62,6 +62,15 @@ function within(log: HTMLElement, top: number): boolean {
  */
 export function fromStart(log: HTMLElement): number {
   return log.scrollTop + log.scrollHeight - log.clientHeight;
+}
+
+/**
+ * How far the log stands above its end: the end is at zero, or past it by as far as the list is
+ * drawn past it (`pastEndOf`). Counted from zero, a read down stopped short of the end by that
+ * much and never reached the rows drawn there (Bora on #1690).
+ */
+export function fromEndOf(log: HTMLElement): number {
+  return pastEndOf(log) - log.scrollTop;
 }
 
 /** How far one press of Page Up or Page Down scrolls the log. */
@@ -202,7 +211,7 @@ export async function read(
     const scene = sceneOf(log, held);
     const writesAt = writes.count();
     if (step !== 0) {
-      const room = step < 0 ? fromStart(log) : -log.scrollTop - NEAR_END_PX;
+      const room = step < 0 ? fromStart(log) : fromEndOf(log) - NEAR_END_PX;
       // A drag outruns the pages: the reader holds the scroll bar at the window's edge while the
       // next page lands, and lets go once none has come for a while.
       if (room <= 0 && (input !== "drag" || ++heldAtEdge >= DRAG_HOLD_FRAMES)) break;
