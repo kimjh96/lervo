@@ -18,6 +18,7 @@ import {
   waitFor,
 } from "./page";
 import { roomWatch } from "./room-watch";
+import { watchStartup } from "./startup";
 import { streamingBelow } from "./streaming-below";
 
 /** The session host's messages, as the composition root's client delivers them. */
@@ -329,11 +330,12 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
 export async function runMeasurement(scenario: string, host: HostMessages): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
   const run = scenarios[scenario];
+  const startup = watchStartup(host);
   let report: Report;
   try {
     report = run === undefined ? { error: "scenario_unknown" } : await run(host);
   } catch (error) {
     report = { error: error instanceof Error ? error.message : "measure_failed" };
   }
-  await invoke("measure_report", { report: JSON.stringify({ scenario, ...report }) });
+  await invoke("measure_report", { report: JSON.stringify({ scenario, ...startup(), ...report }) });
 }
