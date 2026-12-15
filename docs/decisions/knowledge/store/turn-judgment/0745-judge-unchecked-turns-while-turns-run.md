@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amended by: ADR-0753 (a violation the resident finds is held at the session's next Stop), ADR-0757 (no judgment over a record that cannot be read), ADR-0764 (the resident judges an unchecked correction too), [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md) (one cycle judges every due turn, and a held call is asked again)
+Amended by: [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (a violation the resident finds is held at the session's next Stop), [ADR-0757](0757-refuse-to-write-over-a-turn-judgment-record-that-cannot-be-read.md) (no judgment over a record that cannot be read), [ADR-0764](0764-judge-an-unchecked-correction-again-in-the-resident.md) (the resident judges an unchecked correction too), [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md) (one cycle judges every due turn, and a held call is asked again)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A session with no next turn" and "The backlog's bound"), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (a second purpose outside the share's spacing), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Unfinished)
 Related: [ADR-0733](../0733-place-a-new-owner-rule-outside-the-foreground-share.md), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md)
 
