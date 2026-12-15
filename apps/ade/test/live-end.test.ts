@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   atLiveEnd,
   endScroll,
+  followTurn,
   fromEnd,
   LIVE_END_PX,
   loadsLater,
@@ -21,6 +22,22 @@ describe("live end", () => {
     expect(atLiveEnd(list(LIVE_END_PX), false)).toBe(true);
     expect(atLiveEnd(list(LIVE_END_PX + 1), false)).toBe(false);
     expect(atLiveEnd(list(0), true)).toBe(false);
+  });
+
+  it("leaves the live end on the reader's own move up, inside its slack too", () => {
+    const at = (above: number, scroll: { byUser: boolean; movedUp: boolean }) =>
+      followTurn(list(above), { ...scroll, hasLater: false });
+    // Past-end scene, 2026-12-16 (pli_570049f8): a read up 4 px a frame from the end, as the reply
+    // grew, counted as the end each time and was written back there for 150 steps.
+    expect(at(LIVE_END_PX, { byUser: true, movedUp: true })).toBe("leave");
+    expect(at(1, { byUser: true, movedUp: true })).toBe("leave");
+    // A view at its end can stand a fraction above it, where the scroll cannot reach.
+    expect(at(0.5, { byUser: true, movedUp: true })).toBe("return");
+    // The view's own scroll, or a move down, lands within the slack as the end.
+    expect(at(LIVE_END_PX, { byUser: false, movedUp: true })).toBe("return");
+    expect(at(LIVE_END_PX, { byUser: true, movedUp: false })).toBe("return");
+    expect(at(LIVE_END_PX + 1, { byUser: false, movedUp: true })).toBe("keep");
+    expect(followTurn(list(0), { byUser: false, movedUp: false, hasLater: true })).toBe("keep");
   });
 
   it("counts from the end of the rows drawn past the list's end, where the scroll reaches past zero", () => {

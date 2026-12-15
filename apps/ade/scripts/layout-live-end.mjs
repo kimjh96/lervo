@@ -24,7 +24,7 @@
 // Both read a reply's own text, without its turn's line: the core answers that line's summary
 // whenever it can, outside any frame, into a line whose height was settled when its row mounted
 // (pli_4bf6ab12), so its facts joining it are no step of a reply's pace.
-/* global document, Element, MutationObserver, NodeFilter -- handed to the page */
+/* global document, Element, MutationObserver, NodeFilter, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How long the arrivals at the live end are watched: the agent's next reply comes each second. */
@@ -151,8 +151,59 @@ const paceSteps = (page) =>
     return found;
   }, PACE_WATCH_MS);
 
+/** How far each of the reader's wheel steps moves up, and how many steps they take. */
+const SLOW_STEP_PX = 4;
+const SLOW_STEPS = 6;
+
+/**
+ * A reader at the live end moves up a few pixels a frame while the newest row grows in the same
+ * frames, and reports where the view stands from the list's end once they stop, and whether it
+ * still follows. The browser reports each scroll in the next frame it renders, after the commit
+ * that follows the growth: a view that wrote the end over a move it had not heard kept the reader
+ * there for 150 of 150 steps (past-end scene, 2026-12-16; pli_570049f8).
+ */
+const slowReadUp = (page) =>
+  page.evaluate(
+    async ({ step, steps }) => {
+      const log = document.querySelector('[role="log"]');
+      const list = log.firstElementChild;
+      const row = log.querySelector('[data-index="0"]');
+      const frame = () => new Promise((done) => globalThis.requestAnimationFrame(() => done()));
+      let grown = 0;
+      for (let at = 0; at < steps; at += 1) {
+        log.dispatchEvent(new WheelEvent("wheel", { deltaY: -step, bubbles: true }));
+        log.scrollTop -= step;
+        grown += step / 2;
+        row.style.paddingBlockEnd = `${String(grown)}px`;
+        await frame();
+      }
+      for (let at = 0; at < 3; at += 1) await frame();
+      const pastEnd = Number(list.getAttribute("data-past-end") ?? 0);
+      return {
+        fromEnd: pastEnd - log.scrollTop,
+        live: document.querySelector("[data-live]") !== null,
+      };
+    },
+    { step: SLOW_STEP_PX, steps: SLOW_STEPS },
+  );
+
 /** The checks; each opens the layout page itself. */
 export const liveEndChecks = {
+  "a reader's slow move up from the live end while its row grows leaves it": async (page) => {
+    await page.evaluate(() => globalThis.__layout.earlier());
+    await page.waitForSelector('[role="log"] [data-index="0"]');
+    await page.waitForTimeout(800);
+    const found = await slowReadUp(page);
+    assert.equal(
+      found.live,
+      false,
+      "the view still followed the live end after the reader moved up",
+    );
+    assert.ok(
+      found.fromEnd >= SLOW_STEP_PX * SLOW_STEPS - 1,
+      `the view stood ${found.fromEnd.toFixed(1)} px from the end after ${String(SLOW_STEPS)} steps of ${String(SLOW_STEP_PX)} px up`,
+    );
+  },
   "a reply that arrives at the live end leaves the row before it laid out in the same commit":
     async (page) => {
       await page.evaluate(() => globalThis.__layout.earlier());
