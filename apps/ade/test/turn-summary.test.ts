@@ -7,10 +7,11 @@ import { describe, expect, it, vi } from "vitest";
 import { elapsedOf } from "../src/features/conversation/model/elapsed";
 import {
   createTurnSummariesStore,
+  turnSummarizer,
   type Summarize,
 } from "../src/features/conversation/model/turn-summaries";
 import { TurnSummariesProvider } from "../src/features/conversation/view/TurnSummariesProvider";
-import { RequestFailure } from "../src/ports";
+import { RequestFailure, type ApplicationCommands } from "../src/ports";
 import { TurnSummaryLine } from "../src/features/conversation/view/TurnSummaryLine";
 import { everyMessage } from "./every-message";
 
@@ -201,15 +202,30 @@ describe("the Lervo turn summary", () => {
     expect(store.getState().entries.t25).toEqual({ state: "ready", summary: summaryOf(25) });
   });
 
-  it("fails only the turns of the request that failed", async () => {
+  it("gives each turn the core's answer at its own place in the request", async () => {
+    const other: TurnSummary = { ...summary, cited: 0 };
+    const run = vi.fn(async () => ({ turns: [summary, null, other] }));
+    const summarize = turnSummarizer({ run } as unknown as ApplicationCommands, "wsp_1");
+    const windows = [
+      { startedAtMs: 1, endedAtMs: 2 },
+      { startedAtMs: 3, endedAtMs: 4 },
+      { startedAtMs: 5 },
+    ];
+    await expect(summarize(windows)).resolves.toEqual([summary, null, other]);
+    expect(run).toHaveBeenCalledWith("turn.summary", { workspaceId: "wsp_1", turns: windows });
+  });
+
+  it("fails only the turns of the request that failed, after another request answered", async () => {
+    let fail!: (failure: unknown) => void;
     const summarize = vi
       .fn<Summarize>()
-      .mockRejectedValueOnce(new RequestFailure("application_unavailable"))
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
       .mockImplementation(async (windows) => windows.map(() => summary));
     const store = createTurnSummariesStore(summarize);
     for (let startedAtMs = 1; startedAtMs <= 21; startedAtMs += 1)
       store.getState().load(`t${startedAtMs}`, { startedAtMs });
     await vi.waitFor(() => expect(store.getState().entries.t21?.state).toBe("ready"));
+    fail(new RequestFailure("application_unavailable"));
     await vi.waitFor(() =>
       expect(store.getState().entries.t1).toEqual({
         state: "failed",
@@ -217,6 +233,7 @@ describe("the Lervo turn summary", () => {
       }),
     );
     expect(store.getState().entries.t20?.state).toBe("failed");
+    expect(store.getState().entries.t21).toEqual({ state: "ready", summary });
   });
 
   it("keeps a failure's code and asks again only when the conversation reopens", async () => {
