@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { EarlierFailure } from "./earlier-failure";
+import type { OpenFailed } from "./open-failure";
 import { type ConversationWindow, emptyWindow } from "./window";
 
 interface ConversationStore {
@@ -18,9 +19,8 @@ interface ConversationStore {
    * pacer counts its time from then rather than from the frame that rendered it.
    */
   readonly grownAt: Readonly<Record<string, number>>;
-  readonly error: string | null;
-  /** The process that holds the session, when `error` is `session_held_elsewhere` and one was found. */
-  readonly errorProcess: string | null;
+  /** The last open that failed, until an open succeeds. */
+  readonly error: OpenFailed | null;
 }
 
 export const useConversationStore = create<ConversationStore>(() => ({
@@ -32,5 +32,4 @@ export const useConversationStore = create<ConversationStore>(() => ({
   arrived: new Set(),
   grownAt: {},
   error: null,
-  errorProcess: null,
 }));

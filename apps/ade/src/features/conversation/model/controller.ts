@@ -12,7 +12,7 @@ import { DeltaBuffer } from "./deltas";
 import { earlierRetryable, shownEarlierFailure } from "./earlier-failure";
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
-import { openFailureCode, openFailureProcess } from "./open-failure";
+import { openFailed, type OpenStep } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
@@ -96,7 +96,6 @@ export class ConversationController implements ConversationSource {
       arrived: new Set(),
       grownAt: {},
       error: null,
-      errorProcess: null,
     });
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
@@ -264,10 +263,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({
-          error: openFailureCode(failure),
-          errorProcess: openFailureProcess(failure),
-        });
+        useConversationStore.setState({ error: openFailed(failure, this.step()) });
         return;
       }
       try {
@@ -275,12 +271,14 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({
-          error: openFailureCode(reopening),
-          errorProcess: openFailureProcess(reopening),
-        });
+        useConversationStore.setState({ error: openFailed(reopening, this.step()) });
       }
     }
+  }
+
+  /** What an open that fails now was for: a conversation whose live page showed reconnects. */
+  private step(): OpenStep {
+    return this.live ? "reconnect" : "open";
   }
 
   /**
@@ -326,7 +324,6 @@ export class ConversationController implements ConversationSource {
           ? applyLatest(current, page)
           : applyPage(emptyWindow, page, "latest"),
       error: null,
-      errorProcess: null,
     });
   }
 

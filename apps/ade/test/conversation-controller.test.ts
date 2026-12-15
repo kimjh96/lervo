@@ -164,7 +164,17 @@ async function scriptedHost(
   });
   client.start();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  return { client, sent, timeouts, late, emit: (message: HostMessage) => emit(message) };
+  return {
+    client,
+    sent,
+    timeouts,
+    late,
+    emit: (message: HostMessage) => emit(message),
+    /** Leaves the next `count` ranges of `ses_new` unanswered, as `silentRanges` does at first. */
+    silence: (count: number) => {
+      silentRanges += count;
+    },
+  };
 }
 
 describe("the conversation controller", () => {
@@ -340,7 +350,7 @@ describe("the conversation controller", () => {
     await opening;
     expect(useConversationStore.getState()).toMatchObject({
       sessionId: null,
-      error: "request_timeout",
+      error: { code: "request_timeout", process: null, step: "open" },
     });
 
     host.emit({
@@ -381,7 +391,7 @@ describe("the conversation controller", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     for (const timeout of host.timeouts.splice(0)) timeout();
     await opening;
-    expect(useConversationStore.getState().error).toBe("request_timeout");
+    expect(useConversationStore.getState().error?.code).toBe("request_timeout");
 
     host.emit({ kind: "session.resync_required", sessionId: "ses_new" });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -437,12 +447,12 @@ describe("the conversation controller", () => {
     expect(attaches()).toHaveLength(2);
     for (const timeout of host.timeouts.splice(0)) timeout();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(useConversationStore.getState().error).toBe("request_timeout");
+    expect(useConversationStore.getState().error?.code).toBe("request_timeout");
 
     for (const page of host.late.splice(0)) page();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(attaches()).toHaveLength(2);
-    expect(useConversationStore.getState().error).toBe("request_timeout");
+    expect(useConversationStore.getState().error?.code).toBe("request_timeout");
 
     host.emit({
       kind: "conversation.delta",
@@ -457,6 +467,35 @@ describe("the conversation controller", () => {
     controller.close();
   });
 
+  // A reopen that failed over rows already shown said "could not open", though the conversation
+  // showed, and did not say its newer messages might be missing (pli_1e55e429).
+  it("names a reconnect that failed over a conversation already shown", async () => {
+    const host = await scriptedHost();
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const shown = () => useConversationStore.getState().window.items.map((entry) => entry.itemId);
+    expect(shown()).toEqual(["i1", "i2"]);
+    host.timeouts.splice(0);
+
+    host.silence(1);
+    host.emit({ kind: "session.resync_required", sessionId: "ses_new" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const timeout of host.timeouts.splice(0)) timeout();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState().error).toEqual({
+      code: "request_timeout",
+      process: null,
+      step: "reconnect",
+    });
+    expect(shown()).toEqual(["i1", "i2"]);
+    controller.close();
+  });
+
   it("names a session another session host runs, and opens nothing beside it", async () => {
     const host = await scriptedHost({ heldElsewhere: true });
     const controller = new ConversationController(
@@ -466,7 +505,11 @@ describe("the conversation controller", () => {
     );
     await controller.open();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(useConversationStore.getState().error).toBe("session_held_elsewhere");
+    expect(useConversationStore.getState().error).toEqual({
+      code: "session_held_elsewhere",
+      process: null,
+      step: "open",
+    });
     expect(host.sent.filter((message) => message.kind === "session.open")).toHaveLength(1);
     expect(host.sent.some((message) => message.kind === "session.attach")).toBe(false);
     controller.close();

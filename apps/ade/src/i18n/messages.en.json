@@ -932,12 +932,12 @@
     "description": "Beside \"Lervo could not read the earlier messages\": reads that page again. It shows only when the read got no answer, so reading it again can succeed."
   },
   "conversation.heldElsewhere": {
-    "defaultMessage": "{process, select, none {This conversation is already running in another Lervo app or session host. Stop it there, then open it here again ({code}).} other {Process {process} is running this conversation, in another Lervo app, session host, or terminal. Stop it there, then open it here again ({code}).}}",
-    "description": "A second session host refused to resume a session another process runs; {code} is session_held_elsewhere, and process is the holding process's ID, or none when a claim refused it."
+    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation} other {Lervo could not open this conversation}} ({code}). {process, select, none {Another Lervo app or session host runs it. Stop it there, then open it here again.} other {Process {process} runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again.}}",
+    "description": "A second session host refused to resume a session another process runs; {code} is session_held_elsewhere, and process is the holding process's ID, or none when a claim refused it. step is reconnect when the conversation's rows already showed and the reconnect failed, and open otherwise."
   },
   "conversation.unavailable": {
-    "defaultMessage": "The conversation could not open ({code}).",
-    "description": "The session could not attach or start; the code names why."
+    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation ({code}). Messages since it was last connected may not show.} other {Lervo could not open this conversation ({code}).}}",
+    "description": "The session could not attach or start; the code names why. step is reconnect when the conversation's rows already showed and the reconnect failed, so newer messages may be missing; open otherwise."
   },
   "conversation.working.agent": {
     "defaultMessage": "{name} · {activity}",
