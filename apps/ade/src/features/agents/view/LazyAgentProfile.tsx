@@ -26,7 +26,7 @@ export function preloadAgentProfile(): void {
 export function AgentProfile(props: ComponentProps<typeof Profile>) {
   const state = useViewChunk(chunk);
   if (state.kind === "failed")
-    return <ChunkFailure chunk={chunk} code={state.code} size="meta" place="content" />;
+    return <ChunkFailure code={state.code} size="meta" place="content" />;
   if (state.kind === "waiting") return null;
   const View = state.view;
   // motion: Changing views

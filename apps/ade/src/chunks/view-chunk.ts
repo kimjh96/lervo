@@ -12,8 +12,8 @@ export type ChunkState<View> =
 /** A view the start screen's bundle carries none of, loaded once as its own chunk. */
 export interface ViewChunk<View> {
   /**
-   * Loads the chunk unless it is loaded or loading; resolves to the view, or to null when the load
-   * failed, which the chunk's state then shows. A load after a failure imports again.
+   * Loads the chunk unless it is loaded, loading, or failed; resolves to the view, or to null when
+   * the load failed, which the chunk's state then shows. A failure stays for the process's life.
    */
   load(): Promise<View | null>;
   state(): ChunkState<View>;
@@ -25,8 +25,10 @@ const failed = { kind: "failed", code: VIEW_UNAVAILABLE } as const;
 
 /**
  * A view chunk loaded by `importView`, which loads the module with its messages
- * (`withMessages`). A failed import is not kept: the next load imports again, so a retry can
- * succeed where a kept rejected promise would fail forever and show nothing.
+ * (`withMessages`). A failed load is kept as the failed state, never as a rejected promise, so
+ * every view that waits on it shows the failure. It is not imported again: WebKit keeps a module it
+ * could not fetch as failed in the window's process, through a reload too, so only a new process
+ * loads it (`ChunkFailure`'s Restart).
  */
 export function viewChunk<View>(importView: () => Promise<View>): ViewChunk<View> {
   let state: ChunkState<View> = waiting;
@@ -39,7 +41,7 @@ export function viewChunk<View>(importView: () => Promise<View>): ViewChunk<View
   return {
     load() {
       if (state.kind === "loaded") return Promise.resolve(state.view);
-      if (state.kind === "failed") set(waiting);
+      if (state.kind === "failed") return Promise.resolve(null);
       return (loading ??= importView().then(
         (view) => {
           loading = null;
@@ -62,9 +64,9 @@ export function viewChunk<View>(importView: () => Promise<View>): ViewChunk<View
 }
 
 /**
- * `chunk`'s state, loading it whenever `wanted` becomes true. A view that is wanted again after a
- * failure, such as a sheet opened again, loads again; one that stays wanted does not retry on its
- * own, and its failure line offers the retry.
+ * `chunk`'s state, loading it when the view mounts wanted or `wanted` becomes true, so mounting is
+ * the act that loads the view. A view whose opener loads the chunk before it mounts the view
+ * passes `wanted` false, so one act loads once.
  */
 export function useViewChunk<View>(chunk: ViewChunk<View>, wanted = true): ChunkState<View> {
   const state = useSyncExternalStore(chunk.subscribe, chunk.state, chunk.state);

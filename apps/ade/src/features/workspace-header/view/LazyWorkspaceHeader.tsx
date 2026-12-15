@@ -26,7 +26,7 @@ export function preloadWorkspaceHeader(): void {
 export function WorkspaceHeader(props: ComponentProps<typeof Header>) {
   const state = useViewChunk(chunk);
   if (state.kind === "failed")
-    return <ChunkFailure chunk={chunk} code={state.code} size="meta" place="content" />;
+    return <ChunkFailure code={state.code} size="meta" place="content" />;
   if (state.kind === "waiting") return null;
   const View = state.view;
   // motion: History loads or a workspace reopens

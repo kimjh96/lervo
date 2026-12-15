@@ -265,10 +265,24 @@
       "value": ")."
     }
   ],
-  "chunk.retry": [
+  "chunk.restart": [
     {
       "type": 0,
-      "value": "Try again"
+      "value": "Restart"
+    }
+  ],
+  "chunk.restartFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restart ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
     }
   ],
   "connection.notice.connecting": [

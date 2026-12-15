@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { Adapters, Application } from "../src/ports";
 import { everyMessage } from "./every-message";
 
 const detailModule = "../src/features/connection/view/NoticeDetail";
@@ -13,7 +14,7 @@ describe("a footer notice's detail whose chunk failed to load (pli_6e6faee6)", (
     vi.resetModules();
   });
 
-  it("opens with its code and Try again, and loads again on the next press", async () => {
+  it("opens with its code and Restart, and never imports the chunk again", async () => {
     let imports = 0;
     vi.resetModules();
     vi.doMock(detailModule, async (importOriginal) => {
@@ -23,25 +24,33 @@ describe("a footer notice's detail whose chunk failed to load (pli_6e6faee6)", (
     });
     const { loadNoticeDetails, NoticeDetail } =
       await import("../src/features/connection/view/LazyNoticeDetail");
+    // The modules were reset, so the provider must come from the same fresh ports module.
+    const { AdaptersProvider } = await import("../src/ports");
+    const application = { restart: () => new Promise(() => undefined) } as unknown as Application;
+    const adapters = new Proxy({} as Adapters, {
+      get: (_, key) => (key === "application" ? application : undefined),
+    });
     const text = () =>
       renderToStaticMarkup(
         createElement(
-          IntlProvider,
-          { locale: "en", messages: everyMessage },
-          createElement(NoticeDetail, { notice: { kind: "knowledgeEmpty" } }),
+          AdaptersProvider,
+          { adapters },
+          createElement(
+            IntlProvider,
+            { locale: "en", messages: everyMessage },
+            createElement(NoticeDetail, { notice: { kind: "knowledgeEmpty" } }),
+          ),
         ),
       ).replace(/<[^>]+>/gu, "");
+    const failure = "Lervo could not load this part of the window (view_unavailable).Restart";
 
     // The footer opens the line once this settles, so a failed load must not reject.
     await expect(loadNoticeDetails()).resolves.toBeUndefined();
-    expect(text()).toBe(
-      "Lervo could not load this part of the window (view_unavailable).Try again",
-    );
+    expect(text()).toBe(failure);
 
+    // A second press shows the same failure without a request the page would refuse anyway.
     await expect(loadNoticeDetails()).resolves.toBeUndefined();
-    expect(imports).toBe(2);
-    expect(text()).toBe(
-      "Run lervo knowledge store export on a host that has it, then lervo knowledge store import here.",
-    );
+    expect(imports).toBe(1);
+    expect(text()).toBe(failure);
   });
 });

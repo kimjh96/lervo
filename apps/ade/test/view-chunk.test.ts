@@ -4,7 +4,16 @@ import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ChunkFailure, viewChunk } from "../src/chunks";
+import { type Adapters, AdaptersProvider, type Application } from "../src/ports";
 import { everyMessage } from "./every-message";
+
+/** Adapters that hold only an application whose restart never answers, as a relaunch. */
+function onlyApplication(): Adapters {
+  const application = { restart: () => new Promise(() => undefined) } as unknown as Application;
+  return new Proxy({} as Adapters, {
+    get: (_, key) => (key === "application" ? application : undefined),
+  });
+}
 
 /** An import that rejects the first `failures` times, then resolves to `view`. */
 function flakyImport<View>(view: View, failures = 1) {
@@ -19,20 +28,19 @@ function flakyImport<View>(view: View, failures = 1) {
 }
 
 describe("a view loaded as its own chunk (pli_f916baa2)", () => {
-  it("keeps no rejected import, so loading again succeeds", async () => {
+  it("keeps a failed load as its state and never imports again (pli_6e6faee6)", async () => {
+    // WebKit never fetches a module again once it could not, through a reload too, so a second
+    // import in the same process fails without a request; only a new process loads the view.
     const importView = flakyImport("view");
     const chunk = viewChunk(importView);
     const seen: string[] = [];
     chunk.subscribe(() => seen.push(chunk.state().kind));
 
     await expect(chunk.load()).resolves.toBeNull();
+    await expect(chunk.load()).resolves.toBeNull();
     expect(chunk.state()).toEqual({ kind: "failed", code: "view_unavailable" });
-
-    await expect(chunk.load()).resolves.toBe("view");
-    expect(chunk.state()).toEqual({ kind: "loaded", view: "view" });
-    expect(importView).toHaveBeenCalledTimes(2);
-    // The failure, the wait of the retry, then the view.
-    expect(seen).toEqual(["failed", "waiting", "loaded"]);
+    expect(importView).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual(["failed"]);
   });
 
   it("imports once for loads that overlap and never again once loaded", async () => {
@@ -44,22 +52,20 @@ describe("a view loaded as its own chunk (pli_f916baa2)", () => {
     expect(importView).toHaveBeenCalledTimes(1);
   });
 
-  it("says where the view opens that it could not load, with its code and Try again", () => {
-    const chunk = viewChunk(flakyImport("view"));
+  it("says where the view opens that it could not load, with its code and Restart", () => {
     const html = renderToStaticMarkup(
       createElement(
-        IntlProvider,
-        { locale: "en", messages: everyMessage },
-        createElement(ChunkFailure, {
-          chunk,
-          code: "view_unavailable",
-          size: "meta",
-          place: "content",
-        }),
+        AdaptersProvider,
+        { adapters: onlyApplication() },
+        createElement(
+          IntlProvider,
+          { locale: "en", messages: everyMessage },
+          createElement(ChunkFailure, { code: "view_unavailable", size: "meta", place: "content" }),
+        ),
       ),
     );
     expect(html.replace(/<[^>]+>/gu, "")).toBe(
-      "Lervo could not load this part of the window (view_unavailable).Try again",
+      "Lervo could not load this part of the window (view_unavailable).Restart",
     );
     expect(html).toContain('data-place="content"');
   });

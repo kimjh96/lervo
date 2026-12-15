@@ -2567,9 +2567,13 @@
     "defaultMessage": "Lervo could not load this part of the window ({code}).",
     "description": "Where a part of the window that loads after the start screen opens, such as a conversation, a workspace's header, an agent's profile, a sheet, or a notice's details, when its code could not be loaded; {code} is view_unavailable."
   },
-  "chunk.retry": {
-    "defaultMessage": "Try again",
-    "description": "Beside \"Lervo could not load this part of the window\": loads it again. A failed load is not kept, so loading again can succeed."
+  "chunk.restart": {
+    "defaultMessage": "Restart",
+    "description": "Beside \"Lervo could not load this part of the window\": relaunches the window, the only way the part can load, since the window's process never fetches a part it could not load again. The session host and its agents keep running, and unsent text is kept."
+  },
+  "chunk.restartFailed": {
+    "defaultMessage": "Lervo could not restart ({code}).",
+    "description": "Replaces \"Lervo could not load this part of the window\" when Restart left the window running; {code} is app_restart_failed. Restart stays beside it."
   },
   "projects.addFailed": {
     "defaultMessage": "Lervo could not add the project ({code}).",

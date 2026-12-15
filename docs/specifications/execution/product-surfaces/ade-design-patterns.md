@@ -25,7 +25,7 @@ This specification is the patterns and content chapter of the [design system](ad
   - A failed mode switch shows in the header.
   - A failed send shows under the reply card and keeps the text.
   - A list that failed to reload keeps the last list and says so.
-  - A part of the window that loads on demand and failed to load, such as the conversation, the workspace header, or an agent's profile, shows `view_unavailable` with Try again where that part opens. A sheet that failed to load closes, and the failure shows where it was opened; opening the sheet again is the retry. The loader keeps no failed load, so each retry loads again.
+  - A part of the window that loads on demand and failed to load, such as the conversation, the workspace header, or an agent's profile, shows `view_unavailable` with Restart where that part opens. A sheet that failed to load closes, and the same line shows where it was opened. WebKit keeps a module it could not fetch as failed in the window's process, through a reload too, so loading it again in that process fails without a request (pli_6e6faee6). The loader therefore keeps the failure for the process's life and never offers Try again; Restart relaunches the window, whose new process loads the part, while the session host and its agents keep running and unsent text stays a draft. A restart that fails says "Lervo could not restart (`app_restart_failed`)." and keeps Restart beside it.
 - **Parameters.** When the session host or the core names a stage or a reason, such as `stage: workstream` or `reason: command_unsupported`, the explanation uses it.
 - **Recovery.** A failure keeps what the person made, so trying again is one action. The ADE never offers a retry that cannot succeed.
 

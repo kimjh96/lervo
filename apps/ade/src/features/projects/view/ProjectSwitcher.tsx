@@ -2,7 +2,13 @@ import { useEffect, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { DisclosureCaret, InlineAlert, ListRow, Presence, StatusDot } from "@lervo/ui";
 
-import { ChunkFailure, type ChunkState, useViewChunk, viewChunk } from "../../../chunks";
+import {
+  ChunkFailure,
+  type ChunkState,
+  useViewChunk,
+  VIEW_UNAVAILABLE,
+  viewChunk,
+} from "../../../chunks";
 import { withMessages } from "../../../i18n/catalog";
 import { isCommandKey } from "../../../platform/keyboard";
 import { useFiles, useMenus } from "../../../ports";
@@ -26,8 +32,8 @@ import styles from "./ProjectSwitcher.module.css";
 // The list, the menu, and the name field load when the row is first pointed at or focused, so the
 // start screen's bundle carries only the row (ADE performance, bundle budget). The list shows only
 // once its module is loaded, so its space opens to its full size (ADE motion, "Space"). A module
-// that could not load says so in the switcher's failure line, and pointing at the row again, or
-// "Try again", loads it again.
+// that could not load says so in the switcher's failure line, which offers Restart: the window's
+// process never fetches a module it could not load again.
 const surfaceChunk = viewChunk(() => withMessages("project-switcher", () => import("./surface")));
 
 /**
@@ -175,7 +181,8 @@ export function ProjectSwitcher() {
 
 /**
  * The switcher's one failure line: a project change that failed, the list's module that could not
- * load, with Try again, or an add the switcher started, while no sheet shows its own.
+ * load, or an add the switcher started, while no sheet shows its own. A module that could not load,
+ * the add's sheet's included, offers Restart, the only way it can load.
  */
 function SwitcherFailure(props: { surface: ChunkState<typeof Surface> }) {
   const failure = useProjectStore((store) => store.failure);
@@ -189,7 +196,9 @@ function SwitcherFailure(props: { surface: ChunkState<typeof Surface> }) {
           <FormattedMessage id="projects.failed" values={{ code: failure }} />
         </InlineAlert>
       ) : surface.kind === "failed" ? (
-        <ChunkFailure chunk={surfaceChunk} code={surface.code} size="caption" place="inline" />
+        <ChunkFailure code={surface.code} size="caption" place="inline" />
+      ) : sheet === null && addFailure === VIEW_UNAVAILABLE ? (
+        <ChunkFailure code={addFailure} size="caption" place="inline" />
       ) : sheet === null && addFailure !== null ? (
         <InlineAlert size="caption">
           <FormattedMessage id="projects.addFailed" values={{ code: addFailure }} />

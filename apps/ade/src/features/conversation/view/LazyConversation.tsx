@@ -27,7 +27,7 @@ export function preloadConversation(): void {
 export function WorkspaceConversation(props: ComponentProps<typeof Conversation>) {
   const state = useViewChunk(chunk);
   if (state.kind === "failed")
-    return <ChunkFailure chunk={chunk} code={state.code} size="meta" place="content" />;
+    return <ChunkFailure code={state.code} size="meta" place="content" />;
   if (state.kind === "waiting") return null;
   const View = state.view;
   // motion: History loads or a workspace reopens
