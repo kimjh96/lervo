@@ -42,6 +42,8 @@ const scenarios = [
   "streaming-below-dark",
   "streaming-near-end-light",
   "streaming-near-end-dark",
+  "drag-busy-light",
+  "drag-busy-dark",
   "streaming",
   "keystroke",
 ];
@@ -54,7 +56,13 @@ const IDLE_HIDDEN_SAMPLE_MS = 120_000;
 // steps, each in its own painted frame, so those scenarios take longer than the others.
 const REPORT_WAIT_MS = 90_000;
 const READER_REPORT_WAIT_MS = 480_000;
-const READER_SCENARIOS = ["earlier-pages", "page-keys", "streaming-below", "streaming-near-end"];
+const READER_SCENARIOS = [
+  "earlier-pages",
+  "page-keys",
+  "streaming-below",
+  "streaming-near-end",
+  "drag-busy",
+];
 
 const FRAME_MS = 1000 / 60;
 const PACE_MS = 120;
@@ -311,6 +319,21 @@ function verdicts(results) {
       [
         `Scroll writes under a moving hand near the end, ${theme}`,
         by[`streaming-near-end-${theme}`]?.movingWrites,
+        0,
+      ],
+    ]),
+    // A reader holding the scroll bar and dragging it up through earlier pages and back down while
+    // a reply streams: no row moves but by the drag, and the list writes no scroll under the held
+    // bar (`src/platform/measure/drag-busy.ts`).
+    ...["light", "dark"].flatMap((theme) => [
+      [
+        `Rows jumping under a dragged scroll bar on a busy page, ${theme} (steps)`,
+        by[`drag-busy-${theme}`]?.strayCount,
+        0,
+      ],
+      [
+        `Scroll writes under a dragged scroll bar on a busy page, ${theme}`,
+        by[`drag-busy-${theme}`]?.movingWrites,
         0,
       ],
     ]),

@@ -246,10 +246,16 @@ export function countWrites(log: HTMLElement): Writes {
   };
 }
 
-/** How a step reaches the log: a turn of the wheel, or a press of Page Up or Page Down. */
-export type Input = "wheel" | "page key";
+/** The frames a drag holds the scroll bar at the window's edge, waiting for a page, before it ends. */
+const DRAG_HOLD_FRAMES = 120;
 
-function inputEvent(input: Input, scrolled: number): Event {
+/**
+ * How a step reaches the log: a turn of the wheel, a press of Page Up or Page Down, or a move of
+ * the scroll bar the reader holds, which the browser reports with no event but the scroll.
+ */
+export type Input = "wheel" | "page key" | "drag";
+
+function inputEvent(input: Exclude<Input, "drag">, scrolled: number): Event {
   return input === "wheel"
     ? new WheelEvent("wheel", { deltaY: scrolled, bubbles: true })
     : new KeyboardEvent("keydown", { key: scrolled < 0 ? "PageUp" : "PageDown", bubbles: true });
@@ -280,6 +286,13 @@ export interface Read {
   pastZeroMaxPx: number;
   /** The step at which an alert first showed in the window, or null when none did. */
   alertStep: number | null;
+  /**
+   * Each step's stray in px, the held row's move beyond the scroll the browser took (0 when it
+   * held, NaN when the list removed it, null when it was out of view and unread), and the list's
+   * own scroll writes in that step.
+   */
+  stepOffsets: (number | null)[];
+  stepWrites: number[];
 }
 
 /**
@@ -314,6 +327,8 @@ export async function read(
     pastEndSteps: 0,
     pastZeroMaxPx: 0,
     alertStep: null,
+    stepOffsets: [],
+    stepWrites: [],
   };
   const writesBefore = writes.count();
   const movingBefore = writes.moving();
@@ -328,6 +343,9 @@ export async function read(
   // real window, 2026-12-15; pli_39f42f88). The first frame is timed from the read's start, which
   // follows the last painted frame of the read before it.
   let previous = performance.now();
+  // A drag holds the scroll bar from its first step to its last: one press, then scrolls alone.
+  let heldAtEdge = 0;
+  if (input === "drag") log.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   for (; found.steps < steps; found.steps += 1) {
     const step = pattern[found.steps % pattern.length] ?? 0;
     const before = log.scrollTop;
@@ -338,10 +356,15 @@ export async function read(
     const writesAt = writes.count();
     if (step !== 0) {
       const room = step < 0 ? fromStart(log) : -log.scrollTop - NEAR_END_PX;
-      if (room <= 0) break;
-      const scrolled = Math.sign(step) * Math.min(Math.abs(step), room);
-      log.dispatchEvent(inputEvent(input, scrolled));
-      writes.own(() => (log.scrollTop += scrolled));
+      // A drag outruns the pages: the reader holds the scroll bar at the window's edge while the
+      // next page lands, and lets go once none has come for a while.
+      if (room <= 0 && (input !== "drag" || ++heldAtEdge >= DRAG_HOLD_FRAMES)) break;
+      if (room > 0) {
+        heldAtEdge = 0;
+        const scrolled = Math.sign(step) * Math.min(Math.abs(step), room);
+        if (input !== "drag") log.dispatchEvent(inputEvent(input, scrolled));
+        writes.own(() => (log.scrollTop += scrolled));
+      }
     }
     // What the input took, read before any scroll listener runs: at the start the browser may
     // clamp a step short of the room the layout reports, and the row then holds still rightly.
@@ -359,8 +382,10 @@ export async function read(
     if (landed) found.landings += 1;
     // A held row the list let go, or one that left the view by more than the scroll, is a stray
     // too: read only while it stays in view, a jump that carried it out passed unseen.
+    let offset: number | null = null;
     if (held !== null && top !== null && within(log, top - taken)) {
       const moved = held.isConnected ? topOf(held) - top : Number.NaN;
+      offset = moved + taken;
       if (!(Math.abs(moved + taken) < STILL_PX)) {
         found.strays += 1;
         if (Number.isNaN(moved)) found.letGo += 1;
@@ -377,10 +402,13 @@ export async function read(
         );
       }
     }
+    found.stepOffsets.push(offset === null || Number.isNaN(offset) ? offset : rounded(offset));
+    found.stepWrites.push(writes.count() - writesAt);
     if (held === null || !held.isConnected || !within(log, topOf(held))) held = middleRow(log);
     height = log.scrollHeight;
     top = held === null ? null : topOf(held);
   }
+  if (input === "drag") globalThis.dispatchEvent(new PointerEvent("pointerup"));
   found.writes = writes.count() - writesBefore;
   found.movingWrites = writes.moving() - movingBefore;
   found.movingNamed = writes.named().slice(namedBefore);

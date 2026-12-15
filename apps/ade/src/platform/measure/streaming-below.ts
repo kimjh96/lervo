@@ -35,7 +35,7 @@ const NEAR_STEPS = 600;
  * Opens the long conversation in `theme`, sends a reply that streams slowly, and returns the
  * conversation's scroller once the reply has begun to grow.
  */
-async function streamingReply(theme: "light" | "dark"): Promise<HTMLElement> {
+export async function streamingReply(theme: "light" | "dark"): Promise<HTMLElement> {
   const log = await openHistory(theme);
   const field = await replyField();
   field.focus();

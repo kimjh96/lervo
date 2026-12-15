@@ -4,6 +4,7 @@
 // and never through a store, so it measures what a person waits for.
 
 import { onceHiddenFor } from "../visibility";
+import { dragBusy } from "./drag-busy";
 import { earlierHeld } from "./earlier-held";
 import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
@@ -322,6 +323,8 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "streaming-below-dark": () => streamingBelow("dark"),
   "streaming-near-end-light": () => streamingNearEnd("light"),
   "streaming-near-end-dark": () => streamingNearEnd("dark"),
+  "drag-busy-light": () => dragBusy("light"),
+  "drag-busy-dark": () => dragBusy("dark"),
   // The same reads over a room of the app's own session host, which they only scroll.
   "room-earlier-pages-light": inRoom((title, project) => earlierPages("light", title, project)),
   "room-earlier-pages-dark": inRoom((title, project) => earlierPages("dark", title, project)),
