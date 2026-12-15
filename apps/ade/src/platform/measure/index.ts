@@ -3,6 +3,7 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
+import { earlierHeld } from "./earlier-held";
 import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
 import {
@@ -313,6 +314,9 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "earlier-pages-dark": () => earlierPages("dark"),
   "page-keys-light": () => pageKeys("light"),
   "page-keys-dark": () => pageKeys("dark"),
+  // The scripted core is held by whoever runs these, so an earlier read fails (earlier-held.ts).
+  "earlier-held-light": () => earlierHeld("light"),
+  "earlier-held-dark": () => earlierHeld("dark"),
   "streaming-below-light": () => streamingBelow("light"),
   "streaming-below-dark": () => streamingBelow("dark"),
   // The same reads over a room of the app's own session host, which they only scroll.
