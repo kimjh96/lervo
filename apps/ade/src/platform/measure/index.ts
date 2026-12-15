@@ -9,6 +9,7 @@ import { dragBusy } from "./drag-busy";
 import { earlierHeld } from "./earlier-held";
 import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
+import { pastEnd } from "./past-end";
 import {
   LOG,
   nextPaint,
@@ -326,6 +327,9 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "streaming-near-end-dark": () => streamingNearEnd("dark"),
   "drag-busy-light": () => dragBusy("light"),
   "drag-busy-dark": () => dragBusy("dark"),
+  // The last row grows under the reader outside any commit, so the list draws past its end.
+  "past-end-light": () => pastEnd("light"),
+  "past-end-dark": () => pastEnd("dark"),
   // The same reads over a room of the app's own session host, which they only scroll.
   "room-earlier-pages-light": inRoom((title, project) => earlierPages("light", title, project)),
   "room-earlier-pages-dark": inRoom((title, project) => earlierPages("dark", title, project)),

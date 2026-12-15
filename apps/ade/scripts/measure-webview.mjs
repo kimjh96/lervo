@@ -44,6 +44,8 @@ const scenarios = [
   "streaming-near-end-dark",
   "drag-busy-light",
   "drag-busy-dark",
+  "past-end-light",
+  "past-end-dark",
   "streaming",
   "keystroke",
 ];
@@ -62,6 +64,7 @@ const READER_SCENARIOS = [
   "streaming-below",
   "streaming-near-end",
   "drag-busy",
+  "past-end",
 ];
 
 const FRAME_MS = 1000 / 60;
@@ -84,6 +87,8 @@ const budgets = {
   trailMaxMs: Math.round(PACE_MS + FRAME_MS),
   // The next frame: within one and a half frame intervals, since a missed frame reads two.
   echoP95Ms: Math.round(1.5 * FRAME_MS),
+  // At the end: the scroll moves in whole pixels and the list is drawn past its end in fractions.
+  atEndPx: 1,
 };
 
 const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
@@ -237,6 +242,16 @@ function idleResult(by, scenario, focused) {
   return result?.windowFocused === true && result.focused === focused ? result : undefined;
 }
 
+/** The sum of two figures, or unknown when either is: a missing figure never counts as zero. */
+function sum(first, second) {
+  return typeof first === "number" && typeof second === "number" ? first + second : undefined;
+}
+
+/** A distance either side of a point as its size, or unknown when it is. */
+function absolute(value) {
+  return typeof value === "number" ? Math.abs(value) : undefined;
+}
+
 function verdicts(results) {
   const by = Object.fromEntries(results.map((result) => [result.scenario, result]));
   const focusedIdle = idleResult(by, "idle-visible", "textarea");
@@ -335,6 +350,32 @@ function verdicts(results) {
         `Scroll writes under a dragged scroll bar on a busy page, ${theme}`,
         by[`drag-busy-${theme}`]?.movingWrites,
         0,
+      ],
+    ]),
+    // A reader near the live end while the last row grows outside any commit, so the list draws
+    // past its end: no row moves but by the reader, no scroll is written under the moving hand, and
+    // a read down and "Jump to latest" both reach the end those rows make
+    // (`src/platform/measure/past-end.ts`).
+    ...["light", "dark"].flatMap((theme) => [
+      [
+        `Rows jumping above a row growing past the end, ${theme} (steps)`,
+        by[`past-end-${theme}`]?.upStrayCount,
+        0,
+      ],
+      [
+        `Scroll writes under a moving hand past the end, ${theme}`,
+        sum(by[`past-end-${theme}`]?.upMovingWrites, by[`past-end-${theme}`]?.endMovingWrites),
+        0,
+      ],
+      [
+        `Distance a read down stops short of the end drawn past it, ${theme} (px)`,
+        by[`past-end-${theme}`]?.endFromEndPx,
+        budgets.atEndPx,
+      ],
+      [
+        `Distance "Jump to latest" lands from the end drawn past it, ${theme} (px)`,
+        absolute(by[`past-end-${theme}`]?.jumpFromEndPx),
+        budgets.atEndPx,
       ],
     ]),
     ["Streamed delta to the page, p95", by.streaming?.deltaToPageP95Ms, budgets.deltaToPageP95Ms],
