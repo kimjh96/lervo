@@ -78,7 +78,8 @@ function within<T>(find: () => T | null, ms: number): Promise<T | null> {
  * does not list is looked for in each project `⌘1` to `⌘9` selects, as a person switches projects:
  * the window's own storage may select another project than the one that holds the room. Given a
  * `project`, only that project's list counts: two projects can each hold a room of one title, as the
- * lervo and kimjh96-github-io team rooms both read "제품 개발" (pli_77110321).
+ * lervo and kimjh96-github-io team rooms both read "제품 개발" (pli_77110321). A room no project lists
+ * fails naming the project the switcher showed after each key, so a key that switched nothing shows.
  */
 export async function openWorkspace(title: string, project?: string): Promise<void> {
   const rowOf = () =>
@@ -86,20 +87,21 @@ export async function openWorkspace(title: string, project?: string): Promise<vo
       (button.textContent ?? "").includes(title),
     ) ?? null;
   await waitFor(() => document.querySelector("nav button"));
+  const seen: string[] = [];
   for (const key of PROJECT_KEYS) {
     if (key !== "")
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key, metaKey: isMac, ctrlKey: !isMac, bubbles: true }),
       );
-    if (
-      project !== undefined &&
-      (await within(() => (shownProject() === project ? true : null), PROJECT_WAIT_MS)) === null
-    )
-      continue;
+    const shown =
+      project === undefined ||
+      (await within(() => (shownProject() === project ? true : null), PROJECT_WAIT_MS)) !== null;
+    seen.push(`${key === "" ? "start" : key}=${shownProject()}`);
+    if (!shown) continue;
     const row = await within(rowOf, PROJECT_WAIT_MS);
     if (row !== null) return row.click();
   }
-  throw new Error("measure_workspace_not_listed");
+  throw new Error(`measure_workspace_not_listed: ${seen.join(" ")}`);
 }
 
 /**
