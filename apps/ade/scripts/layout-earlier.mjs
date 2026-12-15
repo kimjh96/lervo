@@ -30,6 +30,13 @@
 // the agent's reply streams below: each rest lets the reply's text land and start to flow in at its
 // pace, and the reader's next burst must hold that pace too, or the reply grows below them and the
 // list writes over their scroll (pli_293eb314).
+//
+// A second check reads up to the window's start, where the list asks for the earlier page, and
+// rests there while the read gets no answer; the read then fails. Its line must show whole in the
+// view, where the reader rests, and move no row they read: a line that opened its place only with
+// the failure opened above the view, since the scroller keeps the reader's distance from its end,
+// and the reader never saw it (44 px above the view in the real window; pli_f95bf0dc).
+/* global document, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 import { frames, REST_MS, REST_READ_MS, rested, turn } from "./layout-reader-frames.mjs";
@@ -81,6 +88,21 @@ const nearTheEnd = async (page) => {
   }
   return { ...found, steps };
 };
+
+/** Where a reader resting at the window's start stands: the first row whose top is in the view. */
+const restingAtStart = (page) =>
+  page.evaluate(() => {
+    const log = document.querySelector('[role="log"]');
+    const view = log.getBoundingClientRect();
+    const row = [...log.querySelectorAll("[data-index]")].find(
+      (shown) => shown.getBoundingClientRect().top >= view.top,
+    );
+    return {
+      index: row?.getAttribute("data-index") ?? null,
+      top: row === undefined ? null : row.getBoundingClientRect().top - view.top,
+      fromStart: log.scrollTop + log.scrollHeight - log.clientHeight,
+    };
+  });
 
 /** The checks; each opens the layout page itself. */
 export const earlierChecks = {
@@ -147,6 +169,75 @@ export const earlierChecks = {
         { strays: near.strays.slice(0, 12), writes: near.writes.slice(0, 12) },
         { strays: [], writes: [] },
         `above the streaming reply, the held row strayed from the scroll in ${String(near.strays.length)} and the list wrote its own scroll position in ${String(near.writes.length)} of ${String(near.steps)} steps`,
+      );
+    },
+  "an earlier page that fails while the reader rests at the window's start shows its line in view and moves no row":
+    async (page) => {
+      await page.evaluate(() => globalThis.__layout.earlier());
+      await page.waitForSelector('[role="log"] [data-index]');
+      await page.waitForTimeout(800);
+      await page.evaluate(() => globalThis.__layout.earlierHoldEarlier());
+      // The reader reads up to the window's start, frame by frame, until the list has asked for the
+      // page and the start stays put: rows mounted at the start are measured, and the room above
+      // them grows, for some frames after the list asks. Each frame's move goes after a wheel
+      // event, as a real wheel's does: a write alone is not the reader's scroll, and the list
+      // follows its live end over it.
+      const asked = await page.evaluate(async (still) => {
+        const log = document.querySelector('[role="log"]');
+        for (let frame = 0, resting = 0; frame < 600 && resting < 10; frame += 1) {
+          const by = log.scrollTop + log.scrollHeight - log.clientHeight;
+          log.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
+          log.scrollTop -= by;
+          await new Promise((painted) => requestAnimationFrame(painted));
+          const atStart = Math.abs(log.scrollTop + log.scrollHeight - log.clientHeight) < still;
+          resting = atStart && globalThis.__layout.earlierEarlierAsked() ? resting + 1 : 0;
+        }
+        return globalThis.__layout.earlierEarlierAsked();
+      }, STILL_PX);
+      assert.ok(asked, "the list never asked for the earlier page at the window's start");
+      await page.waitForTimeout(REST_READ_MS);
+      const resting = await restingAtStart(page);
+      assert.ok(
+        resting.index !== null && Math.abs(resting.fromStart) < STILL_PX,
+        `the reader does not rest at the window's start: ${JSON.stringify(resting)}`,
+      );
+      assert.ok(
+        await page.evaluate(() => globalThis.__layout.earlierFailEarlier()),
+        "no earlier read waited to fail",
+      );
+      await page.waitForTimeout(REST_READ_MS);
+      const shown = await page.evaluate((index) => {
+        const log = document.querySelector('[role="log"]');
+        const view = log.getBoundingClientRect();
+        const row = log.querySelector(`[data-index="${index}"]`);
+        const line = log.querySelector('[role="alert"]');
+        const box = line?.getBoundingClientRect();
+        const hit =
+          box === undefined
+            ? null
+            : document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          rowTop: row === null ? null : row.getBoundingClientRect().top - view.top,
+          line:
+            box === undefined
+              ? null
+              : { top: box.top - view.top, bottom: box.bottom - view.top, height: box.height },
+          viewHeight: view.height,
+          hit: hit !== null && line.contains(hit),
+        };
+      }, resting.index);
+      const { line } = shown;
+      assert.ok(
+        line !== null &&
+          line.height > 0 &&
+          line.top >= 0 &&
+          line.bottom <= shown.viewHeight &&
+          shown.hit,
+        `the failed read's line is not whole in the view of a reader resting at the window's start: ${JSON.stringify({ resting, shown })}`,
+      );
+      assert.ok(
+        shown.rowTop !== null && Math.abs(shown.rowTop - resting.top) < STILL_PX,
+        `the failed read's line moved the row the reader rests on: ${JSON.stringify({ resting, shown })}`,
       );
     },
 };

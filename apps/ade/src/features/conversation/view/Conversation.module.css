@@ -62,11 +62,21 @@
 }
 
 /* Why the earlier page could not be read stands above the list, as wide as it, with the room
-   between messages under it. Its "Try again" follows the sentence on the same line. */
+   between messages under it. Its "Try again" follows the sentence on the same line, in its type. */
 .earlier {
   flex: none;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
   margin-inline: auto;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+/* While earlier pages remain, the list's earlier end keeps the line's place. The scroller keeps
+   the reader's distance from its end, so a place that opened only when the read failed opened
+   above a reader resting at that end, and they never saw the line (44 px above the view in the
+   real window; pli_f95bf0dc). Kept, the line comes into a place that reader already sees. */
+.earlier[data-earlier] {
+  min-block-size: calc(var(--type-meta-size) * var(--type-meta-line-height) + var(--space-20));
 }
 
 .earlierLine {

@@ -263,6 +263,9 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       earlierHoldLater: () => void;
       earlierLaterAsked: () => boolean;
       earlierLandLater: () => boolean;
+      earlierHoldEarlier: () => void;
+      earlierEarlierAsked: () => boolean;
+      earlierFailEarlier: () => boolean;
       marks: () => void;
       marksLaunch: () => void;
       marksPin: typeof marksPin;
@@ -292,6 +295,9 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   earlierHoldLater: () => earlierScene?.holdLater(),
   earlierLaterAsked: () => earlierScene?.laterAsked() ?? false,
   earlierLandLater: () => earlierScene?.landLater() ?? false,
+  earlierHoldEarlier: () => earlierScene?.holdEarlier(),
+  earlierEarlierAsked: () => earlierScene?.earlierAsked() ?? false,
+  earlierFailEarlier: () => earlierScene?.failEarlier() ?? false,
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
   marksPin,

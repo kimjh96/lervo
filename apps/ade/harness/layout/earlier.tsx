@@ -117,13 +117,53 @@ const SUMMARY: TurnSummary = {
 const summarize = () =>
   new Promise<TurnSummary>((answer) => setTimeout(() => answer(SUMMARY), ANSWER_MS));
 
-/** Loads the page before the window's first item, a moment later, as the controller does. */
-function loadEarlier(): void {
-  const state = useConversationStore.getState();
-  const first = state.window.items[0];
-  if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
-  useConversationStore.setState({ loadingEarlier: true });
-  const start = Number(first.itemId.slice(1));
+/**
+ * Reads of the page before the window's first item. Each loads a moment after the list asks, as
+ * the controller does, until a check holds them: a held read waits until the check fails it, as a
+ * read the session host never answers ends in `request_timeout`, and the controller keeps that
+ * failure with the item the read started before (pli_f95bf0dc).
+ */
+interface EarlierReads {
+  readonly load: () => void;
+  readonly hold: () => void;
+  /** Whether a held read waits. */
+  readonly asked: () => boolean;
+  /** Fails the held read; returns whether one waited. */
+  readonly fail: () => boolean;
+}
+
+function earlierReads(): EarlierReads {
+  let held = false;
+  let waiting: string | null = null;
+  return {
+    load: () => {
+      const state = useConversationStore.getState();
+      const first = state.window.items[0];
+      if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
+      useConversationStore.setState({ loadingEarlier: true });
+      if (held) waiting = first.itemId;
+      else loadEarlier(first.itemId);
+    },
+    hold: () => {
+      held = true;
+    },
+    asked: () => waiting !== null,
+    fail: () => {
+      const before = waiting;
+      waiting = null;
+      if (before === null) return false;
+      useConversationStore.setState({
+        loadingEarlier: false,
+        earlierFailure: { before, code: "request_timeout" },
+      });
+      return true;
+    },
+  };
+}
+
+/** Lands the page before the item `first`, a moment later, as the controller does. */
+function loadEarlier(first: string): void {
+  const start = Number(first.slice(1));
   setTimeout(() => {
     const from = Math.max(0, start - PAGE_ITEMS);
     useConversationStore.setState({
@@ -271,7 +311,8 @@ function laterOf(
  * Shows the conversation's newest page at its live end, the window's full height. Returns the
  * working agent's next delta, the item the window ends at, which moves on as a later page lands,
  * and the hold on later pages: `holdLater` keeps the next one the list asks for, `laterAsked` says
- * whether one waits, and `landLater` lands it at once and says whether one waited.
+ * whether one waits, and `landLater` lands it at once and says whether one waited. `holdEarlier`,
+ * `earlierAsked`, and `failEarlier` do the same for earlier pages, failing the read that waits.
  */
 export function earlier(
   root: Root,
@@ -284,6 +325,9 @@ export function earlier(
   holdLater: () => void;
   laterAsked: () => boolean;
   landLater: () => boolean;
+  holdEarlier: () => void;
+  earlierAsked: () => boolean;
+  failEarlier: () => boolean;
 } {
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
@@ -293,9 +337,11 @@ export function earlier(
     grownAt: {},
     loadingEarlier: false,
     loadingLater: false,
+    earlierFailure: null,
   });
   const { delta, replies } = work(total);
   const later = answers();
+  const reads = earlierReads();
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
@@ -305,7 +351,7 @@ export function earlier(
               {/* The agent works the whole scene, as the app passes `turnOpen={working}`. */}
               <Conversation
                 turnOpen
-                onLoadEarlier={loadEarlier}
+                onLoadEarlier={reads.load}
                 onRetryEarlier={nothing}
                 onLoadLater={laterOf(total, replies, later)}
                 onJumpToLatest={nothing}
@@ -325,5 +371,8 @@ export function earlier(
     holdLater: later.hold,
     laterAsked: later.asked,
     landLater: () => flushSync(later.land),
+    holdEarlier: reads.hold,
+    earlierAsked: reads.asked,
+    failEarlier: () => flushSync(reads.fail),
   };
 }
