@@ -1,4 +1,3 @@
-import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { InlineAlert, Presence, Waiting } from "@lervo/ui";
@@ -25,7 +24,8 @@ import {
   useQuestions,
 } from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
-import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider";
+import type { Summarize } from "../model/turn-summaries";
+import { TurnSummariesProvider } from "./TurnSummariesProvider";
 import { WholeMessages } from "./whole-messages";
 import type { Mentionable } from "../model/mentionables";
 import type { RoomPause } from "../model/room-pause";
@@ -73,7 +73,7 @@ export function ConversationPane(props: {
   /** When a reply was sent while the agent worked, so it waits for the agent's next step. */
   queuedSince?: number | null | undefined;
   /** Asks the core what it recorded about a turn; without it, no turn summary shows. */
-  summarize?: ((window: TurnWindow) => Promise<TurnSummary | null>) | undefined;
+  summarize?: Summarize | undefined;
   /** Answers an agent's question with choices; without it, the choices show as text. */
   onAnswer?: AnswerQuestion | undefined;
 }) {

@@ -86,6 +86,9 @@ export const turnSummarySchema = {
   },
 } as const;
 
+/** How many turns one `turn.summary` request asks for at most. */
+export const TURN_SUMMARY_MAX_TURNS = 20;
+
 /** `turn.summary`: each requested turn's summary, in the order asked, or null. */
 export const turnSummaryResultSchema = {
   title: "TurnSummaryResult",
@@ -94,7 +97,7 @@ export const turnSummaryResultSchema = {
   properties: {
     turns: {
       type: "array",
-      maxItems: 20,
+      maxItems: TURN_SUMMARY_MAX_TURNS,
       items: { oneOf: [turnSummarySchema, { type: "null" }] },
     },
   },

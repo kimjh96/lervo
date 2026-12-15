@@ -31,7 +31,7 @@ const nothing = () => undefined;
 /** How the core answers for the turn: it keeps no summaries, or it fails to read the turn's. */
 export type TurnCore = "keeps no summaries" | "fails";
 
-const failing = (): Promise<TurnSummary | null> =>
+const failing = (): Promise<(TurnSummary | null)[]> =>
   Promise.reject(new RequestFailure("application_unavailable"));
 
 /** Shows the finished turn, with its line under the reply. */

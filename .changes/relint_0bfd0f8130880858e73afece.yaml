@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0bfd0f8130880858e73afece"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The turn summary limit of 20 turns per request now comes from the session host contract, so the core and the ADE read one value."

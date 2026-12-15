@@ -120,17 +120,20 @@ const SUMMARY_MS = 1500;
 const ANSWERS = ["summary", "none", "failed"] as const;
 
 /**
- * Answers a turn's summary late, as a busy core does, with every kind of answer the line takes in
- * place: a summary, `null`, and a failure. A line that reserved, gave back, or wrapped its room for
- * one of them changed a row below the reader mid-scroll, and the list wrote their scroll to keep
- * their place (a held row 5 of 1,322 steps off with a late `null`; pli_4bf6ab12).
+ * Answers a page's turn summaries late, as a busy core does, with every kind of answer the line
+ * takes in place: a summary, `null`, and a failure, which fails the whole request it came in. A
+ * line that reserved, gave back, or wrapped its room for one of them changed a row below the
+ * reader mid-scroll, and the list wrote their scroll to keep their place (a held row 5 of 1,322
+ * steps off with a late `null`; pli_4bf6ab12).
  */
-const summarize = (window: { readonly startedAtMs: number }) =>
-  new Promise<TurnSummary | null>((answer, fail) =>
+const summarize = (windows: readonly { readonly startedAtMs: number }[]) =>
+  new Promise<(TurnSummary | null)[]>((answer, fail) =>
     setTimeout(() => {
-      const kind = ANSWERS[window.startedAtMs % ANSWERS.length];
-      if (kind === "failed") fail(new Error("turn.summary timed out"));
-      else answer(kind === "summary" ? SUMMARY : null);
+      const kindOf = (window: { readonly startedAtMs: number }) =>
+        ANSWERS[window.startedAtMs % ANSWERS.length];
+      if (windows[0] !== undefined && kindOf(windows[0]) === "failed")
+        fail(new Error("turn.summary timed out"));
+      else answer(windows.map((window) => (kindOf(window) === "summary" ? SUMMARY : null)));
     }, SUMMARY_MS),
   );
 
