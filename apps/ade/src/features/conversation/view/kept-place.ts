@@ -9,7 +9,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { roomOnRender, roomUnheld } from "./end-room";
+import { letGoOnRender, roomAtRest, roomOnRender, roomUnheld } from "./end-room";
 import { readerInput } from "./reader-input";
 
 /**
@@ -59,9 +59,9 @@ interface Scrolls {
  * even while the reader scrolls, and one write takes back the row's move: kept until they rested,
  * it left 1,178 px with no row in a view the reader scrolled into (layout check, 2026-12-15).
  *
- * Under a window that ends before the live end (`base` above zero), the room is the place of the
- * later items the window does not hold, and it keeps every pixel above `base` it took, at rest as
- * well. A later page the window lets go below a reader who reads back moves their row down by the
+ * Under a window that ends before the live end (`base` above zero), `base` is the place of the
+ * later items the window let go plus the window's own room for rows that grow below the reader
+ * (`letGoOnRender`), and the room keeps every pixel above `base` it took, at rest as well. A later page the window lets go below a reader who reads back moves their row down by the
  * page's height, and the room takes that height; the page lands again as they read down, into the
  * room it left. A room returned to `base` at rest gave that place away, and each later page landed
  * below the reader while they scrolled with nothing to take it: 11,797 px written over their scroll
@@ -91,6 +91,7 @@ interface Scrolls {
  */
 export function keptPlace(input: {
   readonly room: number;
+  /** The room the window keeps at rest; zero under a window that holds the live end. */
   readonly base: number;
   readonly moved: number;
   readonly resting: boolean;
@@ -198,9 +199,10 @@ function scrollTo(
  * While the reader scrolls, the platform owns the scroll position on its own thread, and a write
  * landed a frame late or over their next step (pli_40fa7ee0): the room under the rows takes the
  * change back instead. Under a window that ends before the live end, the room keeps the place of
- * the later pages the window let go, so each lands again into it as the reader reads down. Once
- * their scroll rests, a room spent below what the window keeps (`base`) returns to it, and one
- * write takes back the row's move. A change larger than the room, such as a later page the window
+ * the later pages the window let go, so each lands again into it as the reader reads down, and the
+ * window's own room (`base`) besides, for the rows below the reader that grow while they scroll.
+ * Once their scroll rests, a room spent below the two returns to them, and one write takes back
+ * the row's move. A change larger than the room, such as a later page the window
  * never held, is taken back by one write while they scroll, and the room stays for the changes
  * after it. Under a window that holds the live end, the room stays while it lies more than one view
  * below the reader, and returns, with one write, as their scroll brings it within a view.
@@ -218,7 +220,7 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   selfScrolled: RefObject<number | null>;
   mode: PlaceMode;
-  /** The room the window keeps under its rows at rest. */
+  /** The room the window keeps under its rows at rest, besides the place of the later items it let go. */
   base: number;
   /** The items the list shows, oldest first. */
   items: readonly T[];
@@ -240,17 +242,18 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
   // The items the list showed at its last render: a change at their newest end changes the room
   // in this render, so the commit that shows it moves no row.
   const [shown, setShown] = useState(input.items);
+  // The place of the later items the window let go, counted apart from the room (`letGoOnRender`).
+  const [letGo, setLetGo] = useState(0);
   if (shown !== input.items) {
     setShown(input.items);
-    const next = roomOnRender({
-      room,
-      was: shown,
-      now: input.items,
-      sizeOf: input.sizeOf,
-      following: input.mode === "live",
-    });
+    const change = { was: shown, now: input.items, sizeOf: input.sizeOf };
+    const following = input.mode === "live";
+    const next = roomOnRender({ room, ...change, following });
     if (next !== room) setRoom(next);
+    const place = input.base > 0 ? letGoOnRender({ place: letGo, ...change, following }) : 0;
+    if (place !== letGo) setLetGo(place);
   }
+  const kept = roomAtRest({ base: input.base, letGo });
   const held = useRef<Held | null>(null);
   // The scroll the reader or the view last chose, as its scroll event or the view's write said.
   // The browser's pull into a shrunk list fires its scroll event only after the keep.
@@ -295,13 +298,13 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
     if (was === null || !was.row.isConnected) {
       held.current = heldRow(element);
       // With no row held, nothing measures a move (`roomUnheld`).
-      apply(roomUnheld({ room, base: input.base, resting: resting.current(), near }), false);
+      apply(roomUnheld({ room, base: kept, resting: resting.current(), near }), false);
       return;
     }
     const at = placeOf(was.row, element);
-    const kept = keptPlace({
+    const place = keptPlace({
       room,
-      base: input.base,
+      base: kept,
       moved: at - was.at,
       resting: resting.current(),
       near,
@@ -311,19 +314,19 @@ export function useKeptPlace<T extends { readonly itemId: string }>(input: {
         top: element.clientHeight - element.scrollHeight,
       },
     });
-    if (kept.to !== null && kept.room !== room) waiting.current = kept.to;
-    else if (kept.to !== null) chosen.current = scrollTo(element, kept.to, selfScrolled);
+    if (place.to !== null && place.room !== room) waiting.current = place.to;
+    else if (place.to !== null) chosen.current = scrollTo(element, place.to, selfScrolled);
     // The room's return moves the row, and the next keep writes that move with the rest.
     // Otherwise the row is held where it stands once the room took back what it could.
-    if (kept.step !== "return") held.current = { ...was, at: at + room - kept.room };
-    apply(kept.room, kept.to !== null);
+    if (place.step !== "return") held.current = { ...was, at: at + room - place.room };
+    apply(place.room, place.to !== null);
   });
   useLayoutEffect(() => keep(false));
   // A room the window keeps no more returns as the reader's scroll brings it within a view, before
   // it shows as blank below the rows.
   const approached = useEffectEvent(() => {
     const element = scroller.current;
-    if (element === null || input.mode !== "reading" || input.base > 0 || room < 1) return;
+    if (element === null || input.mode !== "reading" || kept > 0 || room < 1) return;
     if (roomNear(element, room)) keep(true);
   });
   useEffect(() => {

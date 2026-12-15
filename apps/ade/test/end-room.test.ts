@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { roomOnRender, roomUnheld } from "../src/features/conversation/view/end-room";
+import {
+  letGoOnRender,
+  roomAtRest,
+  roomOnRender,
+  roomUnheld,
+} from "../src/features/conversation/view/end-room";
 
 const items = (...ids: string[]) => ids.map((itemId) => ({ itemId }));
 // Each item's height is its ID's number, so a sum names the items it counts.
@@ -78,5 +83,45 @@ describe("roomUnheld", () => {
   it("returns a room under a window at the live end at rest only within a view", () => {
     expect(roomUnheld({ room: 600, base: 0, resting: true, near: true })).toBe(0);
     expect(roomUnheld({ room: 600, base: 0, resting: true, near: false })).toBe(600);
+  });
+});
+
+describe("letGoOnRender", () => {
+  const counting = (place: number, was: { itemId: string }[], now: { itemId: string }[]) =>
+    letGoOnRender({ place, was, now, sizeOf, following: false });
+
+  it("counts the later items the window lets go and takes back those that land", () => {
+    const window = items("a1", "a2", "a30", "a400");
+    const dropped = counting(0, window, items("a1", "a2"));
+    expect(dropped).toBe(30 + 400);
+    expect(counting(dropped, items("a1", "a2"), items("a1", "a2", "a30"))).toBe(400);
+    expect(counting(400, items("a1", "a2", "a30"), window)).toBe(0);
+  });
+
+  it("never counts below zero", () => {
+    expect(counting(10, items("a1"), items("a1", "a300"))).toBe(0);
+  });
+
+  it("keeps the place when the newest item stays", () => {
+    expect(counting(430, items("a1", "a2"), items("a0", "a1", "a2"))).toBe(430);
+  });
+
+  it("counts no place while the view follows the live end or the window holds another end", () => {
+    const window = items("a1", "a2", "a30");
+    expect(
+      letGoOnRender({ place: 430, was: window, now: items("a1"), sizeOf, following: true }),
+    ).toBe(0);
+    expect(counting(430, window, items("a8", "a9"))).toBe(0);
+  });
+});
+
+describe("roomAtRest", () => {
+  it("keeps the place of the later items besides the window's own room", () => {
+    expect(roomAtRest({ base: 1350, letGo: 23_680 })).toBe(25_030);
+    expect(roomAtRest({ base: 1350, letGo: 0 })).toBe(1350);
+  });
+
+  it("keeps no room under a window that holds the live end", () => {
+    expect(roomAtRest({ base: 0, letGo: 180 })).toBe(0);
   });
 });
