@@ -37,18 +37,22 @@ interface Scrolls {
 /**
  * How the view keeps the reader's row once a change below it moved the row by `moved` px in the
  * list's layout, down for a positive move. While the reader scrolls, the room under the rows takes
- * back every move that leaves it at zero or more, and the view writes no scroll. A move larger than
- * the room, as a row that grew below a reader whose room was spent, is taken back by one write, and
- * the room stays as it was: a write that spent the room as well left none for the rows that mounted
- * after the page, and each of them wrote again in the reader's next steps (31.5 px in the layout
- * check). The room cannot go below zero to take such a move: its scroll origin is the list's end, and
- * rows pushed past it are overflow the reader cannot reach (CSS Overflow 3); WebKit lets the scroll
- * run past zero only by what the scroller's end padding does not cover, so the last rows stayed
- * under the dock (headless WebKit probe, 2026-12-15; Bora on #1687).
+ * back every move the list's end padding can show, and the view writes no scroll. That padding
+ * holds the room with the rows not mounted below the rendered ones (`below`), so the room goes
+ * below zero as far as those rows reach: a row that grew below a reader whose room was spent takes
+ * its growth from them, and the padding stays at zero or more. With the room only at zero or more,
+ * a window that holds the live end, whose room is zero at rest, wrote each such growth over the
+ * reader's moving scroll, 68 px in the real window (2026-12-15; Bora on #1687). The padding cannot
+ * go below zero: the list's end is its scroll origin, and rows pushed past it are overflow the
+ * reader cannot reach (CSS Overflow 3; headless WebKit probe, 2026-12-15). So once the rows below
+ * are mounted, as near the list's end, the room is what the padding shows (`shownRoom`), and a move
+ * larger than it is taken back by one write, the room staying as it was: a write that spent the
+ * room as well left none for the rows that mounted after the page, and each of them wrote again in
+ * the reader's next steps (31.5 px in the layout check).
  *
  * A window that holds the live end keeps no room at rest (`base` zero). The room the last page
- * left, as a row below the reader shrank, stays while the reader scrolls, and returns at their next
- * rest with one write while nothing scrolls. Returned once their scroll brought it within a view, it
+ * left, as a row below the reader shrank, or took below zero, as one grew, stays while the reader
+ * scrolls, and returns at their next rest with one write while nothing scrolls. Returned once their scroll brought it within a view, it
  * was written over their moving scroll (pli_570049f8); kept, it shows as blank below the rows until
  * they rest (1,178 px in the layout check, 2026-12-15), which is the cost of writing nothing under
  * their hand.
@@ -77,8 +81,9 @@ interface Scrolls {
  * The scroll moves in whole pixels and the layout in fractions of one, so the room keeps the part
  * of the move under a pixel that the write cannot take: a rest that wrote only the rounded move
  * left the row 0.16 px off (pli_39f42f88). A room within a pixel of the let-go place is that part.
- * The write takes the nearest whole scroll whose part left over keeps the room at zero or more: a
- * room below zero has no height to show, so the list kept the room it showed, and each rest chased
+ * The write takes the nearest whole scroll whose part left over keeps the room at its floor or
+ * more: a room below what the padding shows has no height to show, so the list kept the room it
+ * showed, and each rest chased
  * a move it predicted and never made, writing back and forth between two pixels until the page
  * stopped (2026-12-14; pli_39f42f88).
  */
@@ -86,17 +91,20 @@ export function keptPlace(input: {
   readonly room: number;
   /** The room the window keeps at rest, the place of the later items it let go. */
   readonly base: number;
+  /** The height of the rows not mounted below the ones the list renders. */
+  readonly below: number;
   readonly moved: number;
   readonly resting: boolean;
   readonly scroll: Scrolls;
 }): Kept {
-  const { room, base, moved, scroll } = input;
+  const { base, below, moved, scroll } = input;
+  const room = shownRoom(input.room, below);
   const pulled = scroll.chosen < scroll.top;
   const next = room + moved;
   if (!input.resting && !pulled) {
-    // While the reader scrolls, the room takes every move that leaves it at zero or more, and keeps
-    // what it took until they rest. Only a move larger than the room is written.
-    if (next >= 0) return { step: "absorb", room: next, to: null };
+    // While the reader scrolls, the room takes every move the padding can show, and keeps what it
+    // took until they rest. Only a move larger than that is written.
+    if (next >= -below) return { step: "absorb", room: next, to: null };
     return written(scroll.now + moved, room, scroll.now);
   }
   // The room holds the place of the later items the window let go.
@@ -112,6 +120,14 @@ export function keptPlace(input: {
   if (moved + off === 0) return { step: "write", room, to: null };
   return written(scroll.now + moved + off, base, scroll.now);
 }
+
+/**
+ * The room the list's end padding shows over `below` px of rows it does not mount: the padding
+ * holds both and stays at zero or more, so a room lower than the rows below it reach shows as
+ * theirs. A range that mounted those rows while the room was below zero moved the reader's row by
+ * the part the padding could not show, which the next keep measures.
+ */
+const shownRoom = (room: number, below: number) => Math.max(room, -below);
 
 /**
  * The write to the exact scroll `exact` that keeps the row, with the room at `floor` plus the part
@@ -191,7 +207,8 @@ function scrollTo(
  * the room left by it was written back over their next step, 300 px (layout check under load,
  * 2026-12-15; pli_39f42f88). Once their scroll rests, a room spent below the place returns to it, the
  * page lands, and one write takes back the row's move. Under a window that holds the live end, a
- * room left stays while the reader scrolls and returns, with one write, once they rest.
+ * room left, or spent below zero into the rows not mounted below, stays while the reader scrolls
+ * and returns, with one write, once they rest.
  *
  * A later page the window lets go or that lands changes the room by its items' heights in the same
  * render, before the list commits it (`roomOnRender`), so the rows the list still shows keep their
@@ -283,9 +300,12 @@ export function useKeptPlace<
       return;
     }
     const at = placeOf(was.row, element);
+    // The list renders the height of the rows it does not mount below its own (`Conversation`).
+    const below = Number(element.firstElementChild?.getAttribute("data-below") ?? 0);
     const place = keptPlace({
       room,
       base: kept,
+      below,
       moved: at - was.at,
       resting: resting.current(),
       scroll: {
@@ -298,7 +318,8 @@ export function useKeptPlace<
     else if (place.to !== null) chosen.current = scrollTo(element, place.to, selfScrolled);
     // The room's return moves the row, and the next keep writes that move with the rest.
     // Otherwise the row is held where it stands once the room took back what it could.
-    if (place.step !== "return") held.current = { ...was, at: at + room - place.room };
+    if (place.step !== "return")
+      held.current = { ...was, at: at + shownRoom(room, below) - place.room };
     apply(place.room, place.to !== null);
   });
   useLayoutEffect(() => keep(false));

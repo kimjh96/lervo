@@ -50,7 +50,10 @@ export function roomOnRender<T extends Shown>(input: {
 }): number {
   if (input.following) return input.room;
   const shift = endShift(input.was, input.now, input.sizeOf);
-  return shift === null ? input.room : Math.max(0, input.room + shift);
+  if (shift === null) return input.room;
+  // A page let go adds to the room wherever it stands, below zero as well (`keptPlace`); a page
+  // that lands takes no more than the room has above zero.
+  return shift >= 0 ? input.room + shift : Math.max(0, input.room + shift);
 }
 
 /**
@@ -99,8 +102,11 @@ export function landsWhole<T extends Shown>(input: {
 }): boolean {
   const shift = endShift(input.was, input.now, input.sizeOf);
   if (shift === null) return true;
+  // The room takes a change that leaves it at zero or more, or no lower than it stood: a room the
+  // reader spent below zero into the rows not mounted below them (`keptPlace`) takes a page at the
+  // window's other end, or a later page let go, as it took them at zero.
   const left = input.room + shift;
-  return left >= 0 && (input.keeps || left < 1);
+  return left >= Math.min(0, input.room) && (input.keeps || left < 1);
 }
 
 /**

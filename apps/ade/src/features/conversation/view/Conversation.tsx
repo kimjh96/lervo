@@ -272,8 +272,13 @@ export function Conversation(props: {
             data-placed={placed ?? undefined}
             // The room under the rows is the list's padding, outside the box the view watches for
             // rows that change on their own: the view sets the room as it hears them, and a room
-            // inside that box changed it again in the same delivery (`useKeptPlace`).
-            style={{ paddingBlockEnd: rows[0]?.start ?? 0 }}
+            // inside that box changed it again in the same delivery (`useKeptPlace`). The padding
+            // holds the room with the rows not mounted below (`data-below`), and the room goes below
+            // zero only into those rows, so the padding stays at zero or more.
+            style={{ paddingBlockEnd: Math.max(0, rows[0]?.start ?? 0) }}
+            data-below={
+              rows[0] === undefined ? 0 : rows[0].start - virtualizer.options.paddingStart
+            }
           >
             <div aria-hidden style={{ blockSize: above }} />
             <BeforeCommit before={before}>
