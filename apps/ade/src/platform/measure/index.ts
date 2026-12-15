@@ -8,6 +8,7 @@ import { dragBusy } from "./drag-busy";
 import { earlierHeld } from "./earlier-held";
 import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
+import { openFailure } from "./open-failure";
 import {
   LOG,
   nextPaint,
@@ -325,6 +326,10 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "streaming-near-end-dark": () => streamingNearEnd("dark"),
   "drag-busy-light": () => dragBusy("light"),
   "drag-busy-dark": () => dragBusy("dark"),
+  // The runner serves the scripted core without its provider, from the start or in place of one
+  // that showed the conversation, so the open or the reconnect fails (open-failure.ts).
+  "open-failure-light": () => openFailure("light", "open-failure-light"),
+  "open-failure-dark": () => openFailure("dark", "open-failure-dark"),
   // The same reads over a room of the app's own session host, which they only scroll.
   "room-earlier-pages-light": inRoom((title, project) => earlierPages("light", title, project)),
   "room-earlier-pages-dark": inRoom((title, project) => earlierPages("dark", title, project)),

@@ -79,14 +79,31 @@ const WORKSPACES: [Workspace; 4] = [
     },
 ];
 
+/// Whether the scripted providers can start. A core whose provider is missing refuses every open
+/// as the Lervo core does when the provider's CLI is not installed, so the open failure shows in
+/// the real window: on a first open, or on a reconnect to a core started in its place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Provider {
+    #[default]
+    Present,
+    Missing,
+}
+
 /// The scripted core. Like the Lervo core, it remembers the mode each workspace last opened in,
 /// and `workspace.list` reports it, so the interface's mode switch round-trips.
-#[derive(Default)]
 pub struct InterfaceCore {
     modes: Mutex<HashMap<&'static str, ConversationMode>>,
+    provider: Provider,
 }
 
 impl InterfaceCore {
+    pub fn new(provider: Provider) -> Self {
+        Self {
+            modes: Mutex::default(),
+            provider,
+        }
+    }
+
     fn mode(&self, workspace: &Workspace) -> ConversationMode {
         self.modes
             .lock()
@@ -112,6 +129,9 @@ impl Core for InterfaceCore {
             .iter()
             .find(|workspace| workspace.id == workspace_id)
             .ok_or(Failure::new(FailureCode::WorkspaceNotFound))?;
+        if self.provider == Provider::Missing {
+            return Err(Failure::new(FailureCode::ProviderCliUnavailable));
+        }
         let mode = match mode {
             Some(mode) => {
                 if let Ok(mut modes) = self.modes.lock() {
@@ -376,4 +396,39 @@ pub fn emit() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_core_without_its_provider_refuses_every_open_as_the_lervo_core_does() {
+        let missing = InterfaceCore::new(Provider::Missing);
+        for workspace in WORKSPACES {
+            let failure = missing.open(workspace.id, None).await.err();
+            assert_eq!(
+                failure.map(|failure| failure.code),
+                Some(FailureCode::ProviderCliUnavailable),
+                "{}",
+                workspace.id
+            );
+        }
+        let present = InterfaceCore::new(Provider::Present);
+        assert!(present.open(WORKSPACES[0].id, None).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_unknown_workspace_is_not_found_whether_or_not_the_provider_is_there() {
+        for provider in [Provider::Present, Provider::Missing] {
+            let failure = InterfaceCore::new(provider)
+                .open("wks_unknown", None)
+                .await
+                .err();
+            assert_eq!(
+                failure.map(|failure| failure.code),
+                Some(FailureCode::WorkspaceNotFound)
+            );
+        }
+    }
 }
