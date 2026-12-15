@@ -64,6 +64,11 @@ export function shownProject(): string {
 const PROJECT_KEYS = ["", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 /** How long a project's list is given to show the row before the next project is tried. */
 const PROJECT_WAIT_MS = 5_000;
+/**
+ * How long the window is given to open its projects, which it reads from the host: under a busy host
+ * that took 30 s in the real window (r38), and more than the ten tries' 50 s in another.
+ */
+const PROJECTS_OPEN_MS = 180_000;
 
 /** Waits for `find` until `ms` passes, then answers null; any other failure rejects. */
 function within<T>(find: () => T | null, ms: number): Promise<T | null> {
@@ -80,13 +85,18 @@ function within<T>(find: () => T | null, ms: number): Promise<T | null> {
  * `project`, only that project's list counts: two projects can each hold a room of one title, as the
  * lervo and kimjh96-github-io team rooms both read "제품 개발" (pli_77110321). A room no project lists
  * fails naming the project the switcher showed after each key, so a key that switched nothing shows.
+ * The tries start once the switcher shows a project, since the sidebar's footer can hold a button
+ * (Restart) while it still reads "Opening the projects"; a window whose projects never open fails
+ * naming that instead.
  */
 export async function openWorkspace(title: string, project?: string): Promise<void> {
   const rowOf = () =>
     [...document.querySelectorAll<HTMLButtonElement>("nav button")].find((button) =>
       (button.textContent ?? "").includes(title),
     ) ?? null;
-  await waitFor(() => document.querySelector("nav button"));
+  const asked = performance.now();
+  if ((await within(() => (shownProject() === "unknown" ? null : true), PROJECTS_OPEN_MS)) === null)
+    throw new Error(`measure_projects_not_opened: ${Math.round(performance.now() - asked)}ms`);
   const seen: string[] = [];
   for (const key of PROJECT_KEYS) {
     if (key !== "")
