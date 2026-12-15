@@ -21,7 +21,7 @@ import {
 } from "./page";
 import { roomWatch } from "./room-watch";
 import { watchStartup } from "./startup";
-import { streamingBelow } from "./streaming-below";
+import { streamingBelow, streamingNearEnd } from "./streaming-below";
 
 /** The session host's messages, as the composition root's client delivers them. */
 interface HostMessages {
@@ -320,6 +320,8 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "earlier-held-dark": () => earlierHeld("dark"),
   "streaming-below-light": () => streamingBelow("light"),
   "streaming-below-dark": () => streamingBelow("dark"),
+  "streaming-near-end-light": () => streamingNearEnd("light"),
+  "streaming-near-end-dark": () => streamingNearEnd("dark"),
   // The same reads over a room of the app's own session host, which they only scroll.
   "room-earlier-pages-light": inRoom((title, project) => earlierPages("light", title, project)),
   "room-earlier-pages-dark": inRoom((title, project) => earlierPages("dark", title, project)),

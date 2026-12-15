@@ -40,6 +40,8 @@ const scenarios = [
   "page-keys-dark",
   "streaming-below-light",
   "streaming-below-dark",
+  "streaming-near-end-light",
+  "streaming-near-end-dark",
   "streaming",
   "keystroke",
 ];
@@ -52,7 +54,7 @@ const IDLE_HIDDEN_SAMPLE_MS = 120_000;
 // steps, each in its own painted frame, so those scenarios take longer than the others.
 const REPORT_WAIT_MS = 90_000;
 const READER_REPORT_WAIT_MS = 480_000;
-const READER_SCENARIOS = ["earlier-pages", "page-keys", "streaming-below"];
+const READER_SCENARIOS = ["earlier-pages", "page-keys", "streaming-below", "streaming-near-end"];
 
 const FRAME_MS = 1000 / 60;
 const PACE_MS = 120;
@@ -297,6 +299,21 @@ function verdicts(results) {
       by["streaming-below-dark"]?.strayCount,
       0,
     ],
+    // A reader reading slowly up from just above the live end, the hand never resting, while a
+    // reply streams below them: only the room takes the reply's growth there, and no scroll is
+    // written under the moving hand (`src/platform/measure/streaming-below.ts`).
+    ...["light", "dark"].flatMap((theme) => [
+      [
+        `Rows jumping above a reply streaming near the end, ${theme} (steps)`,
+        by[`streaming-near-end-${theme}`]?.strayCount,
+        0,
+      ],
+      [
+        `Scroll writes under a moving hand near the end, ${theme}`,
+        by[`streaming-near-end-${theme}`]?.movingWrites,
+        0,
+      ],
+    ]),
     ["Streamed delta to the page, p95", by.streaming?.deltaToPageP95Ms, budgets.deltaToPageP95Ms],
     ["Streamed delta to screen, p95", by.streaming?.deltaToScreenP95Ms, budgets.deltaToScreenP95Ms],
     ["Streamed text trailing its arrival, max", by.streaming?.trailMaxMs, budgets.trailMaxMs],
