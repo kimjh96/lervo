@@ -105,6 +105,7 @@ function ConversationRow(props: {
   room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
   over: ReadonlySet<string>;
   history: string | undefined;
+  later: string | undefined;
   queued: boolean;
   end: TurnEnd | undefined;
   leads: boolean;
@@ -126,7 +127,7 @@ function ConversationRow(props: {
       <Presence className={styles.queued} enterOnMount={false}>
         {props.queued ? <FormattedMessage id="conversation.queued" /> : null}
       </Presence>
-      <TurnEndLine end={props.end} />
+      <TurnEndLine end={props.end} later={props.later} />
       {/* motion: Lervo notices in the conversation */}
       {props.leads ? (
         <Presence className={styles.lead} enterOnMount={false}>
@@ -297,6 +298,7 @@ export function Conversation(props: {
                         room={room}
                         over={over}
                         history={window.items[0]?.itemId}
+                        later={window.items.at(-1)?.itemId}
                         queued={queued.has(item.itemId)}
                         end={ends.get(index + behind)}
                         leads={index === 0 && !window.hasEarlier}
@@ -374,12 +376,19 @@ function useQuestionsView(
 
 /**
  * A finished turn's line under its last item. It comes when the turn ends and goes if the turn
- * opens again, fading with its space; a row that mounts with it shows it at once.
+ * opens again, fading with its space; a row that mounts with it shows it at once, and so does a
+ * row whose line a page at the window's later edge brings or takes: the place starts again with
+ * each last item of the window (`later`), so only a turn that ends or opens while the
+ * conversation runs moves. A window that ends before the live end has no line at its last item,
+ * and a later page gives it one: opened with its space, the line grew that row outside any
+ * commit of the list, and each of the 11 strays of a scrollbar drag over later pages came at a
+ * step where that row, 100 from the end, had grown by 1.3 to 4.0 px (real window, drag-busy
+ * scene, 2026-12-15; pli_2d58d28f).
  */
-function TurnEndLine(props: { end: TurnEnd | undefined }) {
+function TurnEndLine(props: { end: TurnEnd | undefined; later: string | undefined }) {
   const { end } = props;
   return (
-    <Presence enterOnMount={false}>
+    <Presence key={props.later} enterOnMount={false}>
       {end === undefined ? null : (
         <TurnSummaryLine turn={end.turn} window={end.window} elapsedMs={end.elapsedMs} />
       )}
