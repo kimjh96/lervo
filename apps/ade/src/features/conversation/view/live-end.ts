@@ -44,6 +44,33 @@ export function atLiveEnd(element: HTMLElement, hasLater: boolean): boolean {
 }
 
 /**
+ * How far a reader's own move up takes the view above the list's end before it leaves the live end:
+ * the scroll moves in whole pixels and the list's end in fractions, so a view at its end can stand a
+ * fraction above it.
+ */
+const LEAVE_PX = 1;
+
+/** What a scroll does to the view's following of the live end. */
+export type FollowTurn = "leave" | "return" | "keep";
+
+/**
+ * What a scroll does to the view's following of the live end (ADE motion, "Following the stream").
+ * Only the reader leaves it, by their own move up of however little, inside the live end's margin
+ * too; reaching the live end otherwise returns to it, whatever moved the view there. Judged first by
+ * where it landed, a reader's slow read up from the end as the reply grew, 4 px a frame, landed
+ * within `LIVE_END_PX` each time and counted as the end, and the growth that followed wrote the view
+ * back to it. With the write `useFollowEnd` made before the scroll was heard, it held a reader at the
+ * end for 150 steps up (past-end scene, 2026-12-16; pli_570049f8).
+ */
+export function followTurn(
+  element: HTMLElement,
+  scroll: { readonly byUser: boolean; readonly movedUp: boolean; readonly hasLater: boolean },
+): FollowTurn {
+  if (scroll.byUser && scroll.movedUp && fromEnd(element) >= LEAVE_PX) return "leave";
+  return atLiveEnd(element, scroll.hasLater) ? "return" : "keep";
+}
+
+/**
  * Whether the view stands within reach of the list's end: as near as the next later page loads,
  * not counting the `room` a window that ends before the live end keeps below its last row. What
  * waits below the reader lands here, out of sight and away from the list's end, where the browser
