@@ -6,20 +6,10 @@ import {
   roomOnRender,
   roomUnheld,
 } from "../src/features/conversation/view/end-room";
-import { keptPlace, listEnd } from "../src/features/conversation/view/kept-place";
+import { keptPlace } from "../src/features/conversation/view/kept-place";
 
 // A reader whose chosen scroll stands in the list's range, which starts at `top`.
 const inRange = { chosen: -4000, now: -4000, top: -20000 };
-
-describe("listEnd", () => {
-  it("pads the list's end with the room and the rows not mounted below, never below zero", () => {
-    expect(listEnd(undefined, 0)).toEqual({ style: { paddingBlockEnd: 0 }, "data-below": 0 });
-    // A room spent below zero into 5000 px of rows not mounted below.
-    expect(listEnd(4932, -68)).toEqual({ style: { paddingBlockEnd: 4932 }, "data-below": 5000 });
-    // The range mounted the rows below while the room stood below zero: the padding has no height.
-    expect(listEnd(-30, -50)).toEqual({ style: { paddingBlockEnd: 0 }, "data-below": 20 });
-  });
-});
 
 describe("keptPlace", () => {
   it("takes a change below a scrolling reader back in the room and writes no scroll", () => {

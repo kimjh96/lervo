@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { roomUnheld } from "./end-room";
 import { useLandedWindow } from "./landed-window";
 import { hearList } from "./list-heard";
+import { belowOf } from "./room-layout";
 
 /**
  * What the view does with the reader's place: it follows the live end, a line the reader opened or
@@ -34,32 +35,19 @@ interface Scrolls {
   readonly top: number;
 }
 
-const BELOW = "data-below";
-
-/**
- * The list's end padding: the room under the rows with the rows not mounted below the ones it
- * renders, whose height it renders for the view (`useKeptPlace`). The room goes below zero only into
- * those rows, so the padding stays at zero or more, real and reachable (`keptPlace`).
- */
-export function listEnd(start: number | undefined, room: number) {
-  return {
-    style: { paddingBlockEnd: Math.max(0, start ?? 0) },
-    [BELOW]: start === undefined ? 0 : start - room,
-  };
-}
-
 /**
  * How the view keeps the reader's row once a change below it moved the row by `moved` px in the
  * list's layout, down for a positive move. While the reader scrolls, the room under the rows takes
- * back every move the list's end padding can show, and the view writes no scroll. That padding
- * holds the room with the rows not mounted below the rendered ones (`below`), so the room goes
- * below zero as far as those rows reach: a row that grew below a reader whose room was spent takes
- * its growth from them, and the padding stays at zero or more. With the room only at zero or more,
+ * back every move the list can show, and the view writes no scroll. The list shows a room below
+ * zero in the rows it does not mount below the reader's row, at its end and between the rows it
+ * renders (`roomLayout`), so the room goes below zero as far as those rows reach (`below`): a row
+ * that grew below a reader whose room was spent takes its growth from them, and the padding stays
+ * at zero or more. With the room only at zero or more,
  * a window that holds the live end, whose room is zero at rest, wrote each such growth over the
  * reader's moving scroll, 68 px in the real window (2026-12-15; Bora on #1687). The padding cannot
  * go below zero: the list's end is its scroll origin, and rows pushed past it are overflow the
  * reader cannot reach (CSS Overflow 3; headless WebKit probe, 2026-12-15). So once the rows below
- * are mounted, as near the list's end, the room is what the padding shows (`shownRoom`), and a move
+ * are mounted, as near the list's end, the room is what the list shows (`shownRoom`), and a move
  * larger than it is taken back by one write, the room staying as it was: a write that spent the
  * room as well left none for the rows that mounted after the page, and each of them wrote again in
  * the reader's next steps (31.5 px in the layout check).
@@ -105,7 +93,7 @@ export function keptPlace(input: {
   readonly room: number;
   /** The room the window keeps at rest, the place of the later items it let go. */
   readonly base: number;
-  /** The height of the rows not mounted below the ones the list renders. */
+  /** The height of the rows not mounted below the row the view keeps (`roomLayout`). */
   readonly below: number;
   readonly moved: number;
   readonly resting: boolean;
@@ -136,10 +124,10 @@ export function keptPlace(input: {
 }
 
 /**
- * The room the list's end padding shows over `below` px of rows it does not mount: the padding
- * holds both and stays at zero or more, so a room lower than the rows below it reach shows as
- * theirs. A range that mounted those rows while the room was below zero moved the reader's row by
- * the part the padding could not show, which the next keep measures.
+ * The room the list shows over `below` px of rows it does not mount below the reader's row: a room
+ * lower than those rows reach shows as theirs (`roomLayout`). A range that mounted those rows while
+ * the room was below zero moved the reader's row by the part the list could not show, which the
+ * next keep measures.
  */
 const shownRoom = (room: number, below: number) => Math.max(room, -below);
 
@@ -314,8 +302,8 @@ export function useKeptPlace<
       return;
     }
     const at = placeOf(was.row, element);
-    // The list renders the height of the rows it does not mount below its own (`listEnd`).
-    const below = Number(element.firstElementChild?.getAttribute(BELOW) ?? 0);
+    // The list marks the height of the rows it does not mount below each row (`roomLayout`).
+    const below = belowOf(was.row);
     const place = keptPlace({
       room,
       base: kept,
