@@ -15,9 +15,14 @@ const RECONNECT_MS = 90_000;
 /** How long after the card shows it is read: several times its motion's length. */
 const SETTLE_MS = 1_000;
 
-/** The open's failure card: an alert outside the log, where only an earlier read's line shows. */
+/**
+ * The open's failure card: an alert in the window's content, outside the log, where only an
+ * earlier read's line shows. The sidebar's alerts are not the open's: while the runner replaced
+ * the core, the light reconnect first read the sidebar's "could not load the workspaces" (o2,
+ * 2026-12-15; pli_1e55e429).
+ */
 function failure(): HTMLElement | null {
-  const alerts = document.querySelectorAll<HTMLElement>('[role="alert"]');
+  const alerts = document.querySelectorAll<HTMLElement>('main [role="alert"]');
   return [...alerts].find((alert) => alert.closest(LOG) === null) ?? null;
 }
 
