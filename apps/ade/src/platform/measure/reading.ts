@@ -76,6 +76,23 @@ function rowResizes(was: Map<Element, number>, log: HTMLElement): string {
  * one run, and a change between two rows splits them. A row keeps its element while the list's
  * indexes, counted from its end, shift as later items come and go.
  */
+/**
+ * Where the scroller and its list stand in the window. A held row that strays with no write and no
+ * row resized moved with one of these: the scroller when something beside it in the pane changed
+ * size, the list when the scroll did not carry it by what was taken.
+ */
+function boxTops(log: HTMLElement): { log: number; list: number } {
+  return {
+    log: log.getBoundingClientRect().top,
+    list: log.firstElementChild?.getBoundingClientRect().top ?? Number.NaN,
+  };
+}
+
+function boxMoves(was: { log: number; list: number }, log: HTMLElement): string {
+  const now = boxTops(log);
+  return `log ${String(rounded(now.log - was.log))} list ${String(rounded(now.list - was.list))}`;
+}
+
 function rowMoves(was: Map<Element, number>, log: HTMLElement): string {
   const runs: { first: string; last: string; move: number }[] = [];
   for (const [row, top] of rowTops(log)) {
@@ -292,6 +309,7 @@ export async function read(
     const was = held === null ? null : belowOf(log, held);
     const tops = rowTops(log);
     const heights = rowHeights(log);
+    const boxes = boxTops(log);
     const writesAt = writes.count();
     if (step !== 0) {
       const room = step < 0 ? fromStart(log) : -log.scrollTop - NEAR_END_PX;
@@ -323,7 +341,8 @@ export async function read(
               ? ""
               : ` (${changed(was, belowOf(log, held))}, height ${String(height)}>${String(log.scrollHeight)},` +
                 ` held ${held.getAttribute("data-index") ?? ""}, rows ${rowMoves(tops, log)},` +
-                ` resized ${rowResizes(heights, log)}, writes ${String(writes.count() - writesAt)})`),
+                ` resized ${rowResizes(heights, log)}, boxes ${boxMoves(boxes, log)},` +
+                ` writes ${String(writes.count() - writesAt)})`),
         );
       }
     }
