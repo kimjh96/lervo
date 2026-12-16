@@ -226,7 +226,6 @@ export function Conversation(props: {
     window: held,
     continues: props.continues === true,
     arriving: useContext(Arriving),
-    dockHeight,
     toggles,
     opens,
     onLoadEarlier: () => props.onLoadEarlier(),
