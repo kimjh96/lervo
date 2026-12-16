@@ -115,24 +115,6 @@ export function knowledgeRuleUnenforced(
   return enforcement.points.every((point) => point.point === "review") ? "review_only" : null;
 }
 
-/**
- * Whether the turn judge receives the rule at `Stop` (ADR-0743, "The turn judge reads only the
- * rules it can see"): a rule with a `tool_call` point only in a turn whose tool calls or writes
- * delivered it, even when the judge reads that turn's words for it (`4506`); a rule with a
- * `turn_words` point and no `tool_call` point every turn; never otherwise. A rule with no profile
- * for its text is sent as before, so no rule leaves the judge until a profile says where else it
- * is checked.
- */
-export function knowledgeRuleJudgedAtStop(
-  enforcement: KnowledgeRuleEnforcement | null | undefined,
-  deliveredByToolCall: boolean,
-): boolean {
-  if (enforcement === null || enforcement === undefined) return true;
-  const points = new Set(enforcement.points.map((point) => point.point));
-  if (points.has("tool_call")) return deliveredByToolCall;
-  return points.has("turn_words");
-}
-
 /** One line per point, and the reason for a rule no point checks. */
 export function knowledgeRuleEnforcementLines(enforcement: KnowledgeRuleEnforcement): string[] {
   if (enforcement.none !== null) return [`none (${enforcement.none})`];

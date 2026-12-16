@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae27c7482364f771300b001b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge every owner rule a turn applies to, whatever its enforcement points: the judge reads the turn's given context and treats a rule the turn gave no occasion to break as kept, so review-only and ci-only rules are no longer left unchecked"

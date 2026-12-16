@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeRuleBlock, sha256 } from "@lervo/repository-knowledge";
+import { sha256 } from "@lervo/repository-knowledge";
 import {
   ownerRuleDayReport,
   readDeliverableKnowledgeRules,
@@ -160,10 +160,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(await readOwnerRuleUnenforcedAttention(root)).toEqual([]);
   });
 
-  it("judges a tool_call rule with no narrower scope in every turn that made a call", async () => {
-    // The fixture rule names no scope, as 7f11 does: delivery gives it to every action, so a turn
-    // that runs any call delivered it, and its tool_call point is a machine point the owner's
-    // item does not list.
+  it("shows a tool_call point as a machine point the owner's item does not list", async () => {
     const root = await migrated();
     const set = await run(
       root,
@@ -177,15 +174,13 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(await runKnowledgeRules(["show", ruleId], show.value)).toBe(0);
     expect(show.stdout.join("")).toContain("tool_call: a command under ~/orca");
     expect(show.stdout.join("")).not.toContain("no_mechanism");
+  });
 
-    const rule = (await delivered(root))!;
-    const ports = {
-      ...defaultTurnJudgmentRulePorts,
-      repositoryWide: async () => [
-        { ruleId, contentHash: rule.contentHash, text: knowledgeRuleBlock(rule) },
-      ],
-      writesSelected: async () => [],
-    };
+  it("judges a rule in each turn it applies to, whatever points check it elsewhere (ADR-0798)", async () => {
+    // The fixture rule names no scope, so it applies to every turn. Each profile is stored in the
+    // store the turn's selection reads; none of them takes the rule from the turn judge.
+    const root = await migrated();
+    const ports = { ...defaultTurnJudgmentRulePorts, writesSelected: async () => [] };
     const selection = {
       evidenceRoot: root,
       executionRoot: root,
@@ -193,7 +188,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       providerSessionId: "s",
       now: new Date(),
     };
-    // A turn that pushes under ~/orca sends the rule to the judge.
+    // A turn that pushes under ~/orca, and a turn that made no call and no write.
     const scope = turnJudgmentScope({
       reading: claudeKnowledge,
       transcript: {
@@ -215,12 +210,25 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       executionRoot: root,
     });
     expect(scope.everyRule).toBe(true);
-    const pushed = await turnJudgmentRules({ ...selection, ...scope }, ports);
-    expect(pushed?.selected.map((selected) => selected.ruleId)).toEqual([ruleId]);
-    // A turn that made no call and no write delivered it nowhere, so it is not judged there.
-    const quiet = await turnJudgmentRules(selection, ports);
-    expect(quiet?.byId.has(ruleId)).toBe(true);
-    expect(quiet?.selected).toEqual([]);
+    const profiles = [
+      ["--point", "review"],
+      ["--point", "ci=a test the pull request runs"],
+      ["--point", "tool_call=a command under ~/orca"],
+      ["--none", "permission"],
+      ["--point", "work_record=deny codex_implementation"],
+    ];
+    for (const profile of profiles) {
+      const set = await run(root, ["set", ruleId, ...profile, "--evidence", evidence]);
+      expect(set.status, set.stderr).toBe(0);
+      expect((await delivered(root))?.enforcement).toBeTruthy();
+      for (const turn of [{ ...selection, ...scope }, selection]) {
+        const chosen = await turnJudgmentRules(turn, ports);
+        expect(
+          chosen?.selected.map((selected) => selected.ruleId),
+          profile.join(" "),
+        ).toEqual([ruleId]);
+      }
+    }
   });
 
   it("reads every narrower rule from the store after a command, path rules included (ADR-0808)", async () => {
@@ -239,6 +247,20 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     // A command's writes are not read, so the ADE rule is judged although no path named apps/ade.
     expect((await read(true))?.scoped.map((rule) => rule.ruleId)).toEqual([ruleId]);
     expect((await read(false))?.scoped).toEqual([]);
+    // A narrower rule checked only in CI is judged in a turn that selects it all the same (ADR-0798).
+    const set = await run(root, ["set", ruleId, "--point", "ci=a test", "--evidence", evidence]);
+    expect(set.status, set.stderr).toBe(0);
+    const selection = {
+      evidenceRoot: root,
+      executionRoot: root,
+      provider: "claude" as const,
+      providerSessionId: "s",
+      now: new Date(),
+    };
+    const ports = { ...defaultTurnJudgmentRulePorts, writesSelected: async () => [] };
+    const chosen = await turnJudgmentRules({ ...selection, everyRule: true }, ports);
+    expect(chosen?.selected.map((rule) => rule.ruleId)).toContain(ruleId);
+    expect((await turnJudgmentRules(selection, ports))?.byId.has(ruleId)).toBe(false);
   });
 
   it("refuses a profile that is not one, and stores nothing", async () => {

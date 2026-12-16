@@ -220,6 +220,94 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     });
   });
 
+  it("judges a turn with the context its prompt was given, whether or not it acted (ADR-0798)", async () => {
+    const idle = await context(false);
+    const root = idle.storage.paths.repositoryRoot;
+    const given = JSON.stringify({
+      type: "attachment",
+      attachment: {
+        type: "hook_additional_context",
+        hookEvent: "UserPromptSubmit",
+        content: "Lervo work: 1 is yours.",
+      },
+    });
+    const write = JSON.stringify({
+      type: "assistant",
+      message: {
+        id: "m3",
+        model: "m",
+        content: [
+          {
+            type: "tool_use",
+            id: "c1",
+            name: "Write",
+            input: { file_path: resolve(root, "a.ts"), content: "x" },
+          },
+        ],
+      },
+    });
+    const entry = async (
+      turnKey: string,
+      at: number,
+      lines: string[],
+    ): Promise<TurnJudgmentEntry> => {
+      const path = resolve(root, `${turnKey}.jsonl`);
+      await writeFile(path, `${lines.join("\n")}\n`);
+      return {
+        turnKey,
+        at: new Date(now.getTime() + at).toISOString(),
+        updatedAt: now.toISOString(),
+        agentId: null,
+        sessionDigest: "s",
+        turnDigest: turnKey,
+        provider: "claude",
+        judge: null,
+        status: "unchecked",
+        reason: "timeout",
+        rules: [],
+        violations: [],
+        transcript: { path, start: 0, end: (await readFile(path)).length },
+      };
+    };
+    await writeTurnJudgments(
+      root,
+      [
+        await entry("words", 0, [given, assistant("m1", "다 읽었어요.")]),
+        await entry("acted", 1, [given, write, assistant("m2", "고쳤어요.")]),
+      ],
+      { now, waitMs: 1_000 },
+    );
+    const selected: string[] = [];
+    const contexts: unknown[] = [];
+    const ask: OwnerRuleTurnResidentAsk = async (_entry, { request }) => {
+      contexts.push(
+        (request as unknown as { untrustedTurn: { givenContext: unknown } }).untrustedTurn
+          .givenContext,
+      );
+      return {
+        status: "answered",
+        value: { schemaVersion: 1, kept: [0], notJudgeable: [], violated: [] },
+      };
+    };
+    const options = {
+      ask,
+      rules: async (_root: string, judged: TurnJudgmentEntry) => {
+        selected.push(judged.turnKey);
+        return rules;
+      },
+    };
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+      status: "judged",
+      turnKey: "words",
+    });
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+      status: "judged",
+      turnKey: "acted",
+    });
+    expect(selected).toEqual(["words", "acted"]);
+    expect(contexts).toEqual([["Lervo work: 1 is yours."], ["Lervo work: 1 is yours."]]);
+  });
+
   it("records a judgment that finishes after its turn turned a day old", async () => {
     const { idle, root } = await unchecked();
     // The cycle starts 5 seconds before the turn reads as unjudged and ends 5 seconds after.

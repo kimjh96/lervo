@@ -141,4 +141,31 @@ describe("a held turn's correction (ADR-0764)", () => {
     expect(ids(["rule_scoped"], [])).toEqual(["rule_scoped"]);
     expect(ids(["rule_scoped"], ["rule_retired"])).toEqual(["rule_scoped", "rule_retired"]);
   });
+
+  it("judges a turn that recorded no rule against every rule for every action, whatever its points (ADR-0798)", () => {
+    const unscoped = { paths: [], roles: [], phases: [], actions: [] };
+    const profiled = (ruleId: string, points: { point: string; check: string }[]) =>
+      ({
+        ruleId,
+        state: "active",
+        scope: unscoped,
+        enforcement: { points, none: null, noMechanism: [] },
+      }) as unknown as Parameters<typeof rulesJudgedAgain>[0][number];
+    const rules = [
+      profiled("rule_words", [{ point: "turn_words", check: "" }]),
+      profiled("rule_review", [{ point: "review", check: "" }]),
+      profiled("rule_call", [{ point: "tool_call", check: "lervo work assign" }]),
+    ];
+    const ids = (recorded: string[], also: string[]) =>
+      rulesJudgedAgain(
+        rules,
+        { rules: recorded.map((ruleId) => ({ ruleId, contentHash: "h", result: "kept" })) },
+        also,
+      ).map((item) => item.ruleId);
+    // A point adds a check elsewhere and never takes a rule from the turn judge.
+    expect(ids([], [])).toEqual(["rule_words", "rule_review", "rule_call"]);
+    // What the turn recorded, and what a hold named, are judged as they were.
+    expect(ids(["rule_review"], [])).toEqual(["rule_review"]);
+    expect(ids(["rule_call"], ["rule_review"])).toEqual(["rule_review", "rule_call"]);
+  });
 });

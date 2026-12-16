@@ -6,6 +6,7 @@ import {
   claudeModelContexts,
   claudeNamedPaths,
   claudeTurnCall,
+  claudeTurnPromptContexts,
 } from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
@@ -136,6 +137,27 @@ describe("Claude Code model contexts (ADR-0687)", () => {
       "",
     ];
     expect(claudeModelContexts(lines)).toEqual(["A", "B"]);
+  });
+
+  it("returns only the context given with a prompt or at a session's start (ADR-0798)", () => {
+    const given = (hookEvent: string | undefined, content: string | string[]) =>
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", hookEvent, content },
+      });
+    const lines = [
+      given("SessionStart", "Restored work"),
+      given("UserPromptSubmit", ["Rules", "Lervo work: 2 are yours"]),
+      given("PreToolUse", "Rule for the call"),
+      given("PostToolUse", "After the call"),
+      given(undefined, "Unnamed"),
+    ];
+    expect(claudeTurnPromptContexts(lines)).toEqual([
+      "Restored work",
+      "Rules",
+      "Lervo work: 2 are yours",
+    ]);
+    expect(claudeKnowledge.turnPromptContexts).toBe(claudeTurnPromptContexts);
   });
 });
 

@@ -120,8 +120,9 @@ function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentA
 type DeliverableRule = Parameters<typeof knowledgeRuleRepositoryWide>[0];
 
 /**
- * The rules a turn is judged against again: those it recorded, or every rule for every action,
- * and `also`, the rules a correction is judged against beside them.
+ * The rules a turn is judged against again: those it recorded, or, when it recorded none, every
+ * rule for every action, whatever points its profile names, as its `Stop` gives them to the judge
+ * (ADR-0798). And `also`, the rules a correction is judged against beside them.
  */
 export function rulesJudgedAgain<Rule extends DeliverableRule>(
   rules: readonly Rule[],
@@ -140,7 +141,7 @@ export function rulesJudgedAgain<Rule extends DeliverableRule>(
 async function recordedRules(
   repositoryRoot: string,
   entry: TurnJudgmentEntry,
-  also: readonly string[] = [],
+  also: readonly string[],
 ) {
   const storage = await openReadOnlyKnowledgeStoreStorage(repositoryRoot);
   try {

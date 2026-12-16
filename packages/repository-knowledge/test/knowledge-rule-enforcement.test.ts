@@ -4,7 +4,6 @@ import {
   currentKnowledgeRuleProfile,
   knowledgeRuleEnforcementLines,
   knowledgeRuleEnforcementProblem,
-  knowledgeRuleJudgedAtStop,
   knowledgeRuleUnenforced,
   parseKnowledgeRuleProfile,
   serializeKnowledgeRuleProfile,
@@ -150,29 +149,6 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
     );
     expect(knowledgeRuleUnenforced(enforcement({ points: [], none: "permission" }))).toBeNull();
     expect(knowledgeRuleUnenforced(enforcement({ points: [], none: "policy" }))).toBeNull();
-  });
-
-  it("sends the judge a rule with turn words always, and one with a tool_call point only when delivered", () => {
-    const toolCall = enforcement({ points: [{ point: "tool_call", check: "gh pr create" }] });
-    expect(knowledgeRuleJudgedAtStop(undefined, false)).toBe(true);
-    expect(knowledgeRuleJudgedAtStop(enforcement(), false)).toBe(true);
-    expect(knowledgeRuleJudgedAtStop(toolCall, true)).toBe(true);
-    expect(knowledgeRuleJudgedAtStop(toolCall, false)).toBe(false);
-    // The judge reads a release turn's words for 4506, but only once a release call delivered it.
-    const deliveredWords = enforcement({
-      points: [
-        { point: "tool_call", check: "release" },
-        { point: "turn_words", check: "" },
-      ],
-    });
-    expect(knowledgeRuleJudgedAtStop(deliveredWords, true)).toBe(true);
-    expect(knowledgeRuleJudgedAtStop(deliveredWords, false)).toBe(false);
-    expect(
-      knowledgeRuleJudgedAtStop(enforcement({ points: [{ point: "review", check: "" }] }), true),
-    ).toBe(false);
-    expect(knowledgeRuleJudgedAtStop(enforcement({ points: [], none: "permission" }), true)).toBe(
-      false,
-    );
   });
 
   it("names each point, its gaps, and the reason a rule has none", () => {
