@@ -289,3 +289,20 @@ export const frames = (page, count) =>
     for (let frame = 0; frame < left; frame += 1)
       await new Promise((done) => requestAnimationFrame(done));
   }, count);
+
+/**
+ * Reads up to the conversation's start, a frame at a time, until the window has dropped its newest
+ * pages past its bound and so ends before the live end. Each frame's move goes after a wheel event,
+ * as a real wheel's does.
+ */
+export const readPastTheBound = (page) =>
+  page.evaluate(async () => {
+    const log = document.querySelector('[role="log"]');
+    for (let frame = 0; frame < 600 && globalThis.__layout.earlierHoldsLiveEnd(); frame += 1) {
+      const by = log.scrollTop + log.scrollHeight - log.clientHeight;
+      log.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
+      log.scrollTop -= by;
+      await new Promise((painted) => requestAnimationFrame(painted));
+    }
+    return !globalThis.__layout.earlierHoldsLiveEnd();
+  });

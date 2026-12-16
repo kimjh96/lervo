@@ -39,7 +39,14 @@
 /* global document, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
-import { frames, REST_MS, REST_READ_MS, rested, turn } from "./layout-reader-frames.mjs";
+import {
+  frames,
+  readPastTheBound,
+  REST_MS,
+  REST_READ_MS,
+  rested,
+  turn,
+} from "./layout-reader-frames.mjs";
 import {
   RESTED_PX,
   scrollDown,
@@ -103,23 +110,6 @@ const restingAtStart = (page) =>
       top: row === undefined ? null : row.getBoundingClientRect().top - view.top,
       fromStart: log.scrollTop + log.scrollHeight - log.clientHeight,
     };
-  });
-
-/**
- * Reads up to the conversation's start, a frame at a time, until the window has dropped its newest
- * pages past its bound and so ends before the live end. Each frame's move goes after a wheel event,
- * as a real wheel's does.
- */
-const readPastTheBound = (page) =>
-  page.evaluate(async () => {
-    const log = document.querySelector('[role="log"]');
-    for (let frame = 0; frame < 600 && globalThis.__layout.earlierHoldsLiveEnd(); frame += 1) {
-      const by = log.scrollTop + log.scrollHeight - log.clientHeight;
-      log.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
-      log.scrollTop -= by;
-      await new Promise((painted) => requestAnimationFrame(painted));
-    }
-    return !globalThis.__layout.earlierHoldsLiveEnd();
   });
 
 /** Where the view stands from the list's end, whether the newest row shows, and whether it is live. */
