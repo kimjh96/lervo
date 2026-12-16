@@ -16,18 +16,32 @@ import type { ConversationWindow } from "../model/window";
 import { standsAtEnd } from "./live-end";
 
 /**
- * Whether the list holds what it shows for the reader. A streaming reply's pace, which reveals text
- * that already arrived, waits while this holds, so the reply grows below the reader only once they
- * return to the end.
+ * Whether the list holds a row for the reader: it holds what it shows, and the row stands below the
+ * middle of the view, where the reader reads (`holdsRow`). A streaming reply's pace, which reveals
+ * text that already arrived, waits while this holds, so the reply grows below the reader only once
+ * they return to the end.
  */
 export const ReaderHolds = createContext(false);
 
 /**
+ * Whether the list, holding what it shows, holds the row whose bottom stands `start` px from the
+ * list's end, with the view's bottom `offset` px from it and the view `view` px tall. The list lays
+ * out from its end, so a row's growth moves only the rows above it: a row whose bottom stands above
+ * the middle of the view, where the reader reads, grows above them and moves nothing they read.
+ * Holding every row froze a reply that grew above the reader's row (layout check, "a row that grows
+ * above the reader's middle row").
+ */
+export function holdsRow(holding: boolean, start: number, offset: number, view: number): boolean {
+  return holding && start < offset + view / 2;
+}
+
+/**
  * What the list shows of `current` while it holds `shown` for the reader: the items an earlier page
- * adds before the first item it shows, then every item it shows as it showed them, with the flags
- * of `current`, so a reconnect's gap after them still asks for and waits on the later pages. What
- * the agent does at the live end, the reply it streams and the items it adds, and the later pages
- * that land, wait. A `current` that shares no item with `shown` is another place in the
+ * adds before the first item it shows, then every item it shows, each as `current` has it, with
+ * the flags of `current`, so a reconnect's gap after them still asks for and waits on the later
+ * pages. The items the agent adds at the live end and the later pages that land wait; an item that
+ * changes in place shows its change, and a reply that streams below the reader waits by its row
+ * (`ReaderHolds`). A `current` that shares no item with `shown` is another place in the
  * conversation, as after a jump, and shows as it is.
  */
 export function heldWindow(
@@ -37,7 +51,12 @@ export function heldWindow(
   const ids = new Set(shown.items.map((item) => item.itemId));
   const at = current.items.findIndex((item) => ids.has(item.itemId));
   if (at === -1) return current;
-  const items = at === 0 ? shown.items : [...current.items.slice(0, at), ...shown.items];
+  const now = new Map(current.items.slice(at).map((item) => [item.itemId, item]));
+  const held = shown.items.map((item) => now.get(item.itemId) ?? item);
+  // Unchanged, it stays the array it was, so the list holds it without rendering again.
+  const same = held.every((item, index) => item === shown.items[index]);
+  const kept = same ? shown.items : held;
+  const items = at === 0 ? kept : [...current.items.slice(0, at), ...kept];
   return { ...current, items };
 }
 

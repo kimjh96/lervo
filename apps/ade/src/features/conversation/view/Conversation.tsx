@@ -29,7 +29,7 @@ import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useConversationList } from "./conversation-list";
 import { gapAbove } from "./measured-below";
-import { ReaderHolds, useHeldWindow } from "./held-window";
+import { ReaderHolds, holdsRow, useHeldWindow } from "./held-window";
 import { useJumpToLatest } from "./jump-to-latest";
 import { ListPaces } from "./paced";
 import { listPaces } from "../model/pacing";
@@ -241,6 +241,9 @@ export function Conversation(props: {
     if (index !== -1) virtualizer.scrollToIndex(shown.length - 1 - index, { align: "center" });
   });
   const rows = virtualizer.getVirtualItems();
+  // Where the view stands, from which the list holds only the rows below the reader (`holdsRow`).
+  const offset = virtualizer.scrollOffset ?? 0;
+  const view = virtualizer.scrollRect?.height ?? 0;
 
   return (
     <Questions view={questions}>
@@ -271,17 +274,17 @@ export function Conversation(props: {
               className={styles.rows}
               style={{ paddingBlockEnd: (rows[0]?.start ?? endRoom) - endRoom }}
             >
-              <ReaderHolds value={holding}>
-                <ListPaces value={paces}>
-                  {[...rows].reverse().map((row, order) => {
-                    const at = shown.length - 1 - row.index;
-                    const item = shown[at];
-                    if (item === undefined) return null;
-                    const gap = gapAbove(rows, rows.length - 1 - order);
-                    return (
-                      <Fragment key={row.key}>
-                        {/* motion: History loads or a workspace reopens */}
-                        {gap > 0 ? <div aria-hidden style={{ blockSize: gap }} /> : null}
+              <ListPaces value={paces}>
+                {[...rows].reverse().map((row, order) => {
+                  const at = shown.length - 1 - row.index;
+                  const item = shown[at];
+                  if (item === undefined) return null;
+                  const gap = gapAbove(rows, rows.length - 1 - order);
+                  return (
+                    <Fragment key={row.key}>
+                      {/* motion: History loads or a workspace reopens */}
+                      {gap > 0 ? <div aria-hidden style={{ blockSize: gap }} /> : null}
+                      <ReaderHolds value={holdsRow(holding, row.start, offset, view)}>
                         <ConversationRow
                           item={item}
                           at={row.index}
@@ -296,11 +299,11 @@ export function Conversation(props: {
                           leads={at === 0 && !window.hasEarlier}
                           lead={props.lead}
                         />
-                      </Fragment>
-                    );
-                  })}
-                </ListPaces>
-              </ReaderHolds>
+                      </ReaderHolds>
+                    </Fragment>
+                  );
+                })}
+              </ListPaces>
             </div>
             <div ref={endRoomBox} className={styles.endRoom} />
           </div>
