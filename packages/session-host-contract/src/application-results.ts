@@ -60,7 +60,6 @@ import {
   type RoomRouteResult,
 } from "./application-room-results.js";
 import { type WorkReadResult, workReadResultSchema } from "./application-work-results.js";
-import { turnSummaryResultSchema, type TurnSummaryResult } from "./application-turn-results.js";
 import {
   workspaceListResultSchema,
   repositoryListResultSchema,
@@ -90,7 +89,6 @@ export const applicationCommandNames = [
   "workspace.restore",
   "workspace.rename",
   "workspace.pin",
-  "turn.summary",
   "project.add",
   "project.rename",
   "project.mark.set",
@@ -134,7 +132,6 @@ export const applicationResultSchemas = {
   "workspace.restore": workspaceRestoreResultSchema,
   "workspace.rename": workspaceRenameResultSchema,
   "workspace.pin": workspacePinResultSchema,
-  "turn.summary": turnSummaryResultSchema,
   "project.add": projectAddResultSchema,
   "project.rename": projectRenameResultSchema,
   "project.mark.set": projectMarkSetResultSchema,
@@ -173,7 +170,6 @@ export interface ApplicationResults {
   "workspace.restore": WorkspaceRestoreResult;
   "workspace.rename": WorkspaceRenameResult;
   "workspace.pin": WorkspacePinResult;
-  "turn.summary": TurnSummaryResult;
   "project.add": ProjectAddResult;
   "project.rename": ProjectRenameResult;
   "project.mark.set": ProjectMarkSetResult;

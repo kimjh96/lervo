@@ -82,8 +82,6 @@ export interface CoreLinkHandlers {
   roomAnswers?(arguments_: Record<string, unknown>): Promise<RoomAnswersResult>;
   /** The work a backed `@Name` went with (`work.read`). */
   readWork?(arguments_: Record<string, unknown>): Promise<WorkReadResult>;
-  /** What the core recorded about turns of a workspace's hosted session. */
-  summarizeTurns?(arguments_: Record<string, unknown>): Promise<object>;
   /**
    * Watches what the interface's lists read and reports each list that changes outside the link,
    * until stopped (`changes.watch`).

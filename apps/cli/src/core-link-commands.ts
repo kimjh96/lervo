@@ -69,8 +69,6 @@ export function commandAnswer(
       return { kind: "result", run: () => handlers.listRepositories() };
     case "provider.list":
       return { kind: "result", run: () => handlers.listProviders() };
-    case "turn.summary":
-      return optional(handlers.summarizeTurns, arguments_, "This core keeps no turn records.");
     case "workspace.rename":
     case "workspace.pin": {
       const run = handlers.runWorkspaceCommand;
