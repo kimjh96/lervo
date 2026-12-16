@@ -15,9 +15,24 @@
   pointer-events: none;
 }
 
-.error {
-  margin-block: var(--space-12) 0;
-  margin-inline: auto;
+/* The failure's layer over the conversation's top. It is out of the pane's flow, so the
+   conversation's box stays the same while a failure arrives or leaves; only the card takes a
+   click. */
+.failure {
+  position: absolute;
+  inset-block-start: var(--space-12);
+  inset-inline: 0;
+  z-index: var(--stack-dock);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.failureCard {
+  max-width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  padding-block: var(--space-8);
+  padding-inline: var(--space-16);
+  pointer-events: auto;
 }
 
 /* The status line's row, at the end of the conversation above the reply card. It stays while

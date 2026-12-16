@@ -318,21 +318,55 @@
   "conversation.heldElsewhere": [
     {
       "type": 5,
+      "value": "step",
+      "options": {
+        "reconnect": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not reconnect this conversation"
+            }
+          ]
+        },
+        "resume": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not resume this conversation"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not open this conversation"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 0,
+      "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). "
+    },
+    {
+      "type": 5,
       "value": "process",
       "options": {
         "none": {
           "value": [
             {
               "type": 0,
-              "value": "This conversation is already running in another Lervo app or session host. Stop it there, then open it here again ("
-            },
-            {
-              "type": 1,
-              "value": "code"
-            },
-            {
-              "type": 0,
-              "value": ")."
+              "value": "Another Lervo app or session host runs it. Stop it there, then open it here again."
             }
           ]
         },
@@ -348,15 +382,7 @@
             },
             {
               "type": 0,
-              "value": " is running this conversation, in another Lervo app, session host, or terminal. Stop it there, then open it here again ("
-            },
-            {
-              "type": 1,
-              "value": "code"
-            },
-            {
-              "type": 0,
-              "value": ")."
+              "value": " runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again."
             }
           ]
         }
@@ -446,6 +472,20 @@
     {
       "type": 0,
       "value": "Jump to latest"
+    }
+  ],
+  "conversation.latestFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not show the latest messages ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
     }
   ],
   "conversation.lervo.found": [
@@ -1966,16 +2006,58 @@
   ],
   "conversation.unavailable": [
     {
-      "type": 0,
-      "value": "The conversation could not open ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "type": 5,
+      "value": "step",
+      "options": {
+        "reconnect": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not reconnect this conversation ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). Messages since it was last connected may not show."
+            }
+          ]
+        },
+        "resume": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not resume this conversation ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). It shows the messages saved before it stopped."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not open this conversation ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": ")."
+            }
+          ]
+        }
+      }
     }
   ],
   "conversation.work.doneWhen": [

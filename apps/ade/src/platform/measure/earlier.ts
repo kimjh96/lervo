@@ -8,7 +8,8 @@
 // only, so they never write into it.
 
 import { LOG, openWorkspace, quantile, type Report, rounded, shownProject, waitFor } from "./page";
-import { countWrites, fromStart, pageOf, type Read, read } from "./reading";
+import { ALERT, fromStart, pageOf, type Read, read, strayCount } from "./reading";
+import { countWrites } from "./writes";
 
 /** The scripted core's workspace over its 100,000 seeded items. */
 export const HISTORY = "Design the desktop app";
@@ -53,8 +54,6 @@ export async function openHistory(
 
 /** The marks the conversation leaves at each step of opening it, a reopen's steps included. */
 const OPEN_MARK = "lervo:conversation-";
-/** The alerts the window shows where something failed, the conversation's open failure among them. */
-const ALERT = '[role="alert"]';
 
 /**
  * When the conversation passed each step of opening, read as `step@ms` from the page's start, and
@@ -80,9 +79,20 @@ export function readsReport(reads: readonly Read[]): Report {
       Array.from(document.querySelectorAll(ALERT), (alert) => alert.textContent.trim()).join(
         "; ",
       ) || "none",
+    // The read and step at which each alert first showed, so a stray can be matched to it.
+    alertsAt:
+      reads
+        .flatMap((found, index) =>
+          found.alertStep === null ? [] : [`read ${String(index)} step ${String(found.alertStep)}`],
+        )
+        .join("; ") || "none",
     anchoring: CSS.supports("overflow-anchor", "auto"),
+    pastEndMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastEndMaxPx))),
+    pastEndSteps: reads.reduce((sum, found) => sum + found.pastEndSteps, 0),
+    pastZeroMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastZeroMaxPx))),
     steps: reads.reduce((sum, found) => sum + found.steps, 0),
-    strayCount: reads.reduce((sum, found) => sum + found.strays, 0),
+    readSteps: reads.reduce((sum, found) => sum + found.readSteps, 0),
+    strayCount: strayCount(...reads),
     strayMaxPx: rounded(Math.max(0, ...reads.map((found) => found.maxPx))),
     // Strays whose row the list removed: how far they went is unknown, not zero.
     strayLetGoCount: reads.reduce((sum, found) => sum + found.letGo, 0),
@@ -122,8 +132,8 @@ export async function earlierPages(
     landings: up.landings,
     landingsDown: slowDown.landings + down.landings,
     fromStart: rounded(fromStart(log)),
-    slowStrayCount: slowUp.strays + slowDown.strays,
-    downStrayCount: slowDown.strays + down.strays,
+    slowStrayCount: strayCount(slowUp, slowDown),
+    downStrayCount: strayCount(slowDown, down),
   };
 }
 
@@ -152,6 +162,6 @@ export async function pageKeys(
     pagePx: rounded(page),
     landings: up.landings,
     landingsDown: down.landings,
-    downStrayCount: down.strays,
+    downStrayCount: strayCount(down),
   };
 }

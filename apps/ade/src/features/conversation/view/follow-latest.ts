@@ -10,9 +10,10 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { useFollowEnd, toEnd } from "./follow-end";
 import { fromEndScroll, keepsView } from "./from-end";
 import { useKeptPlace } from "./kept-place";
-import { atLiveEnd, fromEnd, LIVE_END_PX, loadsLater, withinReachOfStart } from "./live-end";
+import { followTurn, heardScroll, loadsLater, movedUnheard, withinReachOfStart } from "./live-end";
 import { readerInput } from "./reader-input";
 import { estimatedRowHeight } from "./row-estimate";
 import { measureRenderedRows } from "./row-height";
@@ -59,8 +60,6 @@ export function useFollowLatest<W extends ShownWindow>(input: {
   continues: boolean;
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
   arriving: boolean;
-  /** The floating dock's height, which the list keeps room for below its last item. */
-  dockHeight: number;
   /** Counts the lines the user opened or closed in the list, which must not move the view. */
   toggles: number;
   /** Counts the lines among those the user opened, the only ones whose details push the end away. */
@@ -79,13 +78,15 @@ export function useFollowLatest<W extends ShownWindow>(input: {
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   live: boolean;
   placed: "now" | "arrive" | null;
-  follow: () => void;
+  follow: (read: Promise<boolean>) => void;
   /** Reads the reader's scroll before each commit of the list (`BeforeCommit`). */
   before: () => void;
 } {
   const { scroller } = input;
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   const selfScrolled = useRef<number | null>(null);
+  /** Whether the reader moved the view by a scroll the view has not heard yet (`useUserScroll`). */
+  const unheardRef = useRef(() => false);
   const { holding, settled, opened, judge } = useToggledLines(
     input.toggles,
     input.opens,
@@ -139,18 +140,16 @@ export function useFollowLatest<W extends ShownWindow>(input: {
   const pages = { ...input, hasLater: window.hasLater, room, waits };
   const loaders = useRef(pages);
   loaders.current = pages;
-  const last = items.at(-1);
-  const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
-  const totalSize = virtualizer.getTotalSize();
   // A row this commit changed is known at its new height before the next input, so the room of
   // rows that unmount is their height as laid out.
   useLayoutEffect(() => measureRenderedRows(virtualizer));
-  useFollowEnd({
+  const follow = useFollowEnd({
     scroller,
     selfScrolled,
+    unheardRef,
+    following,
     live,
     lines: { holding, settled, opened, judge, toggles: input.toggles, opens: input.opens },
-    grew: [items.length, lastLength, totalSize, input.dockHeight],
     setFollowing,
   });
 
@@ -163,7 +162,7 @@ export function useFollowLatest<W extends ShownWindow>(input: {
     live,
   });
 
-  useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
+  useUserScroll({ scroller, selfScrolled, unheardRef, loaders, setFollowing });
   // A page that lands can show no row, as one inside a turn longer than a page, whose rows show
   // once its start lands: the list keeps its height and hears no scroll, so a reader at its edge
   // waited there with no next page asked for (pli_39f42f88). The pages near the reader are asked for
@@ -180,66 +179,9 @@ export function useFollowLatest<W extends ShownWindow>(input: {
     virtualizer,
     live,
     placed,
-    follow: () => setFollowing(true),
+    follow,
     before,
   };
-}
-
-/**
- * While following, the newest text stays in view as items arrive and heights are measured. Once a
- * line the user opened or closed settles, an opened line that leaves the end below the view means
- * the user is reading, and the view stops following until they return to the end.
- */
-function useFollowEnd(input: {
-  scroller: RefObject<HTMLDivElement | null>;
-  /** The position the view last scrolled to itself, whose scroll event is not the user's. */
-  selfScrolled: RefObject<number | null>;
-  live: boolean;
-  /** The lines the user opened or closed, as `useToggledLines` tells them. */
-  lines: {
-    holding: boolean;
-    settled: boolean;
-    opened: boolean;
-    judge: (toggles: number, opens: number) => void;
-    toggles: number;
-    opens: number;
-  };
-  /** What grows the list's end: its item count, the newest text's length, its size, the dock. */
-  grew: readonly [number, number, number, number];
-  setFollowing: (following: boolean) => void;
-}): void {
-  const { scroller, selfScrolled, live, setFollowing } = input;
-  const { holding, settled, opened, judge, toggles, opens } = input.lines;
-  const [count, length, size, dock] = input.grew;
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element === null) return;
-    if (holding) {
-      if (!settled) return;
-      judge(toggles, opens);
-      // Only opened details push the end away: text that arrived while the space moved grows the
-      // end too, so a line only closed keeps following, and the next run follows that text to the
-      // end.
-      if (live && opened && fromEnd(element) > LIVE_END_PX) setFollowing(false);
-      return;
-    }
-    if (live) toEnd(element, selfScrolled);
-  }, [
-    scroller,
-    selfScrolled,
-    live,
-    count,
-    length,
-    size,
-    dock,
-    holding,
-    settled,
-    opened,
-    judge,
-    toggles,
-    opens,
-    setFollowing,
-  ]);
 }
 
 /**
@@ -314,6 +256,8 @@ function useUserScroll(input: {
   scroller: RefObject<HTMLDivElement | null>;
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   selfScrolled: RefObject<number | null>;
+  /** Set to tell whether a scroll not heard yet moved the view from where it knows it to stand. */
+  unheardRef: RefObject<() => boolean>;
   /**
    * The pages' loaders, whether the window ends before the live end, the room under the rows, and
    * whether a window given waits for the reader's rest.
@@ -327,26 +271,26 @@ function useUserScroll(input: {
   }>;
   setFollowing: (following: boolean) => void;
 }): void {
-  const { scroller, selfScrolled, loaders, setFollowing } = input;
+  const { scroller, selfScrolled, unheardRef, loaders, setFollowing } = input;
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
     const input = readerInput(element);
-    let previousTop = element.scrollTop;
+    let heard = element.scrollTop;
+    const known = () => ({ heard, own: selfScrolled.current });
+    unheardRef.current = () => input.recent() && movedUnheard(known(), element.scrollTop);
     // Only the user leaves the live end, by moving up with a wheel, a key, or the scroll bar, by
     // however little. Scrolls the view makes itself, such as following new text or correcting
     // measured heights, never count. The user returns to the live end by reaching it.
     const scrolled = (event: Event) => {
       if (event.target !== element) return;
       const top = element.scrollTop;
-      const movedUp = top < previousTop;
-      previousTop = top;
-      const own = selfScrolled.current !== null && Math.abs(top - selfScrolled.current) < 1;
+      const { byUser, movedUp } = heardScroll(known(), top, input.recent());
+      heard = top;
       selfScrolled.current = null;
-      const byUser = !own && input.recent();
-      // At the live end the view follows, whatever moved it there.
-      if (atLiveEnd(element, loaders.current.hasLater)) setFollowing(true);
-      else if (byUser && movedUp) flushSync(() => setFollowing(false));
+      const turn = followTurn(element, { byUser, movedUp, hasLater: loaders.current.hasLater });
+      if (turn === "leave") flushSync(() => setFollowing(false));
+      else if (turn === "return") setFollowing(true);
       loadWithinReach(element, loaders.current);
     };
     // A scroll does not bubble, but it passes the document on its way to the scroller.
@@ -354,9 +298,10 @@ function useUserScroll(input: {
     root.addEventListener("scroll", scrolled, { capture: true, passive: true });
     return () => {
       input.stop();
+      unheardRef.current = () => false;
       root.removeEventListener("scroll", scrolled, { capture: true });
     };
-  }, [scroller, selfScrolled, loaders, setFollowing]);
+  }, [scroller, selfScrolled, unheardRef, loaders, setFollowing]);
 }
 
 /** Asks for the page at each edge of the window the view is within reach of. */
@@ -367,32 +312,4 @@ function loadWithinReach(
   // The next later page loads by the distance from the window's last row, above its room.
   if (loadsLater(element, loaders)) loaders.onLoadLater();
   if (withinReachOfStart(element)) loaders.onLoadEarlier();
-}
-
-/** Moves the view to the list's end, a scroll of the view's own that the user's scroll ignores. */
-function toEnd(element: HTMLElement, selfScrolled: RefObject<number | null>): void {
-  if (element.scrollTop === 0) return;
-  element.scrollTop = 0;
-  selfScrolled.current = 0;
-}
-
-/**
- * The jump to the conversation's end: it shows the latest window and follows it. It also runs
- * each time `sends` grows, since a message the person sends lands at the end, so the view goes
- * there even when they had scrolled up to read (ADE motion, "Following the stream").
- */
-export function useJumpToLatest(
-  sends: number,
-  showLatest: () => void,
-  follow: () => void,
-): () => void {
-  const jump = () => {
-    showLatest();
-    follow();
-  };
-  const jumpToSent = useEffectEvent(jump);
-  useEffect(() => {
-    if (sends > 0) jumpToSent();
-  }, [sends]);
-  return jump;
 }

@@ -18,15 +18,13 @@ import { useConversationStore } from "../../src/features/conversation/model/stor
 import {
   applyAppended,
   applyDelta,
-  applyPage,
   PAGE_ITEMS,
 } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { answers, earlierReads, laterOf, latestOf } from "./earlier-pages";
 
 const PAGES = 8;
-/** How long the session host takes to answer a page. */
-const ANSWER_MS = 40;
 
 const sentence = "The change reads the limit from the configuration and keeps the old default.";
 
@@ -102,66 +100,6 @@ const range = (from: number, to: number) =>
 const LINES = {};
 const nothing = () => undefined;
 
-/**
- * Reads of the page before the window's first item. Each loads a moment after the list asks, as
- * the controller does, until a check holds them: a held read waits until the check fails it, as a
- * read the session host never answers ends in `request_timeout`, and the controller keeps that
- * failure with the item the read started before (pli_f95bf0dc).
- */
-interface EarlierReads {
-  readonly load: () => void;
-  readonly hold: () => void;
-  /** Whether a held read waits. */
-  readonly asked: () => boolean;
-  /** Fails the held read; returns whether one waited. */
-  readonly fail: () => boolean;
-}
-
-function earlierReads(): EarlierReads {
-  let held = false;
-  let waiting: string | null = null;
-  return {
-    load: () => {
-      const state = useConversationStore.getState();
-      const first = state.window.items[0];
-      if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
-      useConversationStore.setState({ loadingEarlier: true });
-      if (held) waiting = first.itemId;
-      else loadEarlier(first.itemId);
-    },
-    hold: () => {
-      held = true;
-    },
-    asked: () => waiting !== null,
-    fail: () => {
-      const before = waiting;
-      waiting = null;
-      if (before === null) return false;
-      useConversationStore.setState({
-        loadingEarlier: false,
-        earlierFailure: { before, code: "request_timeout" },
-      });
-      return true;
-    },
-  };
-}
-
-/** Lands the page before the item `first`, a moment later, as the controller does. */
-function loadEarlier(first: string): void {
-  const start = Number(first.slice(1));
-  setTimeout(() => {
-    const from = Math.max(0, start - PAGE_ITEMS);
-    useConversationStore.setState({
-      window: applyPage(
-        useConversationStore.getState().window,
-        { items: range(from, start), hasEarlier: from > 0, hasLater: false },
-        "before",
-      ),
-      loadingEarlier: false,
-    });
-  }, ANSWER_MS);
-}
-
 /** How often the working agent's reply grows, the session host's delta pace. */
 const STREAM_MS = 50;
 /** How many of those deltas pass before the working agent's next item arrives. */
@@ -217,87 +155,13 @@ function work(from: number): Work {
 }
 
 /**
- * When later pages are answered: a moment after the list asks, as the session host does, or, once
- * a check holds them, only when it lands the one waiting, so the check chooses the moment a page
- * lands below the reader.
- */
-interface Answers {
-  readonly answer: (land: () => void) => void;
-  readonly hold: () => void;
-  readonly asked: () => boolean;
-  readonly land: () => boolean;
-  /** How many later pages have landed in the window so far. */
-  readonly landed: () => number;
-}
-
-function answers(): Answers {
-  let held = false;
-  let waiting: (() => void) | null = null;
-  let landed = 0;
-  const landing = (land: () => void) => () => {
-    landed += 1;
-    land();
-  };
-  return {
-    answer: (land) => {
-      if (held) waiting = landing(land);
-      else setTimeout(landing(land), ANSWER_MS);
-    },
-    hold: () => {
-      held = true;
-    },
-    asked: () => waiting !== null,
-    land: () => {
-      held = false;
-      const next = waiting;
-      waiting = null;
-      next?.();
-      return next !== null;
-    },
-    landed: () => landed,
-  };
-}
-
-/**
- * Loads the page after the window's last item when `answers` answers, as the controller does: the
- * conversation's items up to `total`, then the working agent's replies as they stand.
- */
-function laterOf(
-  total: number,
-  replies: ReadonlyMap<number, ConversationItem>,
-  later: Answers,
-): () => void {
-  return () => {
-    const state = useConversationStore.getState();
-    const last = state.window.items.at(-1);
-    if (!state.window.hasLater || state.loadingLater || last === undefined) return;
-    useConversationStore.setState({ loadingLater: true });
-    const from = Number(last.itemId.slice(1)) + 1;
-    later.answer(() => {
-      const newest = total + replies.size;
-      const to = Math.min(newest, from + PAGE_ITEMS);
-      const items = Array.from({ length: to - from }, (_, index) => {
-        const position = from + index;
-        return position < total ? item(position) : replies.get(position);
-      }).filter((shown) => shown !== undefined);
-      useConversationStore.setState({
-        window: applyPage(
-          useConversationStore.getState().window,
-          { items, hasEarlier: true, hasLater: to < newest },
-          "after",
-        ),
-        loadingLater: false,
-      });
-    });
-  };
-}
-
-/**
  * Shows the conversation's newest page at its live end, the window's full height. Returns the
  * working agent's next delta, the item the window ends at, which moves on as a later page lands,
  * and the hold on later pages: `holdLater` keeps the next one the list asks for, `laterAsked` says
  * whether one waits, and `landLater` lands it at once and says whether one waited. `holdEarlier`,
  * `earlierAsked`, and `failEarlier` do the same for earlier pages, failing the read that waits.
+ * `holdLatest`, `latestAsked`, `landLatest`, and `failLatest` do the same for the newest page a jump
+ * asks for.
  */
 export function earlier(
   root: Root,
@@ -313,6 +177,10 @@ export function earlier(
   holdEarlier: () => void;
   earlierAsked: () => boolean;
   failEarlier: () => boolean;
+  holdLatest: () => void;
+  latestAsked: () => boolean;
+  landLatest: () => boolean;
+  failLatest: () => boolean;
 } {
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
@@ -323,10 +191,14 @@ export function earlier(
     loadingEarlier: false,
     loadingLater: false,
     earlierFailure: null,
+    latestFailure: null,
   });
   const { delta, replies } = work(total);
+  const at = (position: number) => (position < total ? item(position) : replies.get(position));
+  const newest = () => total + replies.size;
   const later = answers();
-  const reads = earlierReads();
+  const latest = answers();
+  const reads = earlierReads(at);
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
@@ -335,8 +207,8 @@ export function earlier(
             <Conversation
               onLoadEarlier={reads.load}
               onRetryEarlier={nothing}
-              onLoadLater={laterOf(total, replies, later)}
-              onJumpToLatest={nothing}
+              onLoadLater={laterOf(at, newest, later)}
+              onJumpToLatest={latestOf(at, newest, latest)}
               dock={() => null}
             />
           </div>
@@ -355,5 +227,9 @@ export function earlier(
     holdEarlier: reads.hold,
     earlierAsked: reads.asked,
     failEarlier: () => flushSync(reads.fail),
+    holdLatest: latest.hold,
+    latestAsked: latest.asked,
+    landLatest: () => flushSync(latest.land),
+    failLatest: () => flushSync(latest.fail),
   };
 }
