@@ -1,13 +1,10 @@
 // A reader resting a little above the live end of the long conversation in the real window while
 // an agent's reply streams below them, then turning the wheel slowly up while it still streams
-// (ADE motion, "Following the stream"; pli_39f42f88). The list holds what it showed from the
-// reader's input until they rest (`useHeldWindow`), and the reply's row waits with it
-// (`ReaderHolds`), so the reply grows below the reader only at rest. The row the reader rests on
-// holds still as it does; each scroll the list writes itself to keep it there is counted. A second
-// reader reads slowly up from just above the end and never rests, so the reply never grows under
-// them: that read checks the hold, not the room. In the real window it grew in 0 of 600 steps in
-// each of 8 runs, before and after the room stopped writing under the hand (2026-12-16;
-// pli_570049f8), so no streaming scene reaches a write the room makes while the hand moves.
+// (ADE motion, "Following the stream"; pli_39f42f88). The reply grows below the reader, and the
+// list keeps their rows by adjusting their scroll for the reply's new height (`keepsReader`), so
+// the row the reader rests on holds still. Each scroll the list writes is counted. A second reader
+// reads slowly up from just above the end and never rests, so the reply grows under their moving
+// hand and each adjustment the list writes then is counted too.
 
 import { HISTORY, openHistory, readsReport } from "./earlier";
 import { replyField, type Report, rounded, type, waitFor } from "./page";

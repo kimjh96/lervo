@@ -9,13 +9,12 @@
 /* The conversation runs under the dock and fades out at the bottom edge of the window. The working
    line stands where the agent's next item would, so the room above it is the room between a
    message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
-   It lays out from its end, so the browser keeps the reader's place as rows above them are
-   measured and pages land above them, on the thread that scrolls (pli_39f42f88). The dock's room
-   holds still while the reader is away from the live end (dock-room.ts). Scroll anchoring is off:
-   the WebKit the app runs on has none (`CSS.supports("overflow-anchor", "auto")` is false in the
+   It lays out from its end, as the owner's reference chat list does: its scroll is 0 at the end,
+   so rows that are measured and pages that land above the reader move nothing they read, and the
+   virtual list keeps what changes below them (conversation-list.ts). Scroll anchoring is off: the
+   WebKit the app runs on has none (`CSS.supports("overflow-anchor", "auto")` is false in the
    installed app), while the WebKit of the headless checks anchors, so the checks would pass on a
-   keeper the app lacks. The view keeps what changes below the reader itself (follow-latest.ts).
-   The scroller keeps no end padding: the room under the dock lies in the list's (below). */
+   keeper the app lacks. */
 .scroller {
   display: flex;
   flex-direction: column-reverse;
@@ -49,37 +48,46 @@
   display: none;
 }
 
-/* A conversation shorter than its view starts at the top. Its rows lie in its flow, between the
-   spacers that stand for the rows not mounted. Its end padding holds the dock's room and the room
-   for the rows not mounted under them (`--room-end`, room-layout.ts). The dock's room lies here,
-   not in the scroller: WebKit reaches the rows the list draws past its end only as far as they pass
-   the scroller's end padding, so a read down stopped that far short of the end (pli_570049f8). */
+/* The virtual list: as tall as its rows measure (`getTotalSize`), laid out from its end like the
+   scroller. A conversation shorter than its view starts at the top. */
 .list {
+  position: relative;
+  display: flex;
   flex: none;
+  flex-direction: column-reverse;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
   margin-inline: auto;
   margin-block-end: auto;
-  padding-block-end: calc(var(--dock-room) + var(--space-20) + var(--room-end, 0px));
 }
 
-.list:not([data-placed]) {
-  visibility: hidden;
-}
-
-/* Why the earlier page could not be read stands above the list, as wide as it, with the room
-   between messages under it. Its "Try again" follows the sentence on the same line, in its type. */
-.earlier {
+/* The room under the newest row, which the dock covers; the virtual list counts it as its start
+   padding, so the end it scrolls to lies on the dock. */
+.endRoom {
   flex: none;
-  width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
-  margin-inline: auto;
+  block-size: calc(var(--dock-room) + var(--space-20));
+}
+
+.rows {
+  display: flex;
+  flex: none;
+  flex-direction: column-reverse;
+}
+
+/* Why the earlier page could not be read stands above the first row, with the room between
+   messages under it; its height is the room the rows start below. Its "Try again" follows the
+   sentence on the same line, in its type. */
+.earlier {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
 }
 
-/* While earlier pages remain, the list's earlier end keeps the line's place. The scroller keeps
-   the reader's distance from its end, so a place that opened only when the read failed opened
-   above a reader resting at that end, and they never saw the line (44 px above the view in the
-   real window; pli_f95bf0dc). Kept, the line comes into a place that reader already sees. */
+/* While earlier pages remain, the list's earlier end keeps the line's place. The list keeps the
+   reader's distance from its end, so a place that opened only when the read failed opened above a
+   reader resting at that end, and they never saw the line (44 px above the view in the real
+   window; pli_f95bf0dc). Kept, the line comes into a place that reader already sees. */
 .earlier[data-earlier] {
   min-block-size: calc(var(--type-meta-size) * var(--type-meta-line-height) + var(--space-20));
 }

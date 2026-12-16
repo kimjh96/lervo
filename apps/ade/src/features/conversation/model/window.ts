@@ -2,7 +2,11 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { shownItem } from "./delivered";
 
-/** Items the interface keeps at once; the rest stay in the session host's index. */
+/**
+ * Items the interface keeps while the conversation grows at its live end; older items beyond it stay
+ * in the session host's index. Pages the reader reads back are kept while the conversation stays
+ * open: the list lays out from its end, so dropping its newest items would move every row they read.
+ */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
 export const PAGE_ITEMS = 100;
@@ -35,7 +39,7 @@ type Page = { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater:
 
 /**
  * Applies a `conversation.page`. The newest page replaces the window. A page before or after an
- * item extends the window on that side, and the far side trims, only while that item is still the
+ * item extends the window on that side, only while that item is still the
  * window's edge there: the window can change while the page is read, as when a jump shows the
  * newest page or the far side trims it away, and a page read from an edge the window no longer has
  * would put its items beside items they do not follow. Such a page changes nothing.
@@ -58,22 +62,17 @@ export function applyPage(
   anchor?: string,
 ): ConversationWindow {
   if (side === "latest")
-    return trim(
-      { items: page.items.map(shownItem), hasEarlier: page.hasEarlier, hasLater: page.hasLater },
-      "end",
-    );
+    return trim({
+      items: page.items.map(shownItem),
+      hasEarlier: page.hasEarlier,
+      hasLater: page.hasLater,
+    });
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
   const { items, fresh } = replaceKnown(window.items, page.items);
   return side === "before"
-    ? trim(
-        { items: [...fresh, ...items], hasEarlier: page.hasEarlier, hasLater: window.hasLater },
-        "start",
-      )
-    : trim(
-        { items: [...items, ...fresh], hasEarlier: window.hasEarlier, hasLater: page.hasLater },
-        "end",
-      );
+    ? { items: [...fresh, ...items], hasEarlier: page.hasEarlier, hasLater: window.hasLater }
+    : trim({ items: [...items, ...fresh], hasEarlier: window.hasEarlier, hasLater: page.hasLater });
 }
 
 /**
@@ -92,14 +91,11 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
   if (window.hasLater) return { ...window, items };
   const joined = page.items.findIndex((item) => item.itemId === last.itemId);
   if (joined === -1) return { ...window, items, hasLater: page.items.length > 0 };
-  return trim(
-    {
-      items: [...items, ...page.items.slice(joined + 1).map(shownItem)],
-      hasEarlier: window.hasEarlier,
-      hasLater: page.hasLater,
-    },
-    "end",
-  );
+  return trim({
+    items: [...items, ...page.items.slice(joined + 1).map(shownItem)],
+    hasEarlier: window.hasEarlier,
+    hasLater: page.hasLater,
+  });
 }
 
 /**
@@ -113,7 +109,7 @@ export function applyAppended(
 ): ConversationWindow {
   const { items, fresh } = replaceKnown(window.items, incoming);
   if (window.hasLater || fresh.length === 0) return { ...window, items };
-  return trim({ ...window, items: [...items, ...fresh] }, "end");
+  return trim({ ...window, items: [...items, ...fresh] });
 }
 
 /** Applies streamed text to the item it extends, if the window holds it. */
@@ -130,11 +126,9 @@ export function applyDelta(
   return { ...window, items };
 }
 
-/** Keeps at most `MAX_WINDOW_ITEMS`, dropping from the side away from `keep`. */
-function trim(window: ConversationWindow, keep: "start" | "end"): ConversationWindow {
+/** Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest. */
+function trim(window: ConversationWindow): ConversationWindow {
   const excess = window.items.length - MAX_WINDOW_ITEMS;
   if (excess <= 0) return window;
-  return keep === "end"
-    ? { ...window, items: window.items.slice(excess), hasEarlier: true }
-    : { ...window, items: window.items.slice(0, MAX_WINDOW_ITEMS), hasLater: true };
+  return { ...window, items: window.items.slice(excess), hasEarlier: true };
 }

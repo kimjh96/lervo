@@ -12,7 +12,7 @@ import { showsNothing } from "../model/shown-items";
  * The rows shown then never change when the page before them lands; they did, and their words
  * moved while the list held their tops in place (2026-11-28). A window with later history shows
  * every item it holds: what the later page changes in its rows lands below the reader, and the
- * view keeps the reader's rows (`useKeptPlace`).
+ * list keeps the reader's rows across the heights that change there (`useConversationList`).
  */
 export function useShownItems(window: {
   items: readonly ConversationItem[];

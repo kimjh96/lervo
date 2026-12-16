@@ -2,10 +2,10 @@
 // the person opens or closes stays where it stands while its details open or close below it, at
 // the live end as in the middle of the conversation. On 0.93.0 a line opened at the live end slid
 // up by its details' height over the opening. The list lays out from its end, so a space opening
-// in view moves everything above it, the line too; `toggled-lines.ts` undoes how far the layout
-// moved the space's top edge until the space settles, its final height included (pli_39f42f88), and
-// leaves the reader's own scroll during it alone (Bora on #1678). Each check reads the line's top in
-// every painted frame from the press until the space has long settled.
+// in view moves everything above it, the line too; the list keeps the top of the row the reader
+// pressed in until their next input, by adjusting their scroll for the row's new height
+// (`keepsReader` in `reader-place.ts`; pli_d4bef702). Each check reads the line's top in every
+// painted frame from the press until the space has long settled.
 /* global document, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 

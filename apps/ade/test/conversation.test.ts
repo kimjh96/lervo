@@ -47,7 +47,7 @@ describe("the conversation window", () => {
     expect(earlier.hasLater).toBe(false);
   });
 
-  it("stays bounded, trimming the side away from what the user reads", () => {
+  it("drops its oldest items at the live end, and keeps its newest while the user reads back", () => {
     let window = applyPage(
       emptyWindow,
       { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: false, hasLater: false },
@@ -63,9 +63,11 @@ describe("the conversation window", () => {
       "before",
       agent(1).itemId,
     );
-    expect(back.items).toHaveLength(MAX_WINDOW_ITEMS);
+    // The list lays out from its end, so dropping the newest items would move every row read.
+    expect(back.items).toHaveLength(MAX_WINDOW_ITEMS + 1);
     expect(back.items[0]?.itemId).toBe("i0");
-    expect(back.hasLater).toBe(true);
+    expect(back.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
+    expect(back.hasLater).toBe(false);
   });
 
   it("joins a page only at the edge it was read from", () => {
