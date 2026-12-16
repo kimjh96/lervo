@@ -70,6 +70,26 @@ export function followTurn(
   return atLiveEnd(element, scroll.hasLater) ? "return" : "keep";
 }
 
+/** What a commit does to a jump to the latest that has not moved the view yet. */
+export type JumpTurn = "land" | "wait" | "drop";
+
+/**
+ * What a commit does to a jump to the latest that has not moved the view yet (ADE motion,
+ * "Following the stream"). A reader who left the end since the jump drops it. It lands once the view
+ * is live, and waits while a line the user opened or closed is held, since that line moves the view
+ * itself once it settles. Decided only in the commit of the jump, a jump from a window that ends
+ * before the live end wrote nothing when the newest page showed, and the view stayed 10,437 px above
+ * the end (headless check, 2026-12-16; Bora on pli_3ad6d6d7).
+ */
+export function jumpTurn(view: {
+  readonly following: boolean;
+  readonly live: boolean;
+  readonly holding: boolean;
+}): JumpTurn {
+  if (!view.following) return "drop";
+  return view.live && !view.holding ? "land" : "wait";
+}
+
 /**
  * Where the view knows its scroller to stand: at its own write whose scroll is not heard yet, else
  * at the last scroll heard.

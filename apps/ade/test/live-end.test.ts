@@ -6,6 +6,7 @@ import {
   followTurn,
   fromEnd,
   heardScroll,
+  jumpTurn,
   LIVE_END_PX,
   loadsLater,
   movedUnheard,
@@ -116,5 +117,14 @@ describe("live end", () => {
     expect(withinReachOfStart(list(9400, 600, 10_000))).toBe(true);
     expect(withinReachOfStart(list(9400 - reach + 1, 600, 10_000))).toBe(true);
     expect(withinReachOfStart(list(9400 - reach, 600, 10_000))).toBe(false);
+  });
+
+  it("lands a jump once the view is live, waits while a line is held, and drops it when the reader leaves", () => {
+    // A jump from a window that ends before the live end: not live until the newest page shows.
+    expect(jumpTurn({ following: true, live: false, holding: false })).toBe("wait");
+    expect(jumpTurn({ following: true, live: true, holding: false })).toBe("land");
+    expect(jumpTurn({ following: true, live: true, holding: true })).toBe("wait");
+    expect(jumpTurn({ following: false, live: false, holding: false })).toBe("drop");
+    expect(jumpTurn({ following: false, live: true, holding: true })).toBe("drop");
   });
 });

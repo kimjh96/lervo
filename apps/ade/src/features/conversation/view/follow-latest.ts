@@ -147,6 +147,7 @@ export function useFollowLatest<W extends ShownWindow>(input: {
     scroller,
     selfScrolled,
     unheardRef,
+    following,
     live,
     lines: { holding, settled, opened, judge, toggles: input.toggles, opens: input.opens },
     setFollowing,

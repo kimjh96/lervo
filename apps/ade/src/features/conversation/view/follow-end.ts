@@ -1,5 +1,5 @@
-import { type RefObject, useEffectEvent, useLayoutEffect, useState } from "react";
-import { endScroll, fromEnd, LIVE_END_PX } from "./live-end";
+import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { endScroll, fromEnd, jumpTurn, LIVE_END_PX } from "./live-end";
 
 /**
  * The view's own moves to the list's end (ADE motion, "Following the stream"). While following,
@@ -13,6 +13,11 @@ import { endScroll, fromEnd, LIVE_END_PX } from "./live-end";
  * (past-end scene, scrollTop 296 to 298, 17 ms after their step), and raced a move up the view had
  * not heard yet (Bora on pli_4daf09fb). Only a jump and a settled line move the view. Returns the
  * jump to the end, which starts following.
+ *
+ * A jump from a window that ends before the live end waits for the newest page: the view is not
+ * live until that window commits, so the jump moves the view in that commit, once. A reader who
+ * leaves the end before it commits drops the jump (Bora on pli_3ad6d6d7: a jump from 2000 px up
+ * stayed there, following).
  */
 export function useFollowEnd(input: {
   scroller: RefObject<HTMLDivElement | null>;
@@ -20,6 +25,8 @@ export function useFollowEnd(input: {
   selfScrolled: RefObject<number | null>;
   /** Whether the reader moved the view by a scroll the view has not heard yet. */
   unheardRef: RefObject<() => boolean>;
+  /** Whether the view follows the end: the reader has not left it since the last jump or return. */
+  following: boolean;
   live: boolean;
   /** The lines the user opened or closed, as `useToggledLines` tells them. */
   lines: {
@@ -34,8 +41,10 @@ export function useFollowEnd(input: {
 }): () => void {
   const { scroller, selfScrolled, unheardRef, setFollowing } = input;
   const { holding, settled, toggles, opens } = input.lines;
-  /** Counts the jumps to the latest, each a move to the end once it commits. */
+  /** Counts the jumps to the latest, each a move to the end once the view is live. */
   const [jumps, setJumps] = useState(0);
+  /** Whether a jump has not moved the view yet, as it waits for the newest page. */
+  const waiting = useRef(false);
   const follow = useEffectEvent((element: HTMLDivElement) => {
     const { live } = input;
     const { opened, judge } = input.lines;
@@ -55,8 +64,22 @@ export function useFollowEnd(input: {
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element !== null) follow(element);
-  }, [scroller, holding, settled, toggles, opens, jumps]);
+  }, [scroller, holding, settled, toggles, opens]);
+  const land = useEffectEvent((element: HTMLDivElement) => {
+    if (!waiting.current) return;
+    const turn = jumpTurn({ following: input.following, live: input.live, holding });
+    if (turn === "wait") return;
+    waiting.current = false;
+    if (turn === "land" && !unheardRef.current()) toEnd(element, selfScrolled);
+  });
+  // A jump lands in the commit where the view is live: at once from the newest window, or in the
+  // commit that shows it. A settled line moves the view itself, so a jump waits while one is held.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element !== null) land(element);
+  }, [scroller, jumps, input.live, input.following, holding]);
   return () => {
+    waiting.current = true;
     setFollowing(true);
     setJumps((jumped) => jumped + 1);
   };

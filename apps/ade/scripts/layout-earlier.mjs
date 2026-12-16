@@ -104,6 +104,39 @@ const restingAtStart = (page) =>
     };
   });
 
+/**
+ * Reads up to the conversation's start, a frame at a time, until the window has dropped its newest
+ * pages past its bound and so ends before the live end. Each frame's move goes after a wheel event,
+ * as a real wheel's does.
+ */
+const readPastTheBound = (page) =>
+  page.evaluate(async () => {
+    const log = document.querySelector('[role="log"]');
+    for (let frame = 0; frame < 600 && globalThis.__layout.earlierHoldsLiveEnd(); frame += 1) {
+      const by = log.scrollTop + log.scrollHeight - log.clientHeight;
+      log.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
+      log.scrollTop -= by;
+      await new Promise((painted) => requestAnimationFrame(painted));
+    }
+    return !globalThis.__layout.earlierHoldsLiveEnd();
+  });
+
+/** Where the view stands from the list's end, whether the newest row shows, and whether it is live. */
+const atTheEnd = (page) =>
+  page.evaluate(() => {
+    const log = document.querySelector('[role="log"]');
+    const view = log.getBoundingClientRect();
+    const newest = log.querySelector('[data-index="0"]')?.getBoundingClientRect();
+    return {
+      scrollTop: log.scrollTop,
+      newestInView:
+        newest !== undefined && newest.bottom <= view.bottom + 1 && newest.bottom > view.top,
+      // The dock marks a live view, whose jump leaves.
+      live: document.querySelector("[data-live]") !== null,
+      holdsLiveEnd: globalThis.__layout.earlierHoldsLiveEnd(),
+    };
+  });
+
 /** The checks; each opens the layout page itself. */
 export const earlierChecks = {
   "a reader scrolling up through earlier pages and down through later ones sees rows move only by the scroll":
@@ -239,5 +272,40 @@ export const earlierChecks = {
         shown.rowTop !== null && Math.abs(shown.rowTop - resting.top) < STILL_PX,
         `the failed read's line moved the row the reader rests on: ${JSON.stringify({ resting, shown })}`,
       );
+    },
+  "a jump to the latest from a window that ends before the live end goes to the end once the newest page shows":
+    async (page) => {
+      // The newest page answers only after the jump commits, as the session host's does: the view
+      // is not live until it shows, so the jump moves the view in that commit (Bora on
+      // pli_3ad6d6d7: the jump stayed 2000 px up, following).
+      await page.evaluate(() => globalThis.__layout.earlier());
+      await page.waitForSelector('[role="log"] [data-index]');
+      await page.waitForTimeout(800);
+      assert.ok(await readPastTheBound(page), "the window never dropped its newest pages");
+      await page.waitForTimeout(REST_READ_MS);
+      await page.evaluate(() => globalThis.__layout.earlierHoldLatest());
+      await page.getByRole("button", { name: "Jump to latest" }).click();
+      assert.ok(
+        await page.evaluate(() => globalThis.__layout.earlierLatestAsked()),
+        "the jump asked for no newest page",
+      );
+      const waiting = await atTheEnd(page);
+      assert.ok(
+        await page.evaluate(() => globalThis.__layout.earlierLandLatest()),
+        "no newest page waited to land",
+      );
+      await page.waitForTimeout(REST_READ_MS);
+      const landed = await atTheEnd(page);
+      // The agent keeps working at the live end: the view stays there as its reply grows.
+      await page.waitForTimeout(REST_READ_MS);
+      const following = await atTheEnd(page);
+      for (const [when, seen] of [
+        ["once the newest page showed", landed],
+        ["as the reply grew after it", following],
+      ])
+        assert.ok(
+          seen.holdsLiveEnd && seen.scrollTop >= -STILL_PX && seen.newestInView && seen.live,
+          `the view is not at the live end ${when}: ${JSON.stringify({ waiting, landed, following })}`,
+        );
     },
 };
