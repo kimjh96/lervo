@@ -28,7 +28,7 @@ export async function readEarlier(read: ReadPage): Promise<void> {
   try {
     const page = await read("before", first.itemId);
     useConversationStore.setState({
-      window: applyPage(useConversationStore.getState().window, page, "before"),
+      window: applyPage(useConversationStore.getState().window, page, "before", first.itemId),
     });
   } catch (failure) {
     useConversationStore.setState({
@@ -56,7 +56,7 @@ export async function readLater(read: ReadPage): Promise<void> {
   try {
     const page = await read("after", last.itemId);
     useConversationStore.setState({
-      window: applyPage(useConversationStore.getState().window, page, "after"),
+      window: applyPage(useConversationStore.getState().window, page, "after", last.itemId),
     });
   } finally {
     useConversationStore.setState({ loadingLater: false });

@@ -46,6 +46,8 @@ async function scriptedHost(
     latest?: string[];
     /** How many of `ses_new`'s first ranges go unanswered until a test answers them late. */
     silentRanges?: number;
+    /** Whether `ses_new`'s reads from an item go unanswered until a test answers them late. */
+    holdPages?: boolean;
     /**
      * Whether each attach of `ses_new` sends what a session host's does: the open item again at
      * the newest sequence, then the session's status.
@@ -128,12 +130,15 @@ async function scriptedHost(
                   items:
                     message.anchorItemId === undefined
                       ? [item(1, "Earlier"), item(2, "Hel", "streaming")]
-                      : [item(0, "Read before")],
+                      : message.direction === "after"
+                        ? [item(3, "Read after")]
+                        : [item(0, "Read before")],
                   hasEarlier: message.anchorItemId === undefined && options.earlier !== undefined,
-                  hasLater: false,
+                  hasLater: message.anchorItemId !== undefined && message.direction === "after",
                 },
           );
-        if (silentRanges > 0) {
+        if (options.holdPages === true && message.anchorItemId !== undefined) late.push(page);
+        else if (silentRanges > 0) {
           silentRanges -= 1;
           late.push(page);
         } else page();
@@ -366,6 +371,39 @@ describe("the conversation controller", () => {
     expect(state.window.hasLater).toBe(false);
     controller.close();
   });
+
+  // A page read from the window's edge before a jump answered after the jump's newest page, and
+  // joined it as if read from its edge: older items after the newest ones, and more said to come
+  // (Bora on pli_3348749e).
+  it.each(["later", "earlier"] as const)(
+    "drops the %s page a jump to the latest overtook",
+    async (side) => {
+      const host = await scriptedHost({ holdPages: true });
+      const controller = new ConversationController(
+        host.client,
+        { workspaceId: "wsp_1", sessionId: "ses_new" },
+        () => undefined,
+      );
+      await controller.open();
+      // The reader is far back in the history, away from both ends.
+      useConversationStore.setState({
+        window: { items: [item(7, "Far back")], hasEarlier: true, hasLater: true },
+      });
+      const read = side === "later" ? controller.loadLater() : controller.loadEarlier();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(host.late).toHaveLength(1);
+      expect(await controller.showLatest()).toBe(true);
+      const newest = useConversationStore.getState().window;
+      for (const answer of host.late.splice(0)) answer();
+      await read;
+      const state = useConversationStore.getState();
+      expect(state.window).toBe(newest);
+      expect(state.window.items.map((entry) => entry.itemId)).toEqual(["i1", "i2"]);
+      expect(state.window.hasLater).toBe(false);
+      expect(side === "later" ? state.loadingLater : state.loadingEarlier).toBe(false);
+      controller.close();
+    },
+  );
 
   it("resolves a jump from the live end at once and reads nothing", async () => {
     const host = await scriptedHost({ latest: ["request_timeout"] });

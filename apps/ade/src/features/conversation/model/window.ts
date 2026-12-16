@@ -31,17 +31,39 @@ function replaceKnown(
   return { items: next, fresh };
 }
 
-/** Applies a `conversation.page`. Pages extend the window on their side; the far side trims. */
+type Page = { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater: boolean };
+
+/**
+ * Applies a `conversation.page`. The newest page replaces the window. A page before or after an
+ * item extends the window on that side, and the far side trims, only while that item is still the
+ * window's edge there: the window can change while the page is read, as when a jump shows the
+ * newest page or the far side trims it away, and a page read from an edge the window no longer has
+ * would put its items beside items they do not follow. Such a page changes nothing.
+ */
 export function applyPage(
   window: ConversationWindow,
-  page: { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater: boolean },
+  page: Page,
+  side: "latest",
+): ConversationWindow;
+export function applyPage(
+  window: ConversationWindow,
+  page: Page,
+  side: "before" | "after",
+  anchor: string,
+): ConversationWindow;
+export function applyPage(
+  window: ConversationWindow,
+  page: Page,
   side: "latest" | "before" | "after",
+  anchor?: string,
 ): ConversationWindow {
   if (side === "latest")
     return trim(
       { items: page.items.map(shownItem), hasEarlier: page.hasEarlier, hasLater: page.hasLater },
       "end",
     );
+  const edge = side === "before" ? window.items[0] : window.items.at(-1);
+  if (edge?.itemId !== anchor) return window;
   const { items, fresh } = replaceKnown(window.items, page.items);
   return side === "before"
     ? trim(
@@ -63,10 +85,7 @@ export function applyPage(
  * more exists later, which the next page after it fills. A window reading history only replaces
  * what it knows.
  */
-export function applyLatest(
-  window: ConversationWindow,
-  page: { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater: boolean },
-): ConversationWindow {
+export function applyLatest(window: ConversationWindow, page: Page): ConversationWindow {
   const last = window.items.at(-1);
   if (last === undefined) return applyPage(window, page, "latest");
   const { items } = replaceKnown(window.items, page.items);

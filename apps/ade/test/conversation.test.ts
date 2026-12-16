@@ -39,6 +39,7 @@ describe("the conversation window", () => {
       latest,
       { items: range(0, 100), hasEarlier: false, hasLater: true },
       "before",
+      agent(100).itemId,
     );
     expect(earlier.items).toHaveLength(200);
     expect(earlier.items[0]?.itemId).toBe("i0");
@@ -60,10 +61,24 @@ describe("the conversation window", () => {
       window,
       { items: [agent(0)], hasEarlier: false, hasLater: true },
       "before",
+      agent(1).itemId,
     );
     expect(back.items).toHaveLength(MAX_WINDOW_ITEMS);
     expect(back.items[0]?.itemId).toBe("i0");
     expect(back.hasLater).toBe(true);
+  });
+
+  it("joins a page only at the edge it was read from", () => {
+    const window = applyPage(
+      emptyWindow,
+      { items: range(100, 200), hasEarlier: true, hasLater: true },
+      "latest",
+    );
+    const earlier = { items: range(0, 100), hasEarlier: false, hasLater: true };
+    const later = { items: range(200, 300), hasEarlier: true, hasLater: false };
+    expect(applyPage(window, earlier, "before", agent(101).itemId)).toBe(window);
+    expect(applyPage(window, later, "after", agent(198).itemId)).toBe(window);
+    expect(applyPage(window, later, "after", agent(199).itemId).items).toHaveLength(200);
   });
 
   it("completes a streaming item by replacing it, and appends live items only at the live end", () => {
