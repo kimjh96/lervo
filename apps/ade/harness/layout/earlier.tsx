@@ -195,7 +195,8 @@ function work(from: number): Work {
  * and the hold on later pages: `holdLater` keeps the next one the list asks for, `laterAsked` says
  * whether one waits, and `landLater` lands it at once and says whether one waited. `holdEarlier`,
  * `earlierAsked`, and `failEarlier` do the same for earlier pages, failing the read that waits.
- * `holdLatest`, `latestAsked`, and `landLatest` do the same for the newest page a jump asks for.
+ * `holdLatest`, `latestAsked`, `landLatest`, and `failLatest` do the same for the newest page a jump
+ * asks for.
  */
 export function earlier(
   root: Root,
@@ -214,6 +215,7 @@ export function earlier(
   holdLatest: () => void;
   latestAsked: () => boolean;
   landLatest: () => boolean;
+  failLatest: () => boolean;
 } {
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
@@ -224,6 +226,7 @@ export function earlier(
     loadingEarlier: false,
     loadingLater: false,
     earlierFailure: null,
+    latestFailure: null,
   });
   const { delta, replies } = work(total);
   const at = (position: number) => (position < total ? item(position) : replies.get(position));
@@ -266,5 +269,6 @@ export function earlier(
     holdLatest: latest.hold,
     latestAsked: latest.asked,
     landLatest: () => flushSync(latest.land),
+    failLatest: () => flushSync(latest.fail),
   };
 }

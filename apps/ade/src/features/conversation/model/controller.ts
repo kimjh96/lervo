@@ -93,6 +93,7 @@ export class ConversationController implements ConversationSource {
       loadingEarlier: false,
       earlierFailure: null,
       loadingLater: false,
+      latestFailure: null,
       arrived: new Set(),
       grownAt: {},
       error: null,
@@ -219,11 +220,26 @@ export class ConversationController implements ConversationSource {
     }
   }
 
-  /** Replaces the window with the newest page, for "Jump to latest" after reading history. */
-  async showLatest(): Promise<void> {
-    if (!useConversationStore.getState().window.hasLater) return;
-    const page = await this.range("latest");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+  /**
+   * Replaces the window with the newest page, for "Jump to latest" after reading history. Resolves
+   * whether the window reaches the live end; a page it could not read keeps its code with the item
+   * the window ended at as `latestFailure`, which the jump shows, until the next jump.
+   */
+  async showLatest(): Promise<boolean> {
+    const { window } = useConversationStore.getState();
+    const last = window.items.at(-1);
+    if (!window.hasLater || last === undefined) return true;
+    useConversationStore.setState({ latestFailure: null });
+    try {
+      const page = await this.range("latest");
+      useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+      return true;
+    } catch (failure) {
+      useConversationStore.setState({
+        latestFailure: { after: last.itemId, code: failureCode(failure) },
+      });
+      return false;
+    }
   }
 
   /**

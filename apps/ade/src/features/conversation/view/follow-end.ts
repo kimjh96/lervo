@@ -17,7 +17,10 @@ import { endScroll, fromEnd, jumpTurn, LIVE_END_PX } from "./live-end";
  * A jump from a window that ends before the live end waits for the newest page: the view is not
  * live until that window commits, so the jump moves the view in that commit, once. A reader who
  * leaves the end before it commits drops the jump (Bora on pli_3ad6d6d7: a jump from 2000 px up
- * stayed there, following).
+ * stayed there, following). The jump belongs to its read of that page: a read that fails ends the
+ * jump where the reader is, no longer following, so no later commit that turns the view live, such
+ * as a later page the reader scrolls to, lands it under their moving hand (Bora on pli_3ad6d6d7 at
+ * e4f6b197d). The jump shows that failure.
  */
 export function useFollowEnd(input: {
   scroller: RefObject<HTMLDivElement | null>;
@@ -38,13 +41,15 @@ export function useFollowEnd(input: {
     opens: number;
   };
   setFollowing: (following: boolean) => void;
-}): () => void {
+}): (read: Promise<boolean>) => void {
   const { scroller, selfScrolled, unheardRef, setFollowing } = input;
   const { holding, settled, toggles, opens } = input.lines;
   /** Counts the jumps to the latest, each a move to the end once the view is live. */
   const [jumps, setJumps] = useState(0);
   /** Whether a jump has not moved the view yet, as it waits for the newest page. */
   const waiting = useRef(false);
+  /** The newest jump, by its count: only its read's failure ends the jump that waits. */
+  const latest = useRef(0);
   const follow = useEffectEvent((element: HTMLDivElement) => {
     const { live } = input;
     const { opened, judge } = input.lines;
@@ -78,10 +83,17 @@ export function useFollowEnd(input: {
     const element = scroller.current;
     if (element !== null) land(element);
   }, [scroller, jumps, input.live, input.following, holding]);
-  return () => {
+  return (read) => {
+    latest.current += 1;
+    const jump = latest.current;
     waiting.current = true;
     setFollowing(true);
     setJumps((jumped) => jumped + 1);
+    void read.then((shown) => {
+      if (shown || jump !== latest.current || !waiting.current) return;
+      waiting.current = false;
+      setFollowing(false);
+    });
   };
 }
 

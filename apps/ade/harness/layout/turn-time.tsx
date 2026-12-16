@@ -55,7 +55,7 @@ export function turnTime(root: Root, intl: IntlShape, core: TurnCore): void {
                 onLoadEarlier={nothing}
                 onRetryEarlier={nothing}
                 onLoadLater={nothing}
-                onJumpToLatest={nothing}
+                onJumpToLatest={() => Promise.resolve(true)}
                 dock={() => null}
               />
             </div>

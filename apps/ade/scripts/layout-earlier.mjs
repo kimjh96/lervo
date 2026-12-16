@@ -46,6 +46,7 @@ import {
   scrolledEnough,
   scrollUp,
   STEP_PX,
+  STEPS,
   STILL_PX,
   note,
 } from "./layout-reader-steps.mjs";
@@ -136,6 +137,32 @@ const atTheEnd = (page) =>
       holdsLiveEnd: globalThis.__layout.earlierHoldsLiveEnd(),
     };
   });
+
+/**
+ * Turns the wheel down from where the reader rests until the window holds the live end, resting
+ * where the list shows no more below them so the later page waiting there lands, and notes each
+ * step whose held row strayed or that the list wrote in, and each rest that moved the row.
+ */
+const readDownToTheLiveEnd = async (page) => {
+  const found = { strays: [], writes: [], rests: [] };
+  const moves = [];
+  let steps = 0;
+  let last = null;
+  for (
+    ;
+    steps < STEPS && !(await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()));
+    steps += 1
+  ) {
+    last = await turn(page, -STEP_PX);
+    note(steps, last, found);
+    if (Math.abs(last.scrolled) < STILL_PX) {
+      const rest = await rested(page, REST_READ_MS);
+      if (rest.moved === null || Math.abs(rest.moved) >= RESTED_PX)
+        moves.push({ step: steps, rest });
+    }
+  }
+  return { ...found, moves, steps, last };
+};
 
 /** The checks; each opens the layout page itself. */
 export const earlierChecks = {
@@ -307,5 +334,63 @@ export const earlierChecks = {
           seen.holdsLiveEnd && seen.scrollTop >= -STILL_PX && seen.newestInView && seen.live,
           `the view is not at the live end ${when}: ${JSON.stringify({ waiting, landed, following })}`,
         );
+    },
+  "a jump to the latest whose newest page fails shows its code and writes nothing when the reader scrolls to the live end":
+    async (page) => {
+      // A jump whose newest page failed stayed and waited, following, so the later page the reader
+      // scrolled to that brought the live end landed the jump under their moving hand (Bora on
+      // pli_3ad6d6d7 at e4f6b197d). The failed read ends the jump where the reader is and shows
+      // its code above the jump.
+      await page.evaluate(() => globalThis.__layout.earlier());
+      await page.waitForSelector('[role="log"] [data-index]');
+      await page.waitForTimeout(800);
+      assert.ok(await readPastTheBound(page), "the window never dropped its newest pages");
+      await page.waitForTimeout(REST_READ_MS);
+      await page.evaluate(() => globalThis.__layout.earlierHoldLatest());
+      await page.getByRole("button", { name: "Jump to latest" }).click();
+      assert.ok(
+        await page.evaluate(() => globalThis.__layout.earlierLatestAsked()),
+        "the jump asked for no newest page",
+      );
+      assert.ok(
+        await page.evaluate(() => globalThis.__layout.earlierFailLatest()),
+        "no newest page waited to fail",
+      );
+      await page.waitForTimeout(REST_READ_MS);
+      const failed = await atTheEnd(page);
+      const code = page.getByText(/request_timeout/u);
+      assert.ok(
+        (await code.count()) === 1 && (await code.isVisible()),
+        `the failed jump shows no code above the jump: ${JSON.stringify(failed)}`,
+      );
+      assert.ok(
+        !failed.holdsLiveEnd && !failed.live,
+        `the failed jump moved the window: ${JSON.stringify(failed)}`,
+      );
+      const down = await readDownToTheLiveEnd(page);
+      scrolledEnough("scrolling down after the failed jump", down);
+      assert.ok(
+        await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()),
+        `the reader never brought the live end into the window: ${JSON.stringify({ steps: down.steps, last: down.last })}`,
+      );
+      const rest = await rested(page, REST_READ_MS);
+      assert.deepEqual(
+        {
+          strays: down.strays.slice(0, 12),
+          writes: down.writes.slice(0, 12),
+          moves: down.moves.slice(0, 4),
+        },
+        { strays: [], writes: [], moves: [] },
+        `after the failed jump, the held row strayed in ${String(down.strays.length)}, the list wrote its own scroll position in ${String(down.writes.length)} of ${String(down.steps)} steps, and ${String(down.moves.length)} rests moved it`,
+      );
+      assert.ok(
+        rest.moved !== null && Math.abs(rest.moved) < RESTED_PX,
+        `the held row moved ${String(rest.moved)} px once the window held the live end after the failed jump: ${JSON.stringify(rest)}`,
+      );
+      assert.equal(
+        await code.count(),
+        0,
+        "the failed jump's code stayed once the window held the live end",
+      );
     },
 };

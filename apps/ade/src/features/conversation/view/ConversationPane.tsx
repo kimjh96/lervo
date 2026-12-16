@@ -140,7 +140,7 @@ export function ConversationPane(props: {
                   onLoadEarlier={() => void source.loadEarlier()}
                   onRetryEarlier={() => void source.retryEarlier()}
                   onLoadLater={() => void source.loadLater()}
-                  onJumpToLatest={() => void source.showLatest()}
+                  onJumpToLatest={() => source.showLatest()}
                   continues={props.continues}
                   lead={props.notice}
                   turnOpen={working}

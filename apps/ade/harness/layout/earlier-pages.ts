@@ -81,14 +81,16 @@ function loadEarlier(first: string, at: At): void {
 
 /**
  * When later pages are answered: a moment after the list asks, as the session host does, or, once
- * a check holds them, only when it lands the one waiting, so the check chooses the moment a page
- * lands below the reader.
+ * a check holds them, only when it lands or fails the one waiting, so the check chooses the moment
+ * a page lands below the reader, or that the read ends in `request_timeout`.
  */
 export interface Answers {
-  readonly answer: (land: () => void) => void;
+  readonly answer: (land: () => void, fail?: () => void) => void;
   readonly hold: () => void;
   readonly asked: () => boolean;
   readonly land: () => boolean;
+  /** Fails the read that waits; returns whether one waited. */
+  readonly fail: () => boolean;
   /** How many later pages have landed in the window so far. */
   readonly landed: () => number;
 }
@@ -96,15 +98,20 @@ export interface Answers {
 export function answers(): Answers {
   let held = false;
   let waiting: (() => void) | null = null;
+  let failing: (() => void) | null = null;
   let landed = 0;
   const landing = (land: () => void) => () => {
     landed += 1;
     land();
   };
   return {
-    answer: (land) => {
-      if (held) waiting = landing(land);
-      else setTimeout(landing(land), ANSWER_MS);
+    answer: (land, fail) => {
+      if (!held) {
+        setTimeout(landing(land), ANSWER_MS);
+        return;
+      }
+      waiting = landing(land);
+      failing = fail ?? null;
     },
     hold: () => {
       held = true;
@@ -114,6 +121,15 @@ export function answers(): Answers {
       held = false;
       const next = waiting;
       waiting = null;
+      failing = null;
+      next?.();
+      return next !== null;
+    },
+    fail: () => {
+      held = false;
+      const next = failing;
+      waiting = null;
+      failing = null;
       next?.();
       return next !== null;
     },
@@ -150,17 +166,32 @@ export function laterOf(at: At, newest: () => number, later: Answers): () => voi
 /**
  * Replaces the window with the newest page when `latest` answers, as the controller's `showLatest`
  * does for "Jump to latest": the jump moves the view before that page commits, and the view goes to
- * the end in the commit that shows it.
+ * the end in the commit that shows it. A read the check fails keeps `request_timeout` with the item
+ * the window ended at, and resolves that the window did not reach the live end.
  */
-export function latestOf(at: At, newest: () => number, latest: Answers): () => void {
+export function latestOf(at: At, newest: () => number, latest: Answers): () => Promise<boolean> {
   return () => {
-    if (!useConversationStore.getState().window.hasLater) return;
-    latest.answer(() => {
-      const to = newest();
-      const items = shownFrom(at, to - PAGE_ITEMS, to);
-      useConversationStore.setState({
-        window: applyPage(emptyWindow, { items, hasEarlier: true, hasLater: false }, "latest"),
-      });
+    const { window } = useConversationStore.getState();
+    const last = window.items.at(-1);
+    if (!window.hasLater || last === undefined) return Promise.resolve(true);
+    useConversationStore.setState({ latestFailure: null });
+    return new Promise((shown) => {
+      latest.answer(
+        () => {
+          const to = newest();
+          const items = shownFrom(at, to - PAGE_ITEMS, to);
+          useConversationStore.setState({
+            window: applyPage(emptyWindow, { items, hasEarlier: true, hasLater: false }, "latest"),
+          });
+          shown(true);
+        },
+        () => {
+          useConversationStore.setState({
+            latestFailure: { after: last.itemId, code: "request_timeout" },
+          });
+          shown(false);
+        },
+      );
     });
   };
 }

@@ -78,7 +78,7 @@ export function useFollowLatest<W extends ShownWindow>(input: {
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   live: boolean;
   placed: "now" | "arrive" | null;
-  follow: () => void;
+  follow: (read: Promise<boolean>) => void;
   /** Reads the reader's scroll before each commit of the list (`BeforeCommit`). */
   before: () => void;
 } {
