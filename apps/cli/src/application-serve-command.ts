@@ -26,7 +26,6 @@ import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.
 import { hostLeftWorktreeRetry, retryLeftWorktrees } from "./left-worktree-retry.js";
 import { pruneHostMergedBranches } from "./merged-branch-prune.js";
 import { withLervoCall } from "./lervo-command-detail.js";
-import { summarizeWorkspaceTurns } from "./turn-summary-service.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
 import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
@@ -98,7 +97,6 @@ export const coreLinkHandlers: CoreLinkHandlers = {
       await reconcileExitedSession(sessionId);
     }
   },
-  summarizeTurns: (arguments_) => summarizeWorkspaceTurns(arguments_),
   recordTurnUsage: (sessionId, accounting, usage) =>
     recordHostedTurnUsage(sessionId, accounting, usage),
 };

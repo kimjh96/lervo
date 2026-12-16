@@ -33,7 +33,6 @@ import {
   roomRouteResultSchema,
   roomSessionSchema,
 } from "./application-room-results.js";
-import { turnSummaryResultSchema, turnSummarySchema } from "./application-turn-results.js";
 import { workReadResultSchema } from "./application-work-results.js";
 import {
   providerCapabilitiesSchema,
@@ -125,8 +124,6 @@ const coreLinkDefinitions: readonly (readonly [string, object])[] = [
     workspaceRestoreResultSchema,
     workspaceRenameResultSchema,
     workspacePinResultSchema,
-    turnSummarySchema,
-    turnSummaryResultSchema,
     projectMarkSchema,
     projectAddResultSchema,
     projectRenameResultSchema,
