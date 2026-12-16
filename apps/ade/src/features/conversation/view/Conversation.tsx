@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type CSSProperties,
+  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -27,6 +28,8 @@ import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useConversationList } from "./conversation-list";
+import { gapAbove } from "./measured-below";
+import { ReaderHolds, useHeldWindow } from "./held-window";
 import { useJumpToLatest } from "./jump-to-latest";
 import { ListPaces } from "./paced";
 import { listPaces } from "../model/pacing";
@@ -197,8 +200,9 @@ export function Conversation(props: {
   sends?: number | undefined;
 }) {
   const room = useTimeline();
-  const { window } = room;
   const scroller = useRef<HTMLDivElement>(null);
+  // While the reader is away from the live end, the list holds what it shows (`useHeldWindow`).
+  const { window, holding } = useHeldWindow(room.window, scroller);
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
   const arrived = useConversationStore((store) => store.arrived);
@@ -210,9 +214,11 @@ export function Conversation(props: {
   const earlierHeight = useBoxHeight(earlier);
   const endRoomBox = useRef<HTMLDivElement>(null);
   const endRoom = useBoxHeight(endRoomBox);
+  const over = useOver(window.items);
   const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
     scroller,
     window,
+    over,
     endRoom,
     startRoom: earlierHeight,
     continues: props.continues === true,
@@ -222,8 +228,7 @@ export function Conversation(props: {
     onLiveEnd: () => props.onLiveEnd(),
   });
   const dockRoom = useDockRoom(dockHeight, live);
-  const over = useOver(window.items);
-  const end = useEndRow(shown, over, window.hasLater);
+  const end = useEndRow(shown, over, window.hasLater, holding);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
   const queued = useMemo(
@@ -253,7 +258,10 @@ export function Conversation(props: {
           <div
             className={styles.list}
             data-placed={placed ?? undefined}
-            style={{ blockSize: virtualizer.getTotalSize() }}
+            // A scroll stands on whole pixels and its range rounds the content's height, so a list
+            // half a pixel taller left its start a pixel beyond the farthest scroll; the slack of a
+            // whole height stands above the first row.
+            style={{ blockSize: Math.ceil(virtualizer.getTotalSize()) }}
           >
             <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
             {/* The rows lie in the flow in reading order, newest at the bottom, so assistive
@@ -263,30 +271,36 @@ export function Conversation(props: {
               className={styles.rows}
               style={{ paddingBlockEnd: (rows[0]?.start ?? endRoom) - endRoom }}
             >
-              <ListPaces value={paces}>
-                {[...rows].reverse().map((row) => {
-                  const at = shown.length - 1 - row.index;
-                  const item = shown[at];
-                  if (item === undefined) return null;
-                  return (
-                    <ConversationRow
-                      key={row.key}
-                      item={item}
-                      at={row.index}
-                      measure={virtualizer.measureElement}
-                      marks={rowMarks(window.items, at + behind, over)}
-                      last={at === end}
-                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                      room={room}
-                      over={over}
-                      history={window.items[0]?.itemId}
-                      queued={queued.has(item.itemId)}
-                      leads={at === 0 && !window.hasEarlier}
-                      lead={props.lead}
-                    />
-                  );
-                })}
-              </ListPaces>
+              <ReaderHolds value={holding}>
+                <ListPaces value={paces}>
+                  {[...rows].reverse().map((row, order) => {
+                    const at = shown.length - 1 - row.index;
+                    const item = shown[at];
+                    if (item === undefined) return null;
+                    const gap = gapAbove(rows, rows.length - 1 - order);
+                    return (
+                      <Fragment key={row.key}>
+                        {/* motion: History loads or a workspace reopens */}
+                        {gap > 0 ? <div aria-hidden style={{ blockSize: gap }} /> : null}
+                        <ConversationRow
+                          item={item}
+                          at={row.index}
+                          measure={virtualizer.measureElement}
+                          marks={rowMarks(window.items, at + behind, over)}
+                          last={item.itemId === end}
+                          arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                          room={room}
+                          over={over}
+                          history={window.items[0]?.itemId}
+                          queued={queued.has(item.itemId)}
+                          leads={at === 0 && !window.hasEarlier}
+                          lead={props.lead}
+                        />
+                      </Fragment>
+                    );
+                  })}
+                </ListPaces>
+              </ReaderHolds>
             </div>
             <div ref={endRoomBox} className={styles.endRoom} />
           </div>
@@ -295,7 +309,7 @@ export function Conversation(props: {
           <Presence arrival="rise" className={styles.jump}>
             {live ? null : (
               <div className={styles.jumpStack}>
-                <LatestFailureCard window={window} />
+                <LatestFailureCard window={room.window} />
                 <FloatingButton onClick={jump}>
                   <FormattedMessage id="conversation.jumpToLatest" />
                 </FloatingButton>

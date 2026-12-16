@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 
 import { prefersReducedMotion } from "../../../platform/environment";
 import { type Arrival, type Paces, nextShown, paceDeadline, recordArrival } from "../model/pacing";
+import { ReaderHolds } from "./held-window";
 
 /**
  * The paces of the list a reply's row shows in, which a row mounted again continues instead of
@@ -17,8 +18,10 @@ export const ListPaces = createContext<Paces | null>(null);
  * text shows within `PACE_MS` of its own arrival even while more keeps coming. Nothing runs once
  * the text is caught up, and reduced motion shows everything at once. `arrivedAt` is when the
  * text's latest growth reached the page, when the conversation knows it; the pace then counts from
- * that moment rather than from the frame that rendered it. A row the list mounts again continues
- * the pace its item had (`ListPaces`).
+ * that moment rather than from the frame that rendered it. While the list holds what it shows for
+ * the reader (`ReaderHolds`), the pace waits, so the reply grows below them only once they return to
+ * the end, where the text whose time passed shows at once. A row the list mounts again continues the
+ * pace its item had (`ListPaces`).
  */
 export function usePacedText(id: string, text: string, arrivedAt?: number): string {
   const paces = useContext(ListPaces);
@@ -26,8 +29,15 @@ export function usePacedText(id: string, text: string, arrivedAt?: number): stri
     Math.min(paces?.at(id)?.shown ?? text.length, text.length),
   );
   const arrivals = useRef<readonly Arrival[]>(paces?.at(id)?.arrivals ?? []);
-  const paced = shown < text.length && !prefersReducedMotion();
-  const visible = paced ? shown : text.length;
+  const holds = useContext(ReaderHolds);
+  const behind = shown < text.length && !prefersReducedMotion();
+  const paced = behind && !holds;
+  const showing = behind ? shown : text.length;
+  // What the row showed as the hold took it, kept where the row renders: the hold commits within
+  // the reader's input, and a frame's update asked before that input still renders after it.
+  const [heldAt, setHeldAt] = useState<number | null>(null);
+  if (holds !== (heldAt !== null)) setHeldAt(holds ? showing : null);
+  const visible = heldAt ?? showing;
 
   useEffect(() => {
     const at = arrivedAt ?? performance.now();

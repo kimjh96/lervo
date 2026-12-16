@@ -71,7 +71,7 @@ describe("the conversation window", () => {
     expect(back.hasLater).toBe(false);
   });
 
-  it("holds an item that arrives while the reader reads back until the next later page", () => {
+  it("joins an item that arrives while the reader reads back, and keeps every item", () => {
     let window = applyPage(
       emptyWindow,
       { items: range(1, MAX_WINDOW_ITEMS + 1), hasEarlier: true, hasLater: false },
@@ -85,20 +85,13 @@ describe("the conversation window", () => {
     );
     const arrived = agent(MAX_WINDOW_ITEMS + 1);
     window = applyAppended(window, [arrived]);
-    // Trimmed, the row a reader resting at the window's start read would leave under them; joined,
-    // the item would land below the rows they read.
-    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS + 1);
+    // Trimmed, the row a reader resting at the window's start read would leave under them; the
+    // view, not the window, holds the arrival below the rows they read.
+    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS + 2);
     expect(window.items[0]?.itemId).toBe("i0");
-    expect(window.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
-    expect(window.hasLater).toBe(true);
-    window = applyPage(
-      window,
-      { items: [arrived], hasEarlier: true, hasLater: false },
-      "after",
-      agent(MAX_WINDOW_ITEMS).itemId,
-    );
     expect(window.items.at(-1)?.itemId).toBe(arrived.itemId);
-    expect(window.readBack).toBe(false);
+    expect(window.hasLater).toBe(false);
+    expect(window.readBack).toBe(true);
     const latest = applyPage(
       window,
       { items: range(2, MAX_WINDOW_ITEMS + 2), hasEarlier: true, hasLater: false },
@@ -163,12 +156,16 @@ describe("the conversation window", () => {
     );
     const newest = { items: range(150, 210), hasEarlier: true, hasLater: false };
     const reading = applyLatest(window, newest);
-    expect(reading.items.at(-1)?.itemId).toBe(agent(199).itemId);
-    expect(reading.hasLater).toBe(true);
+    expect(reading.items.at(-1)?.itemId).toBe(agent(209).itemId);
+    expect(reading.hasLater).toBe(false);
     expect(reading).toEqual(applyAppended(window, range(200, 210)));
-    const back = applyLatest(applyLiveEndReached(window), newest);
-    expect(back.items.at(-1)?.itemId).toBe(agent(209).itemId);
-    expect(back.hasLater).toBe(false);
+    const missed = applyLatest(window, {
+      items: range(205, 210),
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(missed.items.at(-1)?.itemId).toBe(agent(199).itemId);
+    expect(missed.hasLater).toBe(true);
   });
 
   it("joins a page only at the edge it was read from", () => {

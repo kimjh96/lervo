@@ -19,10 +19,9 @@ export interface ConversationWindow {
   readonly hasLater: boolean;
   /**
    * Whether the reader read an earlier page, until they stand at the live end again or a later or
-   * the newest page lands: the window then keeps every item, and an item arriving at the live end
-   * waits for the next later page. Trimmed, an item arriving at the live end dropped the oldest
-   * row, the one a reader resting at the window's start read; joined, it landed below the rows they
-   * read. Either moved what they read.
+   * the newest page lands: the window then keeps every item. Trimmed, an item arriving at the live
+   * end dropped the oldest row, the one a reader resting at the window's start read. An arriving
+   * item still joins the window, which tells the truth; the view decides when it shows below them.
    */
   readonly readBack?: boolean;
 }
@@ -133,8 +132,8 @@ export function applyLiveEndReached(window: ConversationWindow): ConversationWin
 
 /**
  * The one rule for items that arrive at the live end, live or with the newest page: they join a
- * window that reaches the live end unless the reader reads back, and otherwise the window says more
- * exists later, so they arrive with the next later page.
+ * window that reaches the live end, and otherwise the window already says more exists later, so
+ * they arrive with the next later page.
  */
 function atLiveEnd(
   window: ConversationWindow,
@@ -142,7 +141,6 @@ function atLiveEnd(
   fresh: readonly ConversationItem[],
 ): ConversationWindow {
   if (fresh.length === 0 || window.hasLater) return { ...window, items };
-  if (window.readBack === true) return { ...window, items, hasLater: true };
   return trim({ ...window, items: [...items, ...fresh] });
 }
 

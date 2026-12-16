@@ -4,6 +4,7 @@ import {
   measureElement,
   observeElementOffset,
   useVirtualizer,
+  type VirtualItem,
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import {
@@ -15,7 +16,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { showsNothing } from "../model/shown-items";
 import { landedBelow } from "./landed-below";
+import { standsAtEnd } from "./live-end";
+import { measuredBelow, type RowKey } from "./measured-below";
+import { useHeldRow, useOwnScroll } from "./own-scroll";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -28,11 +33,6 @@ interface ShownWindow {
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
-/**
- * How far above its end the view still stands at the live end, so a bounce or a fractional rest at
- * the end keeps following, while a reader who scrolls a few pixels up stops following.
- */
-const LIVE_END_PX = 4;
 /** A row's height before it is measured. */
 const ESTIMATED_ROW_PX = 72;
 /** How many rows mount past each edge of the view. */
@@ -68,6 +68,8 @@ const PREFETCH_VIEWPORTS = 1.5;
 export function useConversationList<W extends ShownWindow>(input: {
   scroller: RefObject<HTMLDivElement | null>;
   window: W;
+  /** The items that show nothing any more (`useOver`), whose rows stand at 0 px before measured. */
+  over: ReadonlySet<string>;
   endRoom: number;
   startRoom: number;
   /** Shows the list at once, when the view continues one already on screen. */
@@ -101,8 +103,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   }, [live, readBack]);
   const below = useLandedBelow(shown, live);
   const count = shown.length;
-  const adjust = useAdjust();
-  useHeldRow(scroller, adjust);
+  const own = useOwnScroll();
+  useHeldRow(scroller, own.adjust);
   // The conversation's first item keeps one key, so the session's copy of the first message
   // replaces the stand-in of work just sent in place instead of mounting its row again.
   const getItemKey = useCallback(
@@ -112,101 +114,70 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     [shown, count, startsConversation],
   );
+  // The virtualizer, the same instance every render, for the rows it mounts, which it is not given.
+  const instance = useRef<Virtualizer<HTMLDivElement, Element> | null>(null);
+  // The rows measured once: the virtualizer keeps only sizes that differ from the estimate, so a
+  // row that shows nothing, estimated at its 0 px, looked unmeasured on every rest.
+  const measured = useRef(new Set<RowKey>());
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: (index) => (index < below ? 0 : ESTIMATED_ROW_PX),
+    estimateSize: (index) => {
+      const item = shown[count - 1 - index];
+      if (index < below || item === undefined || showsNothing(item, input.over)) return 0;
+      return ESTIMATED_ROW_PX;
+    },
     getItemKey,
     overscan: OVERSCAN_ROWS,
+    rangeExtractor: measuredBelow(instance, measured),
     paddingStart: input.endRoom,
     paddingEnd: input.startRoom,
     // The virtualizer rounds a measured row to whole pixels, so its adjustments summed to a pixel
     // more or less than the rows moved; a row is measured as the browser lays it out instead.
     measureElement: (element, entry, instance) => {
       const box = entry?.borderBoxSize[0];
+      measured.current.add(getItemKey(Number(element.getAttribute("data-index"))));
       return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
     },
-    observeElementOffset: (instance, report) =>
-      observeElementOffset(instance, (offset, scrolling) => report(Math.abs(offset), scrolling)),
-    scrollToFn: (offset, { adjustments = 0, ...options }, instance) => {
-      if (adjustments === 0) elementScroll(-offset, options, instance);
-      else adjust(instance.scrollElement, adjustments, options);
+    // The scroll a write of the list's own brings back is not the reader's (`OwnScroll.heard`).
+    observeElementOffset: (virtual, report) =>
+      observeElementOffset(virtual, (offset, scrolling) => {
+        const element = virtual.scrollElement;
+        const ours = element !== null && own.heard(element);
+        report(Math.abs(offset), scrolling && ours ? virtual.isScrolling : scrolling);
+      }),
+    scrollToFn: (offset, { adjustments = 0, ...options }, virtual) => {
+      if (adjustments !== 0) own.adjust(virtual.scrollElement, adjustments, options);
+      else {
+        own.writes(-offset);
+        elementScroll(-offset, options, virtual);
+      }
     },
   });
 
+  instance.current = virtualizer;
+  // A row that landed below the reader stands below them even at the window's end, where the
+  // virtualizer's own rule lets the end grow; set as the virtualizer documents it, on the instance.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
+    item.index < below || standsBelowView(item, instance);
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);
   return { shown, behind, virtualizer, live, placed, follow };
 }
 
-/** Moves the view by a size adjustment, counted from the end. */
-type Adjust = (
-  element: HTMLDivElement | null,
-  by: number,
-  options: { behavior?: ScrollBehavior },
-) => void;
-
 /**
- * Moves the view away from the end by a size adjustment, from wherever it stands now: written from
- * the offset the virtualizer last heard, it undid a scroll the reader made since. Rows measure in
- * fractions of a pixel and a scroll lands on whole ones, so each move is whole pixels and the
- * fraction left goes into the next: dropped, it moved a kept line by a pixel over one opening.
+ * Whether a row that is measured or changes stands below the view, counted from the end: the
+ * virtualizer's own rule. A row measured the first time moves the view when it starts below it; a
+ * row measured again only when it ends below it and the reader does not scroll away from the end,
+ * as a reply streaming across the view's bottom grows below what they read.
  */
-function useAdjust(): Adjust {
-  const owed = useRef(0);
-  return useCallback((element, by, options) => {
-    if (element === null) return;
-    const want = by + owed.current;
-    const move = Math.round(want);
-    owed.current = want - move;
-    if (move !== 0) element.scrollBy({ top: -move, ...options });
-  }, []);
-}
-
-/** The reader's inputs that end a held row: each scrolls or presses something else. */
-const NEXT_INPUTS = ["pointerdown", "wheel", "touchstart", "keydown"] as const;
-
-/**
- * Holds the top of the row the reader last pressed a line open or closed in (`aria-expanded`)
- * until their next input: each change of the row's height moves the view by as much, so the line
- * stays under their pointer, at the live end too. The row is in view, so the virtualizer's own
- * adjustment, which takes only rows below the view, never counts it twice.
- */
-function useHeldRow(scroller: RefObject<HTMLDivElement | null>, adjust: Adjust): void {
-  useEffect(() => {
-    const element = scroller.current;
-    if (element === null) return;
-    let held: ResizeObserver | null = null;
-    const release = () => {
-      held?.disconnect();
-      held = null;
-    };
-    const press = (event: Event) => {
-      const target = event.target instanceof Element ? event.target : null;
-      const row = target?.closest("[aria-expanded]")?.closest("[data-index]");
-      if (row === null || row === undefined) return;
-      release();
-      // Read before the press renders, so the row's first change counts from its height as pressed.
-      let was = row.getBoundingClientRect().height;
-      held = new ResizeObserver(([entry]) => {
-        const size = entry?.borderBoxSize[0]?.blockSize;
-        if (size === undefined) return;
-        adjust(element, size - was, {});
-        was = size;
-      });
-      held.observe(row);
-    };
-    for (const input of NEXT_INPUTS) element.addEventListener(input, release, { passive: true });
-    element.addEventListener("click", press);
-    return () => {
-      for (const input of NEXT_INPUTS) element.removeEventListener(input, release);
-      element.removeEventListener("click", press);
-      release();
-    };
-  }, [scroller, adjust]);
+function standsBelowView(item: VirtualItem, instance: Virtualizer<HTMLDivElement, Element>) {
+  const offset = instance.scrollOffset ?? 0;
+  if (!instance.itemSizeCache.has(item.key)) return item.start < offset;
+  return item.end <= offset && instance.scrollDirection !== "backward";
 }
 
 /**
@@ -240,7 +211,7 @@ function useAtEnd(
     if (window.hasLater && offset < reach) loaders.onLoadLater();
   });
   const heard = useEffectEvent((element: HTMLElement) => {
-    setAtEnd(Math.abs(element.scrollTop) <= LIVE_END_PX);
+    setAtEnd(standsAtEnd(element));
     load(element);
   });
   useEffect(() => {
