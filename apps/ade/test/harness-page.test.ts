@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 // @ts-expect-error The harness page helpers are a plain build script without type declarations.
-import { serve } from "../scripts/harness-page.mjs";
+import { openServed, serve } from "../scripts/harness-page.mjs";
 
 type Link = { requests: number; closed: number | undefined; how: string | undefined };
 type Site = {
@@ -26,12 +26,12 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function site(): Promise<Site> {
+async function site(clock?: () => number): Promise<Site> {
   const directory = await mkdtemp(join(tmpdir(), "harness-page-"));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   await writeFile(join(directory, "index.html"), "<p>ready</p>");
   await writeFile(join(directory, "big.bin"), Buffer.alloc(BIG));
-  const served = (await serve(directory)) as Site;
+  const served = (await serve(directory, clock)) as Site;
   cleanups.push(() => served.close());
   return served;
 }
@@ -109,4 +109,53 @@ describe("serve's connections", () => {
       .poll(() => served.connections(0), { timeout: 9000, interval: 250 })
       .toEqual([expect.objectContaining({ requests: 1, how: "keep-alive timeout" })]);
   }, 10_000);
+});
+
+describe("openServed", () => {
+  it("names only the connections open during a load that timed out", async () => {
+    const served = await site();
+    // A connection the server answered and closed before the load began.
+    await read(served, "index.html", new Agent({ keepAlive: false }));
+    await expect
+      .poll(() => served.connections(0).every((link) => link.closed !== undefined))
+      .toBe(true);
+    await new Promise((done) => setTimeout(done, 20));
+    const held = new Agent({ keepAlive: true, maxSockets: 1 });
+    cleanups.push(() => held.destroy());
+    // A page whose load reads one answer over a kept connection, then times out.
+    const page = {
+      on: () => undefined,
+      off: () => undefined,
+      goto: async () => {
+        await read(served, "index.html", held);
+        throw Object.assign(new Error("page.goto: Timeout 30000ms exceeded."), {
+          name: "TimeoutError",
+        });
+      },
+    };
+
+    const failure = await openServed(page, served).catch((error: Error) => error);
+    expect(failure.message).toMatch(
+      /\nConnections open during the load:\n {2}opened at \d+ ms, 1 requests, last answered at \d+ ms, open$/u,
+    );
+  });
+});
+
+describe("serve's closed connections", () => {
+  it("forgets a closed connection once it has been closed longer than a minute", async () => {
+    let now = 0;
+    const served = await site(() => now);
+    const once = () => read(served, "index.html", new Agent({ keepAlive: false }));
+    const closedAt = () => served.connections(0).map((link) => link.closed);
+
+    await once();
+    await expect.poll(closedAt).toEqual([0]);
+    now = 60_000;
+    await once();
+    // Closed a minute ago exactly, the first is still kept.
+    await expect.poll(closedAt).toEqual([0, 60_000]);
+    now = 60_001;
+    await once();
+    await expect.poll(closedAt).toEqual([60_000, 60_001]);
+  });
 });

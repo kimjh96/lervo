@@ -58,20 +58,20 @@ const CLOSED_KEPT_MS = 60_000;
  * `connections(since)` names each connection open now or closed at or after `since`: when it
  * opened, how many requests it carried, when it last answered one, and when and how it closed. A
  * load that never reached the server then says whether the page opened a connection for it, or
- * sent it on one the server was closing (pli_5d240b17).
+ * sent it on one the server was closing (pli_5d240b17). `clock` stamps every time it records.
  */
-export function serve(directory) {
+export function serve(directory, clock = Date.now) {
   const base = resolve(directory);
   const answering = new Set();
   const links = new Set();
   const linkOf = new WeakMap();
   const server = createServer((request, response) => {
-    const seen = { path: request.url, since: Date.now(), state: "received" };
+    const seen = { path: request.url, since: clock(), state: "received" };
     answering.add(seen);
     const link = linkOf.get(request.socket);
     if (link !== undefined) {
       link.requests += 1;
-      response.on("finish", () => (link.answered = Date.now()));
+      response.on("finish", () => (link.answered = clock()));
     }
     // A response ends once it is answered in full or its connection closes; one cut off midway
     // waits for nothing more, so a later timeout must not name it.
@@ -93,7 +93,7 @@ export function serve(directory) {
     createReadStream(file).pipe(response);
   });
   server.on("connection", (socket) => {
-    const now = Date.now();
+    const now = clock();
     for (const old of links)
       if (old.closed !== undefined && now - old.closed > CLOSED_KEPT_MS) links.delete(old);
     const link = {
@@ -108,7 +108,7 @@ export function serve(directory) {
     // The server's keep-alive limit ends an idle connection through its socket's timeout.
     socket.on("timeout", () => (link.how ??= "keep-alive timeout"));
     socket.on("close", (failed) => {
-      link.closed = Date.now();
+      link.closed = clock();
       link.how ??= failed ? "error" : "ended";
     });
   });
