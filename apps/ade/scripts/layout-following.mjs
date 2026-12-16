@@ -1,8 +1,8 @@
 // The layout check's lines opened in place (ADE motion, "Disclosure"; pli_7de46136). The list
-// lays out from its end and writes no scroll for a row that changes size (pli_3350f6cc), so a tool
-// line the person opens or closes grows or shrinks its row from where the row ends: the line moves
-// by exactly its details' change and nothing else moves, at the live end as in the middle. Writing
-// the scroll to keep the line's top moved the reader off their line in their own wheel (preview
+// lays out from its end and writes no scroll for a row that changes size (pli_3350f6cc), and a
+// line's details open above it (pli_2ca6971b), so the line the person presses stays where it was
+// pressed: its details move only the rows above it, at the live end as in the middle. Writing the
+// scroll to keep the line's top moved the reader off their line in their own wheel (preview
 // 04cceb846, 2026-12-17). Each check reads the line's top and its details' height in every painted
 // frame from the press until the space has long settled.
 /* global document, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
@@ -23,7 +23,7 @@ const READER_STEP_PX = 120;
 /**
  * Presses the tool line `which` ("last" or "middle" of those fully shown, or "same" as before),
  * after scrolling the list to `where` ("end" or "middle"), and reads every frame until
- * `WATCH_MS` has passed: the line's top, the height of the space under it, and how far the list
+ * `WATCH_MS` has passed: the line's top, the height of the space above it, and how far the list
  * is from its end. With `append`, a reply arrives at the end while the space moves; with
  * `step`, the reader scrolls up by that many pixels then.
  */
@@ -54,7 +54,7 @@ const press = (page, where, which, append = false, step = 0) =>
             ? shown.at(-1)
             : shown[Math.floor(shown.length / 2)];
       globalThis.__pressed = button;
-      const space = () => button.parentElement.children[1]?.getBoundingClientRect().height ?? 0;
+      const space = () => button.previousElementSibling?.getBoundingClientRect().height ?? 0;
       const toEnd = () =>
         reversed
           ? -scroller.scrollTop
@@ -67,9 +67,9 @@ const press = (page, where, which, append = false, step = 0) =>
         await frame();
         if (append && frames.length === appendFrame) globalThis.__layout.followingAppend();
         if (step > 0 && frames.length === appendFrame) scroller.scrollTop -= step;
-        // A frame's animations advance before its frame callbacks, and the view keeps the line
-        // in place only after layout, before the paint: the read waits for the painted frame, or
-        // it saw a space that grew in that frame before the view kept the line.
+        // A frame's animations advance before its frame callbacks, and layout places the rows
+        // only after them, before the paint: the read waits for the painted frame, or it saw a
+        // space that grew in that frame before the rows were placed.
         await new Promise((done) => setTimeout(done));
         frames.push({ top: button.getBoundingClientRect().top, space: space() });
       }
@@ -185,17 +185,17 @@ const returnToEnd = (page) =>
   });
 
 /**
- * Asserts the row ended where it stood in every frame, so the line moved by exactly its details'
- * change and nothing else moved it, and its space moved as `expanded` says.
+ * Asserts the line stood where it was pressed in every frame, while its details' space above it
+ * moved as `expanded` says.
  */
-const assertRowEnds = (name, { before, frames, expanded }, opened) => {
+const assertLineStays = (name, { before, frames, expanded }, opened) => {
   assert.equal(expanded, String(opened), `${name}: the line is not ${opened ? "open" : "closed"}`);
-  const moved = frames.map(({ top, space }) => Math.abs(top + space - (before.top + before.space)));
+  const moved = frames.map(({ top }) => Math.abs(top - before.top));
   const worst = Math.max(...moved);
   assert.ok(
     worst < STILL_PX,
-    `${name}: the row's end moved ${worst.toFixed(1)} px, frame by frame ${frames
-      .map(({ top, space }) => `${top.toFixed(0)}+${space.toFixed(0)}`)
+    `${name}: the line moved ${worst.toFixed(1)} px, frame by frame ${frames
+      .map(({ top, space }) => `${top.toFixed(0)} under ${space.toFixed(0)}`)
       .join(", ")}`,
   );
   const last = frames.at(-1).space;
@@ -211,20 +211,20 @@ const showConversation = async (page) => {
 
 /** The checks; each opens the layout page itself. */
 export const followingChecks = {
-  "a line opened or closed at the live end moves only by its details": async (page) => {
+  "a line opened or closed at the live end stays where it was pressed": async (page) => {
     await showConversation(page);
     const opening = await press(page, "end", "last");
     assert.ok(opening.before.toEnd < 4, `the list starts ${opening.before.toEnd} px from its end`);
-    assertRowEnds("opened at the end", opening, true);
+    assertLineStays("opened at the end", opening, true);
     await page.waitForTimeout(300);
-    assertRowEnds("closed at the end", await press(page, "end", "same"), false);
+    assertLineStays("closed at the end", await press(page, "end", "same"), false);
   },
 
-  "a line opened or closed in the middle moves only by its details": async (page) => {
+  "a line opened or closed in the middle stays where it was pressed": async (page) => {
     await showConversation(page);
-    assertRowEnds("opened in the middle", await press(page, "middle", "middle"), true);
+    assertLineStays("opened in the middle", await press(page, "middle", "middle"), true);
     await page.waitForTimeout(300);
-    assertRowEnds("closed in the middle", await press(page, "stay", "same"), false);
+    assertLineStays("closed in the middle", await press(page, "stay", "same"), false);
   },
 
   // The reader may scroll while a line's space opens. The list writes nothing, so their step stays
@@ -240,14 +240,12 @@ export const followingChecks = {
     );
     assert.equal(expanded, "true", "the line did not open");
     const after = frames.slice(APPEND_FRAME + 1);
-    const off = after.map(({ top, space }) =>
-      Math.abs(top + space - (before.top + before.space + READER_STEP_PX)),
-    );
+    const off = after.map(({ top }) => Math.abs(top - (before.top + READER_STEP_PX)));
     const worst = Math.max(...off);
     assert.ok(
       worst < STILL_PX,
       `the reader's ${READER_STEP_PX} px step was off by ${worst.toFixed(1)} px, frame by frame ${frames
-        .map(({ top, space }) => `${top.toFixed(0)}+${space.toFixed(0)}`)
+        .map(({ top }) => top.toFixed(0))
         .join(", ")}`,
     );
   },
@@ -276,8 +274,8 @@ export const followingChecks = {
   },
 
   // A reply that arrives while a line's space moves grows the list at its end too. A line's
-  // details open from where its row ends, which a list laid out from its end keeps at the end, so
-  // a line opened or closed at the end keeps following (pli_3350f6cc).
+  // details open above it, which a list laid out from its end grows away from the end, so a line
+  // opened or closed at the end keeps following (pli_3350f6cc, pli_2ca6971b).
   "a reply that arrives while a line moves at the live end keeps following": async (page) => {
     await showConversation(page);
     const opening = await press(page, "end", "last", true);

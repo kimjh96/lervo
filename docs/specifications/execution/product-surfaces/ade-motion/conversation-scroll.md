@@ -34,6 +34,7 @@ Turning on WebKit's experimental `CSSScrollAnchoringEnabled` feature changed non
 - **Rows above the reader** hold still by the layout. The scroller lays out from its end (`column-reverse`), so a row above the view that grows, is measured, or a page of earlier rows that lands moves nothing below it.
 - **At the live end** the layout follows: the scroll stays 0 as a reply grows and a new row lands.
 - **Rows below the reader** would move the view by their change. While the reader is away from the live end, the held window keeps them as they were (`useHeldWindow`, `heldWindow`): items that arrive and later pages wait until the reader rests at the end, and a reply streaming below the middle of the view waits with them (`ReaderHolds`). An item that changes in place still shows its change.
+- **A line the reader presses** stays where it was pressed. A tool line, a failed command's line, and a notice that opens put their details above the line, in the DOM as on screen, so the space that opens or closes moves only the rows above the line: measured in this Mac's WebKit, the pressed line moved 0 px in every frame, the rows above it moved by the details' height, and the rows below it moved 0 px, with no scroll write (Mira, pli_b7875f57). The caret points toward the line's end while closed and turns up toward the opened details (`DisclosureCaret`, `turn="end-up"`).
 
 `virtualizer.shouldAdjustScrollPositionOnItemSizeChange` returns false, so the virtualizer adjusts nothing, and `scrollToFn` runs only for a jump.
 
@@ -41,11 +42,11 @@ Turning on WebKit's experimental `CSSScrollAnchoringEnabled` feature changed non
 
 These are limits of the decision, stated so a reader can test them:
 
-1. A tool line or a turn's summary that the reader opens or closes grows or shrinks its row from where the row ends, so the line moves up or down by exactly its details' change. Keeping its top needs a write while the details open, which is the write this decision removes. A disclosure that keeps its line without a scroll write is open design work (pli_b7875f57).
+1. Details taller than the room above the pressed line open past the view's top, so their start is out of view until the reader scrolls up to it. The line itself stays.
 2. After a jump to a question's row, the rows below it that the reader has not passed are unmeasured; reading down, each one moves the view by the difference between its estimate and its height as it mounts.
 3. A row below the reader that changes in place, such as a tool line whose state changes, moves the view by its change. A streaming reply is the exception, since it waits.
 4. A window whose width changes measures its rows again, which moves the view by the rows below the reader.
 
 ## Checks
 
-`apps/ade/scripts/check-layout.mjs` counts the list's own scroll writes during the reader's scroll and fails on any (`layout-earlier.mjs`, `layout-landings.mjs`). `layout-following.mjs` checks that an opened or closed line moves by exactly its details' change and that nothing else moves it, at the live end and in the middle, and that a reader's step during the opening stays whole.
+`apps/ade/scripts/check-layout.mjs` counts the list's own scroll writes during the reader's scroll and fails on any (`layout-earlier.mjs`, `layout-landings.mjs`). `layout-following.mjs` checks that an opened or closed line stays where it was pressed in every frame, within 1 px, at the live end and in the middle, that a reader's step during the opening stays whole, and that a line opened or closed at the live end keeps following.

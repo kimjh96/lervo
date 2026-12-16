@@ -15,7 +15,7 @@ export interface CommandFailure {
 
 /**
  * A command that failed, in a sentence written for the person, which opens to its code and
- * parameters, so a core failure stays visible without a code in the sentence (ADE convention, "Core
+ * parameters above it, so a core failure stays visible without a code in the sentence (ADE convention, "Core
  * failures stay visible"; Mira's words.md). It is read out once, as an inline failure is.
  */
 export function FailureLine(props: { failure: CommandFailure }) {
@@ -24,21 +24,8 @@ export function FailureLine(props: { failure: CommandFailure }) {
   const parameters = Object.entries(failure.parameters).map(([name, value]) => ` ${name}=${value}`);
   return (
     <div className={styles.failure} role="alert">
-      <LineButton
-        room="hover"
-        width="content"
-        expanded={opened}
-        onClick={() => setOpened((now) => !now)}
-      >
-        <span className={styles.caret}>
-          <DisclosureCaret open={opened} closed="end" />
-        </span>
-        <span className={styles.sentence}>
-          <FormattedMessage id={failure.id} values={{ code: failure.code }} />
-        </span>
-      </LineButton>
-      {/* The code opens its space and fades in, and closes it as it fades out (ADE motion,
-          "Disclosure"). */}
+      {/* The code opens its space above the line and fades in, and closes it as it fades out, so
+          the line stays where it was pressed (ADE motion, "Disclosure"; pli_2ca6971b). */}
       <Presence dwell={false} enterOnMount={false}>
         {opened ? (
           <p className={styles.detail}>
@@ -51,6 +38,19 @@ export function FailureLine(props: { failure: CommandFailure }) {
           </p>
         ) : null}
       </Presence>
+      <LineButton
+        room="hover"
+        width="content"
+        expanded={opened}
+        onClick={() => setOpened((now) => !now)}
+      >
+        <span className={styles.caret}>
+          <DisclosureCaret open={opened} turn="end-up" />
+        </span>
+        <span className={styles.sentence}>
+          <FormattedMessage id={failure.id} values={{ code: failure.code }} />
+        </span>
+      </LineButton>
     </div>
   );
 }

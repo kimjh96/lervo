@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d624084f163e3395a4db4aa8"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A tool line, a failed command line, or a notice in the conversation opens its details above the line, so the pressed line stays where it was"
