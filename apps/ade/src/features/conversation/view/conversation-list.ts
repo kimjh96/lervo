@@ -1,12 +1,12 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   elementScroll,
+  measureElement,
   observeElementOffset,
   useVirtualizer,
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import {
-  type Key,
   type RefObject,
   useCallback,
   useEffect,
@@ -15,7 +15,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { AT_END_PX, keepsReader, landedBelow } from "./reader-place";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -27,6 +26,8 @@ interface ShownWindow {
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
+/** How far above its end the view still stands at the end: a scroll can rest on a fraction. */
+const AT_END_PX = 1;
 /** A row's height before it is measured. */
 const ESTIMATED_ROW_PX = 72;
 /** How many rows mount past each edge of the view. */
@@ -46,11 +47,10 @@ const PREFETCH_VIEWPORTS = 1.5;
  * above them, and every row above them that is measured or changes stands above, so none moves what
  * they read. At the end, a growing reply and each new row stay at the end the same way.
  *
- * Below a reader who left the end, the virtualizer's size adjustment keeps their place, as it does
- * for any row that grows under the view (`keepsReader`). A row that lands below them is estimated
- * at 0 px (`useLandedBelow`), so it moves nothing until it mounts and the virtualizer adjusts for
- * its measured height. A row the reader pressed a line open or closed in keeps its top until their
- * next input, the end included, so the line stays under their pointer (`usePressedRow`).
+ * Away from the end, a row below the view that is measured or changes moves the view by its change
+ * through the virtualizer's own size adjustment, left at its default as in the reference. Counted
+ * from the end, the adjustment's sign is the offset's, so the list writes it itself, from where the
+ * view stands (`useAdjust`).
  *
  * `endRoom` is the room under the newest row, which the dock covers; `startRoom` is the room above
  * the first row, where the earlier page's failure line stands.
@@ -82,8 +82,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   const startsConversation = !window.hasEarlier;
   const atEnd = useAtEnd(scroller, input, window);
   const live = atEnd && !window.hasLater;
-  const below = useLandedBelow(shown, live);
   const count = shown.length;
+  const adjust = useAdjust();
   // The conversation's first item keeps one key, so the session's copy of the first message
   // replaces the stand-in of work just sent in place instead of mounting its row again.
   const getItemKey = useCallback(
@@ -99,74 +99,49 @@ export function useConversationList<W extends ShownWindow>(input: {
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: (index) => (index < below ? 0 : ESTIMATED_ROW_PX),
+    estimateSize: () => ESTIMATED_ROW_PX,
     getItemKey,
     overscan: OVERSCAN_ROWS,
     paddingStart: input.endRoom,
     paddingEnd: input.startRoom,
+    // The virtualizer rounds a measured row to whole pixels, so its adjustments summed to a pixel
+    // more or less than the rows moved; a row is measured as the browser lays it out instead.
+    measureElement: (element, entry, instance) => {
+      const box = entry?.borderBoxSize[0];
+      return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
+    },
     observeElementOffset: (instance, report) =>
       observeElementOffset(instance, (offset, scrolling) => report(Math.abs(offset), scrolling)),
-    scrollToFn: (offset, options, instance) => elementScroll(-offset, options, instance),
+    scrollToFn: (offset, { adjustments = 0, ...options }, instance) => {
+      if (adjustments === 0) elementScroll(-offset, options, instance);
+      else adjust(instance.scrollElement, adjustments, options);
+    },
   });
-  // The virtualizer takes when to adjust for a row's new height on the instance, not as an option.
-  const pressed = usePressedRow(scroller, getItemKey);
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
-    keepsReader(
-      item,
-      instance.scrollOffset ?? 0,
-      instance.scrollRect?.height ?? 0,
-      item.key === pressed.current,
-    );
 
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);
   return { shown, behind, virtualizer, live, placed, follow };
 }
 
-/** The reader's inputs that end a pressed row's hold: each scrolls or presses something else. */
-const NEXT_INPUTS = ["pointerdown", "wheel", "touchstart", "keydown"] as const;
-
 /**
- * The key of the row the reader last pressed a line open or closed in (`aria-expanded`), held until
- * their next input, so the row keeps the line in place while its space moves (`keepsReader`).
+ * Moves the view away from the end by a size adjustment, from wherever it stands now: written from
+ * the offset the virtualizer last heard, it undid a scroll the reader made since. Rows measure in
+ * fractions of a pixel and a scroll lands on whole ones, so each move is whole pixels and the
+ * fraction left goes into the next: dropped, it moved a kept line by a pixel over one opening.
  */
-function usePressedRow(
-  scroller: RefObject<HTMLDivElement | null>,
-  keyOf: (index: number) => Key,
-): RefObject<Key | null> {
-  const pressed = useRef<Key | null>(null);
-  const press = useEffectEvent((event: Event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const row = target?.closest("[aria-expanded]")?.closest("[data-index]");
-    if (row !== null && row !== undefined)
-      pressed.current = keyOf(Number(row.getAttribute("data-index")));
-  });
-  useEffect(() => {
-    const element = scroller.current;
+function useAdjust(): (
+  element: HTMLDivElement | null,
+  by: number,
+  options: { behavior?: ScrollBehavior },
+) => void {
+  const owed = useRef(0);
+  return useCallback((element, by, options) => {
     if (element === null) return;
-    const release = () => {
-      pressed.current = null;
-    };
-    for (const input of NEXT_INPUTS) element.addEventListener(input, release, { passive: true });
-    element.addEventListener("click", press);
-    return () => {
-      for (const input of NEXT_INPUTS) element.removeEventListener(input, release);
-      element.removeEventListener("click", press);
-    };
-  }, [scroller]);
-  return pressed;
-}
-
-/**
- * How many of the newest rows landed after the reader left the end. They stand below the reader,
- * so they are estimated at 0 px and move nothing until they mount and are measured.
- */
-function useLandedBelow(shown: readonly ConversationItem[], live: boolean): number {
-  const newest = shown.at(-1)?.itemId ?? null;
-  const [left, setLeft] = useState<string | null>(null);
-  // The newest row when the reader left the end, derived as each render sees `live` change.
-  if (live ? left !== null : left === null && newest !== null) setLeft(live ? null : newest);
-  return live ? 0 : landedBelow(shown, left);
+    const want = by + owed.current;
+    const move = Math.round(want);
+    owed.current = want - move;
+    if (move !== 0) element.scrollBy({ top: -move, ...options });
+  }, []);
 }
 
 /**

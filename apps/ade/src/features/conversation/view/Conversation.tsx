@@ -163,7 +163,7 @@ export function SpeakerPlace(props: {
 
 /**
  * The native conversation, virtualized in a scroller laid out from its end: only items near the
- * viewport mount, newest first, each measured as it mounts, in the scroller's flow
+ * viewport mount, in reading order, each measured as it mounts, in the scroller's flow
  * (`useConversationList`). It follows the live end until the user scrolls up, by however little,
  * and then offers "Jump to latest" (ADE motion, "Following the stream"). Pages load at either edge
  * of the window.
@@ -252,15 +252,16 @@ export function Conversation(props: {
             data-placed={placed ?? undefined}
             style={{ blockSize: virtualizer.getTotalSize() }}
           >
-            <div ref={endRoomBox} className={styles.endRoom} />
-            {/* The rows lie in the flow, newest at the bottom; the padding under them stands for
-                the newer rows not mounted. */}
+            <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
+            {/* The rows lie in the flow in reading order, newest at the bottom, so assistive
+                technology and the focus read them as the eye does; the padding under them stands
+                for the newer rows not mounted. */}
             <div
               className={styles.rows}
               style={{ paddingBlockEnd: (rows[0]?.start ?? endRoom) - endRoom }}
             >
               <ListPaces value={paces}>
-                {rows.map((row) => {
+                {[...rows].reverse().map((row) => {
                   const at = shown.length - 1 - row.index;
                   const item = shown[at];
                   if (item === undefined) return null;
@@ -284,7 +285,7 @@ export function Conversation(props: {
                 })}
               </ListPaces>
             </div>
-            <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
+            <div ref={endRoomBox} className={styles.endRoom} />
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>

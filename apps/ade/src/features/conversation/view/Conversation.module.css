@@ -48,13 +48,15 @@
   display: none;
 }
 
-/* The virtual list: as tall as its rows measure (`getTotalSize`), laid out from its end like the
-   scroller. A conversation shorter than its view starts at the top. */
+/* The virtual list: as tall as its rows measure (`getTotalSize`), its rows at its end like the
+   scroller's. Its children stand in reading order, so the eye, assistive technology, and the focus
+   meet them in one order. A conversation shorter than its view starts at the top. */
 .list {
   position: relative;
   display: flex;
   flex: none;
-  flex-direction: column-reverse;
+  flex-direction: column;
+  justify-content: flex-end;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
   margin-inline: auto;
   margin-block-end: auto;
@@ -70,7 +72,7 @@
 .rows {
   display: flex;
   flex: none;
-  flex-direction: column-reverse;
+  flex-direction: column;
 }
 
 /* Why the earlier page could not be read stands above the first row, with the room between

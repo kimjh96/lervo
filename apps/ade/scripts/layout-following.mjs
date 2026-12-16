@@ -2,10 +2,8 @@
 // the person opens or closes stays where it stands while its details open or close below it, at
 // the live end as in the middle of the conversation. On 0.93.0 a line opened at the live end slid
 // up by its details' height over the opening. The list lays out from its end, so a space opening
-// in view moves everything above it, the line too; the list keeps the top of the row the reader
-// pressed in until their next input, by adjusting their scroll for the row's new height
-// (`keepsReader` in `reader-place.ts`; pli_d4bef702). Each check reads the line's top in every
-// painted frame from the press until the space has long settled.
+// in view moves everything above it, the line too (pli_d4bef702). Each check reads the line's top
+// in every painted frame from the press until the space has long settled.
 /* global document, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -114,7 +112,7 @@ const growAboveMiddle = (page) =>
       for (let wait = 0; wait < 20; wait += 1) await frame();
       const view = scroller.getBoundingClientRect();
       const middle = (view.top + view.bottom) / 2;
-      const rows = [...scroller.querySelectorAll(":scope > * > [data-index]")].filter((row) => {
+      const rows = [...scroller.querySelectorAll("[data-index]")].filter((row) => {
         const box = row.getBoundingClientRect();
         return box.bottom > view.top && box.top < view.bottom;
       });

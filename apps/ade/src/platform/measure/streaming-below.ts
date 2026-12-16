@@ -1,8 +1,8 @@
 // A reader resting a little above the live end of the long conversation in the real window while
 // an agent's reply streams below them, then turning the wheel slowly up while it still streams
 // (ADE motion, "Following the stream"; pli_39f42f88). The reply grows below the reader, and the
-// list keeps their rows by adjusting their scroll for the reply's new height (`keepsReader`), so
-// the row the reader rests on holds still. Each scroll the list writes is counted. A second reader
+// virtualizer keeps their rows by adjusting their scroll for the reply's new height, so the row
+// the reader rests on holds still. Each scroll the list writes is counted. A second reader
 // reads slowly up from just above the end and never rests, so the reply grows under their moving
 // hand and each adjustment the list writes then is counted too.
 
