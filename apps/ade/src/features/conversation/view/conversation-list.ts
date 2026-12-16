@@ -17,6 +17,7 @@ import {
 } from "react";
 import { showsNothing } from "../model/shown-items";
 import { standsAtEnd } from "./live-end";
+import { rangeMeasuringAbove } from "./measure-above";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -106,10 +107,12 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     [shown, count, startsConversation],
   );
+  // The rows of this window the list had not measured when it showed them (`rangeMeasuringAbove`).
+  const unmeasured = useRef<{ shown: readonly ConversationItem[]; indices: number[] } | null>(null);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
-  const virtualizer = useVirtualizer({
+  const virtualizer: Virtualizer<HTMLDivElement, Element> = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
     estimateSize: (index) => {
@@ -119,6 +122,19 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
+    // Each row mounts while it stands above the reader, so none is first measured below them.
+    rangeExtractor: (range): number[] => {
+      const sizes = virtualizer.itemSizeCache;
+      if (unmeasured.current?.shown !== shown) {
+        const indices = [];
+        for (let index = 0; index < count; index += 1)
+          if (!sizes.has(getItemKey(index))) indices.push(index);
+        unmeasured.current = { shown, indices };
+      }
+      return rangeMeasuringAbove(range, unmeasured.current.indices, (index) =>
+        sizes.has(getItemKey(index)),
+      );
+    },
     paddingStart: input.endRoom,
     paddingEnd: input.startRoom,
     // A row is measured as the browser lays it out, in fractions of a pixel, so the room the
@@ -137,7 +153,7 @@ export function useConversationList<W extends ShownWindow>(input: {
 
   // The list writes no scroll for a row that changes size: the browser lays the rows out from the
   // end, which keeps the reader's line for every change above it, and the held window keeps the
-  // rows below them as they were (`useHeldWindow`). Each write landed inside the reader's own
+  // rows below them as they were (`useHeldWindow`), each measured while it stood above them. Each write landed inside the reader's own
   // scroll and moved them off the line they read (pli_3350f6cc). Set as the virtualizer documents
   // it, on the instance.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
