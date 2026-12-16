@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9cc048eb2f51193896dbc12e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Remove the core link's turn.summary command, its result schema, and the reader behind it; the ADE stopped calling it on 2026-12-16 and every record it read stays."
