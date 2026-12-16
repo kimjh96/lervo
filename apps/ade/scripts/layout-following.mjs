@@ -80,9 +80,10 @@ const press = (page, where, which, append = false, step = 0) =>
   );
 
 /**
- * Scrolls the list up by more than a view in wheel steps, grows the reply nearest above the row
- * nearest the view's middle, where the reader reads, and reads that middle row's top in every
- * painted frame until `WATCH_MS` has passed, with how far the grown row grew.
+ * Scrolls the list up by more than a view in wheel steps, grows the reply nearest above the row at
+ * the view's middle, where the reader reads, and reads that middle row's top in every painted frame
+ * until `WATCH_MS` has passed, with how far the grown row grew and how far its bottom stood above
+ * the middle.
  */
 const growAboveMiddle = (page) =>
   page.evaluate(
@@ -117,10 +118,13 @@ const growAboveMiddle = (page) =>
         const box = row.getBoundingClientRect();
         return box.bottom > view.top && box.top < view.bottom;
       });
-      const offMiddle = (row) => Math.abs(row.getBoundingClientRect().top - middle);
-      const read = rows.reduce((nearest, row) =>
-        offMiddle(row) < offMiddle(nearest) ? row : nearest,
-      );
+      // The row at the middle is the one the reader reads: the list holds it and every row below
+      // it while they read back (`holdsRow`), so a reply above it grows, and one across it waits.
+      const read = rows.find((row) => {
+        const box = row.getBoundingClientRect();
+        return box.top <= middle && box.bottom > middle;
+      });
+      if (read === undefined) return { found: false };
       const readTop = read.getBoundingClientRect().top;
       // The reply nearest above the reader's row: the view kept at the view's top keeps a row above it.
       const grown = rows.findLast((row) => {
@@ -140,7 +144,14 @@ const growAboveMiddle = (page) =>
         await new Promise((done) => setTimeout(done));
         frames.push(read.isConnected ? read.getBoundingClientRect().top : Number.NaN);
       }
-      return { found: true, before, frames, grew: grown.getBoundingClientRect().height - height };
+      const above = middle - grown.getBoundingClientRect().bottom;
+      return {
+        found: true,
+        before,
+        frames,
+        grew: grown.getBoundingClientRect().height - height,
+        above,
+      };
     },
     { watch: WATCH_MS, step: WHEEL_STEP_PX },
   );
@@ -238,16 +249,18 @@ export const followingChecks = {
   },
 
   // The list lays out from its end, so a row that grows pushes the rows above it. The view keeps
-  // the row nearest its middle, where the reader reads: kept at the view's top, a row that grew
-  // between the top and the middle moved every row the reader read below it, by the growth
-  // (real window, page keys, 2026-12-15; Bora on #1687 at ad30bab38).
+  // the row at its middle, where the reader reads: kept at the view's top, a row that grew between
+  // the top and the middle moved every row the reader read below it, by the growth (real window,
+  // page keys, 2026-12-15; Bora on #1687 at ad30bab38). The row nearest the middle by its top could
+  // stand below it, and the reply grown above that row then crossed the middle, which the list
+  // holds for the reader: it grew 0 px (CI at fce821ea1).
   "a row that grows above the reader's middle row leaves that row where it stands": async (
     page,
   ) => {
     await showConversation(page);
-    const { found, before, frames, grew } = await growAboveMiddle(page);
+    const { found, before, frames, grew, above } = await growAboveMiddle(page);
     assert.ok(found, "no reply stands between the view's top and its middle row");
-    assert.ok(grew > 40, `the reply grew only ${grew} px`);
+    assert.ok(grew > 40, `the reply grew only ${grew} px, its bottom ${above} px above the middle`);
     const moved = frames.map((top) => Math.abs(top - before));
     const worst = Math.max(...moved);
     assert.ok(

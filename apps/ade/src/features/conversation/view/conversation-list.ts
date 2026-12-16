@@ -76,6 +76,11 @@ export function useConversationList<W extends ShownWindow>(input: {
   continues: boolean;
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
   arriving: boolean;
+  /**
+   * Whether the view holds what it shows for the reader (`useHeldWindow`): a later page would wait
+   * below them, so the list asks for none until the hold lets go.
+   */
+  holding: boolean;
   onLoadEarlier: () => void;
   onLoadLater: () => void;
   /** The reader stands at the live end of a window read back, which then ends its reading back. */
@@ -195,11 +200,14 @@ function useLandedBelow(shown: readonly ConversationItem[], live: boolean): numb
 /**
  * Whether the view rests at the list's end, heard at each scroll: the virtualizer renders again only
  * when its range changes. Each scroll and each window also asks for the page at either edge the
- * view is within reach of.
+ * view is within reach of. While the view holds what it shows, it asks for no later page: the page
+ * would wait below the reader, and each one the window took dropped its oldest items, so after six
+ * the window shared no item with the rows held and the reader's 600 rows gave way to it whole
+ * (Bora, pli_43a1ff3a). Once the hold lets go, at the end, it asks again.
  */
 function useAtEnd(
   scroller: RefObject<HTMLDivElement | null>,
-  loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
+  loaders: { holding: boolean; onLoadEarlier: () => void; onLoadLater: () => void },
   window: ShownWindow,
 ): boolean {
   const [atEnd, setAtEnd] = useState(true);
@@ -208,7 +216,7 @@ function useAtEnd(
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
     const toStart = element.scrollHeight - element.clientHeight - offset;
     if (window.hasEarlier && toStart < reach) loaders.onLoadEarlier();
-    if (window.hasLater && offset < reach) loaders.onLoadLater();
+    if (window.hasLater && !loaders.holding && offset < reach) loaders.onLoadLater();
   });
   const heard = useEffectEvent((element: HTMLElement) => {
     setAtEnd(standsAtEnd(element));
@@ -222,11 +230,12 @@ function useAtEnd(
     return () => element.removeEventListener("scroll", scrolled);
   }, [scroller]);
   // A page that lands can show no row, as one inside a turn longer than a page: the list hears no
-  // scroll, so the pages within reach are asked for whenever the window changes too.
+  // scroll, so the pages within reach are asked for whenever the window changes, or the hold lets
+  // go, too.
   useEffect(() => {
     const element = scroller.current;
     if (element !== null) load(element);
-  }, [scroller, window.items]);
+  }, [scroller, window.items, loaders.holding]);
   return atEnd;
 }
 

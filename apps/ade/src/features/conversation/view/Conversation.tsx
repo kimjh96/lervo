@@ -223,6 +223,7 @@ export function Conversation(props: {
     startRoom: earlierHeight,
     continues: props.continues === true,
     arriving: useContext(Arriving),
+    holding,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: () => props.onLiveEnd(),
