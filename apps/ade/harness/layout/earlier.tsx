@@ -191,11 +191,13 @@ function work(from: number): Work {
  * whether one waits, and `landLater` lands it at once and says whether one waited. `holdEarlier`,
  * `earlierAsked`, and `failEarlier` do the same for earlier pages, failing the read that waits.
  * `holdLatest`, `latestAsked`, `landLatest`, and `failLatest` do the same for the newest page a jump
- * asks for.
+ * asks for. The window opens with `opened` items, a page by default; `measure-list-mount.mjs`
+ * opens it with as many as a reconnect's window holds (`MAX_WINDOW_ITEMS`).
  */
 export function earlier(
   root: Root,
   intl: IntlShape,
+  opened: number = PAGE_ITEMS,
 ): {
   delta: () => void;
   reconnect: () => void;
@@ -217,7 +219,7 @@ export function earlier(
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
     sessionId: "ses_earlier",
-    window: { items: range(total - PAGE_ITEMS, total), hasEarlier: true, hasLater: false },
+    window: { items: range(total - opened, total), hasEarlier: true, hasLater: false },
     arrived: new Set(),
     grownAt: {},
     loadingEarlier: false,
