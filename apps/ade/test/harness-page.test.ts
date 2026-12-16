@@ -1,6 +1,6 @@
 // The check pages' server names only the requests it is still answering, so a load that times out
 // reports what it waits for and never a request that already ended.
-import { request, type IncomingMessage } from "node:http";
+import { Agent, request, type IncomingMessage } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,9 +10,11 @@ import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error The harness page helpers are a plain build script without type declarations.
 import { serve } from "../scripts/harness-page.mjs";
 
+type Link = { requests: number; closed: number | undefined; how: string | undefined };
 type Site = {
   url: string;
   pending: () => { path: string; state: string }[];
+  connections: (since: number) => Link[];
   close: () => void;
 };
 
@@ -35,9 +37,9 @@ async function site(): Promise<Site> {
 }
 
 /** Asks for `path` and resolves once the answer's head arrives, before any of its body is read. */
-function ask(served: Site, path: string) {
+function ask(served: Site, path: string, agent?: Agent) {
   return new Promise<{ response: IncomingMessage; cut: () => void }>((done, fail) => {
-    const asked = request(new URL(path, served.url), (response) => {
+    const asked = request(new URL(path, served.url), { agent }, (response) => {
       response.pause();
       done({ response, cut: () => asked.destroy() });
     });
@@ -69,4 +71,42 @@ describe("serve", () => {
       expect.objectContaining({ path: "/big.bin", state: "sending" }),
     ]);
   });
+});
+
+/** Reads `path` in full over `agent`'s kept connection. */
+async function read(served: Site, path: string, agent: Agent) {
+  const { response } = await ask(served, path, agent);
+  response.resume();
+  await new Promise((done) => response.on("end", done));
+}
+
+describe("serve's connections", () => {
+  it("names the requests a connection carried and that the page closed it", async () => {
+    const served = await site();
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    await read(served, "index.html", agent);
+    await read(served, "index.html", agent);
+    expect(served.connections(0)).toEqual([
+      expect.objectContaining({ requests: 2, closed: undefined }),
+    ]);
+
+    agent.destroy();
+    await expect
+      .poll(() => served.connections(0), { timeout: 5000 })
+      .toEqual([expect.objectContaining({ requests: 2, how: "ended" })]);
+    // A connection that closed before a load began is not one the load waited on.
+    expect(served.connections(Date.now() + 1)).toEqual([]);
+  });
+
+  it("names a kept connection the server closed at its keep-alive limit", async () => {
+    const served = await site();
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    cleanups.push(() => agent.destroy());
+    await read(served, "index.html", agent);
+
+    // Node ends an idle kept connection after its 5 s keep-alive limit.
+    await expect
+      .poll(() => served.connections(0), { timeout: 9000, interval: 250 })
+      .toEqual([expect.objectContaining({ requests: 1, how: "keep-alive timeout" })]);
+  }, 10_000);
 });
