@@ -4,7 +4,6 @@ import {
   measureElement,
   observeElementOffset,
   useVirtualizer,
-  type VirtualItem,
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import {
@@ -16,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { rowsBelowChange } from "./rows-below";
+import { RowsBelow } from "./rows-below";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -205,19 +204,19 @@ function useHeldRow(scroller: RefObject<HTMLDivElement | null>, adjust: Adjust):
 /**
  * Moves the view by the height of rows that land below the reader or that the window drops from
  * below them, so the rows they read hold still, in the commit that lays them out. At the live end
- * nothing moves: the list laid out from its end keeps the end there.
+ * nothing moves: the list laid out from its end keeps the end there. Called before the render reads
+ * its rows (`RowsBelow`).
  */
 function useRowsBelow(
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   adjust: Adjust,
   live: boolean,
 ): void {
-  const was = useRef<readonly VirtualItem[]>([]);
+  const [below] = useState(() => new RowsBelow());
+  below.place(virtualizer, live);
   useLayoutEffect(() => {
-    const now = virtualizer.measurementsCache;
-    const change = live ? 0 : rowsBelowChange(was.current, now);
-    was.current = now;
-    if (change !== 0) adjust(virtualizer.scrollElement, change, {});
+    const by = below.owed();
+    if (by !== 0) adjust(virtualizer.scrollElement, by, {});
   });
 }
 
