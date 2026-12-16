@@ -9,12 +9,16 @@ interface Placed {
 /** Where the list shows the room under its rows. */
 interface RoomLayout<Row> {
   /**
-   * The list's props: its end padding, and how far it draws its rows past its end, down, as its
+   * The list's props: the room in its end padding, and how far it draws its rows past its end, down, as its
    * `translate` and as its mark, read back with `pastEndOf`.
    */
   readonly list: {
     readonly [PAST_END]: number;
-    readonly style: { readonly paddingBlockEnd: number; readonly translate?: string };
+    readonly style: {
+      /** The room at zero or more, which the list's stylesheet adds to its end padding. */
+      readonly "--room-end": string;
+      readonly translate?: string;
+    };
   };
   /**
    * Each row the list renders, counted from the list's end, with the gap drawn above it, which
@@ -35,10 +39,13 @@ interface RoomLayout<Row> {
  * scroller a negative end margin pushed rows into overflow the reader could not reach (CSS
  * Overflow 3; Bora on #1687). So the list draws every row past its end by that part of the room,
  * with a `translate`, which leaves the arrival's transform to its motion, and each row stands
- * where the virtualizer places it. A transform's overflow
- * past the scroll's origin stays in reach: WebKit extends the scroll's range past zero by it
- * (headless WebKit 27.2 probe, 2026-12-16), and the view counts the list's end from the rows drawn
- * there (`fromEnd`).
+ * where the virtualizer places it. A transform's overflow past the scroll's origin stays in reach
+ * only as far as it passes the scroller's own end padding: WebKit extends the scroll's range past
+ * zero by the transform less that padding (headless WebKit 27.2 probe, 2026-12-16: a 300 px
+ * transform under 119 px of scroller padding reached 181 px; with the padding inside the list,
+ * 300 px). So the dock's room lies in the list's end padding with this room, and the scroller keeps
+ * none at its end (Conversation.module.css); a read down stopped 119 px short of the end with it
+ * there (pli_570049f8). The view counts the list's end from the rows drawn there (`fromEnd`).
  *
  * The room below zero once came out of the unmounted rows below the reader, so a row that grew past
  * them had its growth written over the reader's moving scroll, and the rows under a shortened gap
@@ -51,7 +58,7 @@ export function roomLayout<Row extends Placed>(rows: readonly Row[]): RoomLayout
     list: {
       [PAST_END]: pastEnd,
       style: {
-        paddingBlockEnd: Math.max(0, start),
+        "--room-end": `${String(Math.max(0, start))}px`,
         ...(pastEnd === 0 ? {} : { translate: `0 ${String(pastEnd)}px` }),
       },
     },

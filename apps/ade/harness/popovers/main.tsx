@@ -193,7 +193,7 @@ function show(theme: "light" | "dark"): void {
                     onLoadEarlier={nothing}
                     onRetryEarlier={nothing}
                     onLoadLater={nothing}
-                    onJumpToLatest={nothing}
+                    onJumpToLatest={() => Promise.resolve(true)}
                     dock={dock}
                   />
                 </ToolLinesProvider>

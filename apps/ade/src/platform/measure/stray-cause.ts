@@ -7,21 +7,37 @@ import { rounded } from "./page";
 
 /** How far a row may change in a step and still read as unchanged: subpixel rounding. */
 const STILL_PX = 1;
+/** The list's room for rows not mounted below the reader, as its stylesheet reads it (`roomLayout`). */
+const ROOM_END = "--room-end";
 
-/** What stands between a row and the list's end, and the room the list keeps for rows not mounted there. */
-function belowOf(log: HTMLElement, row: Element): { below: number; own: number; room: number } {
+/** The box the list renders above the rows it renders, for the rows not mounted above them. */
+const ABOVE = ":scope > :first-child";
+
+/**
+ * What stands between a row and the list's end, the room the list keeps for rows not mounted
+ * there, how far it draws its rows past its end (`translate`), and the room for rows not mounted
+ * above them: a row that grows below the reader and moves them by its growth either went past the
+ * end into the translate, or a room the list keeps changed with it in the same frame.
+ */
+function belowOf(log: HTMLElement, row: Element) {
   const list = log.firstElementChild;
   const box = row.getBoundingClientRect();
+  if (list === null) return { below: 0, own: box.height, room: 0, past: 0, above: 0 };
+  const style = getComputedStyle(list);
+  const [, past] = style.translate.split(" ");
   return {
-    below: (list?.getBoundingClientRect().bottom ?? 0) - box.bottom,
+    below: list.getBoundingClientRect().bottom - box.bottom,
     own: box.height,
-    room: list === null ? 0 : Number.parseFloat(getComputedStyle(list).paddingBlockEnd),
+    // The room the list renders for rows not mounted, apart from the dock's in the same padding.
+    room: Number.parseFloat(style.getPropertyValue(ROOM_END)),
+    past: past === undefined ? 0 : Number.parseFloat(past),
+    above: list.querySelector(ABOVE)?.getBoundingClientRect().height ?? 0,
   };
 }
 
 /** How each part below a held row changed over a step, read as `name before>after`. */
 function changed(was: ReturnType<typeof belowOf>, now: ReturnType<typeof belowOf>): string {
-  return (["below", "own", "room"] as const)
+  return (["below", "own", "room", "past", "above"] as const)
     .map((name) => `${name} ${String(rounded(was[name]))}>${String(rounded(now[name]))}`)
     .join(", ");
 }

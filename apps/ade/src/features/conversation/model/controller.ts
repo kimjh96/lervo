@@ -9,7 +9,13 @@ import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
-import { HistoryPages, type PageSide } from "./history-pages";
+import {
+  type ReadPage,
+  readEarlier,
+  readEarlierAgain,
+  readLater,
+  readLatest,
+} from "./history-reads";
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { openFailed, openStep, type Shown } from "./open-failure";
@@ -53,7 +59,6 @@ export class ConversationController implements ConversationSource {
   private sessionId: string;
   private readonly unsubscribe: (() => void)[] = [];
   private readonly deltas: DeltaBuffer;
-  private readonly pages = new HistoryPages((side, anchor) => this.range(side, anchor));
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
   /** What the conversation shows, which names the step a failed open says it could not do. */
@@ -99,6 +104,7 @@ export class ConversationController implements ConversationSource {
       loadingEarlier: false,
       earlierFailure: null,
       loadingLater: false,
+      latestFailure: null,
       arrived: new Set(),
       grownAt: {},
       error: null,
@@ -176,19 +182,19 @@ export class ConversationController implements ConversationSource {
   }
 
   loadEarlier(): Promise<void> {
-    return this.pages.loadEarlier();
+    return readEarlier(this.read);
   }
 
   retryEarlier(): Promise<void> {
-    return this.pages.retryEarlier();
+    return readEarlierAgain(this.read);
   }
 
   loadLater(): Promise<void> {
-    return this.pages.loadLater();
+    return readLater(this.read);
   }
 
-  showLatest(): Promise<void> {
-    return this.pages.showLatest();
+  showLatest(): Promise<boolean> {
+    return readLatest(this.read);
   }
 
   /**
@@ -307,7 +313,10 @@ export class ConversationController implements ConversationSource {
     });
   }
 
-  private async range(side: PageSide, anchor?: string) {
+  /** Reads one page of the session the controller shows, for the history reads. */
+  private readonly read: ReadPage = (side, anchor) => this.range(side, anchor);
+
+  private async range(side: "latest" | "before" | "after", anchor?: string) {
     const answer = await this.client.request({
       kind: "conversation.range",
       sessionId: this.sessionId,
