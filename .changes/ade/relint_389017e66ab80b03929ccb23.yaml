@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_389017e66ab80b03929ccb23"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation list writes no scroll position when a row changes size; only a jump the reader asks for scrolls it"

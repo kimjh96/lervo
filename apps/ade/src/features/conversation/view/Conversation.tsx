@@ -1,7 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type CSSProperties,
-  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -28,7 +27,6 @@ import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useConversationList } from "./conversation-list";
-import { gapAbove } from "./measured-below";
 import { ReaderHolds, holdsRow, useHeldWindow } from "./held-window";
 import { useJumpToLatest } from "./jump-to-latest";
 import { ListPaces } from "./paced";
@@ -275,32 +273,27 @@ export function Conversation(props: {
               style={{ paddingBlockEnd: (rows[0]?.start ?? endRoom) - endRoom }}
             >
               <ListPaces value={paces}>
-                {[...rows].reverse().map((row, order) => {
+                {[...rows].reverse().map((row) => {
                   const at = shown.length - 1 - row.index;
                   const item = shown[at];
                   if (item === undefined) return null;
-                  const gap = gapAbove(rows, rows.length - 1 - order);
                   return (
-                    <Fragment key={row.key}>
-                      {/* motion: History loads or a workspace reopens */}
-                      {gap > 0 ? <div aria-hidden style={{ blockSize: gap }} /> : null}
-                      <ReaderHolds value={holdsRow(holding, row.start, offset, view)}>
-                        <ConversationRow
-                          item={item}
-                          at={row.index}
-                          measure={virtualizer.measureElement}
-                          marks={rowMarks(window.items, at + behind, over)}
-                          last={item.itemId === end}
-                          arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                          room={room}
-                          over={over}
-                          history={window.items[0]?.itemId}
-                          queued={queued.has(item.itemId)}
-                          leads={at === 0 && !window.hasEarlier}
-                          lead={props.lead}
-                        />
-                      </ReaderHolds>
-                    </Fragment>
+                    <ReaderHolds key={row.key} value={holdsRow(holding, row.start, offset, view)}>
+                      <ConversationRow
+                        item={item}
+                        at={row.index}
+                        measure={virtualizer.measureElement}
+                        marks={rowMarks(window.items, at + behind, over)}
+                        last={item.itemId === end}
+                        arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                        room={room}
+                        over={over}
+                        history={window.items[0]?.itemId}
+                        queued={queued.has(item.itemId)}
+                        leads={at === 0 && !window.hasEarlier}
+                        lead={props.lead}
+                      />
+                    </ReaderHolds>
                   );
                 })}
               </ListPaces>

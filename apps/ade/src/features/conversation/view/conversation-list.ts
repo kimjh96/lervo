@@ -4,7 +4,6 @@ import {
   measureElement,
   observeElementOffset,
   useVirtualizer,
-  type VirtualItem,
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import {
@@ -17,10 +16,7 @@ import {
   useState,
 } from "react";
 import { showsNothing } from "../model/shown-items";
-import { landedBelow } from "./landed-below";
 import { standsAtEnd } from "./live-end";
-import { measuredBelow, type RowKey } from "./measured-below";
-import { useHeldRow, useOwnScroll } from "./own-scroll";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -52,15 +48,11 @@ const PREFETCH_VIEWPORTS = 1.5;
  * above them, and every row above them that is measured or changes stands above, so none moves what
  * they read. At the end, a growing reply and each new row stay at the end the same way.
  *
- * Away from the end, a row below the view that is measured or changes moves the view by its change
- * through the virtualizer's own size adjustment, left at its default. Counted from the end, the
- * adjustment's sign is the offset's, so the list writes it itself, from where the view stands
- * (`useAdjust`). Two ADE cases add a rule each. A row that lands while the reader reads back, as
- * an agent's next message does, is estimated at 0 px until it mounts and is measured
- * (`useLandedBelow`); estimated taller, it moved every row they read before any measure. A row the
- * reader pressed a line open or closed in keeps its top until their next input (`useHeldRow`); its
- * space opens above it in a list laid out from its end, and on 0.93.0 a line opened at the live end
- * slid up by its details' height.
+ * No row that changes size writes the scroll. This Mac's WebKit has no scroll anchoring, so a list
+ * that kept the reader's line by writing the scroll wrote it inside their own wheel and moved them
+ * off the line they read (pli_3350f6cc). Rows below the reader hold still because the held window
+ * keeps them as they were while the reader is away from the end (`useHeldWindow`); only a jump the
+ * reader asks for writes the scroll.
  *
  * `endRoom` is the room under the newest row, which the dock covers; `startRoom` is the room above
  * the first row, where the earlier page's failure line stands.
@@ -104,10 +96,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   useEffect(() => {
     if (live === readBack) standsAt(live);
   }, [live, readBack]);
-  const below = useLandedBelow(shown, live);
   const count = shown.length;
-  const own = useOwnScroll();
-  useHeldRow(scroller, own.adjust);
   // The conversation's first item keeps one key, so the session's copy of the first message
   // replaces the stand-in of work just sent in place instead of mounting its row again.
   const getItemKey = useCallback(
@@ -117,11 +106,6 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     [shown, count, startsConversation],
   );
-  // The virtualizer, the same instance every render, for the rows it mounts, which it is not given.
-  const instance = useRef<Virtualizer<HTMLDivElement, Element> | null>(null);
-  // The rows measured once: the virtualizer keeps only sizes that differ from the estimate, so a
-  // row that shows nothing, estimated at its 0 px, looked unmeasured on every rest.
-  const measured = useRef(new Set<RowKey>());
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -130,69 +114,36 @@ export function useConversationList<W extends ShownWindow>(input: {
     getScrollElement: () => scroller.current,
     estimateSize: (index) => {
       const item = shown[count - 1 - index];
-      if (index < below || item === undefined || showsNothing(item, input.over)) return 0;
+      if (item === undefined || showsNothing(item, input.over)) return 0;
       return ESTIMATED_ROW_PX;
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
-    rangeExtractor: measuredBelow(instance, measured),
     paddingStart: input.endRoom,
     paddingEnd: input.startRoom,
-    // The virtualizer rounds a measured row to whole pixels, so its adjustments summed to a pixel
-    // more or less than the rows moved; a row is measured as the browser lays it out instead.
+    // A row is measured as the browser lays it out, in fractions of a pixel, so the room the
+    // padding keeps for rows not mounted matches the rows the browser lays out.
     measureElement: (element, entry, instance) => {
       const box = entry?.borderBoxSize[0];
-      measured.current.add(getItemKey(Number(element.getAttribute("data-index"))));
       return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
     },
-    // The scroll a write of the list's own brings back is not the reader's (`OwnScroll.heard`).
     observeElementOffset: (virtual, report) =>
-      observeElementOffset(virtual, (offset, scrolling) => {
-        const element = virtual.scrollElement;
-        const ours = element !== null && own.heard(element);
-        report(Math.abs(offset), scrolling && ours ? virtual.isScrolling : scrolling);
-      }),
-    scrollToFn: (offset, { adjustments = 0, ...options }, virtual) => {
-      if (adjustments !== 0) own.adjust(virtual.scrollElement, adjustments, options);
-      else {
-        own.writes(-offset);
-        elementScroll(-offset, options, virtual);
-      }
-    },
+      observeElementOffset(virtual, (offset, scrolling) => report(Math.abs(offset), scrolling)),
+    // Only a jump the reader asks for writes the scroll (`useJump`, a question's row); a size
+    // adjustment never does (`shouldAdjustScrollPositionOnItemSizeChange`).
+    scrollToFn: (offset, { behavior }, virtual) =>
+      elementScroll(-offset, behavior === undefined ? {} : { behavior }, virtual),
   });
 
-  instance.current = virtualizer;
-  // A row that landed below the reader stands below them even at the window's end, where the
-  // virtualizer's own rule lets the end grow; set as the virtualizer documents it, on the instance.
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
-    item.index < below || standsBelowView(item, instance);
+  // The list writes no scroll for a row that changes size: the browser lays the rows out from the
+  // end, which keeps the reader's line for every change above it, and the held window keeps the
+  // rows below them as they were (`useHeldWindow`). Each write landed inside the reader's own
+  // scroll and moved them off the line they read (pli_3350f6cc). Set as the virtualizer documents
+  // it, on the instance.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);
   return { shown, behind, virtualizer, live, placed, follow };
-}
-
-/**
- * Whether a row that is measured or changes stands below the view, counted from the end: the
- * virtualizer's own rule. A row measured the first time moves the view when it starts below it; a
- * row measured again only when it ends below it and the reader does not scroll away from the end,
- * as a reply streaming across the view's bottom grows below what they read.
- */
-function standsBelowView(item: VirtualItem, instance: Virtualizer<HTMLDivElement, Element>) {
-  const offset = instance.scrollOffset ?? 0;
-  if (!instance.itemSizeCache.has(item.key)) return item.start < offset;
-  return item.end <= offset && instance.scrollDirection !== "backward";
-}
-
-/**
- * How many of the newest rows landed after the reader left the end. They stand below the reader,
- * so they are estimated at 0 px and move nothing until they mount and are measured.
- */
-function useLandedBelow(shown: readonly ConversationItem[], live: boolean): number {
-  const newest = shown.at(-1)?.itemId ?? null;
-  const [left, setLeft] = useState<string | null>(null);
-  // The newest row when the reader left the end, derived as each render sees `live` change.
-  if (live ? left !== null : left === null && newest !== null) setLeft(live ? null : newest);
-  return live ? 0 : landedBelow(shown, left);
 }
 
 /**
