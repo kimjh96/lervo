@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae04a741d0461fcd8dbfe8ce"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The sidebar's stacked agent marks cut around each other with a smooth edge again instead of a jagged one"
