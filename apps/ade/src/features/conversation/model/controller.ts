@@ -18,7 +18,7 @@ import {
 } from "./history-reads";
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
-import { openFailureCode, openFailureProcess } from "./open-failure";
+import { openFailed, openStep, type Shown } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
@@ -68,6 +68,8 @@ export class ConversationController implements ConversationSource {
   private readonly deltas: DeltaBuffer;
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
+  /** What the conversation shows, which names the step a failed open says it could not do. */
+  private shown: Shown = "nothing";
   private closed = false;
   /** The open under way, which another reason to open joins instead of running beside it. */
   private opening: Promise<void> | null = null;
@@ -101,12 +103,15 @@ export class ConversationController implements ConversationSource {
   async open(): Promise<void> {
     performance.mark("lervo:conversation-open");
     const first = this.target.firstMessage;
+    const recent = first === undefined ? this.recent.get(this.target.sessionId) : undefined;
+    // A recent window holds rows the live session sent when it was last open.
+    if (recent !== undefined && recent.items.length > 0) this.shown = "live";
     this.hold = holdConversationStore();
     this.hold.set({
       sessionId: null,
       window:
         first === undefined
-          ? (this.recent.get(this.target.sessionId) ?? emptyWindow)
+          ? (recent ?? emptyWindow)
           : standInWindow(first, Date.now(), this.target.firstImages),
       loadingEarlier: false,
       earlierFailure: null,
@@ -115,7 +120,6 @@ export class ConversationController implements ConversationSource {
       arrived: new Set(),
       grownAt: {},
       error: null,
-      errorProcess: null,
     });
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
@@ -244,10 +248,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        this.hold.set({
-          error: openFailureCode(failure),
-          errorProcess: openFailureProcess(failure),
-        });
+        this.hold.set({ error: openFailed(failure, openStep(this.shown)) });
         return;
       }
       try {
@@ -255,10 +256,7 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        this.hold.set({
-          error: openFailureCode(reopening),
-          errorProcess: openFailureProcess(reopening),
-        });
+        this.hold.set({ error: openFailed(reopening, openStep(this.shown)) });
       }
     }
   }
@@ -295,6 +293,7 @@ export class ConversationController implements ConversationSource {
     // reopened it) keeps the window, so the reader's place and earlier pages stay.
     const again = this.live && state.sessionId === this.sessionId;
     this.live = true;
+    this.shown = "live";
     const current = state.window;
     // Until the session reports the first message, the stand-in stays.
     const waiting = page.items.length === 0 && current.items[0]?.itemId === FIRST_MESSAGE_ID;
@@ -306,7 +305,6 @@ export class ConversationController implements ConversationSource {
           ? applyLatest(current, page)
           : applyPage(emptyWindow, page, "latest"),
       error: null,
-      errorProcess: null,
     });
   }
 
@@ -319,7 +317,12 @@ export class ConversationController implements ConversationSource {
     if (this.live || this.closed || page.stored !== true || page.items.length === 0) return;
     if (current.items[0]?.itemId === FIRST_MESSAGE_ID) return;
     performance.mark("lervo:conversation-stored");
-    this.hold.set({ window: applyPage(emptyWindow, page, "latest") });
+    this.shown = "saved";
+    // The index can answer after the open failed: the failure then names the saved rows.
+    this.hold.set(({ error }) => ({
+      window: applyPage(emptyWindow, page, "latest"),
+      ...(error === null ? {} : { error: { ...error, step: openStep(this.shown) } }),
+    }));
   }
 
   /** Reads one page of the session the controller shows, for the history reads. */
