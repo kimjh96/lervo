@@ -20,11 +20,7 @@
 // its own commit had ended them kept pacing the text it started with, set the reply back to that
 // text's end each frame, and the reply shrank by up to 300 characters at the live end
 // (pli_c71799a3); the check reads every row whose text became a shorter start of what it showed.
-//
-// Both read a reply's own text, without its turn's line: the core answers that line's summary
-// whenever it can, outside any frame, into a line whose height was settled when its row mounted
-// (pli_4bf6ab12), so its facts joining it are no step of a reply's pace.
-/* global document, Element, MutationObserver, NodeFilter -- handed to the page */
+/* global document, Element, MutationObserver -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How long the arrivals at the live end are watched: the agent's next reply comes each second. */
@@ -97,14 +93,8 @@ const paceSteps = (page) =>
     const rows = document.querySelector('[role="log"] [data-index]').parentElement;
     const texts = new Map();
     const found = { framed: 0, outside: [], shrank: [] };
-    // A row's reply text, every text in it outside its turn's line.
-    const replyText = (row) => {
-      const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-      let text = "";
-      for (let node = walk.nextNode(); node !== null; node = walk.nextNode())
-        if (node.parentElement?.closest("[data-turn-line]") == null) text += node.data;
-      return text;
-    };
+    // A row's reply text: every text the row shows.
+    const replyText = (row) => row.textContent ?? "";
     // The rows whose text lengthened, keeping what it showed, since they were last read.
     const steps = (records) => {
       const changed = new Set();

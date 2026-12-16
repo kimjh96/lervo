@@ -24,8 +24,6 @@ import {
   useQuestions,
 } from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
-import type { Summarize } from "../model/turn-summaries";
-import { TurnSummariesProvider } from "./TurnSummariesProvider";
 import { WholeMessages } from "./whole-messages";
 import type { Mentionable } from "../model/mentionables";
 import type { RoomPause } from "../model/room-pause";
@@ -72,8 +70,6 @@ export function ConversationPane(props: {
   mentionables?: readonly Mentionable[] | undefined;
   /** When a reply was sent while the agent worked, so it waits for the agent's next step. */
   queuedSince?: number | null | undefined;
-  /** Asks the core what it recorded about a turn; without it, no turn summary shows. */
-  summarize?: Summarize | undefined;
   /** Answers an agent's question with choices; without it, the choices show as text. */
   onAnswer?: AnswerQuestion | undefined;
 }) {
@@ -125,50 +121,47 @@ export function ConversationPane(props: {
         )}
       </Presence>
       <QuestionAnswers answer={props.onAnswer}>
-        <TurnSummariesProvider conversation={source} summarize={props.summarize}>
-          <ToolLinesProvider conversation={source}>
-            <ConversationImagesProvider read={readImage}>
-              <WholeMessages read={readMessage}>
-                <Conversation
-                  onLoadEarlier={() => void source.loadEarlier()}
-                  onRetryEarlier={() => void source.retryEarlier()}
-                  onLoadLater={() => void source.loadLater()}
-                  onJumpToLatest={() => void source.showLatest()}
-                  continues={props.continues}
-                  lead={props.notice}
-                  turnOpen={working}
-                  queuedSince={props.queuedSince ?? null}
-                  sends={sends}
-                  dock={(live) => (
-                    <>
-                      <WorkingRow
-                        line={line}
-                        background={props.background ?? null}
-                        paused={working ? null : (props.paused ?? null)}
-                        live={live}
-                      />
-                      <QuestionDock replyWriting={writing} />
-                      <Composer
-                        draftKey={props.draftKey}
-                        onCheck={readsMessages ? checkMessage : undefined}
-                        onSend={(text, images, numbering) => {
-                          const sent = send(text, images, numbering);
-                          setSends((count) => count + 1);
-                          return sent;
-                        }}
-                        acceptsImages={props.acceptsImages}
-                        mentionables={props.mentionables}
-                        onWriting={setWriting}
-                        onStop={props.onStop}
-                        waiting={props.waiting}
-                      />
-                    </>
-                  )}
-                />
-              </WholeMessages>
-            </ConversationImagesProvider>
-          </ToolLinesProvider>
-        </TurnSummariesProvider>
+        <ToolLinesProvider conversation={source}>
+          <ConversationImagesProvider read={readImage}>
+            <WholeMessages read={readMessage}>
+              <Conversation
+                onLoadEarlier={() => void source.loadEarlier()}
+                onRetryEarlier={() => void source.retryEarlier()}
+                onLoadLater={() => void source.loadLater()}
+                onJumpToLatest={() => void source.showLatest()}
+                continues={props.continues}
+                lead={props.notice}
+                queuedSince={props.queuedSince ?? null}
+                sends={sends}
+                dock={(live) => (
+                  <>
+                    <WorkingRow
+                      line={line}
+                      background={props.background ?? null}
+                      paused={working ? null : (props.paused ?? null)}
+                      live={live}
+                    />
+                    <QuestionDock replyWriting={writing} />
+                    <Composer
+                      draftKey={props.draftKey}
+                      onCheck={readsMessages ? checkMessage : undefined}
+                      onSend={(text, images, numbering) => {
+                        const sent = send(text, images, numbering);
+                        setSends((count) => count + 1);
+                        return sent;
+                      }}
+                      acceptsImages={props.acceptsImages}
+                      mentionables={props.mentionables}
+                      onWriting={setWriting}
+                      onStop={props.onStop}
+                      waiting={props.waiting}
+                    />
+                  </>
+                )}
+              />
+            </WholeMessages>
+          </ConversationImagesProvider>
+        </ToolLinesProvider>
       </QuestionAnswers>
     </div>
   );

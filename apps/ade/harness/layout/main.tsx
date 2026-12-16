@@ -5,7 +5,7 @@
 // speaker (`speakers.tsx`), and a finished conversation to open lines in (`following.tsx`), the
 // launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
-// (`mentions.tsx`), and a finished turn whose line tells its time (`turn-time.tsx`).
+// (`mentions.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -35,7 +35,6 @@ import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } f
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
 import { speakers } from "./speakers";
-import { type TurnCore, turnTime } from "./turn-time";
 
 /** What each agent does, in the order their turns started; the first leads. */
 const DOING: readonly (readonly [name: string, activity: string])[] = [
@@ -278,7 +277,6 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       mentions: () => void;
-      turnTime: (core: TurnCore) => void;
     };
   }
 ).__layout = {
@@ -312,5 +310,4 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   marksActive,
   arrivals: arrivals(root, intl),
   mentions: () => mentions(root, intl),
-  turnTime: (core: TurnCore) => turnTime(root, intl, core),
 };

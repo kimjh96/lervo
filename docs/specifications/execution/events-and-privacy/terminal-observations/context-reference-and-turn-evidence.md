@@ -64,13 +64,13 @@ Both records carry the following:
 - `lifecycleStatus: not_inspected`, `completionResult: not_checked`, and `referenceTelemetry: unavailable`.
 - No `repository.change.completed`, and no skill assessment, because the turn's end in the transcript is not known.
 
-A reader shows the change as unobserved, never as unchanged. The ADE turn summary passes `repositoryObservation: unobserved` alongside `repositoryChanged: false`.
+A reader shows the change as unobserved, never as unchanged. The core's `turn.summary` passes `repositoryObservation: unobserved` alongside `repositoryChanged: false`.
 
 Each record uses the settled event ID that the schema-12 worker uses, so the first writer wins and any later path adds nothing. A Stop whose prepared turn already has that record records nothing. Below writer schema 17, none of this is recorded: expired markers are only removed, and the next prepared prompt requests the settlement as before. The cached-base turn itself is recorded as [`terminal.turn.cached_base_observed`](../event-envelope-compatibility/payload-contracts/terminal-turn-cached-base-observed.md).
 
 ### Owner rules prepared for a turn (schema 15)
 
-Schema 15 lets `terminal.context.prepared` say how many owner rules Lervo prepared for the turn, so the ADE's turn summary can name them. The payload gains one optional object, `appliedInstructions`, which copies three fields of the turn's instruction preparation report (`instructionPreparationReport`):
+Schema 15 lets `terminal.context.prepared` say how many owner rules Lervo prepared for the turn, so the core's `turn.summary` can count them. The payload gains one optional object, `appliedInstructions`, which copies three fields of the turn's instruction preparation report (`instructionPreparationReport`):
 
 - `status`: `complete`, `incomplete`, or `unavailable`, as in the report.
 - `preparedCount`: the owner rules whose full text the context carried, an integer from 0 to 256.
@@ -80,7 +80,7 @@ The screen also enforces the report's own consistency: an `unavailable` status h
 
 These counts say what Lervo prepared, never that the provider received or followed a rule, because provider injection stays `unobserved` and use stays `unknown`. Readers must say "prepared", never "applied" or "delivered". Below schema 15, the envelope refuses `appliedInstructions`, because the payload schema itself ignores the envelope version. Readers shipped first. The prompt hook records the object, in a schema-15 envelope, once the repository's writer selects schema 15 or later. Below that, the hook leaves the object out and writes schema 1, as before. A context without an instruction report has no object. Counts the screen refuses leave the object out rather than lose the turn's record.
 
-Since [ADR-0687 delivery](../../../knowledge/knowledge-store/delivery.md) a prompt carries only part of a turn's rules, so this object no longer feeds the ADE's turn summary. The summary counts the knowledge store's `knowledge.delivery.recorded` and `knowledge.delivery.observed` events for the turn instead ([ADE sessions](../../product-surfaces/ade-sessions.md)). Those events record a delivery the hook made and, separately, its observed reach.
+Since [ADR-0687 delivery](../../../knowledge/knowledge-store/delivery.md) a prompt carries only part of a turn's rules, so this object no longer feeds the core's `turn.summary`. The summary counts the knowledge store's `knowledge.delivery.recorded` and `knowledge.delivery.observed` events for the turn instead ([ADE sessions](../../product-surfaces/ade-sessions.md)). Those events record a delivery the hook made and, separately, its observed reach.
 
 `terminal.turn.declared` retains an opaque declaration and context ID, exact repository revision, task mode, canonicalization and knowledge dispositions, deliberation disposition, optional completed-deliberation ID, and time.
 
