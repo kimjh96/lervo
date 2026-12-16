@@ -43,21 +43,25 @@ export function holdsRow(holding: boolean, start: number, offset: number, view: 
  * changes in place shows its change, and a reply that streams below the reader waits by its row
  * (`ReaderHolds`). A `current` that shares no item with `shown` is another place in the
  * conversation, as after a jump, and shows as it is.
+ *
+ * `dropped` tells that `current` no longer has the oldest items the list shows. `current` drops
+ * only its oldest items, and the items it adds before them show first, so it dropped an item the
+ * list holds exactly when its first item is not the list's.
  */
 export function heldWindow(
   shown: ConversationWindow,
   current: ConversationWindow,
-): ConversationWindow {
+): { readonly window: ConversationWindow; readonly dropped: boolean } {
   const ids = new Set(shown.items.map((item) => item.itemId));
   const at = current.items.findIndex((item) => ids.has(item.itemId));
-  if (at === -1) return current;
+  if (at === -1) return { window: current, dropped: false };
   const now = new Map(current.items.slice(at).map((item) => [item.itemId, item]));
   const held = shown.items.map((item) => now.get(item.itemId) ?? item);
   // Unchanged, it stays the array it was, so the list holds it without rendering again.
   const same = held.every((item, index) => item === shown.items[index]);
   const kept = same ? shown.items : held;
   const items = at === 0 ? kept : [...current.items.slice(0, at), ...kept];
-  return { ...current, items };
+  return { window: { ...current, items }, dropped: items[0]?.itemId !== current.items[0]?.itemId };
 }
 
 /** The reader's own inputs that start their scroll before the scroll event a frame later. */
@@ -90,20 +94,18 @@ export function useHeldWindow(
   const shown = useRef(current);
   const [hold, setHold] = useState<ConversationWindow | null>(null);
   useReaderAway(scroller, shown, setHold);
-  const next = useMemo(
-    () => (hold === null ? current : heldWindow(hold, current)),
+  const held = useMemo(
+    () => (hold === null ? { window: current, dropped: false } : heldWindow(hold, current)),
     [hold, current],
   );
+  const next = held.window;
   // Holds what it shows now, so the next window is measured against it.
   if (hold !== null && (next.items !== hold.items || next.hasLater !== hold.hasLater))
     setHold(next);
   useLayoutEffect(() => {
     shown.current = next;
   });
-  // `current` drops only its oldest items, and the items it adds before them show first, so it
-  // dropped an item the list holds exactly when its first item is not the list's.
-  const dropped = hold !== null && next.items[0]?.itemId !== current.items[0]?.itemId;
-  return { window: next, holding: hold !== null, dropped };
+  return { window: next, holding: hold !== null, dropped: held.dropped };
 }
 
 /**
