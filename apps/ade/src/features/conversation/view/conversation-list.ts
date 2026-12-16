@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { landedBelow } from "./landed-below";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -48,9 +49,14 @@ const PREFETCH_VIEWPORTS = 1.5;
  * they read. At the end, a growing reply and each new row stay at the end the same way.
  *
  * Away from the end, a row below the view that is measured or changes moves the view by its change
- * through the virtualizer's own size adjustment, left at its default as in the reference. Counted
- * from the end, the adjustment's sign is the offset's, so the list writes it itself, from where the
- * view stands (`useAdjust`).
+ * through the virtualizer's own size adjustment, left at its default. Counted from the end, the
+ * adjustment's sign is the offset's, so the list writes it itself, from where the view stands
+ * (`useAdjust`). Two ADE cases add a rule each. A row that lands while the reader reads back, as
+ * an agent's next message does, is estimated at 0 px until it mounts and is measured
+ * (`useLandedBelow`); estimated taller, it moved every row they read before any measure. A row the
+ * reader pressed a line open or closed in keeps its top until their next input (`useHeldRow`); its
+ * space opens above it in a list laid out from its end, and on 0.93.0 a line opened at the live end
+ * slid up by its details' height.
  *
  * `endRoom` is the room under the newest row, which the dock covers; `startRoom` is the room above
  * the first row, where the earlier page's failure line stands.
@@ -82,8 +88,10 @@ export function useConversationList<W extends ShownWindow>(input: {
   const startsConversation = !window.hasEarlier;
   const atEnd = useAtEnd(scroller, input, window);
   const live = atEnd && !window.hasLater;
+  const below = useLandedBelow(shown, live);
   const count = shown.length;
   const adjust = useAdjust();
+  useHeldRow(scroller, adjust);
   // The conversation's first item keeps one key, so the session's copy of the first message
   // replaces the stand-in of work just sent in place instead of mounting its row again.
   const getItemKey = useCallback(
@@ -99,7 +107,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ESTIMATED_ROW_PX,
+    estimateSize: (index) => (index < below ? 0 : ESTIMATED_ROW_PX),
     getItemKey,
     overscan: OVERSCAN_ROWS,
     paddingStart: input.endRoom,
@@ -123,17 +131,20 @@ export function useConversationList<W extends ShownWindow>(input: {
   return { shown, behind, virtualizer, live, placed, follow };
 }
 
+/** Moves the view by a size adjustment, counted from the end. */
+type Adjust = (
+  element: HTMLDivElement | null,
+  by: number,
+  options: { behavior?: ScrollBehavior },
+) => void;
+
 /**
  * Moves the view away from the end by a size adjustment, from wherever it stands now: written from
  * the offset the virtualizer last heard, it undid a scroll the reader made since. Rows measure in
  * fractions of a pixel and a scroll lands on whole ones, so each move is whole pixels and the
  * fraction left goes into the next: dropped, it moved a kept line by a pixel over one opening.
  */
-function useAdjust(): (
-  element: HTMLDivElement | null,
-  by: number,
-  options: { behavior?: ScrollBehavior },
-) => void {
+function useAdjust(): Adjust {
   const owed = useRef(0);
   return useCallback((element, by, options) => {
     if (element === null) return;
@@ -142,6 +153,61 @@ function useAdjust(): (
     owed.current = want - move;
     if (move !== 0) element.scrollBy({ top: -move, ...options });
   }, []);
+}
+
+/** The reader's inputs that end a held row: each scrolls or presses something else. */
+const NEXT_INPUTS = ["pointerdown", "wheel", "touchstart", "keydown"] as const;
+
+/**
+ * Holds the top of the row the reader last pressed a line open or closed in (`aria-expanded`)
+ * until their next input: each change of the row's height moves the view by as much, so the line
+ * stays under their pointer, at the live end too. The row is in view, so the virtualizer's own
+ * adjustment, which takes only rows below the view, never counts it twice.
+ */
+function useHeldRow(scroller: RefObject<HTMLDivElement | null>, adjust: Adjust): void {
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    let held: ResizeObserver | null = null;
+    const release = () => {
+      held?.disconnect();
+      held = null;
+    };
+    const press = (event: Event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const row = target?.closest("[aria-expanded]")?.closest("[data-index]");
+      if (row === null || row === undefined) return;
+      release();
+      // Read before the press renders, so the row's first change counts from its height as pressed.
+      let was = row.getBoundingClientRect().height;
+      held = new ResizeObserver(([entry]) => {
+        const size = entry?.borderBoxSize[0]?.blockSize;
+        if (size === undefined) return;
+        adjust(element, size - was, {});
+        was = size;
+      });
+      held.observe(row);
+    };
+    for (const input of NEXT_INPUTS) element.addEventListener(input, release, { passive: true });
+    element.addEventListener("click", press);
+    return () => {
+      for (const input of NEXT_INPUTS) element.removeEventListener(input, release);
+      element.removeEventListener("click", press);
+      release();
+    };
+  }, [scroller, adjust]);
+}
+
+/**
+ * How many of the newest rows landed after the reader left the end. They stand below the reader,
+ * so they are estimated at 0 px and move nothing until they mount and are measured.
+ */
+function useLandedBelow(shown: readonly ConversationItem[], live: boolean): number {
+  const newest = shown.at(-1)?.itemId ?? null;
+  const [left, setLeft] = useState<string | null>(null);
+  // The newest row when the reader left the end, derived as each render sees `live` change.
+  if (live ? left !== null : left === null && newest !== null) setLeft(live ? null : newest);
+  return live ? 0 : landedBelow(shown, left);
 }
 
 /**

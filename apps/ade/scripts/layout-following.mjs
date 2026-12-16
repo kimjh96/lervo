@@ -2,8 +2,9 @@
 // the person opens or closes stays where it stands while its details open or close below it, at
 // the live end as in the middle of the conversation. On 0.93.0 a line opened at the live end slid
 // up by its details' height over the opening. The list lays out from its end, so a space opening
-// in view moves everything above it, the line too (pli_d4bef702). Each check reads the line's top
-// in every painted frame from the press until the space has long settled.
+// in view moves everything above it, the line too; the list moves the view by each change of the
+// row the reader pressed in until their next input (`useHeldRow`; pli_d4bef702). Each check reads
+// the line's top in every painted frame from the press until the space has long settled.
 /* global document, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
