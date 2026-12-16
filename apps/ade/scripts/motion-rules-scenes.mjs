@@ -251,7 +251,7 @@ export const SCENES = [
     mount: 0,
     until: 400,
     reading: {
-      elements: { caret: "[aria-expanded] [data-closed] svg", message: "p[data-folded]" },
+      elements: { caret: "[aria-expanded] [data-turn] svg", message: "p[data-folded]" },
     },
     probes: ["caret.w", "message.y", "message.h"],
     rules: [5],

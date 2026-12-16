@@ -2,13 +2,14 @@
 // "Following the stream"; pli_8ba71878, pli_293eb314). It mounts the real `Conversation` over the
 // real store with the newest page of a conversation eight pages long, of replies, messages, and tool
 // lines of many heights, with a notice no later item ends and a turn longer than a page, and loads
-// each earlier page a moment after the list asks, as the session host answers. Eight pages pass the
-// window's bound, so reading back drops the newest pages, and an agent keeps working at the live end
-// the whole time: its reply grows by a few words each frame, as the session host streams it, and its
-// items keep arriving.
-// `scripts/layout-earlier.mjs` scrolls up through the pages and back down through the later pages
-// the bound dropped, to the live end, and reads, in every frame, whether the row the reader holds
-// moved by anything but the scroll.
+// each earlier page a moment after the list asks, as the session host answers. The window keeps every
+// page the reader reads back, and an agent keeps working at the live end the whole time: its reply
+// grows by a few words each frame, as the session host streams it, and its items keep arriving.
+// A reconnect that missed more than a page of them leaves the window ending before the live end, the
+// one way a window has later pages to read.
+// `scripts/layout-earlier.mjs` scrolls up through the pages, reconnects, and reads back down through
+// the later pages to the live end, and reads, in every frame, whether the row the reader holds moved
+// by anything but the scroll.
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -18,11 +19,12 @@ import { useConversationStore } from "../../src/features/conversation/model/stor
 import {
   applyAppended,
   applyDelta,
+  applyLatest,
   PAGE_ITEMS,
 } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
-import { answers, earlierReads, laterOf, latestOf } from "./earlier-pages";
+import { answers, earlierReads, laterOf, latestOf, liveEnd } from "./earlier-pages";
 
 const PAGES = 8;
 
@@ -104,10 +106,16 @@ const nothing = () => undefined;
 const STREAM_MS = 50;
 /** How many of those deltas pass before the working agent's next item arrives. */
 const DELTAS_PER_ITEM = 20;
+/** The items a reconnect missed: more than a page, so the newest page no longer joins the window. */
+const MISSED_ITEMS = 2 * PAGE_ITEMS + 30;
 
-/** The working agent at the live end: its next delta, and its replies as the session host keeps them. */
+/**
+ * The working agent at the live end: its next delta, its replies as the session host keeps them,
+ * and a reconnect that missed `MISSED_ITEMS` of them.
+ */
 interface Work {
   readonly delta: () => void;
+  readonly reconnect: () => void;
   readonly replies: ReadonlyMap<number, ConversationItem>;
 }
 
@@ -150,24 +158,50 @@ function work(from: number): Work {
       arrive();
     }
   };
+  // The session host keeps the replies the window missed, and the controller applies the newest page
+  // on reconnect: it no longer holds the window's last item, so the window ends before the live end.
+  const reconnect = () => {
+    for (const end = next + MISSED_ITEMS; next < end; next += 1) {
+      replies.set(next, {
+        kind: "agent_message",
+        itemId: `a${String(next)}`,
+        createdAtMs: next,
+        state: "complete",
+        text: `${sentence}\n\n${sentence}`,
+      });
+    }
+    replies.set(next, streaming(next));
+    const newest = Array.from({ length: PAGE_ITEMS }, (_, index) =>
+      replies.get(next - PAGE_ITEMS + 1 + index),
+    ).filter((reply) => reply !== undefined);
+    const { window } = useConversationStore.getState();
+    useConversationStore.setState({
+      window: applyLatest(window, { items: newest, hasEarlier: true, hasLater: false }),
+    });
+  };
   setInterval(delta, STREAM_MS);
-  return { delta, replies };
+  return { delta, reconnect, replies };
 }
 
 /**
  * Shows the conversation's newest page at its live end, the window's full height. Returns the
- * working agent's next delta, the item the window ends at, which moves on as a later page lands,
+ * working agent's next delta, a reconnect that missed more than a page, whether the window holds the
+ * conversation's start, the item the window ends at, which moves on as a later page lands,
  * and the hold on later pages: `holdLater` keeps the next one the list asks for, `laterAsked` says
  * whether one waits, and `landLater` lands it at once and says whether one waited. `holdEarlier`,
  * `earlierAsked`, and `failEarlier` do the same for earlier pages, failing the read that waits.
  * `holdLatest`, `latestAsked`, `landLatest`, and `failLatest` do the same for the newest page a jump
- * asks for.
+ * asks for. The window opens with `opened` items, a page by default; `measure-list-mount.mjs`
+ * opens it with as many as a reconnect's window holds (`MAX_WINDOW_ITEMS`).
  */
 export function earlier(
   root: Root,
   intl: IntlShape,
+  opened: number = PAGE_ITEMS,
 ): {
   delta: () => void;
+  reconnect: () => void;
+  holdsStart: () => boolean;
   windowEnd: () => string | undefined;
   laterLanded: () => number;
   holdsLiveEnd: () => boolean;
@@ -185,7 +219,7 @@ export function earlier(
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
     sessionId: "ses_earlier",
-    window: { items: range(total - PAGE_ITEMS, total), hasEarlier: true, hasLater: false },
+    window: { items: range(total - opened, total), hasEarlier: true, hasLater: false },
     arrived: new Set(),
     grownAt: {},
     loadingEarlier: false,
@@ -193,7 +227,7 @@ export function earlier(
     earlierFailure: null,
     latestFailure: null,
   });
-  const { delta, replies } = work(total);
+  const { delta, reconnect, replies } = work(total);
   const at = (position: number) => (position < total ? item(position) : replies.get(position));
   const newest = () => total + replies.size;
   const later = answers();
@@ -208,6 +242,7 @@ export function earlier(
               onLoadEarlier={reads.load}
               onRetryEarlier={nothing}
               onLoadLater={laterOf(at, newest, later)}
+              onLiveEnd={liveEnd}
               onJumpToLatest={latestOf(at, newest, latest)}
               dock={() => null}
             />
@@ -218,6 +253,8 @@ export function earlier(
   });
   return {
     delta,
+    reconnect: () => flushSync(reconnect),
+    holdsStart: () => !useConversationStore.getState().window.hasEarlier,
     windowEnd: () => useConversationStore.getState().window.items.at(-1)?.itemId,
     laterLanded: later.landed,
     holdsLiveEnd: () => !useConversationStore.getState().window.hasLater,

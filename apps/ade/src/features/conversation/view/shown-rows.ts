@@ -1,5 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { noticesOver } from "../model/notices-over";
 import { repeatedMessages } from "../model/repeated-messages";
@@ -12,7 +12,7 @@ import { showsNothing } from "../model/shown-items";
  * The rows shown then never change when the page before them lands; they did, and their words
  * moved while the list held their tops in place (2026-11-28). A window with later history shows
  * every item it holds: what the later page changes in its rows lands below the reader, and the
- * view keeps the reader's rows (`useKeptPlace`).
+ * list keeps the reader's rows across the heights that change there (`useConversationList`).
  */
 export function useShownItems(window: {
   items: readonly ConversationItem[];
@@ -34,18 +34,25 @@ export function useOver(items: readonly ConversationItem[]): ReadonlySet<string>
 }
 
 /**
- * The index of the row that ends the conversation, or -1 while later items are still to load: its
+ * The item of the row that ends the conversation, or null while later items are still to load: its
  * last row that shows something. A turn's end mark or the core's backed names after a reply draw
  * nothing, so the reply before them is the end; marking the mark left the reply's 14 px below it
- * and the line 34 px under the reply (Orin on #1394).
+ * and the line 34 px under the reply (Orin on #1394). While the list holds what it shows for the
+ * reader (`useHeldWindow`), the end stays at the row it was: the row leaves its room below to the
+ * dock, and room that changed below the reader moved their rows, as when a reconnect leaves later
+ * pages after a reader who reads back.
  */
 export function useEndRow(
   shown: readonly ConversationItem[],
   over: ReadonlySet<string>,
   hasLater: boolean,
-): number {
-  return useMemo(
-    () => (hasLater ? -1 : shown.findLastIndex((item) => !showsNothing(item, over))),
+  holding: boolean,
+): string | null {
+  const end = useMemo(
+    () => (hasLater ? null : (shown.findLast((item) => !showsNothing(item, over))?.itemId ?? null)),
     [shown, over, hasLater],
   );
+  const [held, setHeld] = useState(end);
+  if (!holding && held !== end) setHeld(end);
+  return holding ? held : end;
 }

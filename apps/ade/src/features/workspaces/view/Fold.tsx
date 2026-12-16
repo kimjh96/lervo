@@ -35,7 +35,7 @@ export function Fold(props: { workspaceId: string; folded: boolean }) {
     >
       {/* The chevron turns, as a tool line's caret does, rather than swapping icons in one frame
           (owner, 2026-11-29). */}
-      <DisclosureCaret open={!props.folded} closed="end" />
+      <DisclosureCaret open={!props.folded} turn="end-down" />
     </span>
   );
 }

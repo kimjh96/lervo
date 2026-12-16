@@ -12,7 +12,10 @@ import styles from "./Conversation.module.css";
  * It floats on glass with the jump, out of the list, so nothing the reader reads moves for it.
  */
 export function LatestFailureCard(props: {
-  /** The window the list shows; a failure shows only while the window still ends at its read. */
+  /**
+   * The conversation's window, not what the list holds for the reader: a failure shows only while
+   * the window still ends at its read, and the list's held rows end before what arrived since.
+   */
   window: ConversationWindow;
 }) {
   const failure = shownLatestFailure(

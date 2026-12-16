@@ -4,10 +4,12 @@
 // hears the view's new distance. Neither a later page that lands nor the rest after it may move
 // the row the reader holds.
 //
-// The first reader drags the scroll bar up to the conversation's start, past rows the list never
-// laid out, and wheels down, resting after each later page lands. The second opens a line in view
-// in the same moment a later page lands below them, while the line's space still moves, and reads
-// on down to the live end.
+// The window keeps every page the reader read back, so later pages wait below a reader only after a
+// reconnect that missed more than a page: each reader here reaches the conversation's start, and
+// the session reconnects there. The first reader dragged the scroll bar up to the start, past rows
+// the list never laid out, and wheels down, resting after each later page lands. The second opens
+// a line in view in the same moment a later page lands below them, while the line's space still
+// moves, and reads on down to the live end.
 /* global document, getComputedStyle, requestAnimationFrame, PointerEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -25,6 +27,19 @@ import {
 
 /** How far the scroll bar moves the list in each frame of a drag: several viewports, a quick drag. */
 const DRAG_PX = 2400;
+
+/**
+ * Reconnects the session while the reader rests at the conversation's start, missing more than a
+ * page, so the window ends before the live end and later pages wait below the reader.
+ */
+const reconnect = async (page) => {
+  await page.waitForTimeout(REST_READ_MS);
+  await page.evaluate(() => globalThis.__layout.earlierReconnect());
+  assert.ok(
+    !(await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd())),
+    "the window held the live end after a reconnect that missed more than a page",
+  );
+};
 
 /** Opens the earlier conversation at its live end and waits for its rows to settle. */
 const open = async (page) => {
@@ -64,7 +79,7 @@ const dragUp = (page) =>
  * Opens the closed line nearest the view's middle and lands the later page that waits: while the
  * line's space moves (`moving`), or in the frame its space settled, after the line let go of its
  * edge and before the view judged where the line left the end (`settled`; Bora on #1678). Reads
- * how far the line's row moved once both settled.
+ * how far the line and the bottom of its row moved once both settled.
  */
 const openAsPageLands = (page, when = "moving") =>
   page.evaluate(
@@ -85,7 +100,10 @@ const openAsPageLands = (page, when = "moving") =>
       if (button === null) return null;
       const row = button.closest("[data-index]");
       globalThis.__held = row;
-      const before = row.getBoundingClientRect().top;
+      // Details open above the pressed line, so the row grows up from its bottom: the line and
+      // the rows below it hold, and the row's top moves by the details' height (76dec7ccb).
+      const lineBefore = button.getBoundingClientRect().top;
+      const bottomBefore = row.getBoundingClientRect().bottom;
       const end = globalThis.__layout.earlierEnd();
       button.click();
       const frame = () => new Promise((done) => requestAnimationFrame(done));
@@ -123,7 +141,8 @@ const openAsPageLands = (page, when = "moving") =>
         landed,
         moved: globalThis.__layout.earlierEnd() !== end,
         expanded: button.getAttribute("aria-expanded"),
-        rowMoved: row.isConnected ? globalThis.__heldAt - before : null,
+        lineMoved: button.isConnected ? button.getBoundingClientRect().top - lineBefore : null,
+        bottomMoved: row.isConnected ? row.getBoundingClientRect().bottom - bottomBefore : null,
       };
     },
     { wait: REST_READ_MS, when },
@@ -211,7 +230,7 @@ const openWhileLanding = async (page, when) => {
     0,
     `the reader did not reach the start: ${JSON.stringify(up.fromStart)}`,
   );
-  await page.waitForTimeout(REST_READ_MS);
+  await reconnect(page);
   await page.evaluate(() => globalThis.__layout.earlierHoldLater());
   const found = { strays: [], writes: [], rests: [] };
   let steps = 0;
@@ -225,10 +244,14 @@ const openWhileLanding = async (page, when) => {
     opened?.landed === true && opened.moved && opened.expanded === "true",
     `no line opened as a later page landed: ${JSON.stringify(opened)}`,
   );
-  assert.ok(
-    opened.rowMoved !== null && Math.abs(opened.rowMoved) < STILL_PX,
-    `the opened line's row moved ${String(opened.rowMoved)} px as a later page landed below it`,
-  );
+  for (const [what, moved] of [
+    ["opened line", opened.lineMoved],
+    ["bottom of the opened line's row", opened.bottomMoved],
+  ])
+    assert.ok(
+      moved !== null && Math.abs(moved) < STILL_PX,
+      `the ${what} moved ${String(moved)} px as a later page landed below it`,
+    );
   assert.deepEqual(
     { strays: found.strays.slice(0, 12), writes: found.writes.slice(0, 12) },
     { strays: [], writes: [] },
@@ -244,7 +267,7 @@ export const landingChecks = {
       await open(page);
       const drag = await dragUp(page);
       assert.equal(drag.fromStart, 0, `the drag did not reach the start: ${JSON.stringify(drag)}`);
-      await page.waitForTimeout(REST_READ_MS);
+      await reconnect(page);
       readDown("after a drag up", await scrollDown(page, { open: false, rest: true }));
     },
   "a later page that lands while a line the reader opened moves keeps the line's row, and no later landing moves a row":
@@ -263,7 +286,7 @@ export const landingChecks = {
         0,
         `the reader did not reach the start: ${JSON.stringify(up.fromStart)}`,
       );
-      await page.waitForTimeout(REST_READ_MS);
+      await reconnect(page);
       await page.evaluate(() => globalThis.__layout.earlierHoldLater());
       const found = { strays: [], writes: [], rests: [] };
       let steps = 0;

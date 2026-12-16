@@ -18,9 +18,10 @@ export const ListPaces = createContext<Paces | null>(null);
  * text shows within `PACE_MS` of its own arrival even while more keeps coming. Nothing runs once
  * the text is caught up, and reduced motion shows everything at once. `arrivedAt` is when the
  * text's latest growth reached the page, when the conversation knows it; the pace then counts from
- * that moment rather than from the frame that rendered it. While the reader's scroll holds the list
- * (`ReaderHolds`), the pace waits, so the reply grows under no scroll; at rest, the text whose time
- * passed shows at once. A row the list mounts again continues the pace its item had (`ListPaces`).
+ * that moment rather than from the frame that rendered it. While the list holds what it shows for
+ * the reader (`ReaderHolds`), the pace waits, so the reply grows below them only once they return to
+ * the end, where the text whose time passed shows at once. A row the list mounts again continues the
+ * pace its item had (`ListPaces`).
  */
 export function usePacedText(id: string, text: string, arrivedAt?: number): string {
   const paces = useContext(ListPaces);
@@ -32,11 +33,8 @@ export function usePacedText(id: string, text: string, arrivedAt?: number): stri
   const behind = shown < text.length && !prefersReducedMotion();
   const paced = behind && !holds;
   const showing = behind ? shown : text.length;
-  // What the row showed as the reader's scroll took hold, which it keeps until the list rests.
-  // The hold commits within the reader's input, alone in its render, so the row shows there what it
-  // already showed. A frame's update asked before that input still renders after it, computed when
-  // it was asked, and grew the reply 14 px under the reader's scroll, which the list then wrote
-  // over (pli_293eb314); so the length is kept where the row renders, not where a frame asks.
+  // What the row showed as the hold took it, kept where the row renders: the hold commits within
+  // the reader's input, and a frame's update asked before that input still renders after it.
   const [heldAt, setHeldAt] = useState<number | null>(null);
   if (holds !== (heldAt !== null)) setHeldAt(holds ? showing : null);
   const visible = heldAt ?? showing;
@@ -48,7 +46,7 @@ export function usePacedText(id: string, text: string, arrivedAt?: number): stri
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
 
-  // A row mounted again while the list is held starts from what this one showed, not further.
+  // A row mounted again starts from what this one showed, not further.
   useEffect(() => {
     paces?.keep(id, { shown: visible, arrivals: arrivals.current }, text.length);
   }, [paces, id, visible, text]);

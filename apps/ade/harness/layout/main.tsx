@@ -26,6 +26,7 @@ import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
+import { MAX_WINDOW_ITEMS, PAGE_ITEMS } from "../../src/features/conversation/model/window";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
@@ -266,8 +267,11 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       following: () => void;
       followingAppend: () => void;
       followingGrow: (itemId: string) => void;
-      earlier: () => void;
+      earlier: (opened?: number) => void;
+      windowItems: () => { page: number; most: number };
       earlierDelta: () => void;
+      earlierReconnect: () => void;
+      earlierHoldsStart: () => boolean;
       earlierEnd: () => string | undefined;
       earlierLaterLanded: () => number;
       earlierHoldsLiveEnd: () => boolean;
@@ -302,10 +306,13 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   following: () => following(root, intl),
   followingAppend,
   followingGrow,
-  earlier: () => {
-    earlierScene = earlier(root, intl);
+  earlier: (opened?: number) => {
+    earlierScene = earlier(root, intl, opened);
   },
+  windowItems: () => ({ page: PAGE_ITEMS, most: MAX_WINDOW_ITEMS }),
   earlierDelta: () => earlierScene?.delta(),
+  earlierReconnect: () => earlierScene?.reconnect(),
+  earlierHoldsStart: () => earlierScene?.holdsStart() ?? false,
   earlierEnd: () => earlierScene?.windowEnd(),
   earlierLaterLanded: () => earlierScene?.laterLanded() ?? 0,
   earlierHoldsLiveEnd: () => earlierScene?.holdsLiveEnd() ?? true,

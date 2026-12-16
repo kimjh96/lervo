@@ -23,7 +23,14 @@ import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
 import { type ConversationStoreHold, holdConversationStore, useConversationStore } from "./store";
-import { applyDelta, applyLatest, applyPage, emptyWindow, PAGE_ITEMS } from "./window";
+import {
+  applyDelta,
+  applyLatest,
+  applyReaderAtLiveEnd,
+  applyPage,
+  emptyWindow,
+  PAGE_ITEMS,
+} from "./window";
 
 /** A workspace's session, whose conversation the controller shows. */
 export interface SessionTarget {
@@ -204,6 +211,10 @@ export class ConversationController implements ConversationSource {
 
   loadLater(): Promise<void> {
     return readLater(this.read, this.hold);
+  }
+
+  readerAtLiveEnd(live: boolean): void {
+    this.hold.set((current) => ({ window: applyReaderAtLiveEnd(current.window, live) }));
   }
 
   showLatest(): Promise<boolean> {

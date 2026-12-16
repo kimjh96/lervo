@@ -89,6 +89,7 @@ export function following(root: Root, intl: IntlShape): void {
               onLoadEarlier={nothing}
               onRetryEarlier={nothing}
               onLoadLater={nothing}
+              onLiveEnd={nothing}
               onJumpToLatest={() => Promise.resolve(true)}
               dock={() => null}
             />

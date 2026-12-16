@@ -65,6 +65,9 @@ export class StandInConversation implements ConversationSource {
 
   async loadLater(): Promise<void> {}
 
+  /** The stand-in window holds the whole conversation, so it keeps every item wherever they stand. */
+  readerAtLiveEnd(): void {}
+
   /** The stand-in window holds the whole conversation, which ends at the live end. */
   async showLatest(): Promise<boolean> {
     return true;

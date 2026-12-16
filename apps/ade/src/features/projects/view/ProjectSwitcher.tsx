@@ -163,7 +163,7 @@ export function ProjectSwitcher() {
                 ) : null}
               </Presence>
               <span className={styles.chevron}>
-                <DisclosureCaret open={expanded} closed="down" />
+                <DisclosureCaret open={expanded} turn="down-up" />
               </span>
             </span>
           }
