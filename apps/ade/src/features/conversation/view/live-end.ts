@@ -70,6 +70,60 @@ export function followTurn(
   return atLiveEnd(element, scroll.hasLater) ? "return" : "keep";
 }
 
+/** What a commit does to a jump to the latest that has not moved the view yet. */
+export type JumpTurn = "land" | "wait" | "drop";
+
+/**
+ * What a commit does to a jump to the latest that has not moved the view yet (ADE motion,
+ * "Following the stream"). A reader who left the end since the jump drops it. It lands once the view
+ * is live, and waits while a line the user opened or closed is held, since that line moves the view
+ * itself once it settles. Decided only in the commit of the jump, a jump from a window that ends
+ * before the live end wrote nothing when the newest page showed, and the view stayed 10,437 px above
+ * the end (headless check, 2026-12-16; Bora on pli_3ad6d6d7).
+ */
+export function jumpTurn(view: {
+  readonly following: boolean;
+  readonly live: boolean;
+  readonly holding: boolean;
+}): JumpTurn {
+  if (!view.following) return "drop";
+  return view.live && !view.holding ? "land" : "wait";
+}
+
+/**
+ * Where the view knows its scroller to stand: at its own write whose scroll is not heard yet, else
+ * at the last scroll heard.
+ */
+export interface KnownScroll {
+  readonly heard: number;
+  readonly own: number | null;
+}
+
+/**
+ * What a scroll heard at `top` says about the reader, judged from where the view knows the scroller
+ * to stand (`KnownScroll`). Judged from the last scroll heard alone, a reader's move up 2 px that
+ * landed before the view's write to the end was heard counted as a move down from where they stood
+ * before that write, inside the live end, and the reader was held there (live-end scene, a move up
+ * before the view's write is heard; Bora on pli_4daf09fb, 2026-12-16).
+ */
+export function heardScroll(
+  known: KnownScroll,
+  top: number,
+  recentInput: boolean,
+): { readonly byUser: boolean; readonly movedUp: boolean } {
+  const own = known.own !== null && Math.abs(top - known.own) < 1;
+  return { byUser: !own && recentInput, movedUp: top < (known.own ?? known.heard) };
+}
+
+/**
+ * Whether the scroller stands away from where the view knows it to stand, moved by a scroll not
+ * heard yet. Judged from the last scroll heard alone, the view's own write not heard yet counted as
+ * a reader's move, and the next growth in that frame was not followed (Bora on pli_4daf09fb).
+ */
+export function movedUnheard(known: KnownScroll, top: number): boolean {
+  return Math.abs(top - (known.own ?? known.heard)) >= 1;
+}
+
 /**
  * Whether the view stands within reach of the list's end: as near as the next later page loads,
  * not counting the `room` a window that ends before the live end keeps below its last row. What

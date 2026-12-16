@@ -40,6 +40,7 @@ import { type RowMarks, rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { BeforeCommit } from "./BeforeCommit";
 import { EarlierFailureLine } from "./EarlierFailureLine";
+import { LatestFailureCard } from "./LatestFailureCard";
 import { useDockHeight, useDockRoom } from "./dock-room";
 import { useEndRow, useOver } from "./shown-rows";
 
@@ -189,7 +190,8 @@ export function Conversation(props: {
   /** Reads the earlier page that failed again; its line offers it only when it can succeed. */
   onRetryEarlier: () => void;
   onLoadLater: () => void;
-  onJumpToLatest: () => void;
+  /** Shows the newest page; resolves whether the window reaches the live end. */
+  onJumpToLatest: () => Promise<boolean>;
   dock: (live: boolean) => ReactNode;
   /** Shows the first items at once, when the view continues one already on screen. */
   continues?: boolean | undefined;
@@ -228,7 +230,6 @@ export function Conversation(props: {
     window: held,
     continues: props.continues === true,
     arriving: useContext(Arriving),
-    dockHeight,
     toggles,
     opens,
     onLoadEarlier: () => props.onLoadEarlier(),
@@ -318,9 +319,12 @@ export function Conversation(props: {
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
           <Presence arrival="rise" className={styles.jump}>
             {live ? null : (
-              <FloatingButton onClick={jump}>
-                <FormattedMessage id="conversation.jumpToLatest" />
-              </FloatingButton>
+              <div className={styles.jumpStack}>
+                <LatestFailureCard window={window} />
+                <FloatingButton onClick={jump}>
+                  <FormattedMessage id="conversation.jumpToLatest" />
+                </FloatingButton>
+              </div>
             )}
           </Presence>
           {props.dock(live)}

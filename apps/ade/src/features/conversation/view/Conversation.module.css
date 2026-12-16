@@ -230,3 +230,17 @@
 .jump button {
   pointer-events: auto;
 }
+
+/* A jump that could not show the newest page says why just above the button, which stays where it
+   is: the stack hangs from its bottom edge, so the card opens upward. */
+.jumpStack {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-8);
+}
+
+.latestFailure {
+  max-width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  padding-block: var(--space-8);
+  padding-inline: var(--space-16);
+}

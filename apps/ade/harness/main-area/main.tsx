@@ -177,7 +177,7 @@ function Workspace(props: { working: boolean }) {
             onLoadEarlier={nothing}
             onRetryEarlier={nothing}
             onLoadLater={nothing}
-            onJumpToLatest={nothing}
+            onJumpToLatest={() => Promise.resolve(true)}
             dock={() => (
               <>
                 {props.working ? (

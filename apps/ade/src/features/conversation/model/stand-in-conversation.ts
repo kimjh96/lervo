@@ -24,9 +24,9 @@ export class StandInConversation implements ConversationSource {
       loadingEarlier: false,
       earlierFailure: null,
       loadingLater: false,
+      latestFailure: null,
       arrived: new Set(),
       error: null,
-      errorProcess: null,
     });
   }
 
@@ -59,5 +59,8 @@ export class StandInConversation implements ConversationSource {
 
   async loadLater(): Promise<void> {}
 
-  async showLatest(): Promise<void> {}
+  /** The stand-in window holds the whole conversation, which ends at the live end. */
+  async showLatest(): Promise<boolean> {
+    return true;
+  }
 }

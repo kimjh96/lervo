@@ -5,14 +5,20 @@ import type {
   SentImage,
 } from "@lervo/session-host-contract";
 
-import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
+import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
-import { earlierRetryable, shownEarlierFailure } from "./earlier-failure";
+import {
+  type ReadPage,
+  readEarlier,
+  readEarlierAgain,
+  readLater,
+  readLatest,
+} from "./history-reads";
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
-import { openFailureCode, openFailureProcess } from "./open-failure";
+import { openFailed, openStep, type Shown } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
@@ -55,6 +61,8 @@ export class ConversationController implements ConversationSource {
   private readonly deltas: DeltaBuffer;
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
+  /** What the conversation shows, which names the step a failed open says it could not do. */
+  private shown: Shown = "nothing";
   private closed = false;
   /** The open under way, which another reason to open joins instead of running beside it. */
   private opening: Promise<void> | null = null;
@@ -84,19 +92,22 @@ export class ConversationController implements ConversationSource {
   async open(): Promise<void> {
     performance.mark("lervo:conversation-open");
     const first = this.target.firstMessage;
+    const recent = first === undefined ? this.recent.get(this.target.sessionId) : undefined;
+    // A recent window holds rows the live session sent when it was last open.
+    if (recent !== undefined && recent.items.length > 0) this.shown = "live";
     useConversationStore.setState({
       sessionId: null,
       window:
         first === undefined
-          ? (this.recent.get(this.target.sessionId) ?? emptyWindow)
+          ? (recent ?? emptyWindow)
           : standInWindow(first, Date.now(), this.target.firstImages),
       loadingEarlier: false,
       earlierFailure: null,
       loadingLater: false,
+      latestFailure: null,
       arrived: new Set(),
       grownAt: {},
       error: null,
-      errorProcess: null,
     });
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
@@ -170,60 +181,20 @@ export class ConversationController implements ConversationSource {
     await this.client.request({ kind: "session.interrupt", sessionId: this.sessionId });
   }
 
-  /**
-   * Loads the page before the window's first item. A read that failed is not sent again by
-   * scrolling, only by `retryEarlier`, so a session host that does not answer is not asked again
-   * at every scroll; the failure keeps its code until then.
-   */
-  async loadEarlier(): Promise<void> {
-    const state = useConversationStore.getState();
-    const first = state.window.items[0];
-    if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
-    if (shownEarlierFailure(state.earlierFailure, state.window) !== null) return;
-    useConversationStore.setState({ loadingEarlier: true, earlierFailure: null });
-    try {
-      const page = await this.range("before", first.itemId);
-      useConversationStore.setState({
-        window: applyPage(useConversationStore.getState().window, page, "before"),
-      });
-    } catch (failure) {
-      useConversationStore.setState({
-        earlierFailure: { before: first.itemId, code: failureCode(failure) },
-      });
-    } finally {
-      useConversationStore.setState({ loadingEarlier: false });
-    }
+  loadEarlier(): Promise<void> {
+    return readEarlier(this.read);
   }
 
-  /** Reads the earlier page that failed again, when its failure says it can succeed. */
-  async retryEarlier(): Promise<void> {
-    const failure = useConversationStore.getState().earlierFailure;
-    if (failure === null || !earlierRetryable(failure.code)) return;
-    useConversationStore.setState({ earlierFailure: null });
-    await this.loadEarlier();
+  retryEarlier(): Promise<void> {
+    return readEarlierAgain(this.read);
   }
 
-  /** Loads the page after the window's last item, when the window does not reach the live end. */
-  async loadLater(): Promise<void> {
-    const state = useConversationStore.getState();
-    const last = state.window.items.at(-1);
-    if (!state.window.hasLater || state.loadingLater || last === undefined) return;
-    useConversationStore.setState({ loadingLater: true });
-    try {
-      const page = await this.range("after", last.itemId);
-      useConversationStore.setState({
-        window: applyPage(useConversationStore.getState().window, page, "after"),
-      });
-    } finally {
-      useConversationStore.setState({ loadingLater: false });
-    }
+  loadLater(): Promise<void> {
+    return readLater(this.read);
   }
 
-  /** Replaces the window with the newest page, for "Jump to latest" after reading history. */
-  async showLatest(): Promise<void> {
-    if (!useConversationStore.getState().window.hasLater) return;
-    const page = await this.range("latest");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+  showLatest(): Promise<boolean> {
+    return readLatest(this.read);
   }
 
   /**
@@ -264,10 +235,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({
-          error: openFailureCode(failure),
-          errorProcess: openFailureProcess(failure),
-        });
+        useConversationStore.setState({ error: openFailed(failure, openStep(this.shown)) });
         return;
       }
       try {
@@ -275,10 +243,7 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({
-          error: openFailureCode(reopening),
-          errorProcess: openFailureProcess(reopening),
-        });
+        useConversationStore.setState({ error: openFailed(reopening, openStep(this.shown)) });
       }
     }
   }
@@ -315,6 +280,7 @@ export class ConversationController implements ConversationSource {
     // reopened it) keeps the window, so the reader's place and earlier pages stay.
     const again = this.live && state.sessionId === this.sessionId;
     this.live = true;
+    this.shown = "live";
     const current = state.window;
     // Until the session reports the first message, the stand-in stays.
     const waiting = page.items.length === 0 && current.items[0]?.itemId === FIRST_MESSAGE_ID;
@@ -326,7 +292,6 @@ export class ConversationController implements ConversationSource {
           ? applyLatest(current, page)
           : applyPage(emptyWindow, page, "latest"),
       error: null,
-      errorProcess: null,
     });
   }
 
@@ -339,8 +304,17 @@ export class ConversationController implements ConversationSource {
     if (this.live || this.closed || page.stored !== true || page.items.length === 0) return;
     if (current.items[0]?.itemId === FIRST_MESSAGE_ID) return;
     performance.mark("lervo:conversation-stored");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+    this.shown = "saved";
+    // The index can answer after the open failed: the failure then names the saved rows.
+    const error = useConversationStore.getState().error;
+    useConversationStore.setState({
+      window: applyPage(emptyWindow, page, "latest"),
+      ...(error === null ? {} : { error: { ...error, step: openStep(this.shown) } }),
+    });
   }
+
+  /** Reads one page of the session the controller shows, for the history reads. */
+  private readonly read: ReadPage = (side, anchor) => this.range(side, anchor);
 
   private async range(side: "latest" | "before" | "after", anchor?: string) {
     const answer = await this.client.request({

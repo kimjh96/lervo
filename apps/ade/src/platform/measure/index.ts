@@ -9,6 +9,7 @@ import { dragBusy } from "./drag-busy";
 import { earlierHeld } from "./earlier-held";
 import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
+import { openFailure } from "./open-failure";
 import { pastEnd } from "./past-end";
 import {
   LOG,
@@ -327,6 +328,10 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "streaming-near-end-dark": () => streamingNearEnd("dark"),
   "drag-busy-light": () => dragBusy("light"),
   "drag-busy-dark": () => dragBusy("dark"),
+  // The runner serves the scripted core without its provider, from the start or in place of one
+  // that showed the conversation, so the open or the reconnect fails (open-failure.ts).
+  "open-failure-light": () => openFailure("light", "open-failure-light"),
+  "open-failure-dark": () => openFailure("dark", "open-failure-dark"),
   // The last row grows under the reader outside any commit, so the list draws past its end.
   "past-end-light": () => pastEnd("light"),
   "past-end-dark": () => pastEnd("dark"),

@@ -330,6 +330,41 @@ describe("keptPlace", () => {
       expect((kept.to ?? inRange.now) + kept.room).toBe(inRange.now + moved);
     }
   });
+
+  // The invariant the scroll fix rests on (pli_c3b12488): while the reader's hand moves and the
+  // browser has not pulled their scroll, no room, let-go place, move, or place in the range makes
+  // the view write a scroll; the room takes the whole move.
+  it("never writes a scroll while the reader's hand moves and the scroll stands in its range", () => {
+    const rooms = [-1200, -36.640625, -0.5, 0, 0.25, 1, 900, 11797];
+    const bases = [0, 0.5, 900, 11797];
+    const moves = [-22666, -300, -0.46875, 0, 0.53125, 2, 68, 1178];
+    const scrolls = [
+      inRange,
+      { chosen: 0, now: 0, top: -20000, bottom: 0 },
+      { chosen: -20000, now: -20000, top: -20000, bottom: 0 },
+      { chosen: 296, now: 298, top: -9000, bottom: 1178 },
+    ];
+    let judged = 0;
+    for (const room of rooms)
+      for (const base of bases)
+        for (const moved of moves)
+          for (const scroll of scrolls) {
+            expect(keptPlace({ room, base, moved, resting: false, scroll })).toEqual({
+              step: "absorb",
+              room: room + moved,
+              to: null,
+            });
+            judged += 1;
+          }
+    expect(judged).toBe(rooms.length * bases.length * moves.length * scrolls.length);
+  });
+
+  it("writes under a moving hand only once the browser pulled the scroll out of its range", () => {
+    const pulled = { chosen: -4000, now: -1200, top: -1200, bottom: 0 };
+    const kept = keptPlace({ room: 0, base: 0, moved: 0, resting: false, scroll: pulled });
+    expect(kept.step).toBe("write");
+    expect(kept.to).toBe(-4000);
+  });
 });
 
 // The hook's order for one commit of the list: the render that shows `now` changes the room by its

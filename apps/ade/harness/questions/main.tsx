@@ -207,7 +207,7 @@ const SOURCE: ConversationSource = {
   loadEarlier: () => Promise.resolve(),
   retryEarlier: () => Promise.resolve(),
   loadLater: () => Promise.resolve(),
-  showLatest: () => Promise.resolve(),
+  showLatest: () => Promise.resolve(true),
 } as unknown as ConversationSource;
 
 /**
