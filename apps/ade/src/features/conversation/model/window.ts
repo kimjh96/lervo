@@ -5,7 +5,8 @@ import { shownItem } from "./delivered";
 /**
  * Items the interface keeps while the conversation grows at its live end; older items beyond it stay
  * in the session host's index. Pages the reader reads back are kept while the conversation stays
- * open: the list lays out from its end, so dropping its newest items would move every row they read.
+ * open (`ConversationWindow.readBack`): the list lays out from its end, so dropping its newest items
+ * would move every row they read, and dropping the oldest drops the rows they read up to.
  */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
@@ -16,6 +17,12 @@ export interface ConversationWindow {
   readonly items: readonly ConversationItem[];
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
+  /**
+   * Whether the reader read an earlier page: the window then keeps every item until the newest page
+   * replaces it. Trimmed, an item arriving at the live end dropped the oldest row, the one a reader
+   * resting at the window's start read, and they never reached the start.
+   */
+  readonly readBack?: boolean;
 }
 
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
@@ -70,9 +77,9 @@ export function applyPage(
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
   const { items, fresh } = replaceKnown(window.items, page.items);
-  return side === "before"
-    ? { items: [...fresh, ...items], hasEarlier: page.hasEarlier, hasLater: window.hasLater }
-    : trim({ items: [...items, ...fresh], hasEarlier: window.hasEarlier, hasLater: page.hasLater });
+  if (side === "after")
+    return trim({ ...window, items: [...items, ...fresh], hasLater: page.hasLater });
+  return { ...window, items: [...fresh, ...items], hasEarlier: page.hasEarlier, readBack: true };
 }
 
 /**
@@ -92,8 +99,8 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
   const joined = page.items.findIndex((item) => item.itemId === last.itemId);
   if (joined === -1) return { ...window, items, hasLater: page.items.length > 0 };
   return trim({
+    ...window,
     items: [...items, ...page.items.slice(joined + 1).map(shownItem)],
-    hasEarlier: window.hasEarlier,
     hasLater: page.hasLater,
   });
 }
@@ -126,8 +133,9 @@ export function applyDelta(
   return { ...window, items };
 }
 
-/** Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest. */
+/** Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest, unless the reader read back. */
 function trim(window: ConversationWindow): ConversationWindow {
+  if (window.readBack === true) return window;
   const excess = window.items.length - MAX_WINDOW_ITEMS;
   if (excess <= 0) return window;
   return { ...window, items: window.items.slice(excess), hasEarlier: true };

@@ -27,8 +27,11 @@ interface ShownWindow {
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
-/** How far above its end the view still stands at the end: a scroll can rest on a fraction. */
-const AT_END_PX = 1;
+/**
+ * How far above its end the view still stands at the live end, so a bounce or a fractional rest at
+ * the end keeps following, while a reader who scrolls a few pixels up stops following.
+ */
+const LIVE_END_PX = 4;
 /** A row's height before it is measured. */
 const ESTIMATED_ROW_PX = 72;
 /** How many rows mount past each edge of the view. */
@@ -229,7 +232,7 @@ function useAtEnd(
     if (window.hasLater && offset < reach) loaders.onLoadLater();
   });
   const heard = useEffectEvent((element: HTMLElement) => {
-    setAtEnd(Math.abs(element.scrollTop) <= AT_END_PX);
+    setAtEnd(Math.abs(element.scrollTop) <= LIVE_END_PX);
     load(element);
   });
   useEffect(() => {

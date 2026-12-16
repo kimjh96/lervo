@@ -70,6 +70,33 @@ describe("the conversation window", () => {
     expect(back.hasLater).toBe(false);
   });
 
+  it("keeps the oldest item the reader read back when an item arrives at the live end", () => {
+    let window = applyPage(
+      emptyWindow,
+      { items: range(1, MAX_WINDOW_ITEMS + 1), hasEarlier: true, hasLater: false },
+      "latest",
+    );
+    window = applyPage(
+      window,
+      { items: [agent(0)], hasEarlier: false, hasLater: true },
+      "before",
+      agent(1).itemId,
+    );
+    window = applyAppended(window, [agent(MAX_WINDOW_ITEMS + 1)]);
+    // Trimmed, the row a reader resting at the window's start read would leave under them.
+    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS + 2);
+    expect(window.items[0]?.itemId).toBe("i0");
+    expect(window.hasEarlier).toBe(false);
+    const latest = applyPage(
+      window,
+      { items: range(2, MAX_WINDOW_ITEMS + 2), hasEarlier: true, hasLater: false },
+      "latest",
+    );
+    const grown = applyAppended(latest, [agent(MAX_WINDOW_ITEMS + 2)]);
+    expect(grown.items).toHaveLength(MAX_WINDOW_ITEMS);
+    expect(grown.items[0]?.itemId).toBe(agent(3).itemId);
+  });
+
   it("joins a page only at the edge it was read from", () => {
     const window = applyPage(
       emptyWindow,
