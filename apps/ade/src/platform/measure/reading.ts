@@ -4,9 +4,9 @@
 // anything else is the view jumping under the reader. The scenes that read this way are
 // `earlier.ts` and `streaming-below.ts`.
 
-import { motion } from "@lervo/design-tokens";
-
 import { nextPaint, rounded } from "./page";
+import { sceneOf, strayCause } from "./stray-cause";
+import type { Writes } from "./writes";
 
 /** How far a row may stray in a step and still read as standing still: subpixel rounding. */
 const STILL_PX = 1;
@@ -18,77 +18,23 @@ const NEAR_END_PX = 600;
  */
 const PAGE_OVERLAP_PX = 40;
 const PAGE_SHARE_MIN = 0.8;
+/** An alert the window shows where something failed, the conversation's open failure among them. */
+export const ALERT = '[role="alert"]';
 
-/** What stands between a row and the list's end, and the room the list keeps for rows not mounted there. */
-function belowOf(log: HTMLElement, row: Element): { below: number; own: number; room: number } {
+/**
+ * How far past the conversation's end the list is drawn, read from its rendered `translate`: a room
+ * below zero draws the list past the end (`roomLayout`), and the scroller's range then reaches above
+ * zero. Read from the rendered style, so the report shows the path the real window took.
+ */
+export function pastEndOf(log: HTMLElement): number {
   const list = log.firstElementChild;
-  const box = row.getBoundingClientRect();
-  return {
-    below: (list?.getBoundingClientRect().bottom ?? 0) - box.bottom,
-    own: box.height,
-    room: list === null ? 0 : Number.parseFloat(getComputedStyle(list).paddingBlockEnd),
-  };
-}
-
-/** How each part below a held row changed over a step, read as `name before>after`. */
-function changed(was: ReturnType<typeof belowOf>, now: ReturnType<typeof belowOf>): string {
-  return (["below", "own", "room"] as const)
-    .map((name) => `${name} ${String(rounded(was[name]))}>${String(rounded(now[name]))}`)
-    .join(", ");
+  if (list === null) return 0;
+  const [, y] = getComputedStyle(list).translate.split(" ");
+  return y === undefined ? 0 : Number.parseFloat(y);
 }
 
 /** Where a row stands in the window. */
 const topOf = (row: Element) => row.getBoundingClientRect().top;
-
-/** Where each row the list rendered stands in the window. */
-function rowTops(log: HTMLElement): Map<Element, number> {
-  return new Map([...log.querySelectorAll("[data-index]")].map((row) => [row, topOf(row)]));
-}
-
-/** How tall each row the list rendered stands. */
-function rowHeights(log: HTMLElement): Map<Element, number> {
-  return new Map(
-    [...log.querySelectorAll("[data-index]")].map((row) => [
-      row,
-      row.getBoundingClientRect().height,
-    ]),
-  );
-}
-
-/**
- * The rows that kept their element over a step but changed height, read as `index before>after`:
- * a row that grew or shrank after it was placed moves every row laid out after it.
- */
-function rowResizes(was: Map<Element, number>, log: HTMLElement): string {
-  const resized: string[] = [];
-  for (const [row, height] of rowHeights(log)) {
-    const before = was.get(row);
-    if (before === undefined || Math.abs(height - before) < STILL_PX) continue;
-    const index = row.getAttribute("data-index") ?? "";
-    resized.push(`${index} ${String(rounded(before))}>${String(rounded(height))}`);
-  }
-  return resized.length === 0 ? "none" : resized.join(" ");
-}
-
-/**
- * How the rows rendered before and after a step moved, as runs of neighbouring rows that moved
- * alike, read as `first..last move` by their index after the step: a view that moved whole has
- * one run, and a change between two rows splits them. A row keeps its element while the list's
- * indexes, counted from its end, shift as later items come and go.
- */
-function rowMoves(was: Map<Element, number>, log: HTMLElement): string {
-  const runs: { first: string; last: string; move: number }[] = [];
-  for (const [row, top] of rowTops(log)) {
-    const before = was.get(row);
-    if (before === undefined) continue;
-    const index = row.getAttribute("data-index") ?? "";
-    const move = rounded(top - before);
-    const run = runs.at(-1);
-    if (run?.move === move) run.last = index;
-    else runs.push({ first: index, last: index, move });
-  }
-  return runs.map((run) => `${run.first}..${run.last} ${String(run.move)}`).join(" ");
-}
 
 /** The row nearest the middle of the view, which the reader holds while it stays in view. */
 function middleRow(log: HTMLElement): Element | null {
@@ -118,6 +64,15 @@ export function fromStart(log: HTMLElement): number {
   return log.scrollTop + log.scrollHeight - log.clientHeight;
 }
 
+/**
+ * How far the log stands above its end: the end is at zero, or past it by as far as the list is
+ * drawn past it (`pastEndOf`). Counted from zero, a read down stopped short of the end by that
+ * much and never reached the rows drawn there (Bora on #1690).
+ */
+export function fromEndOf(log: HTMLElement): number {
+  return pastEndOf(log) - log.scrollTop;
+}
+
 /** How far one press of Page Up or Page Down scrolls the log. */
 export function pageOf(log: HTMLElement): number {
   return Math.max(log.clientHeight * PAGE_SHARE_MIN, log.clientHeight - PAGE_OVERLAP_PX);
@@ -133,92 +88,16 @@ async function paintedFrame(): Promise<number> {
   return at;
 }
 
+/** The frames a drag holds the scroll bar at the window's edge, waiting for a page, before it ends. */
+const DRAG_HOLD_FRAMES = 120;
+
 /**
- * The scroll writes the list makes itself. The reading's own steps stand for the reader's input
- * and go through `own`, so they are not counted. In the real window each counted write races the
- * platform's own scrolling, which may have moved the list on since the page last heard.
- *
- * `moving` counts the writes that came while the reader's scroll still moved: within the rest time
- * of their last step, as the view itself hears their rest (`hearList`). A read's total counted the
- * writes at the reader's rests as well, so it could not show whether the list wrote over their
- * hand (r23 in the team room, 77 writes, 2026-12-15; pli_570049f8). `named` keeps the first of
- * them: how long after the step, and how far the write moved the scroll.
+ * How a step reaches the log: a turn of the wheel, a press of Page Up or Page Down, or a move of
+ * the scroll bar the reader holds, which the browser reports with no event but the scroll.
  */
-export interface Writes {
-  own: (write: () => void) => void;
-  count: () => number;
-  moving: () => number;
-  named: () => readonly string[];
-  stop: () => void;
-}
+export type Input = "wheel" | "page key" | "drag";
 
-/** The most writes over the reader's scroll a run names. */
-const NAMED_WRITES = 12;
-
-const WRITE_METHODS = ["scrollBy", "scrollTo"] as const;
-
-/** Counts the scroll writes made to `log` until `stop`. */
-export function countWrites(log: HTMLElement): Writes {
-  let count = 0;
-  let moving = 0;
-  const named: string[] = [];
-  let ours = false;
-  let stepAt = Number.NEGATIVE_INFINITY;
-  const position = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
-  const read = () => position?.get?.call(log) as number;
-  const counted = (from: number) => {
-    count += 1;
-    const since = performance.now() - stepAt;
-    if (since >= motion.scrollRestMs) return;
-    moving += 1;
-    if (named.length < NAMED_WRITES)
-      named.push(
-        `${String(rounded(since))} ms after a step, by ${String(rounded(read() - from))} px`,
-      );
-  };
-  Object.defineProperty(log, "scrollTop", {
-    configurable: true,
-    get: read,
-    set: (value: number) => {
-      const from = read();
-      position?.set?.call(log, value);
-      if (!ours) counted(from);
-    },
-  });
-  for (const name of WRITE_METHODS) {
-    const write = Element.prototype[name];
-    Object.defineProperty(log, name, {
-      configurable: true,
-      value: (...values: unknown[]) => {
-        const from = read();
-        Reflect.apply(write, log, values);
-        counted(from);
-      },
-    });
-  }
-  return {
-    own: (write) => {
-      ours = true;
-      try {
-        write();
-      } finally {
-        ours = false;
-        stepAt = performance.now();
-      }
-    },
-    count: () => count,
-    moving: () => moving,
-    named: () => named,
-    stop: () => {
-      for (const name of ["scrollTop", ...WRITE_METHODS]) Reflect.deleteProperty(log, name);
-    },
-  };
-}
-
-/** How a step reaches the log: a turn of the wheel, or a press of Page Up or Page Down. */
-export type Input = "wheel" | "page key";
-
-function inputEvent(input: Input, scrolled: number): Event {
+function inputEvent(input: Exclude<Input, "drag">, scrolled: number): Event {
   return input === "wheel"
     ? new WheelEvent("wheel", { deltaY: scrolled, bubbles: true })
     : new KeyboardEvent("keydown", { key: scrolled < 0 ? "PageUp" : "PageDown", bubbles: true });
@@ -232,6 +111,11 @@ function inputEvent(input: Input, scrolled: number): Event {
 export interface Read {
   steps: number;
   landings: number;
+  /**
+   * The steps whose held row stood in view and was read, a let-go row included. A step that carried
+   * the row out of view checks nothing, so `strays` covers these steps alone.
+   */
+  readSteps: number;
   strays: number;
   maxPx: number;
   letGo: number;
@@ -242,6 +126,31 @@ export interface Read {
   movingNamed: readonly string[];
   frames: number[];
   named: string[];
+  /** The farthest the list was drawn past the end, and in how many steps it was. */
+  pastEndMaxPx: number;
+  pastEndSteps: number;
+  /** The farthest the scroller stood above zero, which only a list drawn past the end allows. */
+  pastZeroMaxPx: number;
+  /** The step at which an alert first showed in the window, or null when none did. */
+  alertStep: number | null;
+  /**
+   * Each step's stray in px, the held row's move beyond the scroll the browser took (0 when it
+   * held, NaN when the list removed it, null when it was out of view and unread), and the list's
+   * own scroll writes in that step.
+   */
+  stepOffsets: (number | null)[];
+  stepWrites: number[];
+}
+
+/**
+ * The strays of `reads` together, or "unknown" when one of them took steps and read none: a read
+ * whose held row never stood in view checked nothing, so its count is not 0. The d1 drag reported
+ * 0 strays while reading none of its 600 steps down (2026-12-15; pli_2d58d28f).
+ */
+export function strayCount(...reads: readonly Read[]): number | "unknown" {
+  return reads.some((found) => found.steps > 0 && found.readSteps === 0)
+    ? "unknown"
+    : reads.reduce((sum, found) => sum + found.strays, 0);
 }
 
 /**
@@ -264,6 +173,7 @@ export async function read(
   const found: Read = {
     steps: 0,
     landings: 0,
+    readSteps: 0,
     strays: 0,
     maxPx: 0,
     letGo: 0,
@@ -272,6 +182,12 @@ export async function read(
     movingNamed: [],
     frames: [],
     named: [],
+    pastEndMaxPx: 0,
+    pastEndSteps: 0,
+    pastZeroMaxPx: 0,
+    alertStep: null,
+    stepOffsets: [],
+    stepWrites: [],
   };
   const writesBefore = writes.count();
   const movingBefore = writes.moving();
@@ -286,19 +202,25 @@ export async function read(
   // real window, 2026-12-15; pli_39f42f88). The first frame is timed from the read's start, which
   // follows the last painted frame of the read before it.
   let previous = performance.now();
+  // A drag holds the scroll bar from its first step to its last: one press, then scrolls alone.
+  let heldAtEdge = 0;
+  if (input === "drag") log.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   for (; found.steps < steps; found.steps += 1) {
     const step = pattern[found.steps % pattern.length] ?? 0;
     const before = log.scrollTop;
-    const was = held === null ? null : belowOf(log, held);
-    const tops = rowTops(log);
-    const heights = rowHeights(log);
+    const scene = sceneOf(log, held);
     const writesAt = writes.count();
     if (step !== 0) {
-      const room = step < 0 ? fromStart(log) : -log.scrollTop - NEAR_END_PX;
-      if (room <= 0) break;
-      const scrolled = Math.sign(step) * Math.min(Math.abs(step), room);
-      log.dispatchEvent(inputEvent(input, scrolled));
-      writes.own(() => (log.scrollTop += scrolled));
+      const room = step < 0 ? fromStart(log) : fromEndOf(log) - NEAR_END_PX;
+      // A drag outruns the pages: the reader holds the scroll bar at the window's edge while the
+      // next page lands, and lets go once none has come for a while.
+      if (room <= 0 && (input !== "drag" || ++heldAtEdge >= DRAG_HOLD_FRAMES)) break;
+      if (room > 0) {
+        heldAtEdge = 0;
+        const scrolled = Math.sign(step) * Math.min(Math.abs(step), room);
+        if (input !== "drag") log.dispatchEvent(inputEvent(input, scrolled));
+        writes.own(() => (log.scrollTop += scrolled));
+      }
     }
     // What the input took, read before any scroll listener runs: at the start the browser may
     // clamp a step short of the room the layout reports, and the row then holds still rightly.
@@ -306,12 +228,21 @@ export async function read(
     const at = await paintedFrame();
     found.frames.push(at - previous);
     previous = at;
+    const pastEnd = pastEndOf(log);
+    if (pastEnd > 0) found.pastEndSteps += 1;
+    found.pastEndMaxPx = Math.max(found.pastEndMaxPx, pastEnd);
+    found.pastZeroMaxPx = Math.max(found.pastZeroMaxPx, log.scrollTop);
+    if (found.alertStep === null && document.querySelector(ALERT) !== null)
+      found.alertStep = found.steps;
     const landed = log.scrollHeight !== height;
     if (landed) found.landings += 1;
     // A held row the list let go, or one that left the view by more than the scroll, is a stray
     // too: read only while it stays in view, a jump that carried it out passed unseen.
+    let offset: number | null = null;
     if (held !== null && top !== null && within(log, top - taken)) {
       const moved = held.isConnected ? topOf(held) - top : Number.NaN;
+      offset = moved + taken;
+      found.readSteps += 1;
       if (!(Math.abs(moved + taken) < STILL_PX)) {
         found.strays += 1;
         if (Number.isNaN(moved)) found.letGo += 1;
@@ -319,18 +250,17 @@ export async function read(
         found.named.push(
           `${label} step ${String(found.steps)} moved ${String(rounded(moved))} px, scrolled ` +
             `${String(rounded(taken))} px, then ${String(rounded(log.scrollTop - before - taken))} px` +
-            (was === null
-              ? ""
-              : ` (${changed(was, belowOf(log, held))}, height ${String(height)}>${String(log.scrollHeight)},` +
-                ` held ${held.getAttribute("data-index") ?? ""}, rows ${rowMoves(tops, log)},` +
-                ` resized ${rowResizes(heights, log)}, writes ${String(writes.count() - writesAt)})`),
+            strayCause(scene, log, held, writes.count() - writesAt),
         );
       }
     }
+    found.stepOffsets.push(offset === null || Number.isNaN(offset) ? offset : rounded(offset));
+    found.stepWrites.push(writes.count() - writesAt);
     if (held === null || !held.isConnected || !within(log, topOf(held))) held = middleRow(log);
     height = log.scrollHeight;
     top = held === null ? null : topOf(held);
   }
+  if (input === "drag") globalThis.dispatchEvent(new PointerEvent("pointerup"));
   found.writes = writes.count() - writesBefore;
   found.movingWrites = writes.moving() - movingBefore;
   found.movingNamed = writes.named().slice(namedBefore);

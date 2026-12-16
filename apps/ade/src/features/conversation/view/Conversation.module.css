@@ -14,12 +14,13 @@
    holds still while the reader is away from the live end (dock-room.ts). Scroll anchoring is off:
    the WebKit the app runs on has none (`CSS.supports("overflow-anchor", "auto")` is false in the
    installed app), while the WebKit of the headless checks anchors, so the checks would pass on a
-   keeper the app lacks. The view keeps what changes below the reader itself (follow-latest.ts). */
+   keeper the app lacks. The view keeps what changes below the reader itself (follow-latest.ts).
+   The scroller keeps no end padding: the room under the dock lies in the list's (below). */
 .scroller {
   display: flex;
   flex-direction: column-reverse;
   height: 100%;
-  padding-block: var(--space-24) calc(var(--dock-room) + var(--space-20));
+  padding-block: var(--space-24) 0;
   overflow-y: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
@@ -49,12 +50,16 @@
 }
 
 /* A conversation shorter than its view starts at the top. Its rows lie in its flow, between the
-   spacers that stand for the rows not mounted. */
+   spacers that stand for the rows not mounted. Its end padding holds the dock's room and the room
+   for the rows not mounted under them (`--room-end`, room-layout.ts). The dock's room lies here,
+   not in the scroller: WebKit reaches the rows the list draws past its end only as far as they pass
+   the scroller's end padding, so a read down stopped that far short of the end (pli_570049f8). */
 .list {
   flex: none;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
   margin-inline: auto;
   margin-block-end: auto;
+  padding-block-end: calc(var(--dock-room) + var(--space-20) + var(--room-end, 0px));
 }
 
 .list:not([data-placed]) {
@@ -224,4 +229,18 @@
 
 .jump button {
   pointer-events: auto;
+}
+
+/* A jump that could not show the newest page says why just above the button, which stays where it
+   is: the stack hangs from its bottom edge, so the card opens upward. */
+.jumpStack {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-8);
+}
+
+.latestFailure {
+  max-width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  padding-block: var(--space-8);
+  padding-inline: var(--space-16);
 }

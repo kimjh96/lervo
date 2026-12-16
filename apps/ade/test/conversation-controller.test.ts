@@ -6,6 +6,7 @@ import {
   earlierRetryable,
   shownEarlierFailure,
 } from "../src/features/conversation/model/earlier-failure";
+import { shownLatestFailure } from "../src/features/conversation/model/latest-failure";
 import { useConversationStore } from "../src/features/conversation/model/store";
 import {
   type HostTransport,
@@ -41,6 +42,8 @@ async function scriptedHost(
      * order; the reads after them answer it.
      */
     earlier?: string[];
+    /** Why each read of the newest page after the first fails, in order; the ones after answer. */
+    latest?: string[];
     /** How many of `ses_new`'s first ranges go unanswered until a test answers them late. */
     silentRanges?: number;
     /**
@@ -51,6 +54,8 @@ async function scriptedHost(
   } = {},
 ) {
   let silentRanges = options.silentRanges ?? 0;
+  /** How many reads of `ses_new`'s newest page it has had. */
+  let newest = 0;
   /** The requests' timeouts, which run only when a test runs them. */
   const timeouts: (() => void)[] = [];
   /** The answers of the ranges that went unanswered, which run only when a test runs them. */
@@ -105,7 +110,13 @@ async function scriptedHost(
         );
       if (message.kind === "conversation.range" && message.sessionId === "ses_new") {
         const { requestId } = message;
-        const refused = message.anchorItemId === undefined ? undefined : options.earlier?.shift();
+        if (message.anchorItemId === undefined) newest += 1;
+        const refused =
+          message.anchorItemId === undefined
+            ? newest > 1
+              ? options.latest?.shift()
+              : undefined
+            : options.earlier?.shift();
         const page = () =>
           answer(
             refused !== undefined
@@ -322,6 +333,52 @@ describe("the conversation controller", () => {
     const { window } = useConversationStore.getState();
     expect(shownEarlierFailure(failure, window)).toEqual(failure);
     expect(shownEarlierFailure(failure, { ...window, items: window.items.slice(1) })).toBeNull();
+    controller.close();
+  });
+
+  // A jump whose newest page failed only reported nothing, so the jump stayed and later wrote the
+  // end under the reader's hand (Bora on pli_3ad6d6d7).
+  it("resolves whether the newest page showed, and keeps a failed read's code with the window's end", async () => {
+    const host = await scriptedHost({ latest: ["request_timeout"] });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    const opened = useConversationStore.getState().window;
+    const before = { ...opened, items: opened.items.slice(0, 1), hasLater: true };
+    useConversationStore.setState({ window: before });
+    expect(await controller.showLatest()).toBe(false);
+    const failure = useConversationStore.getState().latestFailure;
+    expect(failure).toEqual({ after: "i1", code: "request_timeout" });
+    expect(useConversationStore.getState().window).toBe(before);
+    // The failure belongs to that read: a window that ends at another item or at the live end
+    // shows none.
+    expect(shownLatestFailure(failure, before)).toEqual(failure);
+    expect(shownLatestFailure(failure, { ...before, hasLater: false })).toBeNull();
+    expect(shownLatestFailure(failure, opened)).toBeNull();
+    // The next jump clears it and shows the newest page.
+    expect(await controller.showLatest()).toBe(true);
+    const state = useConversationStore.getState();
+    expect(state.latestFailure).toBeNull();
+    expect(state.window.items.map((entry) => entry.itemId)).toEqual(["i1", "i2"]);
+    expect(state.window.hasLater).toBe(false);
+    controller.close();
+  });
+
+  it("resolves a jump from the live end at once and reads nothing", async () => {
+    const host = await scriptedHost({ latest: ["request_timeout"] });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    const sent = host.sent.length;
+    expect(await controller.showLatest()).toBe(true);
+    expect(host.sent.length).toBe(sent);
+    expect(useConversationStore.getState().latestFailure).toBeNull();
     controller.close();
   });
 

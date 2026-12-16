@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { InlineAlert, Presence, Waiting } from "@lervo/ui";
+import { FloatingCard, InlineAlert, Presence, Waiting } from "@lervo/ui";
 
 import type { PreparedImage } from "../../../ports";
 import type { BackgroundLine } from "../model/background-line";
@@ -117,13 +117,20 @@ export function ConversationPane(props: {
           ) : null}
         </Presence>
       </div>
-      <Presence dwell={false} className={styles.error}>
-        {error === null ? null : (
-          <InlineAlert size="meta">
-            <OpenFailure code={error} process={errorProcess} />
-          </InlineAlert>
-        )}
-      </Presence>
+      {/* The failure floats over the conversation's top, out of its flow: an open that fails
+          again while the conversation shows must not move the scroller, and with it every row the
+          person reads, as the failure arrives or leaves (rule_d49652619312c52a5e7b7958). */}
+      <div className={styles.failure}>
+        <Presence dwell={false}>
+          {error === null ? null : (
+            <FloatingCard className={styles.failureCard}>
+              <InlineAlert size="meta">
+                <OpenFailure code={error} process={errorProcess} />
+              </InlineAlert>
+            </FloatingCard>
+          )}
+        </Presence>
+      </div>
       <QuestionAnswers answer={props.onAnswer}>
         <TurnSummariesProvider conversation={source} summarize={props.summarize}>
           <ToolLinesProvider conversation={source}>
@@ -133,7 +140,7 @@ export function ConversationPane(props: {
                   onLoadEarlier={() => void source.loadEarlier()}
                   onRetryEarlier={() => void source.retryEarlier()}
                   onLoadLater={() => void source.loadLater()}
-                  onJumpToLatest={() => void source.showLatest()}
+                  onJumpToLatest={() => source.showLatest()}
                   continues={props.continues}
                   lead={props.notice}
                   turnOpen={working}

@@ -448,6 +448,20 @@
       "value": "Jump to latest"
     }
   ],
+  "conversation.latestFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not show the latest messages ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
   "conversation.lervo.found": [
     {
       "type": 1,
