@@ -179,6 +179,8 @@ export function Conversation(props: {
   /** Reads the earlier page that failed again; its line offers it only when it can succeed. */
   onRetryEarlier: () => void;
   onLoadLater: () => void;
+  /** The reader stands at the live end again, which ends their reading back. */
+  onLiveEnd: () => void;
   /** Shows the newest page; resolves whether the window reaches the live end. */
   onJumpToLatest: () => Promise<boolean>;
   dock: (live: boolean) => ReactNode;
@@ -217,6 +219,7 @@ export function Conversation(props: {
     arriving: useContext(Arriving),
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
+    onLiveEnd: () => props.onLiveEnd(),
   });
   const dockRoom = useDockRoom(dockHeight, live);
   const over = useOver(window.items);

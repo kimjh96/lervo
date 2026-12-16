@@ -4,9 +4,9 @@ import { shownItem } from "./delivered";
 
 /**
  * Items the interface keeps while the conversation grows at its live end; older items beyond it stay
- * in the session host's index. Pages the reader reads back are kept while the conversation stays
- * open (`ConversationWindow.readBack`): the list lays out from its end, so dropping its newest items
- * would move every row they read, and dropping the oldest drops the rows they read up to.
+ * in the session host's index. Pages the reader reads back are kept until they stand at the live
+ * end again (`ConversationWindow.readBack`): the list lays out from its end, so dropping its newest
+ * items would move every row they read, and dropping the oldest drops the rows they read up to.
  */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
@@ -18,10 +18,11 @@ export interface ConversationWindow {
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
   /**
-   * Whether the reader read an earlier page, until a later or the newest page lands: the window then
-   * keeps every item, and an item arriving at the live end waits for the next later page. Trimmed,
-   * an item arriving at the live end dropped the oldest row, the one a reader resting at the window's
-   * start read; joined, it landed below the rows they read. Either moved what they read.
+   * Whether the reader read an earlier page, until they stand at the live end again or a later or
+   * the newest page lands: the window then keeps every item, and an item arriving at the live end
+   * waits for the next later page. Trimmed, an item arriving at the live end dropped the oldest
+   * row, the one a reader resting at the window's start read; joined, it landed below the rows they
+   * read. Either moved what they read.
    */
   readonly readBack?: boolean;
 }
@@ -104,23 +105,42 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
   if (window.hasLater) return { ...window, items };
   const joined = page.items.findIndex((item) => item.itemId === last.itemId);
   if (joined === -1) return { ...window, items, hasLater: page.items.length > 0 };
-  return trim({
-    ...window,
-    items: [...items, ...page.items.slice(joined + 1).map(shownItem)],
-    hasLater: page.hasLater,
-  });
+  const next = atLiveEnd(window, items, page.items.slice(joined + 1).map(shownItem));
+  return page.hasLater ? { ...next, hasLater: true } : next;
 }
 
 /**
  * Applies `conversation.appended`. A known item is replaced, which is how a streaming item
- * completes. A new item joins only while the window reaches the live end and the reader has not
- * read back; otherwise the user is reading history, and the item arrives with the next later page.
+ * completes; a new item takes its place at the live end (`atLiveEnd`).
  */
 export function applyAppended(
   window: ConversationWindow,
   incoming: readonly ConversationItem[],
 ): ConversationWindow {
   const { items, fresh } = replaceKnown(window.items, incoming);
+  return atLiveEnd(window, items, fresh);
+}
+
+/**
+ * Ends reading back once the reader stands at the live end of a window that reaches it, and keeps
+ * the bound again from the oldest items: the list lays out from its end, so rows dropped at its
+ * start move none the reader sees there.
+ */
+export function applyLiveEndReached(window: ConversationWindow): ConversationWindow {
+  if (window.readBack !== true || window.hasLater) return window;
+  return trim({ ...window, readBack: false });
+}
+
+/**
+ * The one rule for items that arrive at the live end, live or with the newest page: they join a
+ * window that reaches the live end unless the reader reads back, and otherwise the window says more
+ * exists later, so they arrive with the next later page.
+ */
+function atLiveEnd(
+  window: ConversationWindow,
+  items: ConversationItem[],
+  fresh: readonly ConversationItem[],
+): ConversationWindow {
   if (fresh.length === 0 || window.hasLater) return { ...window, items };
   if (window.readBack === true) return { ...window, items, hasLater: true };
   return trim({ ...window, items: [...items, ...fresh] });

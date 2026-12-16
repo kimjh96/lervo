@@ -5,7 +5,12 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { useConversationStore } from "../../src/features/conversation/model/store";
-import { applyPage, emptyWindow, PAGE_ITEMS } from "../../src/features/conversation/model/window";
+import {
+  applyLiveEndReached,
+  applyPage,
+  emptyWindow,
+  PAGE_ITEMS,
+} from "../../src/features/conversation/model/window";
 
 /** How long the session host takes to answer a page. */
 const ANSWER_MS = 40;
@@ -196,4 +201,10 @@ export function latestOf(at: At, newest: () => number, latest: Answers): () => P
       );
     });
   };
+}
+
+/** The reader stands at the live end again, as the controller hears it. */
+export function liveEnd(): void {
+  const { window } = useConversationStore.getState();
+  useConversationStore.setState({ window: applyLiveEndReached(window) });
 }

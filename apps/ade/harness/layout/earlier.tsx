@@ -24,7 +24,7 @@ import {
 } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
-import { answers, earlierReads, laterOf, latestOf } from "./earlier-pages";
+import { answers, earlierReads, laterOf, latestOf, liveEnd } from "./earlier-pages";
 
 const PAGES = 8;
 
@@ -240,6 +240,7 @@ export function earlier(
               onLoadEarlier={reads.load}
               onRetryEarlier={nothing}
               onLoadLater={laterOf(at, newest, later)}
+              onLiveEnd={liveEnd}
               onJumpToLatest={latestOf(at, newest, latest)}
               dock={() => null}
             />

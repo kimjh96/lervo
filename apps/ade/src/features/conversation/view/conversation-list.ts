@@ -23,6 +23,7 @@ interface ShownWindow {
   readonly items: readonly ConversationItem[];
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
+  readonly readBack?: boolean;
 }
 
 /** The key of the conversation's first row. */
@@ -75,6 +76,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   arriving: boolean;
   onLoadEarlier: () => void;
   onLoadLater: () => void;
+  /** The reader stands at the live end of a window read back, which then ends its reading back. */
+  onLiveEnd: () => void;
 }): {
   /** The items the list shows, from its window's first whole turn, and how many come before. */
   shown: readonly ConversationItem[];
@@ -91,6 +94,11 @@ export function useConversationList<W extends ShownWindow>(input: {
   const startsConversation = !window.hasEarlier;
   const atEnd = useAtEnd(scroller, input, window);
   const live = atEnd && !window.hasLater;
+  const reachedLiveEnd = useEffectEvent(() => input.onLiveEnd());
+  const readBack = window.readBack === true;
+  useEffect(() => {
+    if (live && readBack) reachedLiveEnd();
+  }, [live, readBack]);
   const below = useLandedBelow(shown, live);
   const count = shown.length;
   const adjust = useAdjust();
