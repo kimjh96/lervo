@@ -182,7 +182,7 @@ export function Conversation(props: {
   /** Reads the earlier page that failed again; its line offers it only when it can succeed. */
   onRetryEarlier: () => void;
   onLoadLater: () => void;
-  /** Whether the reader stands at the live end; away from it, the window keeps every item. */
+  /** Whether the reader stands at the live end; away from it, the window drops none of it. */
   onLiveEnd: (live: boolean) => void;
   /** Shows the newest page; resolves whether the window reaches the live end. */
   onJumpToLatest: () => Promise<boolean>;

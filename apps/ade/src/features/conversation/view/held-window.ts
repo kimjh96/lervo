@@ -41,8 +41,8 @@ export function holdsRow(holding: boolean, start: number, offset: number, view: 
  * the flags of `current`, so a reconnect's gap after them still asks for and waits on the later
  * pages. The items the agent adds at the live end and the later pages that land wait; an item that
  * changes in place shows its change, and a reply that streams below the reader waits by its row
- * (`ReaderHolds`). The window keeps every item while the reader is away (`readBack`), so a
- * `current` that shares no item with `shown` is another place in the conversation, as after a
+ * (`ReaderHolds`). The window drops none of the rows read while the reader is away (`readBack`),
+ * so a `current` that shares no item with `shown` is another place in the conversation, as after a
  * jump, and shows as it is.
  */
 export function heldWindow(

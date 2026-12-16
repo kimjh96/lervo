@@ -10,6 +10,7 @@ import {
   applyReaderAtLiveEnd,
   emptyWindow,
   MAX_WINDOW_ITEMS,
+  PAGE_ITEMS,
 } from "../src/features/conversation/model/window";
 
 function agent(
@@ -71,7 +72,7 @@ describe("the conversation window", () => {
     expect(back.hasLater).toBe(false);
   });
 
-  it("joins an item that arrives while the reader reads back, and keeps every item", () => {
+  it("drops no row an arrival would push out while the reader reads back, and waits past the bound", () => {
     let window = applyPage(
       emptyWindow,
       { items: range(1, MAX_WINDOW_ITEMS + 1), hasEarlier: true, hasLater: false },
@@ -85,12 +86,12 @@ describe("the conversation window", () => {
     );
     const arrived = agent(MAX_WINDOW_ITEMS + 1);
     window = applyAppended(window, [arrived]);
-    // Trimmed, the row a reader resting at the window's start read would leave under them; the
-    // view, not the window, holds the arrival below the rows they read.
-    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS + 2);
+    // Trimmed, the row a reader resting at the window's start read would leave under them; past
+    // the bound, the arrival waits in the index for the later page instead.
+    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS + 1);
     expect(window.items[0]?.itemId).toBe("i0");
-    expect(window.items.at(-1)?.itemId).toBe(arrived.itemId);
-    expect(window.hasLater).toBe(false);
+    expect(window.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
+    expect(window.hasLater).toBe(true);
     expect(window.readBack).toBe(true);
     const latest = applyPage(
       window,
@@ -142,7 +143,7 @@ describe("the conversation window", () => {
     expect(applyReaderAtLiveEnd(window, true)).toBe(window);
   });
 
-  it("keeps every item from when the reader leaves the live end until they stand there again", () => {
+  it("drops no item from when the reader leaves the live end until they read down to it", () => {
     let window = applyPage(
       emptyWindow,
       { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: true, hasLater: false },
@@ -153,15 +154,48 @@ describe("the conversation window", () => {
     expect(applyReaderAtLiveEnd(window, false)).toBe(window);
     // A busy agent sends a whole window's worth while the reader reads above the end.
     window = applyAppended(window, range(MAX_WINDOW_ITEMS, 2 * MAX_WINDOW_ITEMS));
-    expect(window.items).toHaveLength(2 * MAX_WINDOW_ITEMS);
-    expect(window.items[0]?.itemId).toBe(agent(0).itemId);
+    expect(window.items).toEqual(range(0, MAX_WINDOW_ITEMS));
+    expect(window.hasLater).toBe(true);
+    // Standing at the window's end is not the live end yet: the arrivals wait in later pages.
+    expect(applyReaderAtLiveEnd(window, true)).toBe(window);
+    for (let from = MAX_WINDOW_ITEMS; window.hasLater; from += PAGE_ITEMS) {
+      const to = Math.min(from + PAGE_ITEMS, 2 * MAX_WINDOW_ITEMS);
+      window = applyPage(
+        window,
+        { items: range(from, to), hasEarlier: true, hasLater: to < 2 * MAX_WINDOW_ITEMS },
+        "after",
+        agent(from - 1).itemId,
+      );
+      expect(window.items).toHaveLength(MAX_WINDOW_ITEMS);
+    }
     window = applyReaderAtLiveEnd(window, true);
     expect(window.readBack).toBe(false);
-    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS);
-    expect(window.items[0]?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
+    expect(window.items).toEqual(range(MAX_WINDOW_ITEMS, 2 * MAX_WINDOW_ITEMS));
   });
 
-  it("keeps every item through the later pages the reader reads down to while away", () => {
+  it("holds the bound while away, however many items arrive", () => {
+    for (const arriving of [1, 99, PAGE_ITEMS, MAX_WINDOW_ITEMS - 1, MAX_WINDOW_ITEMS, 5_000]) {
+      for (const held of [0, 1, PAGE_ITEMS, MAX_WINDOW_ITEMS]) {
+        let window = applyReaderAtLiveEnd(
+          applyPage(
+            emptyWindow,
+            { items: range(0, held), hasEarlier: false, hasLater: false },
+            "latest",
+          ),
+          false,
+        );
+        // Live items come one by one and in bursts, as a busy agent sends them.
+        for (let from = held; from < held + arriving; from += 7)
+          window = applyAppended(window, range(from, Math.min(from + 7, held + arriving)));
+        const joined = Math.min(held + arriving, MAX_WINDOW_ITEMS);
+        expect(window.items).toEqual(range(0, joined));
+        expect(window.hasLater).toBe(held + arriving > MAX_WINDOW_ITEMS);
+        expect(window.readBack).toBe(true);
+      }
+    }
+  });
+
+  it("keeps the bound from the oldest items through the later pages read while away", () => {
     let window = applyPage(
       emptyWindow,
       { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: false, hasLater: true },
@@ -174,9 +208,10 @@ describe("the conversation window", () => {
       "after",
       agent(MAX_WINDOW_ITEMS - 1).itemId,
     );
+    // The reader asked for it from the window's end, the far side from the items it drops.
     expect(window.readBack).toBe(true);
-    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS + 100);
-    expect(window.items[0]?.itemId).toBe(agent(0).itemId);
+    expect(window.items).toEqual(range(100, MAX_WINDOW_ITEMS + 100));
+    expect(window.hasEarlier).toBe(true);
     expect(window.hasLater).toBe(false);
   });
 
