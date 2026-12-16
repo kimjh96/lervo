@@ -77,10 +77,10 @@ export function useConversationList<W extends ShownWindow>(input: {
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
   arriving: boolean;
   /**
-   * Whether items the view took wait below what it holds for the reader (`useHeldWindow`), as a
-   * later page does: the list asks for no further page until they land.
+   * Whether the window dropped items the view still holds for the reader (`useHeldWindow`): the
+   * list asks for no further later page until the hold lets go.
    */
-  waiting: boolean;
+  dropped: boolean;
   onLoadEarlier: () => void;
   onLoadLater: () => void;
   /** The reader stands at the live end of a window read back, which then ends its reading back. */
@@ -200,15 +200,17 @@ function useLandedBelow(shown: readonly ConversationItem[], live: boolean): numb
 /**
  * Whether the view rests at the list's end, heard at each scroll: the virtualizer renders again only
  * when its range changes. Each scroll and each window also asks for the page at either edge the
- * view is within reach of. While a later page the view took waits below what it holds for the
- * reader, it asks for no further one: each page the window took dropped its oldest items, so after
- * six the window shared no item with the rows held and the reader's 600 rows gave way to it whole
- * (Bora, pli_43a1ff3a). One page asked for ahead still lands as the reader reaches the end of what
- * the view holds, so reading down never waits on a page asked for only then.
+ * view is within reach of. Once a later page taken while the view holds what it shows has
+ * dropped rows it holds, the list asks for no further one: each page dropped the window's oldest
+ * items, so after six the window shared no item with the rows held and the reader's 600 rows gave
+ * way to it whole (Bora, pli_43a1ff3a). Until then it asks ahead, so the page lands as the reader
+ * rests at the end of what the view holds. Asking for none while it held stopped reading down
+ * (c6eafbb25), and so did asking for none while any item waited below: the agent's own items
+ * arrive there as the reader reads (de0b7d06e).
  */
 function useAtEnd(
   scroller: RefObject<HTMLDivElement | null>,
-  loaders: { waiting: boolean; onLoadEarlier: () => void; onLoadLater: () => void },
+  loaders: { dropped: boolean; onLoadEarlier: () => void; onLoadLater: () => void },
   window: ShownWindow,
 ): boolean {
   const [atEnd, setAtEnd] = useState(true);
@@ -217,7 +219,7 @@ function useAtEnd(
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
     const toStart = element.scrollHeight - element.clientHeight - offset;
     if (window.hasEarlier && toStart < reach) loaders.onLoadEarlier();
-    if (window.hasLater && !loaders.waiting && offset < reach) loaders.onLoadLater();
+    if (window.hasLater && !loaders.dropped && offset < reach) loaders.onLoadLater();
   });
   const heard = useEffectEvent((element: HTMLElement) => {
     setAtEnd(standsAtEnd(element));
@@ -231,12 +233,12 @@ function useAtEnd(
     return () => element.removeEventListener("scroll", scrolled);
   }, [scroller]);
   // A page that lands can show no row, as one inside a turn longer than a page: the list hears no
-  // scroll, so the pages within reach are asked for whenever the window changes, or what waited
-  // lands, too.
+  // scroll, so the pages within reach are asked for whenever the window changes, or the hold lets
+  // go, too.
   useEffect(() => {
     const element = scroller.current;
     if (element !== null) load(element);
-  }, [scroller, window.items, loaders.waiting]);
+  }, [scroller, window.items, loaders.dropped]);
   return atEnd;
 }
 

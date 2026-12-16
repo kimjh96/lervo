@@ -72,8 +72,8 @@ const READER_INPUTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const
  *
  * So from the reader's first input or scroll away from the end until they stand at the end again,
  * the list holds what it showed and takes only the earlier items a page adds above it
- * (`heldWindow`); `holding` tells the rows' own growth (`ReaderHolds`), and `waiting` tells that
- * items of `current` wait below what it shows. Their input holds at once,
+ * (`heldWindow`); `holding` tells the rows' own growth (`ReaderHolds`), and `dropped` tells that
+ * `current` no longer has the oldest items it shows. Their input holds at once,
  * before the browser's scroll event a frame later, so nothing that arrives in that frame grows under
  * them. Once the reader rests at the end (`motion.scrollRestMs`), what waited lands there, and the
  * list follows it.
@@ -84,7 +84,7 @@ export function useHeldWindow(
 ): {
   readonly window: ConversationWindow;
   readonly holding: boolean;
-  readonly waiting: boolean;
+  readonly dropped: boolean;
 } {
   // What the list showed last, which the reader's input holds.
   const shown = useRef(current);
@@ -100,9 +100,10 @@ export function useHeldWindow(
   useLayoutEffect(() => {
     shown.current = next;
   });
-  // Items of `current` after the last one it shows wait below the reader, as a later page does.
-  const waiting = hold !== null && next.items.at(-1)?.itemId !== current.items.at(-1)?.itemId;
-  return { window: next, holding: hold !== null, waiting };
+  // `current` drops only its oldest items, and the items it adds before them show first, so it
+  // dropped an item the list holds exactly when its first item is not the list's.
+  const dropped = hold !== null && next.items[0]?.itemId !== current.items[0]?.itemId;
+  return { window: next, holding: hold !== null, dropped };
 }
 
 /**

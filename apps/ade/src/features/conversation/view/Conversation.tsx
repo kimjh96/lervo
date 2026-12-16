@@ -202,7 +202,7 @@ export function Conversation(props: {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
   // While the reader is away from the live end, the list holds what it shows (`useHeldWindow`).
-  const { window, holding, waiting } = useHeldWindow(room.window, scroller);
+  const { window, holding, dropped } = useHeldWindow(room.window, scroller);
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
   const arrived = useConversationStore((store) => store.arrived);
@@ -223,7 +223,7 @@ export function Conversation(props: {
     startRoom: earlierHeight,
     continues: props.continues === true,
     arriving: useContext(Arriving),
-    waiting,
+    dropped,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: () => props.onLiveEnd(),
