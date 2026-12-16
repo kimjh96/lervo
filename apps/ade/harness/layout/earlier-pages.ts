@@ -73,6 +73,7 @@ function loadEarlier(first: string, at: At): void {
         useConversationStore.getState().window,
         { items: shownFrom(at, from, start), hasEarlier: from > 0, hasLater: false },
         "before",
+        first,
       ),
       loadingEarlier: false,
     });
@@ -156,6 +157,7 @@ export function laterOf(at: At, newest: () => number, later: Answers): () => voi
           useConversationStore.getState().window,
           { items, hasEarlier: true, hasLater: to < newest() },
           "after",
+          last.itemId,
         ),
         loadingLater: false,
       });

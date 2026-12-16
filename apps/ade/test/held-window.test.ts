@@ -49,6 +49,7 @@ describe("the window the list holds while the reader scrolls", () => {
       applyDelta(shown, "a199", "The limit "),
       { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: false },
       "before",
+      said(100).itemId,
     );
     const held = heldWindow(shown, current);
     expect(ids(held)).toEqual([...range(0, 200)].map((item) => item.itemId));
@@ -86,6 +87,7 @@ describe("the window the list holds while the reader scrolls", () => {
       full,
       { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: false },
       "before",
+      said(PAGE_ITEMS).itemId,
     );
     expect(current.hasLater).toBe(true);
     expect(heldWindow(full, current)).toBe(current);
@@ -101,6 +103,7 @@ describe("the window the list holds while the reader scrolls", () => {
       early,
       { items: range(MAX_WINDOW_ITEMS, PAGE_ITEMS), hasEarlier: true, hasLater: false },
       "after",
+      said(MAX_WINDOW_ITEMS - 1).itemId,
     );
     expect(heldWindow(early, current)).toBe(current);
   });

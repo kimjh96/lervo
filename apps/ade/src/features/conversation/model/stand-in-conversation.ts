@@ -3,7 +3,7 @@ import type { ImageMark } from "@lervo/session-host-contract";
 import { RequestFailure } from "../../../ports";
 import type { ConversationSource } from "./source";
 import { standInWindow } from "./stand-in";
-import { useConversationStore } from "./store";
+import { type ConversationStoreHold, holdConversationStore } from "./store";
 
 /**
  * The conversation of work just sent, while the core creates its workspace: the instruction as
@@ -11,6 +11,9 @@ import { useConversationStore } from "./store";
  * with the same stand-in, so the view does not change when the workspace exists.
  */
 export class StandInConversation implements ConversationSource {
+  /** The store while the stand-in shows, so a conversation closed before it writes nothing. */
+  private hold: ConversationStoreHold | null = null;
+
   constructor(
     private readonly firstMessage: string,
     private readonly now: () => number = Date.now,
@@ -18,7 +21,8 @@ export class StandInConversation implements ConversationSource {
   ) {}
 
   async open(): Promise<void> {
-    useConversationStore.setState({
+    this.hold = holdConversationStore();
+    this.hold.set({
       sessionId: null,
       window: standInWindow(this.firstMessage, this.now(), this.firstImages),
       loadingEarlier: false,
@@ -30,7 +34,9 @@ export class StandInConversation implements ConversationSource {
     });
   }
 
-  close(): void {}
+  close(): void {
+    this.hold?.release();
+  }
 
   send(): Promise<void> {
     return Promise.reject(new RequestFailure("session_not_started"));
