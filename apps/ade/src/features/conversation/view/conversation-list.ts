@@ -4,6 +4,7 @@ import {
   measureElement,
   observeElementOffset,
   useVirtualizer,
+  type VirtualItem,
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import {
@@ -15,7 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { landedBelow } from "./landed-below";
+import { rowsBelowChange } from "./rows-below";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -54,12 +55,12 @@ const PREFETCH_VIEWPORTS = 1.5;
  * Away from the end, a row below the view that is measured or changes moves the view by its change
  * through the virtualizer's own size adjustment, left at its default. Counted from the end, the
  * adjustment's sign is the offset's, so the list writes it itself, from where the view stands
- * (`useAdjust`). Two ADE cases add a rule each. A row that lands while the reader reads back, as
- * an agent's next message does, is estimated at 0 px until it mounts and is measured
- * (`useLandedBelow`); estimated taller, it moved every row they read before any measure. A row the
- * reader pressed a line open or closed in keeps its top until their next input (`useHeldRow`); its
- * space opens above it in a list laid out from its end, and on 0.93.0 a line opened at the live end
- * slid up by its details' height.
+ * (`useAdjust`). Two ADE cases add a rule each, through the same adjustment. Rows that land below
+ * the reader, as an agent's next message does, or that the window drops from below them past its
+ * bound, move the view by their height (`useRowsBelow`): the virtualizer adjusts for a row's change
+ * of size, not for rows it gains or loses. A row the reader pressed a line open or closed in keeps
+ * its top until their next input (`useHeldRow`); its space opens above it in a list laid out from
+ * its end, and on 0.93.0 a line opened at the live end slid up by its details' height.
  *
  * `endRoom` is the room under the newest row, which the dock covers; `startRoom` is the room above
  * the first row, where the earlier page's failure line stands.
@@ -91,7 +92,6 @@ export function useConversationList<W extends ShownWindow>(input: {
   const startsConversation = !window.hasEarlier;
   const atEnd = useAtEnd(scroller, input, window);
   const live = atEnd && !window.hasLater;
-  const below = useLandedBelow(shown, live);
   const count = shown.length;
   const adjust = useAdjust();
   useHeldRow(scroller, adjust);
@@ -110,7 +110,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: (index) => (index < below ? 0 : ESTIMATED_ROW_PX),
+    estimateSize: () => ESTIMATED_ROW_PX,
     getItemKey,
     overscan: OVERSCAN_ROWS,
     paddingStart: input.endRoom,
@@ -128,6 +128,7 @@ export function useConversationList<W extends ShownWindow>(input: {
       else adjust(instance.scrollElement, adjustments, options);
     },
   });
+  useRowsBelow(virtualizer, adjust, live);
 
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);
@@ -202,15 +203,22 @@ function useHeldRow(scroller: RefObject<HTMLDivElement | null>, adjust: Adjust):
 }
 
 /**
- * How many of the newest rows landed after the reader left the end. They stand below the reader,
- * so they are estimated at 0 px and move nothing until they mount and are measured.
+ * Moves the view by the height of rows that land below the reader or that the window drops from
+ * below them, so the rows they read hold still, in the commit that lays them out. At the live end
+ * nothing moves: the list laid out from its end keeps the end there.
  */
-function useLandedBelow(shown: readonly ConversationItem[], live: boolean): number {
-  const newest = shown.at(-1)?.itemId ?? null;
-  const [left, setLeft] = useState<string | null>(null);
-  // The newest row when the reader left the end, derived as each render sees `live` change.
-  if (live ? left !== null : left === null && newest !== null) setLeft(live ? null : newest);
-  return live ? 0 : landedBelow(shown, left);
+function useRowsBelow(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  adjust: Adjust,
+  live: boolean,
+): void {
+  const was = useRef<readonly VirtualItem[]>([]);
+  useLayoutEffect(() => {
+    const now = virtualizer.measurementsCache;
+    const change = live ? 0 : rowsBelowChange(was.current, now);
+    was.current = now;
+    if (change !== 0) adjust(virtualizer.scrollElement, change, {});
+  });
 }
 
 /**

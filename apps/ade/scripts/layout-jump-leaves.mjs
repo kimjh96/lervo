@@ -6,7 +6,7 @@
 /* global document -- handed to the page */
 import assert from "node:assert/strict";
 
-import { readBackAndReconnect, REST_READ_MS } from "./layout-reader-frames.mjs";
+import { readPastTheBound, REST_READ_MS } from "./layout-reader-frames.mjs";
 
 /** The jump and its place in the dock, with how many of the place's layers still leave. */
 const theJump = (page) =>
@@ -28,10 +28,7 @@ export const jumpLeavesChecks = {
       await page.evaluate(() => globalThis.__layout.earlier());
       await page.waitForSelector('[role="log"] [data-index]');
       await page.waitForTimeout(800);
-      assert.ok(
-        await readBackAndReconnect(page),
-        "the window never ended before the live end after a reconnect",
-      );
+      assert.ok(await readPastTheBound(page), "the window never dropped its newest pages");
       await page.waitForTimeout(REST_READ_MS);
       await page.evaluate(() => globalThis.__layout.earlierHoldLatest());
       const jump = page.getByRole("button", { name: "Jump to latest" });

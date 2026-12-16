@@ -1,6 +1,6 @@
-// The layout check's long conversation, read back through its earlier pages and, after a reconnect
-// that missed more than a page at the live end, down again through the later pages (ADE motion,
-// "Following the stream"; pli_8ba71878, pli_293eb314, pli_d4bef702). A reader who scrolls sees each row move by exactly what they scrolled, while pages
+// The layout check's long conversation, read back through its earlier pages and down again through
+// the later pages the window's bound dropped (ADE motion, "Following the stream"; pli_8ba71878,
+// pli_293eb314). A reader who scrolls sees each row move by exactly what they scrolled, while pages
 // land and rows mount and are measured: a row that moves by anything else is the view jumping
 // under the reader. Each step turns the wheel once, moves the list by one wheel step as the wheel
 // does, and reads in the painted frame where the row the reader holds stands, up until the reader
@@ -41,7 +41,7 @@ import assert from "node:assert/strict";
 
 import {
   frames,
-  readBackAndReconnect,
+  readPastTheBound,
   REST_MS,
   REST_READ_MS,
   rested,
@@ -184,13 +184,6 @@ export const earlierChecks = {
         rest.moved !== null && Math.abs(rest.moved) < RESTED_PX,
         `the held row moved ${String(rest.moved)} px while the reader rested: ${JSON.stringify(rest)}`,
       );
-      // The window keeps every page the reader read back; only a reconnect that missed more than a
-      // page leaves later pages to read down through.
-      await page.evaluate(() => globalThis.__layout.earlierReconnect());
-      assert.ok(
-        !(await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd())),
-        "the window held the live end after a reconnect that missed more than a page",
-      );
       const down = await scrollDown(page);
       scrolledEnough("scrolling down", down);
       const strayed = down.landings.filter(
@@ -305,10 +298,7 @@ export const earlierChecks = {
       await page.evaluate(() => globalThis.__layout.earlier());
       await page.waitForSelector('[role="log"] [data-index]');
       await page.waitForTimeout(800);
-      assert.ok(
-        await readBackAndReconnect(page),
-        "the window never ended before the live end after a reconnect",
-      );
+      assert.ok(await readPastTheBound(page), "the window never dropped its newest pages");
       await page.waitForTimeout(REST_READ_MS);
       await page.evaluate(() => globalThis.__layout.earlierHoldLatest());
       await page.getByRole("button", { name: "Jump to latest" }).click();
@@ -344,10 +334,7 @@ export const earlierChecks = {
       await page.evaluate(() => globalThis.__layout.earlier());
       await page.waitForSelector('[role="log"] [data-index]');
       await page.waitForTimeout(800);
-      assert.ok(
-        await readBackAndReconnect(page),
-        "the window never ended before the live end after a reconnect",
-      );
+      assert.ok(await readPastTheBound(page), "the window never dropped its newest pages");
       await page.waitForTimeout(REST_READ_MS);
       await page.evaluate(() => globalThis.__layout.earlierHoldLatest());
       await page.getByRole("button", { name: "Jump to latest" }).click();
