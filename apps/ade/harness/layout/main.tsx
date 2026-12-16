@@ -31,7 +31,15 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { arrivals } from "./arrivals";
 import { earlier } from "./earlier";
 import { following, followingAppend, followingGrow } from "./following";
-import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
+import {
+  marks,
+  marksActive,
+  marksArrive,
+  marksLaunch,
+  marksPin,
+  marksUnfold,
+  marksWorking,
+} from "./marks";
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
 import { speakers } from "./speakers";
@@ -275,6 +283,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       earlierFailLatest: () => boolean;
       marks: () => void;
       marksLaunch: () => void;
+      marksWorking: () => void;
       marksPin: typeof marksPin;
       marksUnfold: typeof marksUnfold;
       marksArrive: typeof marksArrive;
@@ -312,6 +321,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   earlierFailLatest: () => earlierScene?.failLatest() ?? false,
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
+  marksWorking: () => marksWorking(root, intl),
   marksPin,
   marksUnfold,
   marksArrive,
