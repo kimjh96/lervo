@@ -94,7 +94,12 @@ describe("motion of the row's and the header's marks", () => {
     // painted nothing. The circle keeps the default size; the cut is where its stops are.
     expect(shape).toMatch(/^circle at /u);
     expect(shape).not.toContain("--mark-cut");
-    expect(stops).toEqual(["transparent var(--mark-cut)", "currentcolor var(--mark-cut)"]);
+    // Two stops at one length are a hard edge, which the app's WebKit painted as stair steps
+    // around the next mark (pli_b74b87eb): the mark turns opaque over a pixel past the cut.
+    expect(stops).toEqual([
+      "transparent var(--mark-cut)",
+      "currentcolor calc(var(--mark-cut) + 1px)",
+    ]);
   });
 
   it("gives a folded parent's row its own work and the work its fold hides (owner, 2026-12-02)", async () => {
