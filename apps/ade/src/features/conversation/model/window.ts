@@ -3,10 +3,10 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { shownItem } from "./delivered";
 
 /**
- * Items the window keeps; the items beyond it stay in the session host's index. Past it, the window
- * drops the side the reader went away from: the newest while they read back
- * (`ConversationWindow.readBack`), the oldest otherwise. The list moves its view by the rows dropped
- * below the reader, so none they read moves.
+ * Items the interface keeps while the conversation grows at its live end; older items beyond it stay
+ * in the session host's index. Pages the reader reads back are kept while the conversation stays
+ * open (`ConversationWindow.readBack`): the list lays out from its end, so dropping its newest items
+ * would move every row they read, and dropping the oldest drops the rows they read up to.
  */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
@@ -18,10 +18,10 @@ export interface ConversationWindow {
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
   /**
-   * Whether the reader's last page was an earlier one, until a later or the newest page lands: past
-   * its bound, the window then drops its newest items, and an item arriving at the live end waits for
-   * the next later page. Dropping the oldest, an arriving item dropped the row a reader resting at the
-   * window's start read, and they never reached the start.
+   * Whether the reader read an earlier page, until a later or the newest page lands: the window then
+   * keeps every item, and an item arriving at the live end waits for the next later page. Trimmed,
+   * an item arriving at the live end dropped the oldest row, the one a reader resting at the window's
+   * start read; joined, it landed below the rows they read. Either moved what they read.
    */
   readonly readBack?: boolean;
 }
@@ -70,7 +70,7 @@ export function applyPage(
   anchor?: string,
 ): ConversationWindow {
   if (side === "latest")
-    return bound({
+    return trim({
       items: page.items.map(shownItem),
       hasEarlier: page.hasEarlier,
       hasLater: page.hasLater,
@@ -79,18 +79,13 @@ export function applyPage(
   if (edge?.itemId !== anchor) return window;
   const { items, fresh } = replaceKnown(window.items, page.items);
   if (side === "after")
-    return bound({
+    return trim({
       ...window,
       items: [...items, ...fresh],
       hasLater: page.hasLater,
       readBack: false,
     });
-  return bound({
-    ...window,
-    items: [...fresh, ...items],
-    hasEarlier: page.hasEarlier,
-    readBack: true,
-  });
+  return { ...window, items: [...fresh, ...items], hasEarlier: page.hasEarlier, readBack: true };
 }
 
 /**
@@ -109,7 +104,7 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
   if (window.hasLater) return { ...window, items };
   const joined = page.items.findIndex((item) => item.itemId === last.itemId);
   if (joined === -1) return { ...window, items, hasLater: page.items.length > 0 };
-  return bound({
+  return trim({
     ...window,
     items: [...items, ...page.items.slice(joined + 1).map(shownItem)],
     hasLater: page.hasLater,
@@ -118,16 +113,17 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
 
 /**
  * Applies `conversation.appended`. A known item is replaced, which is how a streaming item
- * completes. A new item joins only while the window reaches the live end; otherwise the user is
- * reading history, and the item arrives with the next page.
+ * completes. A new item joins only while the window reaches the live end and the reader has not
+ * read back; otherwise the user is reading history, and the item arrives with the next later page.
  */
 export function applyAppended(
   window: ConversationWindow,
   incoming: readonly ConversationItem[],
 ): ConversationWindow {
   const { items, fresh } = replaceKnown(window.items, incoming);
-  if (window.hasLater || fresh.length === 0) return { ...window, items };
-  return bound({ ...window, items: [...items, ...fresh] });
+  if (fresh.length === 0 || window.hasLater) return { ...window, items };
+  if (window.readBack === true) return { ...window, items, hasLater: true };
+  return trim({ ...window, items: [...items, ...fresh] });
 }
 
 /** Applies streamed text to the item it extends, if the window holds it. */
@@ -144,11 +140,13 @@ export function applyDelta(
   return { ...window, items };
 }
 
-/** Keeps at most `MAX_WINDOW_ITEMS`, dropping the side the reader went away from. */
-function bound(window: ConversationWindow): ConversationWindow {
+/**
+ * Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest, unless the reader read back: then the rows
+ * past the bound stand on both sides of the rows they read, and dropping either moves those rows.
+ */
+function trim(window: ConversationWindow): ConversationWindow {
+  if (window.readBack === true) return window;
   const excess = window.items.length - MAX_WINDOW_ITEMS;
   if (excess <= 0) return window;
-  if (window.readBack === true)
-    return { ...window, items: window.items.slice(0, MAX_WINDOW_ITEMS), hasLater: true };
   return { ...window, items: window.items.slice(excess), hasEarlier: true };
 }

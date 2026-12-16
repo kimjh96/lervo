@@ -47,7 +47,7 @@ describe("the conversation window", () => {
     expect(earlier.hasLater).toBe(false);
   });
 
-  it("drops its oldest items at the live end, and its newest while the user reads back", () => {
+  it("drops its oldest items at the live end, and keeps its newest while the user reads back", () => {
     let window = applyPage(
       emptyWindow,
       { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: false, hasLater: false },
@@ -63,16 +63,17 @@ describe("the conversation window", () => {
       "before",
       agent(1).itemId,
     );
-    expect(back.items).toHaveLength(MAX_WINDOW_ITEMS);
+    // The list lays out from its end, so dropping the newest items would move every row read.
+    expect(back.items).toHaveLength(MAX_WINDOW_ITEMS + 1);
     expect(back.items[0]?.itemId).toBe("i0");
-    expect(back.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS - 1).itemId);
-    expect(back.hasLater).toBe(true);
+    expect(back.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
+    expect(back.hasLater).toBe(false);
   });
 
-  it("keeps the oldest item the reader read back when an item arrives at the live end", () => {
+  it("holds an item that arrives while the reader reads back until the next later page", () => {
     let window = applyPage(
       emptyWindow,
-      { items: range(1, MAX_WINDOW_ITEMS), hasEarlier: true, hasLater: false },
+      { items: range(1, MAX_WINDOW_ITEMS + 1), hasEarlier: true, hasLater: false },
       "latest",
     );
     window = applyPage(
@@ -81,24 +82,30 @@ describe("the conversation window", () => {
       "before",
       agent(1).itemId,
     );
-    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS);
-    window = applyAppended(window, [agent(MAX_WINDOW_ITEMS)]);
-    // Dropping the oldest, the row a reader resting at the window's start read would leave them.
-    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS);
+    const arrived = agent(MAX_WINDOW_ITEMS + 1);
+    window = applyAppended(window, [arrived]);
+    // Trimmed, the row a reader resting at the window's start read would leave under them; joined,
+    // the item would land below the rows they read.
+    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS + 1);
     expect(window.items[0]?.itemId).toBe("i0");
+    expect(window.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
     expect(window.hasLater).toBe(true);
-    const later = applyPage(
+    window = applyPage(
       window,
-      { items: [agent(MAX_WINDOW_ITEMS)], hasEarlier: true, hasLater: false },
+      { items: [arrived], hasEarlier: true, hasLater: false },
       "after",
-      agent(MAX_WINDOW_ITEMS - 1).itemId,
+      agent(MAX_WINDOW_ITEMS).itemId,
     );
-    // Read down again, the window drops its oldest once more.
-    expect(later.items[0]?.itemId).toBe("i1");
-    expect(later.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
-    expect(later.hasLater).toBe(false);
-    const grown = applyAppended(later, [agent(MAX_WINDOW_ITEMS + 1)]);
-    expect(grown.items[0]?.itemId).toBe("i2");
+    expect(window.items.at(-1)?.itemId).toBe(arrived.itemId);
+    expect(window.readBack).toBe(false);
+    const latest = applyPage(
+      window,
+      { items: range(2, MAX_WINDOW_ITEMS + 2), hasEarlier: true, hasLater: false },
+      "latest",
+    );
+    const grown = applyAppended(latest, [agent(MAX_WINDOW_ITEMS + 2)]);
+    expect(grown.items).toHaveLength(MAX_WINDOW_ITEMS);
+    expect(grown.items[0]?.itemId).toBe(agent(3).itemId);
   });
 
   it("joins a page only at the edge it was read from", () => {

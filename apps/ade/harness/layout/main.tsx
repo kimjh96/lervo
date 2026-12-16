@@ -260,6 +260,8 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       followingGrow: (itemId: string) => void;
       earlier: () => void;
       earlierDelta: () => void;
+      earlierReconnect: () => void;
+      earlierHoldsStart: () => boolean;
       earlierEnd: () => string | undefined;
       earlierLaterLanded: () => number;
       earlierHoldsLiveEnd: () => boolean;
@@ -297,6 +299,8 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
     earlierScene = earlier(root, intl);
   },
   earlierDelta: () => earlierScene?.delta(),
+  earlierReconnect: () => earlierScene?.reconnect(),
+  earlierHoldsStart: () => earlierScene?.holdsStart() ?? false,
   earlierEnd: () => earlierScene?.windowEnd(),
   earlierLaterLanded: () => earlierScene?.laterLanded() ?? 0,
   earlierHoldsLiveEnd: () => earlierScene?.holdsLiveEnd() ?? true,
