@@ -72,7 +72,8 @@ const READER_INPUTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const
  *
  * So from the reader's first input or scroll away from the end until they stand at the end again,
  * the list holds what it showed and takes only the earlier items a page adds above it
- * (`heldWindow`); `holding` tells the rows' own growth (`ReaderHolds`). Their input holds at once,
+ * (`heldWindow`); `holding` tells the rows' own growth (`ReaderHolds`), and `waiting` tells that
+ * items of `current` wait below what it shows. Their input holds at once,
  * before the browser's scroll event a frame later, so nothing that arrives in that frame grows under
  * them. Once the reader rests at the end (`motion.scrollRestMs`), what waited lands there, and the
  * list follows it.
@@ -80,7 +81,11 @@ const READER_INPUTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const
 export function useHeldWindow(
   current: ConversationWindow,
   scroller: RefObject<HTMLDivElement | null>,
-): { readonly window: ConversationWindow; readonly holding: boolean } {
+): {
+  readonly window: ConversationWindow;
+  readonly holding: boolean;
+  readonly waiting: boolean;
+} {
   // What the list showed last, which the reader's input holds.
   const shown = useRef(current);
   const [hold, setHold] = useState<ConversationWindow | null>(null);
@@ -95,7 +100,9 @@ export function useHeldWindow(
   useLayoutEffect(() => {
     shown.current = next;
   });
-  return { window: next, holding: hold !== null };
+  // Items of `current` after the last one it shows wait below the reader, as a later page does.
+  const waiting = hold !== null && next.items.at(-1)?.itemId !== current.items.at(-1)?.itemId;
+  return { window: next, holding: hold !== null, waiting };
 }
 
 /**
