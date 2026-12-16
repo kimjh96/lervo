@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2eb7fccb2a8c9f5908311e9e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A sidebar row with four or more working agents shows two marks and a +N count in the third place, and its label names every agent"

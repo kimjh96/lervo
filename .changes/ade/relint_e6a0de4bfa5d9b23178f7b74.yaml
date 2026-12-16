@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e6a0de4bfa5d9b23178f7b74"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The sidebar row and the status line now share one decision on who works in the background"

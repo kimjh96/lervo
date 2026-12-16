@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9f7e3839b8c919f0d701cb49"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A history page read before a jump to the latest no longer joins the newest page; a page joins only at the edge it was read from"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8cbfe1c12e9cf655c78f38e4"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Remove the conversation's next-steps line, which showed steps as they stood at a turn's end; the session host no longer asks the core for them"

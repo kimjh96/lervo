@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8227b4a95126e1e0500b7162"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A sidebar row's working agents' marks sit in the middle of their ring again instead of low in it"

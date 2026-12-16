@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ed45614aed8b707fbda1dc44"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Jump to latest leaves once the view is live, even when it leaves while its fill moves under the pointer"

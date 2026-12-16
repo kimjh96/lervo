@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_797209f3f94104eaf20c48a1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Remove the line under each finished turn, which showed only on the lead's turns and only after the turn's end"

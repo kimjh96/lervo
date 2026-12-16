@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_05e8ec356d32855d62ee7ef9"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Keep the reader's place in the team room when a send retries, the room reconnects, or earlier pages land"
