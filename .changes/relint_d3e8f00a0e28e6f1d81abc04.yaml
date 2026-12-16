@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d3e8f00a0e28e6f1d81abc04"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge review, applied-rule reports, and context-quality observations work with more than 64 owner rules, and the owner-rule folder holds as many: bytes bound what is delivered, and only a catalog past 4096 entries is refused."
