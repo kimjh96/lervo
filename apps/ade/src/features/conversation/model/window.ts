@@ -31,6 +31,14 @@ export interface ConversationWindow {
    * (pli_e1334151).
    */
   readonly readBack?: boolean;
+  /**
+   * The newest item that arrived while the window said more exists later, which it did not take: a
+   * later page must bring it before the window reaches the live end. A page answers for the
+   * conversation as it stood when the session host read the request, and the host sends the items
+   * that arrive meanwhile at once, so they can land before the page that says nothing is later
+   * (Bora, pli_e1334151).
+   */
+  readonly arrivedLater?: string;
 }
 
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
@@ -87,10 +95,26 @@ export function applyPage(
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
   const { items, fresh } = replaceKnown(window.items, page.items);
-  if (side === "after")
-    return trim({ ...window, items: [...items, ...fresh], hasLater: page.hasLater });
+  if (side === "after") return trim(afterPage(window, [...items, ...fresh], page));
   // The reader reads up to these rows, so the window drops none of them (`readBack`).
   return { ...window, items: [...fresh, ...items], hasEarlier: page.hasEarlier, readBack: true };
+}
+
+/**
+ * Extends the window with a later page. The window still says more exists later while the page
+ * leaves out an item that arrived past the window's end (`arrivedLater`), which the next later page
+ * brings.
+ */
+function afterPage(
+  window: ConversationWindow,
+  items: ConversationItem[],
+  page: Page,
+): ConversationWindow {
+  const { arrivedLater, ...rest } = window;
+  const waiting =
+    arrivedLater !== undefined && !page.items.some((item) => item.itemId === arrivedLater);
+  if (!waiting) return { ...rest, items, hasLater: page.hasLater };
+  return { ...rest, items, hasLater: true, arrivedLater };
 }
 
 /**
@@ -145,18 +169,22 @@ export function applyReaderAtLiveEnd(
  * window that reaches the live end, and otherwise the window already says more exists later, so
  * they arrive with the next later page. While the reader is away (`readBack`), they join only up to
  * the bound and the window then says more exists later: the window drops none of the rows the
- * reader reads, so it takes no more than it can hold.
+ * reader reads, so it takes no more than it can hold. The window keeps the newest item it does not
+ * take (`arrivedLater`), so a later page read before it arrived cannot end the window short of it.
  */
 function atLiveEnd(
   window: ConversationWindow,
   items: ConversationItem[],
   fresh: readonly ConversationItem[],
 ): ConversationWindow {
-  if (fresh.length === 0 || window.hasLater) return { ...window, items };
+  const newest = fresh.at(-1);
+  if (newest === undefined) return { ...window, items };
+  if (window.hasLater) return { ...window, items, arrivedLater: newest.itemId };
   if (window.readBack !== true) return trim({ ...window, items: [...items, ...fresh] });
   const room = Math.max(0, MAX_WINDOW_ITEMS - items.length);
   if (fresh.length <= room) return { ...window, items: [...items, ...fresh] };
-  return { ...window, items: [...items, ...fresh.slice(0, room)], hasLater: true };
+  const joined = [...items, ...fresh.slice(0, room)];
+  return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId };
 }
 
 /** Applies streamed text to the item it extends, if the window holds it. */

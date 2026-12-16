@@ -190,9 +190,55 @@ describe("the conversation window", () => {
         const joined = Math.min(held + arriving, MAX_WINDOW_ITEMS);
         expect(window.items).toEqual(range(0, joined));
         expect(window.hasLater).toBe(held + arriving > MAX_WINDOW_ITEMS);
+        expect(window.arrivedLater).toBe(
+          held + arriving > MAX_WINDOW_ITEMS ? agent(held + arriving - 1).itemId : undefined,
+        );
         expect(window.readBack).toBe(true);
       }
     }
+  });
+
+  it("reaches the live end only with the item that arrived before the later page", () => {
+    let window = applyPage(
+      emptyWindow,
+      { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: false, hasLater: true },
+      "latest",
+    );
+    window = applyReaderAtLiveEnd(window, false);
+    const ask = agent(MAX_WINDOW_ITEMS - 1).itemId;
+    // The session host read the request before item 650 arrived, and sent 650 at once, before the
+    // page that answers for the conversation without it.
+    window = applyAppended(window, [agent(650)]);
+    expect(window.items).toEqual(range(0, MAX_WINDOW_ITEMS));
+    window = applyPage(
+      window,
+      { items: range(MAX_WINDOW_ITEMS, 650), hasEarlier: true, hasLater: false },
+      "after",
+      ask,
+    );
+    expect(window.hasLater).toBe(true);
+    expect(window.arrivedLater).toBe(agent(650).itemId);
+    window = applyAppended(window, [agent(651), agent(652)]);
+    window = applyPage(
+      window,
+      { items: range(650, 652), hasEarlier: true, hasLater: false },
+      "after",
+      agent(649).itemId,
+    );
+    expect(window.hasLater).toBe(true);
+    expect(window.arrivedLater).toBe(agent(652).itemId);
+    window = applyPage(
+      window,
+      { items: range(652, 653), hasEarlier: true, hasLater: false },
+      "after",
+      agent(651).itemId,
+    );
+    expect(window.hasLater).toBe(false);
+    expect(window.arrivedLater).toBeUndefined();
+    window = applyReaderAtLiveEnd(window, true);
+    expect(window.items).toEqual(range(653 - MAX_WINDOW_ITEMS, 653));
+    window = applyAppended(window, [agent(653)]);
+    expect(window.items.at(-1)).toEqual(agent(653));
   });
 
   it("keeps the bound from the oldest items through the later pages read while away", () => {
