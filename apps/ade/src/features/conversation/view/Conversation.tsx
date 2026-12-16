@@ -259,7 +259,7 @@ export function Conversation(props: {
             className={styles.list}
             data-placed={placed ?? undefined}
             // A scroll stands on whole pixels and its range rounds the content's height, so a list
-            // half a pixel taller left its start a pixel beyond the farthest scroll; the slack of a
+            // half a pixel taller left its start a pixel beyond the farthest scroll; the room of a
             // whole height stands above the first row.
             style={{ blockSize: Math.ceil(virtualizer.getTotalSize()) }}
           >
