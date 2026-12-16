@@ -1,14 +1,15 @@
 // The layout harness's long conversation, read back through its earlier pages (ADE motion,
 // "Following the stream"; pli_8ba71878, pli_293eb314). It mounts the real `Conversation` over the
 // real store with the newest page of a conversation eight pages long, of replies, messages, and tool
-// lines of many heights, with a notice no later item ends and a turn longer than a page, and loads each earlier page and each turn's summary a moment after the list
-// asks, as the session host and the core answer. Eight pages pass the window's bound, so reading
-// back drops the newest pages, and an agent keeps working at the live end the whole time: its reply
-// grows by a few words each frame, as the session host streams it, and its items keep arriving.
+// lines of many heights, with a notice no later item ends and a turn longer than a page, and loads
+// each earlier page a moment after the list asks, as the session host answers. Eight pages pass the
+// window's bound, so reading back drops the newest pages, and an agent keeps working at the live end
+// the whole time: its reply grows by a few words each frame, as the session host streams it, and its
+// items keep arriving.
 // `scripts/layout-earlier.mjs` scrolls up through the pages and back down through the later pages
 // the bound dropped, to the live end, and reads, in every frame, whether the row the reader holds
 // moved by anything but the scroll.
-import type { ConversationItem, TurnSummary } from "@lervo/session-host-contract";
+import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
@@ -21,7 +22,6 @@ import {
 } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
-import { TurnSummariesProvider } from "../../src/features/conversation/view/TurnSummariesProvider";
 import { answers, earlierReads, laterOf, latestOf } from "./earlier-pages";
 
 const PAGES = 8;
@@ -99,41 +99,6 @@ const range = (from: number, to: number) =>
 
 const LINES = {};
 const nothing = () => undefined;
-
-/** An ordinary turn's summary, which shows as the line under the turn's last item. */
-const SUMMARY: TurnSummary = {
-  given: { documents: 0 },
-  searched: { documents: 0, paths: [] },
-  cited: 0,
-  outcome: { repositoryChanged: false, completion: "allowed" },
-};
-
-/**
- * How long the core takes to answer a turn's summary: long after its line mounts, as a core busy
- * with other reads does (r24: 50 to 514 s), so answers land while the reader scrolls past their
- * rows, below the reader as well as above.
- */
-const SUMMARY_MS = 1500;
-/** What the core answers for a turn, by its start: a summary, nothing recorded, or a failure. */
-const ANSWERS = ["summary", "none", "failed"] as const;
-
-/**
- * Answers a page's turn summaries late, as a busy core does, with every kind of answer the line
- * takes in place: a summary, `null`, and a failure, which fails the whole request it came in. A
- * line that reserved, gave back, or wrapped its room for one of them changed a row below the
- * reader mid-scroll, and the list wrote their scroll to keep their place (a held row 5 of 1,322
- * steps off with a late `null`; pli_4bf6ab12).
- */
-const summarize = (windows: readonly { readonly startedAtMs: number }[]) =>
-  new Promise<(TurnSummary | null)[]>((answer, fail) =>
-    setTimeout(() => {
-      const kindOf = (window: { readonly startedAtMs: number }) =>
-        ANSWERS[window.startedAtMs % ANSWERS.length];
-      if (windows[0] !== undefined && kindOf(windows[0]) === "failed")
-        fail(new Error("turn.summary timed out"));
-      else answer(windows.map((window) => (kindOf(window) === "summary" ? SUMMARY : null)));
-    }, SUMMARY_MS),
-  );
 
 /** How often the working agent's reply grows, the session host's delta pace. */
 const STREAM_MS = 50;
@@ -238,19 +203,15 @@ export function earlier(
     root.render(
       <RawIntlProvider value={intl}>
         <ToolLinesProvider conversation={LINES}>
-          <TurnSummariesProvider conversation={LINES} summarize={summarize}>
-            <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
-              {/* The agent works the whole scene, as the app passes `turnOpen={working}`. */}
-              <Conversation
-                turnOpen
-                onLoadEarlier={reads.load}
-                onRetryEarlier={nothing}
-                onLoadLater={laterOf(at, newest, later)}
-                onJumpToLatest={latestOf(at, newest, latest)}
-                dock={() => null}
-              />
-            </div>
-          </TurnSummariesProvider>
+          <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+            <Conversation
+              onLoadEarlier={reads.load}
+              onRetryEarlier={nothing}
+              onLoadLater={laterOf(at, newest, later)}
+              onJumpToLatest={latestOf(at, newest, latest)}
+              dock={() => null}
+            />
+          </div>
         </ToolLinesProvider>
       </RawIntlProvider>,
     );

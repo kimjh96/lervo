@@ -77,18 +77,6 @@ describe("the window the list holds while the reader scrolls", () => {
     expect(heldWindow(shown, current)).toBe(current);
   });
 
-  it("keeps the agent's turn open as it showed it, even as an earlier page lands", () => {
-    const working = { ...shown, turnOpen: true };
-    expect(heldWindow(working, { ...shown, turnOpen: false })).toBe(working);
-    const current = applyPage(
-      shown,
-      { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: false },
-      "before",
-      said(100).itemId,
-    );
-    expect(heldWindow(working, { ...current, turnOpen: false }).turnOpen).toBe(true);
-  });
-
   it("drops the newest page into its room as an earlier page passes the bound", () => {
     const full: ConversationWindow = {
       items: range(PAGE_ITEMS, MAX_WINDOW_ITEMS),
@@ -121,23 +109,18 @@ describe("the window the list holds while the reader scrolls", () => {
   });
 
   it("keeps out what the agent did at the live end while later pages bring the reader back", () => {
-    const start = { ...shown, turnOpen: true };
-    const away: ConversationWindow & { turnOpen: boolean } = {
+    const start = shown;
+    const away: ConversationWindow = {
       items: range(0, PAGE_ITEMS),
       hasEarlier: false,
       hasLater: true,
-      turnOpen: false,
     };
     expect(heldWindow(start, away, start)).toBe(away);
-    const back = {
-      ...applyAppended(applyDelta(shown, "a199", "The limit "), range(200, 5)),
-      turnOpen: false,
-    };
+    const back = applyAppended(applyDelta(shown, "a199", "The limit "), range(200, 5));
     const held = heldWindow(away, { ...back, hasLater: true }, start);
     expect(ids(held)).toEqual(ids(shown));
     expect(held.items.at(-1)).toBe(shown.items.at(-1));
     expect(held.hasLater).toBe(false);
-    expect(held.turnOpen).toBe(true);
     expect(heldWindow(held, back, start)).toBe(held);
   });
 

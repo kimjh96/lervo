@@ -315,7 +315,6 @@ createRoot(container).render(
           onRetryEarlier={nothing}
           onLoadLater={nothing}
           onJumpToLatest={() => Promise.resolve(true)}
-          turnOpen
           dock={() => null}
         />
       </div>

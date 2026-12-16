@@ -19,7 +19,6 @@ import {
 import { useRoomStore } from "../model/room-store";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
-import { turnSummarizer } from "../model/turn-summaries";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
@@ -86,10 +85,6 @@ export function WorkspaceConversation(props: {
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
   const stops = useBothKnow("interrupt", "decoder.interrupt");
-  // Only a core that advertises `turn.summary` keeps the records a turn summary reads.
-  const coreSummarizes = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("turn.summary") === true,
-  );
   const [queuedSince, markQueued] = useQueuedSince(source, working);
   // Only a core that advertises `decoder.images` carries images, and only one that advertises
   // `message.read` keeps the whole of a message, each through a session host that knows it.
@@ -121,13 +116,7 @@ export function WorkspaceConversation(props: {
       release();
     }
   };
-  const summarize = useMemo(
-    () =>
-      workspaceId === null || sessionId === null || !coreSummarizes
-        ? undefined
-        : turnSummarizer(commands, workspaceId),
-    [commands, workspaceId, sessionId, coreSummarizes],
-  );
+
   const lead = useLeadActivity({ sessionId, stopping, holding });
   const people = useConversationLine({
     sessionId,
@@ -166,7 +155,6 @@ export function WorkspaceConversation(props: {
         waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
         onStop={working && !starting && !stopping && stops ? stop : undefined}
         continues={firstMessage !== undefined}
-        summarize={summarize}
         onSend={send}
         onCheck={check}
         acceptsImages={takesImages}

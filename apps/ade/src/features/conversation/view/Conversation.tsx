@@ -22,9 +22,7 @@ import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { useToolLineOpens, useToolLineToggles } from "./ToolLinesProvider";
-import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
-import { useTurnSummaryOpens, useTurnSummaryToggles } from "./TurnSummariesProvider";
-import { TurnSummaryLine } from "./TurnSummaryLine";
+import { queuedReplies } from "../model/turns";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { roomLayout } from "./room-layout";
@@ -91,8 +89,8 @@ function RowItem(props: {
 }
 
 /**
- * One row of the conversation: its item, the mark of a reply that waits, its turn's line, and the
- * Lervo notice under the first message. The list places it `gap` below the row above it and
+ * One row of the conversation: its item, the mark of a reply that waits, and the Lervo notice under
+ * the first message. The list places it `gap` below the row above it and
  * measures it as row `at`, counted from the end.
  */
 function ConversationRow(props: {
@@ -107,7 +105,6 @@ function ConversationRow(props: {
   over: ReadonlySet<string>;
   history: string | undefined;
   queued: boolean;
-  end: TurnEnd | undefined;
   leads: boolean;
   lead: ReactNode;
 }) {
@@ -127,7 +124,6 @@ function ConversationRow(props: {
       <Presence className={styles.queued} enterOnMount={false}>
         {props.queued ? <FormattedMessage id="conversation.queued" /> : null}
       </Presence>
-      <TurnEndLine end={props.end} />
       {/* motion: Lervo notices in the conversation */}
       {props.leads ? (
         <Presence className={styles.lead} enterOnMount={false}>
@@ -198,8 +194,6 @@ export function Conversation(props: {
    * the conversation, so it scrolls with it instead of floating over it.
    */
   lead?: ReactNode;
-  /** Whether the agent still works on the last turn, which then has no summary yet. */
-  turnOpen?: boolean | undefined;
   /** When a reply was sent while the agent worked; such replies say they wait until it answers. */
   queuedSince?: number | null | undefined;
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
@@ -207,10 +201,7 @@ export function Conversation(props: {
 }) {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
-  const turnOpen = props.turnOpen === true;
-  // Whether the agent still works is shown at the live end, so the list holds it with the window.
-  const current = useMemo(() => ({ ...room.window, turnOpen }), [room.window, turnOpen]);
-  const { window: held, holding } = useHeldWindow(current, scroller);
+  const { window: held, holding } = useHeldWindow(room.window, scroller);
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
   const arrived = useConversationStore((store) => store.arrived);
@@ -218,11 +209,11 @@ export function Conversation(props: {
   const roomArrived = useRoomStore((store) => store.arrived);
   const dock = useRef<HTMLDivElement>(null);
   const dockHeight = useDockHeight(dock);
-  // A tool line or a turn's summary card the user opens or closes keeps its line in place.
-  const toggles = useToolLineToggles() + useTurnSummaryToggles();
-  const opens = useToolLineOpens() + useTurnSummaryOpens();
+  // A tool line the user opens or closes keeps its line in place.
+  const toggles = useToolLineToggles();
+  const opens = useToolLineOpens();
   // The rows read the window the list shows, which a page that lands below the reader may wait out
-  // (`useKeptPlace`): their items, turn lines, and end change with it, never before it.
+  // (`useKeptPlace`): their items and end change with it, never before it.
   const { window, shown, behind, virtualizer, live, placed, follow, before } = useFollowLatest({
     scroller,
     window: held,
@@ -235,10 +226,6 @@ export function Conversation(props: {
   });
   const over = useOver(window.items);
   const end = useEndRow(shown, over, window.hasLater);
-  // Each finished turn's last item carries the turn's line: its time, and the core's summary of it
-  // where the core keeps one. A window that ends before the live end ends no turn at its last item.
-  const goesOn = window.turnOpen || window.hasLater;
-  const ends = useMemo(() => turnEnds(window.items, goesOn), [window.items, goesOn]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
   const queued = useMemo(
@@ -299,7 +286,6 @@ export function Conversation(props: {
                         over={over}
                         history={window.items[0]?.itemId}
                         queued={queued.has(item.itemId)}
-                        end={ends.get(index + behind)}
                         leads={index === 0 && !window.hasEarlier}
                         lead={props.lead}
                       />
@@ -373,20 +359,5 @@ function useQuestionsView(
       focus,
     }),
     [threads, speakers, leadAgentId, shown, show, reveal, focus],
-  );
-}
-
-/**
- * A finished turn's line under its last item. It comes when the turn ends and goes if the turn
- * opens again, fading with its space; a row that mounts with it shows it at once.
- */
-function TurnEndLine(props: { end: TurnEnd | undefined }) {
-  const { end } = props;
-  return (
-    <Presence enterOnMount={false}>
-      {end === undefined ? null : (
-        <TurnSummaryLine turn={end.turn} window={end.window} elapsedMs={end.elapsedMs} />
-      )}
-    </Presence>
   );
 }
