@@ -6,7 +6,8 @@
 // (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
 // keeps a line the person opens or closes, and the row the reader reads when a row above it grows,
 // where it stands (`layout-following.mjs`). It lets the
-// launch view and the sidebar's moved and unfolded rows end on their own fades (`layout-marks.mjs`),
+// launch view and the sidebar's moved and unfolded rows end on their own fades, and sets a working
+// row's marks in the middle of their ring (`layout-marks.mjs`),
 // plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
 // and closes mention suggestions every way a person does (`layout-mentions.mjs`). The scenes
 // that read a long room's scroll step by step run in `check-scroll.mjs`, on their own CI runner:

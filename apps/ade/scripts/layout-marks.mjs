@@ -9,7 +9,10 @@
 // under a steady load, and fails when any of those fades ends cancelled instead of played out. A
 // row that arrived also stays still once its fade has ended: a row that faded on a CSS animation
 // faded again whenever the list reordered by activity, since moving an element restarts its CSS
-// animations, and the reorder scene fails with "the reorder replayed".
+// animations, and the reorder scene fails with "the reorder replayed". A working row's marks sit in
+// the middle of their ring: each face fills its place's height, so the ring keeps an even gap above
+// and below it. Each place held its face in a line box of the row's text, which set the face lower
+// in a taller place, with a wider gap above it than below (owner, pli_27f0f3ef).
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -87,8 +90,53 @@ const SETTLED_MS = 600;
 const rowTitles = (page) =>
   page.evaluate(() => [...document.querySelectorAll("li")].map((row) => row.textContent.trim()));
 
+/**
+ * Each working ring's height, and how far each face in it sits from the ring's top and bottom. A
+ * face is the element its place hides from screen readers: an agent's mark, or the count.
+ */
+const ringGaps = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("[data-tone]")].map((ring) => {
+      const box = ring.getBoundingClientRect();
+      return {
+        height: box.height,
+        faces: [...ring.querySelectorAll(":scope > span > span")].map((place) => {
+          const face = place.querySelector('[aria-hidden="true"]').getBoundingClientRect();
+          return { above: face.top - box.top, below: box.bottom - face.bottom };
+        }),
+      };
+    }),
+  );
+
+/** How far a face may sit from its ring's edge: under half a pixel, which no screen shows. */
+const EVEN_PX = 0.5;
+
 /** The checks; each opens the layout page itself. */
 export const marksChecks = {
+  "a working row's marks sit in the middle of their ring": async (page) => {
+    await page.evaluate(() => globalThis.__layout.marksWorking());
+    await page.waitForTimeout(SETTLED_MS);
+    const size = await page.evaluate(() =>
+      Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--size-mark-sm"),
+      ),
+    );
+    const rings = await ringGaps(page);
+    assert.equal(rings.length, 2, `${rings.length} working rings, not 2`);
+    for (const [index, ring] of rings.entries()) {
+      assert.ok(
+        Math.abs(ring.height - size) < EVEN_PX,
+        `ring ${index} is ${ring.height} px tall, not the mark's ${size} px`,
+      );
+      for (const face of ring.faces)
+        assert.ok(
+          Math.abs(face.above) < EVEN_PX && Math.abs(face.below) < EVEN_PX,
+          `a face in ring ${index} sits ${face.above} px below the ring's top ` +
+            `and ${face.below} px above its bottom`,
+        );
+    }
+  },
+
   "the launch view leaves on its own fade, then goes": (page) =>
     everyLateness(page, { change: ["marksLaunch"], names: ["lervo-leave"], gone: "#launch" }),
 
