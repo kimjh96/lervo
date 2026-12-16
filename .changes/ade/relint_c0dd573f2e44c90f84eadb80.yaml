@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c0dd573f2e44c90f84eadb80"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A history page a closed conversation read no longer lands in the conversation opened after it; only the open conversation writes what the view shows"

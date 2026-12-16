@@ -48,6 +48,8 @@ async function scriptedHost(
     silentRanges?: number;
     /** Whether `ses_new`'s reads from an item go unanswered until a test answers them late. */
     holdPages?: boolean;
+    /** How many reads of `ses_new`'s newest page after the first go unanswered until answered late. */
+    holdLatest?: number;
     /**
      * Whether each attach of `ses_new` sends what a session host's does: the open item again at
      * the newest sequence, then the session's status.
@@ -56,6 +58,7 @@ async function scriptedHost(
   } = {},
 ) {
   let silentRanges = options.silentRanges ?? 0;
+  let holdLatest = options.holdLatest ?? 0;
   /** How many reads of `ses_new`'s newest page it has had. */
   let newest = 0;
   /** The requests' timeouts, which run only when a test runs them. */
@@ -138,7 +141,10 @@ async function scriptedHost(
                 },
           );
         if (options.holdPages === true && message.anchorItemId !== undefined) late.push(page);
-        else if (silentRanges > 0) {
+        else if (message.anchorItemId === undefined && newest > 1 && holdLatest > 0) {
+          holdLatest -= 1;
+          late.push(page);
+        } else if (silentRanges > 0) {
           silentRanges -= 1;
           late.push(page);
         } else page();
@@ -402,6 +408,59 @@ describe("the conversation controller", () => {
       expect(state.window.hasLater).toBe(false);
       expect(side === "later" ? state.loadingLater : state.loadingEarlier).toBe(false);
       controller.close();
+    },
+  );
+
+  // Every conversation shares one store, and a read a closed conversation started answered after
+  // another opened: it wrote its page, its loading flag, or its failure into the open one, whose
+  // item ids match its own, as they are positions in a session (Bora on pli_3348749e).
+  it.each([
+    { read: "earlier", options: { holdPages: true } },
+    { read: "earlier", options: { holdPages: true, earlier: ["request_timeout"] } },
+    { read: "later", options: { holdPages: true } },
+    { read: "latest", options: { holdLatest: 1 } },
+    { read: "latest", options: { holdLatest: 1, latest: ["request_timeout"] } },
+  ] as const)(
+    "keeps a late $read read of a closed conversation out of the open one",
+    async ({ read, options }) => {
+      const host = await scriptedHost(options);
+      const reader = (workspaceId: string) =>
+        new ConversationController(
+          host.client,
+          { workspaceId, sessionId: "ses_new" },
+          () => undefined,
+        );
+      const farBack = (text: string) => ({
+        window: { items: [item(7, text)], hasEarlier: true, hasLater: true },
+      });
+      const readSide = (controller: ConversationController) =>
+        read === "earlier"
+          ? controller.loadEarlier()
+          : read === "later"
+            ? controller.loadLater()
+            : controller.showLatest();
+      const closed = reader("wsp_1");
+      await closed.open();
+      useConversationStore.setState(farBack("Closed conversation"));
+      const late = readSide(closed);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(host.late).toHaveLength(1);
+      closed.close();
+      const opened = reader("wsp_2");
+      await opened.open();
+      // The open conversation is far back in its own history, at the item the closed one read
+      // from, and reads the same side itself.
+      useConversationStore.setState(farBack("Open conversation"));
+      if (read !== "latest") void readSide(opened);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const before = useConversationStore.getState();
+      host.late.shift()?.();
+      const shown = await late;
+      const after = useConversationStore.getState();
+      expect(after.window).toBe(before.window);
+      expect(after).toEqual(before);
+      if (read === "latest") expect(shown).toBe(false);
+      opened.close();
     },
   );
 

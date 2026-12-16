@@ -22,7 +22,7 @@ import { openFailureCode, openFailureProcess } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
-import { useConversationStore } from "./store";
+import { type ConversationStoreHold, holdConversationStore, useConversationStore } from "./store";
 import { applyDelta, applyLatest, applyPage, emptyWindow, PAGE_ITEMS } from "./window";
 
 /** A workspace's session, whose conversation the controller shows. */
@@ -49,6 +49,13 @@ const recentWindows = new RecentWindows();
 /** A reply that failed so reached no provider: the session it was for had ended. */
 const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
 
+/** The hold of a controller that has not opened, whose writes land nowhere. */
+const NOT_HELD: ConversationStoreHold = {
+  holds: () => false,
+  set: () => undefined,
+  release: () => undefined,
+};
+
 /**
  * Shows one workspace's native conversation. It attaches to the session, loads the newest page,
  * and applies live items and frame-bound deltas. When the session is not running, it shows the
@@ -68,6 +75,8 @@ export class ConversationController implements ConversationSource {
   private openAgain = false;
   /** The newest sequence this session's items reached; an item an attach repeats is not news. */
   private heard = 0;
+  /** The store while this conversation is open; a write after another opened lands nowhere. */
+  private hold = NOT_HELD;
 
   constructor(
     private readonly client: SessionHost,
@@ -77,9 +86,11 @@ export class ConversationController implements ConversationSource {
   ) {
     this.sessionId = target.sessionId;
     this.deltas = new DeltaBuffer((deltas, arrived) => {
-      let window = useConversationStore.getState().window;
-      for (const [itemId, text] of deltas) window = applyDelta(window, itemId, text);
-      useConversationStore.setState({ window, grownAt: Object.fromEntries(arrived) });
+      this.hold.set((current) => {
+        let window = current.window;
+        for (const [itemId, text] of deltas) window = applyDelta(window, itemId, text);
+        return { window, grownAt: Object.fromEntries(arrived) };
+      });
     }, nextFrame);
   }
 
@@ -90,7 +101,8 @@ export class ConversationController implements ConversationSource {
   async open(): Promise<void> {
     performance.mark("lervo:conversation-open");
     const first = this.target.firstMessage;
-    useConversationStore.setState({
+    this.hold = holdConversationStore();
+    this.hold.set({
       sessionId: null,
       window:
         first === undefined
@@ -118,8 +130,9 @@ export class ConversationController implements ConversationSource {
     this.closed = true;
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
     const state = useConversationStore.getState();
-    if (state.sessionId === this.sessionId)
+    if (this.hold.holds() && state.sessionId === this.sessionId)
       this.recent.remember(this.target.sessionId, state.window);
+    this.hold.release();
     void this.client
       .send({ kind: "session.detach", sessionId: this.sessionId })
       .catch(() => undefined);
@@ -178,19 +191,19 @@ export class ConversationController implements ConversationSource {
   }
 
   loadEarlier(): Promise<void> {
-    return readEarlier(this.read);
+    return readEarlier(this.read, this.hold);
   }
 
   retryEarlier(): Promise<void> {
-    return readEarlierAgain(this.read);
+    return readEarlierAgain(this.read, this.hold);
   }
 
   loadLater(): Promise<void> {
-    return readLater(this.read);
+    return readLater(this.read, this.hold);
   }
 
   showLatest(): Promise<boolean> {
-    return readLatest(this.read);
+    return readLatest(this.read, this.hold);
   }
 
   /**
@@ -231,7 +244,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({
+        this.hold.set({
           error: openFailureCode(failure),
           errorProcess: openFailureProcess(failure),
         });
@@ -242,7 +255,7 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({
+        this.hold.set({
           error: openFailureCode(reopening),
           errorProcess: openFailureProcess(reopening),
         });
@@ -285,7 +298,7 @@ export class ConversationController implements ConversationSource {
     const current = state.window;
     // Until the session reports the first message, the stand-in stays.
     const waiting = page.items.length === 0 && current.items[0]?.itemId === FIRST_MESSAGE_ID;
-    useConversationStore.setState({
+    this.hold.set({
       sessionId: this.sessionId,
       window: waiting
         ? current
@@ -306,7 +319,7 @@ export class ConversationController implements ConversationSource {
     if (this.live || this.closed || page.stored !== true || page.items.length === 0) return;
     if (current.items[0]?.itemId === FIRST_MESSAGE_ID) return;
     performance.mark("lervo:conversation-stored");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+    this.hold.set({ window: applyPage(emptyWindow, page, "latest") });
   }
 
   /** Reads one page of the session the controller shows, for the history reads. */
@@ -357,9 +370,9 @@ export class ConversationController implements ConversationSource {
     this.deltas.release();
     const state = useConversationStore.getState();
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
-    useConversationStore.setState({ window, arrived });
+    this.hold.set({ window, arrived });
     forgetArrivals(added, (done) =>
-      useConversationStore.setState((current) => ({
+      this.hold.set((current) => ({
         arrived: withoutArrivals(current.arrived, done),
       })),
     );
