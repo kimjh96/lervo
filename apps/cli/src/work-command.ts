@@ -34,11 +34,12 @@ import { checkLessonOfMove } from "./work-lesson-first.js";
 import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
-import { keepProblemReason } from "./work-problem-reason.js";
+import { keepProblemReason, problemsOf } from "./work-problem-reason.js";
 import { recordRulePoints, pendingRulePoints } from "./work-rule-point-results.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
+import { workWordsDirectory } from "./work-words-store.js";
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
@@ -83,11 +84,14 @@ export async function runWorkCommand(
           await delegateToList(roots.evidenceRoot, caller.agent.agentId, warn),
         );
         // pli_d1c21572: an answer to the agent's question is read with the record it answered.
-        const answers = await answersOf(ledger, own.move);
+        // Both are read where this command keeps them: its environment's host, not the process's.
+        const words = workWordsDirectory(environment);
+        const answers = await answersOf(ledger, own.move, words);
+        const problems = await problemsOf(ledger, own.move, caller.agent, words);
         io.stdout(
           json
-            ? answerJson({ ...own, answers }, warnings)
-            : ownWorkText(own, caller.agent, answers),
+            ? answerJson({ ...own, answers, problems }, warnings)
+            : ownWorkText(own, caller.agent, answers, problems),
         );
         return 0;
       }

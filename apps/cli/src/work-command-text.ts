@@ -14,6 +14,7 @@ import type { QuestionEnded } from "./work-answer-words.js";
 import type { WorkAction } from "./work-command-arguments.js";
 import { heldTargetText } from "./work-held-target.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
+import type { ProblemStanding } from "./work-problem-reason.js";
 
 const SAID: Readonly<Record<WorkAction, string>> = {
   assign: "Assigned",
@@ -160,9 +161,10 @@ export function ownWorkText(
   own: OwnWork,
   agent: WorkAgent,
   answers: readonly QuestionEnded[] = [],
+  problems: readonly ProblemStanding[] = [],
 ): string {
   const parts = [
-    ["Your move:", own.move.map((record) => workLine(record, moveHint(record, answers)))],
+    ["Your move:", own.move.map((record) => workLine(record, moveHint(record, answers, problems)))],
     ["Waiting:", own.waits.map((record) => workLine(record, waitHint(record, agent, own)))],
     ["Waiting for the owner:", own.forOwner.map((record) => workLine(record, ownerHint(record)))],
     ["Given to others:", own.given.map((record) => workLine(record, `with ${who(record.with)}`))],

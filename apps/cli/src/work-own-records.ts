@@ -14,6 +14,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { questionEndedText, type QuestionEnded } from "./work-answer-words.js";
+import { problemStandingText, type ProblemStanding } from "./work-problem-reason.js";
 import { handedWaitHint } from "./work-wait-text.js";
 
 export interface OwnWork {
@@ -101,7 +102,17 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = fa
  * What the agent does with a record that is its move. A record whose question another agent just
  * ended says that answer, with its words (pli_d1c21572).
  */
-export function moveHint(record: WorkRecord, answers: readonly QuestionEnded[] = []): string {
+export function moveHint(
+  record: WorkRecord,
+  answers: readonly QuestionEnded[] = [],
+  problems: readonly ProblemStanding[] = [],
+): string {
+  const hint = plainMoveHint(record, answers);
+  const problem = problems.find(({ itemId }) => itemId === record.itemId);
+  return problem === undefined ? hint : `${hint}; ${problemStandingText(problem)}`;
+}
+
+function plainMoveHint(record: WorkRecord, answers: readonly QuestionEnded[]): string {
   if (record.result !== null) return "a result to take or send back";
   const answer = answers.find(({ itemId }) => itemId === record.itemId);
   if (answer !== undefined) return questionEndedText(answer);
