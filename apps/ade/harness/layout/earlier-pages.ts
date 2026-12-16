@@ -6,7 +6,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import {
-  applyLiveEndReached,
+  applyReaderAtLiveEnd,
   applyPage,
   emptyWindow,
   PAGE_ITEMS,
@@ -203,8 +203,8 @@ export function latestOf(at: At, newest: () => number, latest: Answers): () => P
   };
 }
 
-/** The reader stands at the live end again, as the controller hears it. */
-export function liveEnd(): void {
+/** Where the reader stands, as the controller hears it. */
+export function liveEnd(live: boolean): void {
   const { window } = useConversationStore.getState();
-  useConversationStore.setState({ window: applyLiveEndReached(window) });
+  useConversationStore.setState({ window: applyReaderAtLiveEnd(window, live) });
 }

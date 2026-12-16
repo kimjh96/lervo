@@ -182,8 +182,8 @@ export function Conversation(props: {
   /** Reads the earlier page that failed again; its line offers it only when it can succeed. */
   onRetryEarlier: () => void;
   onLoadLater: () => void;
-  /** The reader stands at the live end again, which ends their reading back. */
-  onLiveEnd: () => void;
+  /** Whether the reader stands at the live end; away from it, the window keeps every item. */
+  onLiveEnd: (live: boolean) => void;
   /** Shows the newest page; resolves whether the window reaches the live end. */
   onJumpToLatest: () => Promise<boolean>;
   dock: (live: boolean) => ReactNode;
@@ -202,7 +202,7 @@ export function Conversation(props: {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
   // While the reader is away from the live end, the list holds what it shows (`useHeldWindow`).
-  const { window, holding, dropped } = useHeldWindow(room.window, scroller);
+  const { window, holding } = useHeldWindow(room.window, scroller);
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
   const arrived = useConversationStore((store) => store.arrived);
@@ -223,10 +223,9 @@ export function Conversation(props: {
     startRoom: earlierHeight,
     continues: props.continues === true,
     arriving: useContext(Arriving),
-    dropped,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
-    onLiveEnd: () => props.onLiveEnd(),
+    onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
   const dockRoom = useDockRoom(dockHeight, live);
   const end = useEndRow(shown, over, window.hasLater, holding);

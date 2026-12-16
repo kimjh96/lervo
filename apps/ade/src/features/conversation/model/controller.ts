@@ -26,7 +26,7 @@ import { type ConversationStoreHold, holdConversationStore, useConversationStore
 import {
   applyDelta,
   applyLatest,
-  applyLiveEndReached,
+  applyReaderAtLiveEnd,
   applyPage,
   emptyWindow,
   PAGE_ITEMS,
@@ -213,8 +213,8 @@ export class ConversationController implements ConversationSource {
     return readLater(this.read, this.hold);
   }
 
-  reachedLiveEnd(): void {
-    this.hold.set((current) => ({ window: applyLiveEndReached(current.window) }));
+  readerAtLiveEnd(live: boolean): void {
+    this.hold.set((current) => ({ window: applyReaderAtLiveEnd(current.window, live) }));
   }
 
   showLatest(): Promise<boolean> {

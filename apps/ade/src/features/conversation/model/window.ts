@@ -4,9 +4,10 @@ import { shownItem } from "./delivered";
 
 /**
  * Items the interface keeps while the conversation grows at its live end; older items beyond it stay
- * in the session host's index. Pages the reader reads back are kept until they stand at the live
- * end again (`ConversationWindow.readBack`): the list lays out from its end, so dropping its newest
- * items would move every row they read, and dropping the oldest drops the rows they read up to.
+ * in the session host's index. While the reader stands away from the live end, every item is kept
+ * until they stand there again (`ConversationWindow.readBack`): the list lays out from its end, so
+ * dropping its newest items would move every row they read, and dropping the oldest drops the rows
+ * they read up to.
  */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
@@ -18,10 +19,13 @@ export interface ConversationWindow {
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
   /**
-   * Whether the reader read an earlier page, until they stand at the live end again or a later or
-   * the newest page lands: the window then keeps every item. Trimmed, an item arriving at the live
-   * end dropped the oldest row, the one a reader resting at the window's start read. An arriving
-   * item still joins the window, which tells the truth; the view decides when it shows below them.
+   * Whether the reader stands away from the live end, from when they leave it or read an earlier
+   * page until they stand at the live end again or the newest page replaces the window: the window
+   * then keeps every item. Trimmed while they read, each item arriving at the live end and each
+   * later page dropped the oldest rows, and a busy agent's 600 items dropped every row they read,
+   * which then gave way whole (Bora, pli_dbe7f8bc). An arriving item still joins the window, which
+   * tells the truth; the view decides when it shows below them. The window grows by what arrives
+   * while they are away, and keeps the bound again once they return.
    */
   readonly readBack?: boolean;
 }
@@ -79,12 +83,7 @@ export function applyPage(
   if (edge?.itemId !== anchor) return window;
   const { items, fresh } = replaceKnown(window.items, page.items);
   if (side === "after")
-    return trim({
-      ...window,
-      items: [...items, ...fresh],
-      hasLater: page.hasLater,
-      readBack: false,
-    });
+    return trim({ ...window, items: [...items, ...fresh], hasLater: page.hasLater });
   return { ...window, items: [...fresh, ...items], hasEarlier: page.hasEarlier, readBack: true };
 }
 
@@ -121,11 +120,16 @@ export function applyAppended(
 }
 
 /**
- * Ends reading back once the reader stands at the live end of a window that reaches it, and keeps
- * the bound again from the oldest items: the list lays out from its end, so rows dropped at its
- * start move none the reader sees there.
+ * Applies where the reader stands, as the view hears it: away from the live end (`live` false), the
+ * window keeps every item (`readBack`). At the live end of a window that reaches it, it keeps the
+ * bound again from the oldest items: the list lays out from its end, so rows dropped at its start
+ * move none the reader sees there.
  */
-export function applyLiveEndReached(window: ConversationWindow): ConversationWindow {
+export function applyReaderAtLiveEnd(
+  window: ConversationWindow,
+  live: boolean,
+): ConversationWindow {
+  if (!live) return window.readBack === true ? window : { ...window, readBack: true };
   if (window.readBack !== true || window.hasLater) return window;
   return trim({ ...window, readBack: false });
 }
@@ -159,8 +163,9 @@ export function applyDelta(
 }
 
 /**
- * Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest, unless the reader read back: then the rows
- * past the bound stand on both sides of the rows they read, and dropping either moves those rows.
+ * Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest, unless the reader stands away from the
+ * live end: then the rows past the bound stand on both sides of the rows they read, and dropping
+ * either moves or drops those rows.
  */
 function trim(window: ConversationWindow): ConversationWindow {
   if (window.readBack === true) return window;

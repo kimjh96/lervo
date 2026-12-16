@@ -6,8 +6,8 @@ import {
   applyAppended,
   applyDelta,
   applyLatest,
-  applyLiveEndReached,
   applyPage,
+  applyReaderAtLiveEnd,
   emptyWindow,
   MAX_WINDOW_ITEMS,
 } from "../src/features/conversation/model/window";
@@ -115,7 +115,7 @@ describe("the conversation window", () => {
       agent(1).itemId,
     );
     expect(window.readBack).toBe(true);
-    window = applyLiveEndReached(window);
+    window = applyReaderAtLiveEnd(window, true);
     // At the live end the rows dropped at the list's start are out of sight, so the bound holds.
     expect(window.readBack).toBe(false);
     expect(window.items).toHaveLength(MAX_WINDOW_ITEMS);
@@ -127,7 +127,7 @@ describe("the conversation window", () => {
     expect(window.items.at(-1)?.itemId).toBe(sent.itemId);
     expect(window.items).toHaveLength(MAX_WINDOW_ITEMS);
     expect(window.hasLater).toBe(false);
-    expect(applyLiveEndReached(window)).toBe(window);
+    expect(applyReaderAtLiveEnd(window, true)).toBe(window);
   });
 
   it("does not end reading back while the window stops before the live end", () => {
@@ -139,7 +139,45 @@ describe("the conversation window", () => {
       ),
       readBack: true,
     };
-    expect(applyLiveEndReached(window)).toBe(window);
+    expect(applyReaderAtLiveEnd(window, true)).toBe(window);
+  });
+
+  it("keeps every item from when the reader leaves the live end until they stand there again", () => {
+    let window = applyPage(
+      emptyWindow,
+      { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: true, hasLater: false },
+      "latest",
+    );
+    window = applyReaderAtLiveEnd(window, false);
+    expect(window.readBack).toBe(true);
+    expect(applyReaderAtLiveEnd(window, false)).toBe(window);
+    // A busy agent sends a whole window's worth while the reader reads above the end.
+    window = applyAppended(window, range(MAX_WINDOW_ITEMS, 2 * MAX_WINDOW_ITEMS));
+    expect(window.items).toHaveLength(2 * MAX_WINDOW_ITEMS);
+    expect(window.items[0]?.itemId).toBe(agent(0).itemId);
+    window = applyReaderAtLiveEnd(window, true);
+    expect(window.readBack).toBe(false);
+    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS);
+    expect(window.items[0]?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
+  });
+
+  it("keeps every item through the later pages the reader reads down to while away", () => {
+    let window = applyPage(
+      emptyWindow,
+      { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: false, hasLater: true },
+      "latest",
+    );
+    window = applyReaderAtLiveEnd(window, false);
+    window = applyPage(
+      window,
+      { items: range(MAX_WINDOW_ITEMS, MAX_WINDOW_ITEMS + 100), hasEarlier: true, hasLater: false },
+      "after",
+      agent(MAX_WINDOW_ITEMS - 1).itemId,
+    );
+    expect(window.readBack).toBe(true);
+    expect(window.items).toHaveLength(MAX_WINDOW_ITEMS + 100);
+    expect(window.items[0]?.itemId).toBe(agent(0).itemId);
+    expect(window.hasLater).toBe(false);
   });
 
   it("takes the newest page's items by the same rule as items that arrive live", () => {

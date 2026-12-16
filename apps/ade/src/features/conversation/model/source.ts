@@ -33,8 +33,11 @@ export interface ConversationSource {
   /** Reads the earlier page that failed again, when its failure says it can succeed. */
   retryEarlier(): Promise<void>;
   loadLater(): Promise<void>;
-  /** The reader stands at the live end again, which ends their reading back. */
-  reachedLiveEnd(): void;
+  /**
+   * Whether the reader stands at the live end: away from it, the window keeps every item until they
+   * stand there again.
+   */
+  readerAtLiveEnd(live: boolean): void;
   /**
    * Shows the newest page for a jump to the latest. Resolves whether the window reaches the live
    * end; one that could not read it keeps the failure in the store as `latestFailure`.

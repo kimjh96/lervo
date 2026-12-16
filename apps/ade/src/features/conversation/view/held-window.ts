@@ -41,27 +41,24 @@ export function holdsRow(holding: boolean, start: number, offset: number, view: 
  * the flags of `current`, so a reconnect's gap after them still asks for and waits on the later
  * pages. The items the agent adds at the live end and the later pages that land wait; an item that
  * changes in place shows its change, and a reply that streams below the reader waits by its row
- * (`ReaderHolds`). A `current` that shares no item with `shown` is another place in the
- * conversation, as after a jump, and shows as it is.
- *
- * `dropped` tells that `current` no longer has the oldest items the list shows. `current` drops
- * only its oldest items, and the items it adds before them show first, so it dropped an item the
- * list holds exactly when its first item is not the list's.
+ * (`ReaderHolds`). The window keeps every item while the reader is away (`readBack`), so a
+ * `current` that shares no item with `shown` is another place in the conversation, as after a
+ * jump, and shows as it is.
  */
 export function heldWindow(
   shown: ConversationWindow,
   current: ConversationWindow,
-): { readonly window: ConversationWindow; readonly dropped: boolean } {
+): ConversationWindow {
   const ids = new Set(shown.items.map((item) => item.itemId));
   const at = current.items.findIndex((item) => ids.has(item.itemId));
-  if (at === -1) return { window: current, dropped: false };
+  if (at === -1) return current;
   const now = new Map(current.items.slice(at).map((item) => [item.itemId, item]));
   const held = shown.items.map((item) => now.get(item.itemId) ?? item);
   // Unchanged, it stays the array it was, so the list holds it without rendering again.
   const same = held.every((item, index) => item === shown.items[index]);
   const kept = same ? shown.items : held;
   const items = at === 0 ? kept : [...current.items.slice(0, at), ...kept];
-  return { window: { ...current, items }, dropped: items[0]?.itemId !== current.items[0]?.itemId };
+  return { ...current, items };
 }
 
 /** The reader's own inputs that start their scroll before the scroll event a frame later. */
@@ -76,11 +73,10 @@ const READER_INPUTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const
  *
  * So from the reader's first input or scroll away from the end until they stand at the end again,
  * the list holds what it showed and takes only the earlier items a page adds above it
- * (`heldWindow`); `holding` tells the rows' own growth (`ReaderHolds`), and `dropped` tells that
- * `current` no longer has the oldest items it shows. Their input holds at once,
- * before the browser's scroll event a frame later, so nothing that arrives in that frame grows under
- * them. Once the reader rests at the end (`motion.scrollRestMs`), what waited lands there, and the
- * list follows it.
+ * (`heldWindow`), and `holding` tells the rows' own growth (`ReaderHolds`). Their input holds at
+ * once, before the browser's scroll event a frame later, so nothing that arrives in that frame
+ * grows under them. Once the reader rests at the end (`motion.scrollRestMs`), what waited lands
+ * there, and the list follows it.
  */
 export function useHeldWindow(
   current: ConversationWindow,
@@ -88,24 +84,22 @@ export function useHeldWindow(
 ): {
   readonly window: ConversationWindow;
   readonly holding: boolean;
-  readonly dropped: boolean;
 } {
   // What the list showed last, which the reader's input holds.
   const shown = useRef(current);
   const [hold, setHold] = useState<ConversationWindow | null>(null);
   useReaderAway(scroller, shown, setHold);
-  const held = useMemo(
-    () => (hold === null ? { window: current, dropped: false } : heldWindow(hold, current)),
+  const next = useMemo(
+    () => (hold === null ? current : heldWindow(hold, current)),
     [hold, current],
   );
-  const next = held.window;
   // Holds what it shows now, so the next window is measured against it.
   if (hold !== null && (next.items !== hold.items || next.hasLater !== hold.hasLater))
     setHold(next);
   useLayoutEffect(() => {
     shown.current = next;
   });
-  return { window: next, holding: hold !== null, dropped: held.dropped };
+  return { window: next, holding: hold !== null };
 }
 
 /**
