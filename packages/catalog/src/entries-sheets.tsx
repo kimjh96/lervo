@@ -1,7 +1,7 @@
 // The catalog's entries for the small windows that hold a short form over Lervo, the fields they
 // hold, and the one overlay motion they share with the image viewer and the menu.
 import { useState } from "react";
-import { NameField, TextField } from "@lervo/ui";
+import { ChooserField, FolderIcon, NameField, SelectField, TextField } from "@lervo/ui";
 
 import styles from "./Catalog.module.css";
 import type { Entry } from "./entries";
@@ -35,6 +35,45 @@ function FieldDemo(props: {
       ) : (
         <TextField {...shared} look="boxed" lines={props.lines} />
       )}
+    </span>
+  );
+}
+
+const roles = [
+  { value: "reviewer", text: "Release reviewer" },
+  { value: "designer", text: "Experience designer" },
+  { value: "new", text: "New role…" },
+] as const;
+
+/** A role chosen in a sheet's field, kept as the menu changes it. */
+function SelectDemo(props: { disabled?: boolean }) {
+  const [role, setRole] = useState<string>(roles[0].value);
+  return (
+    <span style={{ display: "flex", flexDirection: "column", width: "var(--layout-panel-width)" }}>
+      <SelectField
+        label="Role"
+        value={role}
+        options={roles}
+        disabled={props.disabled}
+        onChange={setRole}
+      />
+    </span>
+  );
+}
+
+/** A folder chosen in the platform's panel; here a press moves to the next one. */
+function ChooserDemo(props: { folder: string; disabled?: boolean }) {
+  const [folder, setFolder] = useState(props.folder);
+  return (
+    <span style={{ display: "flex", flexDirection: "column", width: "var(--layout-panel-width)" }}>
+      <ChooserField
+        icon={<FolderIcon size="md" />}
+        title={`~/Lervo/${folder}`}
+        disabled={props.disabled}
+        onChoose={() => setFolder(folder === "Lervo" ? "Projects" : "Lervo")}
+      >
+        {folder}
+      </ChooserField>
     </span>
   );
 }
@@ -144,6 +183,33 @@ export const sheetEntries: readonly Entry[] = [
         name: "Disabled",
         render: () => <FieldDemo look="boxed" start="Release reviewer" placeholder="" disabled />,
       },
+    ],
+  },
+  {
+    module: "ChoiceField",
+    name: "Choice field",
+    purpose:
+      "A sheet's field that holds a choice rather than words, on a boxed field's height, corner, fill, and edge, with the choice and an arrow. Its fill steps under the pointer and when held, and it takes the focus ring inside its edge. A select field opens the platform's menu of a few known options; a chooser field shows a folder's icon and name, cut to fit, and opens the system panel, with the whole path as its tooltip, never its words.",
+    use: [
+      "A sheet's choice under its label, such as the role a hire takes: a select field",
+      "Where a new project goes, which the system folder panel changes: a chooser field",
+    ],
+    avoid: [
+      "A filter or a choice in a card's action bar, which a Select chip offers",
+      "Two or three choices seen at once, which a segmented control shows",
+      "A path typed by hand, which a text field holds",
+    ],
+    variants: [
+      { name: "Select", render: () => <SelectDemo /> },
+      { name: "Select, disabled", render: () => <SelectDemo disabled /> },
+      { name: "Chooser", render: () => <ChooserDemo folder="Lervo" /> },
+      {
+        name: "Chooser, long name cut",
+        render: () => (
+          <ChooserDemo folder="lervo-ade-orca-claude-ade-design-system-audit-of-every-raw-control" />
+        ),
+      },
+      { name: "Chooser, disabled", render: () => <ChooserDemo folder="Lervo" disabled /> },
     ],
   },
   {

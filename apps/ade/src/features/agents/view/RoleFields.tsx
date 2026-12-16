@@ -1,6 +1,6 @@
 import type { HireableRole } from "@lervo/session-host-contract";
 import { FormattedMessage, useIntl } from "react-intl";
-import { SheetField, sheetStyles, TextField } from "@lervo/ui";
+import { SelectField, SheetField, TextField } from "@lervo/ui";
 
 /** A role's words as a sheet edits them. */
 export interface RoleWords {
@@ -50,7 +50,7 @@ export function RoleFields(props: {
   );
 }
 
-/** A native menu of roles, with the input's surface, as a sheet's field holds it. */
+/** The roles to choose from, as a sheet's field holds them. */
 export function RoleMenu(props: {
   roles: readonly HireableRole[];
   value: string;
@@ -64,17 +64,11 @@ export function RoleMenu(props: {
     ...(props.extra === undefined ? [] : [props.extra]),
   ];
   return (
-    <select
-      className={sheetStyles.input}
+    <SelectField
       value={props.value}
+      options={choices}
       disabled={props.disabled}
-      onChange={(event) => props.onChange(event.target.value)}
-    >
-      {choices.map((choice) => (
-        <option key={choice.value} value={choice.value}>
-          {choice.text}
-        </option>
-      ))}
-    </select>
+      onChange={props.onChange}
+    />
   );
 }

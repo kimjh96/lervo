@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7f76ad6c5073ce1645af07c9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The hire sheet's role and the project sheet's location now use the shared boxed field look, with a pointer step, a press, and the focus ring inside the edge."
