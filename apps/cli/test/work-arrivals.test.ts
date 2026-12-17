@@ -43,6 +43,8 @@ class Host {
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
   /** What the provider's transcript shows. */
   readonly transcript = new Set<string>();
+  /** Whether Lervo can read the provider's transcript. */
+  readable = true;
   readonly shown: string[] = [];
   /** What the conversation shows: the same message is one line. */
   readonly lines = new Map<string, string>();
@@ -133,7 +135,7 @@ class Host {
       },
       arrivals: new WorkArrivals(this.path, newItemId, (message) => this.reports.push(message)),
       newItemId,
-      given: async ({ text }) => this.transcript.has(text),
+      given: async ({ text }) => (this.readable ? this.transcript.has(text) : null),
     });
   }
 
@@ -360,6 +362,7 @@ describe("the owner's messages when a core stops (ADR-0700)", () => {
     expect(await host.kept()).toEqual(["work on this"]);
     // Its turn's end is judged for its record.
     const before = host.ledger.records.get(itemId)!.revision;
+    host.transcript.add("work on this");
     await turnEnds(link);
     await link.settled();
     expect(host.ledger.records.get(itemId)!.revision).toBeGreaterThan(before);
@@ -478,6 +481,7 @@ describe("the owner's messages when a core stops (ADR-0700)", () => {
     const { link } = await host.restart();
     await say(link, "never given");
     expect(await host.kept()).toEqual(["never given"]);
+    host.transcript.add("never given");
     await turnEnds(link);
     await link.settled();
     expect(await host.kept()).toEqual([]);
@@ -552,6 +556,7 @@ describe("the owner's messages when a core stops (ADR-0700)", () => {
     const { link } = await host.restart(["s1"]);
     expect(host.shown).toEqual([]);
     expect(await host.kept()).toEqual(["one"]);
+    host.transcript.add("one");
     await turnEnds(link);
     await link.settled();
     expect(await host.kept()).toEqual([]);
@@ -700,13 +705,50 @@ describe("the number of a message (ADR-0700)", () => {
     return { host, link, watch };
   }
 
-  it("is the record's own, and keeps the words until the app says the agent has them", async () => {
+  it("is the record's own, and keeps the words until the transcript shows the agent read them", async () => {
     const { host, link, watch } = await started();
     await says(link, "one", "a");
     expect(host.records.map(({ itemId }) => itemId)).toEqual([`pli_${"a".repeat(24)}`]);
     expect(await host.kept()).toEqual(["one"]);
+    // Written to the agent's input, and a turn ended, before its agent read them (pli_dc4b6f0c).
     expect(await report(watch, "a", "written")).toBe(true);
+    await turnEnds(link);
+    await link.settled();
+    expect(await host.kept()).toEqual(["one"]);
+    host.transcript.add("one");
+    await turnEnds(link);
+    await link.settled();
     expect(await host.kept()).toEqual([]);
+  });
+
+  it("takes a turn's end for the message when its provider keeps no transcript Lervo can read", async () => {
+    const { host, link, watch } = await started();
+    host.readable = false;
+    await says(link, "one", "a");
+    await report(watch, "a", "written");
+    await turnEnds(link);
+    await link.settled();
+    expect(await host.kept()).toEqual([]);
+    link.exited("s1");
+    await link.settled();
+    await link.settled();
+    expect(host.shown).toEqual([]);
+    expect(host.undelivered).toEqual([]);
+  });
+
+  it("calls nobody for a message written to its agent's input that its process ended without reading", async () => {
+    const { host, link, watch } = await started();
+    await says(link, "one", "a");
+    const { itemId, revision } = host.records[0]!;
+    // Its words went to the agent's input, and its process ended before reading them.
+    await report(watch, "a", "written");
+    link.exited("s1");
+    await link.settled();
+    await link.settled();
+    expect(host.shown).toEqual(["work_message_unsure: one"]);
+    expect(host.undelivered).toEqual([`${itemId}@${revision} unknown`]);
+    expect(pendingWorkCalls(host.ledger, "2027-01-01T00:00:00.000Z")).toEqual([]);
+    expect(await host.kept()).toEqual(["one (unsure)"]);
   });
 
   it("finds the whole message, and when the owner pressed Send, while it is kept", async () => {
@@ -719,6 +761,10 @@ describe("the number of a message (ADR-0700)", () => {
     expect(await link.message(`pli_${"a".repeat(24)}`)).toBeNull();
     expect(await host.pressed()).toEqual(["2026-12-02T12:00:00.000Z"]);
     await report(watch, "a", "written");
+    expect(await link.message(number("a"))).toBe(long);
+    host.transcript.add(long);
+    await turnEnds(link);
+    await link.settled();
     expect(await link.message(number("a"))).toBeNull();
   });
 
@@ -791,6 +837,7 @@ describe("a number the app tells of again (ADR-0700)", () => {
       expect(host.shown).toEqual([]);
       expect(await host.kept()).toEqual(["one"]);
       expect(host.records).toHaveLength(1);
+      host.transcript.add("one");
       await turnEnds(link);
       await link.settled();
       expect(host.records).toEqual([expect.objectContaining({ again: true })]);
@@ -892,6 +939,7 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
       if (when.startsWith("before")) watch();
       await link.settled();
       expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+      host.transcript.add("please do this");
       await turnEnds(link);
       await link.settled();
       expect(await host.kept()).toEqual([]);
@@ -935,6 +983,11 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
     expect(await link.reported(written)).toBe(true);
     await link.settled();
     expect(host.shown).toHaveLength(shown);
+    expect(await host.kept()).toEqual(["please do this (unsure)"]);
+    host.transcript.add("please do this");
+    await turnEnds(link);
+    await link.settled();
+    expect(host.shown).toHaveLength(shown);
     expect(await host.kept()).toEqual([]);
     expect(host.ledger.messages.size).toBe(1);
   });
@@ -959,6 +1012,9 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
     await link.settled();
     expect([...host.ledger.messages.keys()]).toEqual([itemId]);
     expect(host.shown).toHaveLength(shown);
+    host.transcript.add("please do this");
+    await turnEnds(link);
+    await link.settled();
     expect(await host.kept()).toEqual([]);
   });
 

@@ -47,7 +47,7 @@ export class WorkLink {
       contextOf,
       record: (...of) => room.ownerWrote(...of),
       notGiven: (...of) => room.messageNotGiven(...of),
-      given: async (arrival) => ports.given?.(arrival) ?? false,
+      given: async (arrival) => ports.given?.(arrival) ?? null,
       unsure: ({ sessionId, itemId, text }) =>
         ports.notice(sessionId, "work_message_unsure", {
           text: beginning(text),

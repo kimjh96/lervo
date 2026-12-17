@@ -63,8 +63,8 @@ export interface WorkLinkPorts {
     "left" | "leftUnread" | "keep" | "settled" | "unsure" | "later" | "textOf"
   >;
   newItemId(): string;
-  /** Whether the session's transcript shows the message. */
-  given?(arrival: WorkArrival): Promise<boolean>;
+  /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
+  given?(arrival: WorkArrival): Promise<boolean | null>;
 }
 
 /**

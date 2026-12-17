@@ -78,9 +78,9 @@ export async function messageInTranscript({
   sessionId,
   saidAt,
   text,
-}: Pick<WorkArrival, "sessionId" | "saidAt" | "text">): Promise<boolean> {
+}: Pick<WorkArrival, "sessionId" | "saidAt" | "text">): Promise<boolean | null> {
   const transcript = await sessionTranscript(sessionId, Date.parse(saidAt) - CLOCK_LEEWAY_MS);
-  return transcript !== null && messageIn(transcript, saidAt, text);
+  return transcript === null ? null : messageIn(transcript, saidAt, text);
 }
 
 export async function messageIn(
