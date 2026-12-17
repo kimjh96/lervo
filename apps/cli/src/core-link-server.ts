@@ -175,6 +175,7 @@ export class CoreLinkServer {
         request.workspaceId as string,
         request.offset as number,
         request.limit as number,
+        request.sessionId as string | undefined,
       )
       .then((page) =>
         transcriptPage(

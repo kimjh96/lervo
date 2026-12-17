@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_75d956e8c9a4383ebcc5f7ac"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Plain-text command failures now print their fixed code before the message, as --json output already does."

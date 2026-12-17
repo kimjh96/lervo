@@ -12,10 +12,11 @@ use lervo_session_store::{StoreError, retention};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
 use super::{Brake, ExitReport, FirstInput, FirstTurn, Known, Native, Outage};
+use crate::diagnostics::{Diagnostics, Field};
 use crate::index::Index;
-use crate::rebuild;
 use crate::rooms::Room;
 use crate::session::{Fanout, SessionHandle, StatusSink};
+use crate::{carried, rebuild};
 
 /// Bytes of sealed segments one session keeps in memory.
 const SEGMENT_CACHE_BYTES: usize = 1024 * 1024;
@@ -36,6 +37,8 @@ pub(crate) struct IndexPlace {
     pub(crate) root: PathBuf,
     /// Sessions whose indexes are in use and must survive the cap.
     pub(crate) in_use: Vec<String>,
+    /// Where a carry the cap dropped is recorded.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// A native session whose index is open and whose provider process runs, before its actor does.
@@ -56,7 +59,8 @@ pub(crate) struct Prepared<D> {
 /// async workers and outside the registry's lock.
 ///
 /// With the provider's `transcript`, the index is rebuilt from it first when it holds a different
-/// number of items, so turns from the CLI conversation appear here too.
+/// number of items, so turns from the CLI conversation appear here too. Items carried from a
+/// session this one continues (ADR-0821) stay.
 pub(crate) fn prepare<D: StreamDecoder>(
     launch: &Launch,
     session: Identifier,
@@ -69,7 +73,13 @@ pub(crate) fn prepare<D: StreamDecoder>(
     retention::touch(&directory)?;
     let mut keep: Vec<&str> = indexes.in_use.iter().map(String::as_str).collect();
     keep.push(session.as_str());
-    retention::enforce(&indexes.root, INDEX_CAP_BYTES, &keep)?;
+    for (later, dropped) in carried::enforce_cap(&indexes.root, INDEX_CAP_BYTES, &keep)? {
+        let fields = [
+            ("session", Field::Code(&later)),
+            ("reason", Field::Code(dropped.code())),
+        ];
+        indexes.diagnostics.record("session.carry_dropped", &fields);
+    }
     let store = rebuild::open_synced(
         &directory,
         SEGMENT_CACHE_BYTES,

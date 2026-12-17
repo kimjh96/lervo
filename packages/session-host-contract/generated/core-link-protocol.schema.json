@@ -267,6 +267,9 @@
         },
         "transcript": {
           "type": "boolean"
+        },
+        "continues": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },
@@ -2021,6 +2024,9 @@
         },
         "peerSender": {
           "type": "boolean"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },

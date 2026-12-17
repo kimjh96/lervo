@@ -36,6 +36,7 @@ import {
 import { terminalContextExitLine } from "./terminal-context-exit-line.js";
 import { runServedTerminalHook } from "./terminal-context-served-hook.js";
 import { terminalContextStats } from "./terminal-context-stats.js";
+import { TERMINAL_HOOK_TIMES_DIRECTORY, terminalHookTimes } from "./terminal-hook-times.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
 
@@ -158,6 +159,13 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   let release = () => undefined as void;
   const hash = await runtimeHash(entry);
   const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT + 1, store);
+  // The outside timer of whole hooks: no event records a hook's time (pli_75c638ec).
+  const times = terminalHookTimes(resolve(store, TERMINAL_HOOK_TIMES_DIRECTORY), Date.now);
+  const timed = (kind: TerminalContextKind, milliseconds: number | null) => {
+    if (milliseconds === null) return times.untimed();
+    stats.answered(kind, milliseconds);
+    times.answered(kind, milliseconds);
+  };
   let busy = () => false;
   const warmth = terminalContextWarmth({ busy: () => busy() });
   const lanes = startTerminalContextLanes({
@@ -171,25 +179,32 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       }),
     onMessage: (lane, message) => {
       if (message.type === "served") stats.outcome("served", { ...message, lane });
-      else if (message.type === "answered") stats.answered(message.kind, message.milliseconds);
+      else if (message.type === "timed") timed(message.kind, message.milliseconds);
     },
     onStart: (lane) => stats.started(lane),
     onExit: (lane, exit) => stats.ended(lane, exit),
+    onTimeLost: () => times.untimed(),
   });
   const server = startTerminalContextServer({
     socketPath: TERMINAL_CONTEXT_SOCKET_NAME,
     runtimeHash: hash,
     environment: process.env,
     lanes,
-    onOutcome: (outcome, request) =>
-      stats.outcome(outcome, request === undefined ? undefined : { ...request, lane: 1 }),
-    onAnswered: stats.answered,
+    onOutcome: (outcome, request) => {
+      stats.outcome(outcome, request === undefined ? undefined : { ...request, lane: 1 });
+      if (outcome !== "served") times.untimed();
+    },
+    onTimed: timed,
     run: servedTerminalContextRun(store, warmth),
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the
     // supervisor that this exit followed served work, so it restarts the server without backing off.
     onOverrun: (reason, kind, running) => {
       release();
+      // A lane still answers the hook it holds, but its time would reach a closed channel.
+      for (let owed = lanes.owedTimes(); owed > 0; owed -= 1) times.untimed();
+      // The exit waits for no write still in flight, the overrun hook's own count included.
+      times.writeBeforeExit();
       exitAfterOverrun(1, reason, kind, running);
     },
     runLimitMs: terminalContextRunLimitMs,
@@ -208,7 +223,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     warmth.stop();
     void server
       .finish()
-      .then(() => stats.flush())
+      .then(() => Promise.all([stats.flush(), times.flush()]))
       .then(() => process.exit(0));
   });
   // Keep serving: the listening socket holds the event loop open.

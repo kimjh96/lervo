@@ -270,14 +270,14 @@ export class WorkDeliveries {
     const kept = this.words.of(ledger, record, call.agent);
     const by = kept?.by ?? ledger.causedBy.get(call.itemId);
     const causing = by === undefined ? null : await this.sessionOf(by);
-    const since = ledger.changedAt.get(call.itemId) ?? null;
+    // The ledger notes a change time with every record it holds, from the event or else the record's
+    // creation; the same fallback keeps the type honest.
+    const since = ledger.changedAt.get(call.itemId) ?? record.createdAt;
     // The turn that made the call is still writing; its last message goes with it. Once kept, its
     // words do not wait for the agent's later turns (pli_51776478), and neither do words that were
     // lost: only a turn that ran when the change was written made it (pli_da69b098).
     const writing =
-      causing !== null &&
-      !sessions.includes(causing) &&
-      this.ports.runs(causing, since ?? undefined);
+      causing !== null && !sessions.includes(causing) && this.ports.runs(causing, since);
     if (kept === null && writing) return { writing: causing };
     // Another agent's turn that changed the record still runs: its words go with the call, also
     // when a change of the called agent's own came after it (Bora, #1074).

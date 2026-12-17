@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fecc55201f4a87c684a10bd7"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The conversation shows work_turn_late as information, saying that recording a turn's end is taking longer than usual and that its names and next steps show once it is recorded"

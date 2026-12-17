@@ -1511,6 +1511,10 @@
     "defaultMessage": "Ran a terminal hook",
     "description": "What Lervo did when the agent ran `lervo terminal hook`, as a quiet line in the conversation."
   },
+  "lervo.command.terminal.hook_times": {
+    "defaultMessage": "Read a day's hook times",
+    "description": "What Lervo did when the agent ran `lervo terminal hook-times`: it read how long the context server took to answer whole hooks on one day, as a quiet line in the conversation."
+  },
   "lervo.command.terminal.status": {
     "defaultMessage": "Checked the terminal integration",
     "description": "What Lervo did when the agent ran `lervo terminal status`, as a quiet line in the conversation."

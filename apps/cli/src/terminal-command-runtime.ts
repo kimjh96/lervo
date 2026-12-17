@@ -13,6 +13,7 @@ import { terminalUsage } from "./terminal-command-usage.js";
 import { runTerminalDeclareCommand } from "./terminal-declaration-command.js";
 import { runTerminalCheckpointCommand } from "./terminal-checkpoint-command.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
+import { runTerminalHookTimesCommand } from "./terminal-hook-times-command.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
@@ -79,6 +80,7 @@ export async function runTerminalCommand(
   if (args[0] === "checkpoint") return runTerminalCheckpointCommand(args.slice(1), io);
   if (args[0] === "coverage") return runCoverage(args.slice(1), io);
   if (args[0] === "budget") return runTerminalBudgetCommand(args.slice(1), io);
+  if (args[0] === "hook-times") return runTerminalHookTimesCommand(args.slice(1), io);
   if (args[0] === "status") {
     let parsed;
     try {

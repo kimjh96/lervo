@@ -378,9 +378,11 @@ impl Core for CoreLink {
     async fn transcript(
         &self,
         workspace_id: &str,
+        session_id: Option<&str>,
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        self.read_transcript(workspace_id, offset, limit).await
+        self.read_transcript(workspace_id, session_id, offset, limit)
+            .await
     }
 }

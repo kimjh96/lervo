@@ -11,6 +11,8 @@ const MAX_CURSORS = 4;
 
 interface Cursor {
   readonly workspaceId: string;
+  /** The session read, when not the workspace's own. */
+  readonly sessionId: string | undefined;
   readonly items: AsyncIterator<HostedTranscriptItem>;
   /** An item read past the previous page's bound. */
   held: HostedTranscriptItem | undefined;
@@ -59,11 +61,21 @@ export class WorkspaceTranscripts {
   constructor(
     private readonly open: (
       workspaceId: string,
+      sessionId: string | undefined,
     ) => Promise<AsyncIterator<HostedTranscriptItem> | null> = openTranscript,
   ) {}
 
-  async read(workspaceId: string, offset: number, limit: number): Promise<TranscriptPage> {
-    const cursor = await this.cursor(workspaceId, offset);
+  /**
+   * A page of the transcript of the workspace's session, or of `sessionId`, a session it ran
+   * before: the session host names the one a launch continues (ADR-0821).
+   */
+  async read(
+    workspaceId: string,
+    offset: number,
+    limit: number,
+    sessionId?: string,
+  ): Promise<TranscriptPage> {
+    const cursor = await this.cursor(workspaceId, sessionId, offset);
     if (cursor === null) return { items: [], complete: true };
     const items: HostedTranscriptItem[] = [];
     let bytes = 0;
@@ -85,15 +97,22 @@ export class WorkspaceTranscripts {
     }
   }
 
-  private async cursor(workspaceId: string, offset: number): Promise<Cursor | null> {
+  private async cursor(
+    workspaceId: string,
+    sessionId: string | undefined,
+    offset: number,
+  ): Promise<Cursor | null> {
     const kept = this.cursors.find(
-      (cursor) => cursor.workspaceId === workspaceId && cursor.offset === offset,
+      (cursor) =>
+        cursor.workspaceId === workspaceId &&
+        cursor.sessionId === sessionId &&
+        cursor.offset === offset,
     );
     if (kept !== undefined) return kept;
-    const read = await this.open(workspaceId);
+    const read = await this.open(workspaceId, sessionId);
     if (read === null) return null;
     const items = withTurnEnds(read);
-    const cursor: Cursor = { workspaceId, items, held: undefined, offset: 0 };
+    const cursor: Cursor = { workspaceId, sessionId, items, held: undefined, offset: 0 };
     for (let skipped = 0; skipped < offset; skipped += 1)
       if ((await items.next()).done === true) return { ...cursor, offset };
     cursor.offset = offset;
@@ -109,13 +128,17 @@ export class WorkspaceTranscripts {
   }
 }
 
-/** The workspace session's transcript reader, or `null` when its provider keeps none. */
+/**
+ * The transcript reader of the workspace's session, or of `sessionId` in the same working
+ * directory, or `null` when its provider keeps none.
+ */
 async function openTranscript(
   workspaceId: string,
+  sessionId: string | undefined,
 ): Promise<AsyncIterator<HostedTranscriptItem> | null> {
   const { previous, workingDirectory, adapter } = await locateWorkspaceSession(workspaceId);
   if (!hasTranscriptReader(adapter)) return null;
   return adapter
-    .readTranscript({ sessionId: previous.sessionId, workingDirectory })
+    .readTranscript({ sessionId: sessionId ?? previous.sessionId, workingDirectory })
     [Symbol.asyncIterator]();
 }

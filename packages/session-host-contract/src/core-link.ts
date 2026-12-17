@@ -137,6 +137,11 @@ export const transcriptReadRequestSchema = request(
     peerOrigin: { type: "boolean" },
     /** As `decoder.open`'s `peerSender`, for the items of the page. */
     peerSender: { type: "boolean" },
+    /**
+     * A session the workspace ran before, read instead of its session: the one a launch named in
+     * `continues`, whose index the session host carries (ADR-0821). An older core refuses it.
+     */
+    sessionId: identifierSchema,
   },
   ["workspaceId", "offset", "limit"],
 );
@@ -289,6 +294,12 @@ export const coreLaunchSchema = {
     },
     /** Whether `transcript.read` can read this session's provider transcript. */
     transcript: { type: "boolean" },
+    /**
+     * The lane's earlier session that this new session continues, because the earlier one's
+     * provider record reached its bound (ADR-0821). The session host carries that session's
+     * conversation index to this one.
+     */
+    continues: identifierSchema,
   },
 } as const;
 

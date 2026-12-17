@@ -23,11 +23,11 @@ import {
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { loadRoomContext } from "./room-context.js";
 import type { RoomContext } from "./room-delivery.js";
-import { callWords, type Addressed } from "./room-turn.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
 import type { OwnerDelegatePort, WorkOfferPort } from "./work-room-port-contract.js";
+import { callWordsReader } from "./work-call-words.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
@@ -71,33 +71,6 @@ export async function committedFilesSince(worktree: string, sinceMs: number): Pr
     if (changed !== null && changed.trim() !== "") return true;
   }
   return false;
-}
-
-/**
- * The last message the agent wrote in a transcript, or with `sinceMs`, the words a call carries from
- * the turn that ran then ({@link callWords}): its earlier messages that ended an answer or that
- * `addressed` accepts, and the message that ends it, or else the last before the next user message.
- * A turn the owner's words joined may end early this way when its provider does not mark the end.
- */
-export async function lastAgentMessage(
-  items: AsyncIterable<HostedTranscriptItem>,
-  sinceMs: number | null = null,
-  addressed: Addressed = () => false,
-): Promise<string | null> {
-  let last: string | null = null;
-  const said: string[] = [];
-  const shown: string[] = [];
-  for await (const { content, createdAtMs, endsTurn, endsAnswer } of items) {
-    if (sinceMs !== null && createdAtMs < sinceMs) continue;
-    if (content.kind === "agent_message") {
-      last = content.text;
-      if (sinceMs === null) continue;
-      said.push(last);
-      if (endsAnswer === true) shown.push(last);
-      if (endsTurn === true) break;
-    } else if (sinceMs !== null && last !== null && content.kind === "user_message") break;
-  }
-  return sinceMs === null ? last : callWords({ text: last, said, shown }, addressed);
 }
 
 /** A provider may note a message a little before the core noted that it came. */
@@ -241,13 +214,7 @@ export function workRoomPorts(
       const worktree = await worktreeOf(sessionId).catch(() => null);
       return worktree === null ? null : claimPushedHeads(worktree);
     },
-    lastMessage: async (sessionId, since, addressed) => {
-      const sinceMs = since === null || Number.isNaN(Date.parse(since)) ? null : Date.parse(since);
-      const transcript = await sessionTranscript(sessionId, sinceMs ?? undefined).catch(() => null);
-      return transcript === null
-        ? null
-        : lastAgentMessage(transcript, sinceMs, addressed).catch(() => null);
-    },
+    lastMessage: callWordsReader(sessionTranscript),
     reasons: readProblemReasons,
     newItemId: newWorkItemId,
     sessionDigest: async (sessionId) => {
