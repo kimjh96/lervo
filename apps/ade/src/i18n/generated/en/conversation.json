@@ -3394,6 +3394,12 @@
       "value": "Ran a terminal hook"
     }
   ],
+  "lervo.command.terminal.hook_times": [
+    {
+      "type": 0,
+      "value": "Read a day's hook times"
+    }
+  ],
   "lervo.command.terminal.status": [
     {
       "type": 0,

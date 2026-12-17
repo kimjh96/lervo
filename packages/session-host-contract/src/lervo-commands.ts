@@ -166,6 +166,7 @@ export const lervoCommandIds = [
   "terminal coverage",
   "terminal declare",
   "terminal hook",
+  "terminal hook-times",
   "terminal status",
   "trace",
   "upgrade",

@@ -81,10 +81,13 @@ export interface TerminalContextRunner {
    */
   afterDrainLimitMs?: number;
   /**
-   * Notes how long a served hook took to answer, from the client's start to the answer leaving
-   * the server, records excluded (ADR-0636).
+   * Notes, once for each request this process took, how long the provider waited for it: from the
+   * client's start until its first answer left, a failed run's included, or until its connection
+   * closed unanswered; the records after an early answer are excluded (ADR-0636). Null when the
+   * whole time is unknown: the client left before committing and ran the hook itself, it sent no
+   * start, or the clock ran back past it.
    */
-  onAnswered?: (kind: TerminalContextKind, milliseconds: number) => void;
+  onTimed?: (kind: TerminalContextKind, milliseconds: number | null) => void;
   /** Notes each request's outcome, so a canary can read whether prompts were served. */
   onOutcome?: (
     outcome: "served" | TerminalContextDecline,
@@ -122,18 +125,33 @@ export function serveAcceptedTerminalContext(
 ): void {
   let committed = false;
   let done = false;
+  let timed = false;
   const settle = (overran = false) => {
     if (done) return;
     done = true;
     settled(overran);
   };
+  // The provider waited from the client's start until now; unknown when the client ran the hook
+  // itself instead, or when the clock gives no time since its start.
+  const time = (served: boolean) => {
+    if (timed) return;
+    timed = true;
+    const whole = request.startedAt === undefined ? -1 : Date.now() - request.startedAt;
+    input.onTimed?.(request.kind, served && whole >= 0 ? whole : null);
+  };
   // A lane gets the connection a moment after the server accepted it; a client that left
   // meanwhile abandoned its request, and its close will not be seen again.
-  if (socket.destroyed) return settle();
+  if (socket.destroyed) {
+    time(false);
+    return settle();
+  }
   const commitTimer = setTimeout(() => socket.destroy(), COMMIT_WAIT_MILLISECONDS);
   socket.on("error", () => undefined);
   socket.on("close", () => {
     clearTimeout(commitTimer);
+    // A committed client waited until its connection closed unanswered; one that left before
+    // committing ran the hook itself.
+    time(committed);
     // A client that left before committing abandons its request: nothing ran for it.
     if (!committed) settle();
   });
@@ -155,9 +173,15 @@ export function serveAcceptedTerminalContext(
     const releaseWatch = holdEventLoopWatch();
     // What the run left running, once it answered; until then, the hook itself.
     let running = (): readonly TerminalWorkName[] => ["hook"];
+    // The caller exits at an overrun, which closes a connection still unanswered without a `close`
+    // this process sees: the client waited until now, so the request is timed here.
+    const overrun = (reason: TerminalContextOverrunReason, work: readonly TerminalWorkName[]) => {
+      time(true);
+      input.onOverrun?.(reason, current.kind, work);
+    };
     // A run that never settles would keep the server busy forever; the caller exits instead.
     let watchdog = setTimeout(
-      () => input.onOverrun?.("run_limit", current.kind, running()),
+      () => overrun("run_limit", running()),
       input.runLimitMs?.(current.kind) ?? 30_000,
     );
     void input
@@ -179,7 +203,7 @@ export function serveAcceptedTerminalContext(
               if (relayed) socket.write(line);
               else socket.end(line);
             }
-            input.onAnswered?.(current.kind, current.elapsed + performance.now() - committedAt);
+            time(true);
           };
           if (answer.later === undefined) respond(answer.stdout);
           else
@@ -199,7 +223,7 @@ export function serveAcceptedTerminalContext(
           clearTimeout(watchdog);
           running = () => [];
           watchdog = setTimeout(
-            () => input.onOverrun?.("run_limit", current.kind, running()),
+            () => overrun("run_limit", running()),
             input.afterDrainLimitMs ?? 10_000,
           );
           return (await answer.afterDrain().catch(() => true)) === false
@@ -208,6 +232,8 @@ export function serveAcceptedTerminalContext(
         },
         (error: unknown) => {
           if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
+          // The provider waited for this answer too, as long as for a hook that ran.
+          time(true);
           const blocked = error instanceof TerminalContextRunBlocked ? error.running : [];
           running = () => blocked;
           return "failed" as const;
@@ -216,8 +242,7 @@ export function serveAcceptedTerminalContext(
       .then((reason) => {
         clearTimeout(watchdog);
         settle(reason !== null);
-        if (reason !== null)
-          input.onOverrun?.(reason, current.kind, reason === "left_running" ? [] : running());
+        if (reason !== null) overrun(reason, reason === "left_running" ? [] : running());
         releaseWatch();
       });
   }
