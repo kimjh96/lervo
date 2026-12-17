@@ -34,6 +34,7 @@ import { keepProblemReason, readProblemReasons } from "../src/work-problem-reaso
 import { keepAnswerWords } from "../src/work-answer-words.js";
 import type { WorkOfferPort } from "../src/work-room-port-contract.js";
 import { WorkOffers } from "../src/work-turn-offers.js";
+import type { WorkCallTrace } from "../src/work-call-traces.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 /** The commit a landed wait waits for the default branch to hold. */
@@ -118,6 +119,16 @@ class Host {
   readonly stoppedRunners: string[] = [];
   /** The calls offered to running turns; none where no hook takes them (ADR-0700). */
   offers: WorkOfferPort | undefined = undefined;
+  /** What became of each call at a look, as the resident core logs it (pli_14bd4574). */
+  readonly traces: WorkCallTrace[] = [];
+  /** The agents, or sessions, whose stop the link could not save. */
+  readonly unsavedStops = new Set<string>();
+  /** How many of the next conversation reads throw. */
+  contextFails = 0;
+  /** The list of repositories cannot be read. */
+  rootsFail = false;
+  /** Each failure a look said before it reached a call. */
+  readonly lookFailures: unknown[] = [];
   private next = 1;
   room = this.start();
 
@@ -128,6 +139,7 @@ class Host {
           this.slowOnce = false;
           await new Promise((settle) => setTimeout(settle, 20));
         }
+        if (this.rootsFail) throw new Error("registry unreadable");
         return this.broken ? ["/broken", "/repo"] : ["/repo"];
       },
       ledger: async (root) => {
@@ -156,6 +168,10 @@ class Host {
         return move;
       },
       contextOf: async (workspaceId) => {
+        if (this.contextFails > 0) {
+          this.contextFails -= 1;
+          throw new Error("conversation unreadable");
+        }
         const parent = this.parents.get(workspaceId);
         return {
           ...context("yuna"),
@@ -174,6 +190,8 @@ class Host {
           this.running.has(sessionId) && (at === undefined || began === undefined || began <= at)
         );
       },
+      stopUnsaved: ({ agentId }, sessionId) =>
+        this.unsavedStops.has(agentId) || (sessionId !== null && this.unsavedStops.has(sessionId)),
       joinFailure: (workspaceId, agentId, code) =>
         this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
@@ -194,6 +212,8 @@ class Host {
         return `sha256:${hex.padEnd(64, "0").slice(0, 64)}`;
       },
       ...(this.offers === undefined ? {} : { offers: this.offers }),
+      callTraced: (trace) => this.traces.push(trace),
+      lookFailed: (error) => this.lookFailures.push(error),
       now: () => this.now,
       handedRun: async (_root, itemId) => this.runners.get(itemId) ?? { exit: null, alive: true },
       handedRuns: async () => this.runFiles,
@@ -284,6 +304,21 @@ class Host {
   }
 }
 const of = (turns: readonly RoomDelivery[]) => turns.map(({ agentId }) => agentId.slice(4));
+/** What the room said became of each call: its record, revision, outcome, session and offer. */
+const traced = (host: Host) =>
+  host.traces.map(({ call, outcome, session, offer }) => [
+    call.itemId,
+    call.revision,
+    outcome,
+    session,
+    offer,
+  ]);
+/** The digest the host gives the session of an agent that runs on Claude. */
+const digestOf = (name: Name) =>
+  `sha256:${Buffer.from(`claude${session(name)}`)
+    .toString("hex")
+    .padEnd(64, "0")
+    .slice(0, 64)}`;
 
 describe("the owner's message and a turn's end (ADR-0700)", () => {
   it("makes a record of the message, and calls the agent that was given work with the message", async () => {
@@ -546,6 +581,113 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     const second = await host.end("juno");
     expect(second.map(({ deliveryId }) => deliveryId)).toEqual([
       deliveryIdOf({ itemId: two, revision: 1 }),
+    ]);
+  });
+
+  it("says why each call did not go out and which did, once for each revision (pli_14bd4574)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    await host.owner("juno");
+    const owners = [...host.ledger.records.keys()][1]!;
+    const one = host.assign("yuna", "juno", root, "one");
+    const two = host.assign("yuna", "juno", root, "two");
+    expect(await host.end("yuna")).toEqual([]);
+    // Juno's turn runs, and nothing on this host takes offers: both wait for its end.
+    expect(traced(host)).toEqual([
+      [one, 1, "running", digestOf("juno"), "no_offers"],
+      [two, 1, "running", digestOf("juno"), "no_offers"],
+    ]);
+    // Juno's turn on the owner's words ends without its result, so that record calls it too.
+    expect(of(await host.end("juno"))).toEqual(["juno"]);
+    // A look that finds the same is not said again.
+    expect(of(await host.room.due())).toEqual(["juno"]);
+    expect(traced(host).slice(2)).toEqual([
+      [one, 1, "given", digestOf("juno"), undefined],
+      [two, 1, "queued", null, undefined],
+      [owners, 2, "queued", null, undefined],
+    ]);
+  });
+
+  it("says a call whose look threw with its error, and still looks at the calls after it (pli_14bd4574)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const juno = host.assign("yuna", "juno", root, "juno");
+    const orin = host.assign("yuna", "orin", root, "orin");
+    host.running.delete(session("yuna"));
+    // The first call's conversation cannot be read; the look goes on to Orin's call.
+    host.contextFails = 1;
+    expect(of(await host.room.due())).toEqual(["orin"]);
+    expect(traced(host)).toEqual([
+      [juno, 1, "failed", null, undefined],
+      [orin, 1, "given", digestOf("orin"), undefined],
+    ]);
+    expect(host.traces[0]!.error).toEqual(new Error("conversation unreadable"));
+    expect(host.lookFailures).toEqual([]);
+    // The next look gives the call that failed.
+    expect(of(await host.room.due())).toEqual(["juno", "orin"]);
+  });
+
+  it("says a call held by its agent's unsaved stop as held, never as given (Bora, #1740)", async () => {
+    // The stop is held by the agent, or by its session where the conversation could not be read.
+    for (const held of ["agt_juno", session("juno")]) {
+      const host = new Host();
+      await host.owner("yuna");
+      const root = [...host.ledger.records.keys()][0]!;
+      const juno = host.assign("yuna", "juno", root, "juno");
+      const orin = host.assign("yuna", "orin", root, "orin");
+      host.running.delete(session("yuna"));
+      host.unsavedStops.add(held);
+      expect(of(await host.room.due())).toEqual(["orin"]);
+      expect(traced(host)).toEqual([
+        [juno, 1, "stop_unsaved", digestOf("juno"), undefined],
+        [orin, 1, "given", digestOf("orin"), undefined],
+      ]);
+      // Once the stop is saved, the call goes out, and only then is it said as given.
+      host.unsavedStops.delete(held);
+      expect(of(await host.room.due())).toEqual(["juno", "orin"]);
+      expect(traced(host).slice(2)).toEqual([[juno, 1, "given", digestOf("juno"), undefined]]);
+    }
+  });
+
+  it("says a look that could not list the repositories, and gives nothing until one can (pli_14bd4574)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    host.running.delete(session("yuna"));
+    host.rootsFail = true;
+    expect(await host.room.due()).toEqual([]);
+    expect(host.lookFailures).toEqual([new Error("registry unreadable")]);
+    expect(traced(host)).toEqual([]);
+    host.rootsFail = false;
+    expect(of(await host.room.due())).toEqual(["juno"]);
+  });
+
+  it("says that a call waits for the turn that made its change to end (pli_14bd4574)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    // Juno returns the work while its turn still runs; its last words go with the call.
+    host.done("juno", work);
+    expect(await host.room.due()).toEqual([]);
+    expect(traced(host).at(-1)).toEqual([
+      root,
+      expect.any(Number),
+      "writing",
+      digestOf("juno"),
+      undefined,
+    ]);
+    expect(of(await host.end("juno"))).toEqual(["yuna"]);
+    expect(traced(host).at(-1)).toEqual([
+      root,
+      expect.any(Number),
+      "given",
+      digestOf("yuna"),
+      undefined,
     ]);
   });
 
@@ -2068,6 +2210,17 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(host.ledger.records.get(work)).toMatchObject({ again: false });
   });
 
+  it("starts the worker's turn for new work while a run wait holds another of its records (pli_14bd4574)", async () => {
+    const { host, work } = await handed("run");
+    await host.owner("yuna");
+    const message = [...host.ledger.records.keys()].at(-1)!;
+    const next = host.assign("yuna", "juno", message, "next");
+    const turns = await host.end("yuna");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(callOf(turns[0]!.deliveryId)?.itemId).toBe(next);
+    expect(host.ledger.waits.get(work)).toMatchObject({ ended: null, on: "run" });
+  });
+
   it("starts the worker's turn once the runner writes the program's end", async () => {
     const { host, work, since } = await handed("run");
     host.apply(
@@ -2247,6 +2400,29 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     const [taken] = await store.take(offered[0]!, () => "take", left);
     expect(taken).toMatchObject({ itemId: work });
     expect(taken!.text).toContain(work);
+  });
+
+  it("is offered to a turn that runs beside an earlier end that waits for what it started (pli_14bd4574)", async () => {
+    const { host, store, offered } = await offering();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    // Juno finishes and ends with a watcher running: no wait is recorded for a record it returned,
+    // so that end is held, and holds Juno's calls, until the watcher ends.
+    host.done("juno", work);
+    host.background.add(session("juno"));
+    await host.deliver(await host.end("juno", "Done; watching CI."));
+    // The owner writes to Juno: a turn of Juno's runs now, and the watcher still does.
+    await host.owner("juno");
+    const next = standalone(host, "juno");
+    expect(of(await host.end("yuna"))).not.toContain("juno");
+    expect(offered).toHaveLength(1);
+    const [taken] = await store.take(offered[0]!, () => "take", left);
+    expect(taken).toMatchObject({ itemId: next });
+    expect(traced(host).filter(([itemId]) => itemId === next)).toEqual([
+      [next, 1, "running", digestOf("juno"), "offered"],
+    ]);
   });
 
   it("is recorded as called when the turn that was shown it ends, and is not called again", async () => {

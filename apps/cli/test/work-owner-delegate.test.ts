@@ -413,9 +413,30 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     ]);
   });
 
+  it("logs in the resident what became of each call, by its digest and never its session (pli_14bd4574)", () => {
+    const reported: string[] = [];
+    const ports = residentRoomPorts(
+      () => undefined,
+      (message) => reported.push(message),
+      () => undefined,
+    );
+    ports.callTraced?.({
+      call: {
+        itemId: "pli_70ca9a7c",
+        revision: 2,
+        agent: { kind: "agent", agentId: "agt_eren", workspaceId: "wsp_room" },
+      },
+      outcome: "held_end",
+      session: "sha256:abc",
+    });
+    expect(reported).toEqual([
+      "work_call_held reason=held_end item=pli_70ca9a7c revision=2 agent=agt_eren session=sha256:abc",
+    ]);
+  });
+
   it("asks the resident's work link whether a turn runs with the time a record changed (pli_da69b098)", () => {
     const asked: [string, string | undefined][] = [];
-    let link: { runs(sessionId: string, at?: string): boolean } | undefined;
+    let link: Parameters<typeof residentRoomPorts>[0] extends () => infer L ? L : never;
     const ports = residentRoomPorts(
       () => link,
       () => undefined,
@@ -423,12 +444,38 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     );
     // Before the link is made, no turn is known to run.
     expect(ports.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(false);
-    link = { runs: (sessionId, at) => (asked.push([sessionId, at]), at === undefined) };
+    link = {
+      runs: (sessionId, at) => (asked.push([sessionId, at]), at === undefined),
+      stopUnsaved: () => false,
+    };
     expect(ports.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(false);
     expect(ports.runs("juno")).toBe(true);
     expect(asked).toEqual([
       ["juno", "2026-12-02T10:01:00.000Z"],
       ["juno", undefined],
+    ]);
+  });
+
+  it("asks the resident's work link whether an agent's stop waits to be saved (Bora, #1740)", () => {
+    const asked: [string, string | null][] = [];
+    let link: Parameters<typeof residentRoomPorts>[0] extends () => infer L ? L : never;
+    const ports = residentRoomPorts(
+      () => link,
+      () => undefined,
+      () => undefined,
+    );
+    const juno = { workspaceId: "wsp_room", agentId: "agt_juno" };
+    // Before the link is made, no stop of this process holds an agent.
+    expect(ports.stopUnsaved(juno, "juno")).toBe(false);
+    link = {
+      runs: () => false,
+      stopUnsaved: ({ agentId }, sessionId) => (asked.push([agentId, sessionId]), true),
+    };
+    expect(ports.stopUnsaved(juno, "juno")).toBe(true);
+    expect(ports.stopUnsaved(juno, null)).toBe(true);
+    expect(asked).toEqual([
+      ["agt_juno", "juno"],
+      ["agt_juno", null],
     ]);
   });
 
