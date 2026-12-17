@@ -73,7 +73,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   onLoadLater: () => void;
   /**
    * Whether the reader stands at the live end, told as it changes from what the window knows
-   * (`readBack`): away from it, the window keeps every item until they stand there again.
+   * (`readBack`): away from it, the window drops none of its items until they stand there again.
    */
   onLiveEnd: (live: boolean) => void;
 }): {
@@ -166,10 +166,10 @@ export function useConversationList<W extends ShownWindow>(input: {
  * Whether the view rests at the list's end, heard at each scroll: the virtualizer renders again
  * only when its range changes. Each scroll and each window also asks for the page at either edge
  * the view is within reach of, so the page lands as the reader rests at the end of what the view
- * holds. The window keeps every item while the reader is away from the live end (`readBack`), so
- * the pages it takes drop none of the rows the view holds. Asking for none while the view held
- * stopped reading down (c6eafbb25, de0b7d06e, e21650013): the window, not the list, keeps the
- * reader's rows.
+ * holds. The window drops none of the rows the reader reads while they are away from the live end
+ * (`readBack`), so the pages it takes drop none of the rows the view holds. Asking for none while
+ * the view held stopped reading down (c6eafbb25, de0b7d06e, e21650013): the window, not the list,
+ * keeps the reader's rows.
  */
 function useAtEnd(
   scroller: RefObject<HTMLDivElement | null>,

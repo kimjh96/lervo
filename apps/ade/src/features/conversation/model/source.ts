@@ -34,8 +34,8 @@ export interface ConversationSource {
   retryEarlier(): Promise<void>;
   loadLater(): Promise<void>;
   /**
-   * Whether the reader stands at the live end: away from it, the window keeps every item until they
-   * stand there again.
+   * Whether the reader stands at the live end: away from it, the window drops none of its items
+   * until they stand there again, and what arrives stops at its bound.
    */
   readerAtLiveEnd(live: boolean): void;
   /**
