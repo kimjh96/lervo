@@ -39,6 +39,7 @@ async function serverWith(
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
+    now: Date.now,
     socketPath,
     runtimeHash,
     environment,
@@ -283,9 +284,21 @@ it("removes only the socket it bound, never a newer server's", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const run = async () => answer;
-  const older = startTerminalContextServer({ socketPath, runtimeHash, environment, run });
+  const older = startTerminalContextServer({
+    socketPath,
+    runtimeHash,
+    environment,
+    run,
+    now: Date.now,
+  });
   await older.ready;
-  const newer = startTerminalContextServer({ socketPath, runtimeHash, environment, run });
+  const newer = startTerminalContextServer({
+    socketPath,
+    runtimeHash,
+    environment,
+    run,
+    now: Date.now,
+  });
   await newer.ready;
   older.releaseSocket();
   expect((await stat(socketPath)).isSocket()).toBe(true);
@@ -364,6 +377,7 @@ it("reports each outcome", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
+    now: Date.now,
     socketPath,
     runtimeHash,
     environment,
@@ -607,7 +621,9 @@ it("ends at the answer for a client that does not relay", async () => {
 /** A server that notes each request's whole time, and those notes. */
 async function timedServer(
   run: () => Promise<TerminalContextAnswer>,
-  overrun: Pick<Parameters<typeof startTerminalContextServer>[0], "onOverrun" | "runLimitMs"> = {},
+  options: Partial<
+    Pick<Parameters<typeof startTerminalContextServer>[0], "onOverrun" | "runLimitMs" | "now">
+  > = {},
 ) {
   const timed: [string, number | null][] = [];
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
@@ -617,8 +633,9 @@ async function timedServer(
     runtimeHash,
     environment,
     run,
+    now: Date.now,
     onTimed: (kind, milliseconds) => timed.push([kind, milliseconds]),
-    ...overrun,
+    ...options,
   });
   await server.ready;
   cleanups.push(async () => {
@@ -700,17 +717,21 @@ it("notes an unknown time when the client ran the hook itself, sent no start, or
 it("times a hook it gives up on at its run limit before the caller exits, and only once", async () => {
   // The caller exits at the overrun, which closes the client unanswered: nothing is timed after it
   // (Orin's probe D2 on #1717).
+  // The wall clock is the test's: a timer may fire a millisecond before the wall clock shows its
+  // delay, so a real clock read 399 once (pli_9755563e). The hook's run moves it 100 ms on.
+  let wall = 1_000_000;
   const atOverrun: [string, number | null][][] = [];
-  const { socketPath, timed } = await timedServer(() => new Promise(() => undefined), {
-    runLimitMs: () => 100,
-    onOverrun: () => atOverrun.push([...timed]),
-  });
-  void exchange(socketPath, JSON.stringify(request({ startedAt: Date.now() - 300 })));
+  const { socketPath, timed } = await timedServer(
+    () => {
+      wall += 100;
+      return new Promise(() => undefined);
+    },
+    { runLimitMs: () => 100, onOverrun: () => atOverrun.push([...timed]), now: () => wall },
+  );
+  void exchange(socketPath, JSON.stringify(request({ startedAt: wall - 300 })));
   await vi.waitFor(() => expect(atOverrun).toHaveLength(1));
-  expect(atOverrun[0]).toHaveLength(1);
-  expect(atOverrun[0]![0]![0]).toBe("prompt");
-  expect(atOverrun[0]![0]![1]).toBeGreaterThanOrEqual(400);
-  expect(atOverrun[0]![0]![1]).toBeLessThan(10_000);
+  // Timed at the overrun, after the run began: 300 ms before the server took it and 100 in the run.
+  expect(atOverrun[0]).toEqual([["prompt", 400]]);
   await new Promise((done) => setTimeout(done, 20));
   expect(timed).toHaveLength(1);
 });

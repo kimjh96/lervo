@@ -63,6 +63,8 @@ export class TerminalContextRunBlocked extends Error {
 /** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
 export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
+  /** The wall clock in epoch milliseconds, which a request's `startedAt` is read against. */
+  now: () => number;
   /**
    * The process must exit, for `reason`, after the hook of `kind`, which left the work named in
    * `running` still running: `hook` while the hook itself or its records still ran, none after
@@ -136,7 +138,7 @@ export function serveAcceptedTerminalContext(
   const time = (served: boolean) => {
     if (timed) return;
     timed = true;
-    const whole = request.startedAt === undefined ? -1 : Date.now() - request.startedAt;
+    const whole = request.startedAt === undefined ? -1 : input.now() - request.startedAt;
     input.onTimed?.(request.kind, served && whole >= 0 ? whole : null);
   };
   // A lane gets the connection a moment after the server accepted it; a client that left
