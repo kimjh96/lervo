@@ -147,7 +147,12 @@ describe("reading a Claude transcript since a time", () => {
 
     const readQueued = async (from: typeof queued & { sinceMs?: number }) => {
       const items: HostedTranscriptItem[] = [];
-      for await (const item of readClaudeTranscript(from, environment)) items.push(item);
+      // As in read(): only the whole read marks where to resume.
+      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(
+        from,
+        environment,
+      ))
+        items.push(item);
       return items;
     };
     const after = (list: HostedTranscriptItem[]) =>

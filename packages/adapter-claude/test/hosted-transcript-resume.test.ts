@@ -36,6 +36,12 @@ const result = (second: number, id: string) => ({
   timestamp: at(second),
   message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
 });
+/** A message the person sent while a turn ran, which Claude Code writes only as a queued command. */
+const queued = (second: number, prompt: string) => ({
+  type: "attachment",
+  timestamp: at(second),
+  attachment: { type: "queued_command", commandMode: "prompt", prompt },
+});
 const stopped = (second: number) => ({
   type: "system",
   subtype: "stop_hook_summary",
@@ -98,6 +104,26 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     // The call made before the second mark shows with its result after it.
     expect(whole[3]?.content).toMatchObject({ kind: "tool_activity", name: "Bash" });
     expect(whole[4]).toMatchObject({ endsTurn: true });
+  });
+
+  it("reads a message queued during a turn after each mark as a whole read does", async () => {
+    const lines = [...transcript.slice(0, 3), queued(3, "Skip the lint."), ...transcript.slice(3)];
+    await writeFile(path, written(lines));
+    const whole = await all(readClaudeTranscript(session, environment));
+    const said = whole.findIndex(
+      ({ content }) => content.kind === "user_message" && content.text === "Skip the lint.",
+    );
+    expect(said).toBeGreaterThan(0);
+    const marked = whole.flatMap((item, index) =>
+      item.resumeAfter === undefined ? [] : [{ index, after: item.resumeAfter }],
+    );
+    // A read resumed just before the queued message gives it, and one just after it does not.
+    expect(marked.map(({ index }) => index)).toEqual(expect.arrayContaining([said - 1, said]));
+    for (const { index, after } of marked) {
+      const rest = await resumeClaudeTranscript({ ...session, after }, environment);
+      expect(rest).not.toBeNull();
+      expect(unmarked(await all(rest!))).toEqual(unmarked(whole.slice(index + 1)));
+    }
   });
 
   it("reads what was appended after a mark, and only that", async () => {
