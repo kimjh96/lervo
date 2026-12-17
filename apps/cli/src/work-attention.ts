@@ -9,7 +9,7 @@ import {
   type OwnerWork,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
-import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import { readWorkLedger, readWorkLedgerFoldNote } from "@lervo/repository-knowledge-runtime";
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
@@ -17,7 +17,11 @@ import {
 
 import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
 import { hostedLaunchRecordsPath, roomSessionRecords } from "./hosted-launch-records.js";
-import type { UnavailableWorkRecords, WorkAttention } from "./work-attention-items.js";
+import type {
+  UnavailableWorkRecords,
+  UnkeptWorkLedgerFold,
+  WorkAttention,
+} from "./work-attention-items.js";
 import { type DefaultBranchReading, onDefaultBranch } from "./work-landed.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
 
@@ -32,20 +36,35 @@ async function notRaised(root: string): Promise<string> {
   return stage.blockers[0]?.code ?? "work_inactive";
 }
 
-/** Why the records of a repository cannot be used, or null when they can. */
-async function unavailable(root: string): Promise<UnavailableWorkRecords | null> {
+/** Why the last fold of a repository's work ledger was not kept, or null when it was. */
+function unkeptFold(root: string, dataDirectory: string): UnkeptWorkLedgerFold | null {
+  const note = readWorkLedgerFoldNote(dataDirectory);
+  if (note === null) return null;
+  return note === "unknown"
+    ? { path: root, reason: "unknown", bytes: null, code: null, seq: null }
+    : { path: root, ...note };
+}
+
+/** Why the records of a repository cannot be used, and why its fold was not kept. */
+async function unavailable(root: string): Promise<{
+  readonly records: UnavailableWorkRecords | null;
+  readonly fold: UnkeptWorkLedgerFold | null;
+}> {
   try {
     const storage = await openReadOnlyProjectStorage(root);
     try {
       if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
-        return { path: root, reason: "inactive", code: await notRaised(root) };
+        return {
+          records: { path: root, reason: "inactive", code: await notRaised(root) },
+          fold: null,
+        };
       readWorkLedger(storage);
-      return null;
+      return { records: null, fold: unkeptFold(root, storage.paths.data) };
     } finally {
       await storage.close();
     }
   } catch (error) {
-    return { path: root, reason: "unreadable", code: codeOf(error) };
+    return { records: { path: root, reason: "unreadable", code: codeOf(error) }, fold: null };
   }
 }
 
@@ -117,6 +136,11 @@ export async function readWorkAttention(
     work,
     workRecordsUnmoved: workMoveAttentionItems(unmoved, repositoryRoot),
     unavailableWorkRecords: found
+      .map(({ records }) => records)
+      .filter((item) => item !== null)
+      .sort((left, right) => left.path.localeCompare(right.path)),
+    unkeptWorkLedgerFolds: found
+      .map(({ fold }) => fold)
       .filter((item) => item !== null)
       .sort((left, right) => left.path.localeCompare(right.path)),
   };

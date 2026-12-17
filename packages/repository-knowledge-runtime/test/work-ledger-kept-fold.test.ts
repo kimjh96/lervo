@@ -1,20 +1,40 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { EMPTY_WORK_LEDGER, type WorkLedger } from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
-import { readWorkLedgerFoldFile, writeWorkLedgerFoldFile } from "../src/work-ledger-fold-file.js";
-import { readWorkLedger, WorkLedgerRead } from "../src/work-ledger-read.js";
+import {
+  readWorkLedgerFoldFile,
+  readWorkLedgerFoldNote,
+  writeWorkLedgerFoldFile,
+} from "../src/work-ledger-fold-file.js";
+import { readWorkLedger, readWorkLedgerWithin, WorkLedgerRead } from "../src/work-ledger-read.js";
 
 const PAGE = 500;
 const FOLD = join("work-ledger", "fold.json");
+/** The bound a fold file is read and kept within. */
+const MAXIMUM_BYTES = 64 * 1024 * 1024;
 const directories: string[] = [];
 
 afterEach(() => {
-  for (const directory of directories.splice(0))
+  for (const directory of directories.splice(0)) {
+    // A test may leave a folder it locked; open it again so it can be removed.
+    const locked = join(directory, "work-ledger");
+    if (existsSync(locked)) chmodSync(locked, 0o700);
     rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 function dataDirectory(): string {
@@ -150,7 +170,7 @@ it("keeps every Map and Set of a ledger as it was", () => {
   };
   expect(
     writeWorkLedgerFoldFile(data, { ledger, seq: 9, eventId: "evt_9", eventHash: "h_9" }),
-  ).toBe(true);
+  ).toBe("kept");
   expect(readWorkLedgerFoldFile(data)).toEqual({
     ledger,
     seq: 9,
@@ -167,6 +187,86 @@ it("keeps no fold that holds a Map below the ledger's own fields, which the file
   } as unknown as WorkLedger;
   expect(
     writeWorkLedgerFoldFile(data, { ledger, seq: 9, eventId: "evt_9", eventHash: "h_9" }),
-  ).toBe(false);
+  ).toEqual({ reason: "unencodable", bytes: null, code: null });
   expect(readWorkLedgerFoldFile(data)).toBeNull();
+  expect(readWorkLedgerFoldNote(data)).toEqual({
+    reason: "unencodable",
+    bytes: null,
+    code: null,
+    seq: 9,
+  });
+});
+
+it.each([
+  ["a file stands where its folder goes", "EEXIST"],
+  ["its folder may not be written", "EACCES"],
+])("reads to the end and notes why when %s (pli_690d21d3)", (_situation, code) => {
+  // The cleanup of a failed write threw ENOTDIR or EACCES out of the read itself.
+  const data = dataDirectory();
+  if (code === "EEXIST") writeFileSync(join(data, "work-ledger"), "not a folder");
+  else mkdirSync(join(data, "work-ledger"), { mode: 0o000 });
+  const ledger = new WorkLedgerRead().of(store(data, 1_200, []));
+  expect(ledger.nextNamed.size).toBe(1_200);
+  expect(readWorkLedgerFoldNote(data)).toEqual({
+    reason: "unwritable",
+    bytes: null,
+    code,
+    seq: 1_200,
+  });
+  // Once the folder takes it, the fold is kept and the note goes.
+  if (code === "EACCES") chmodSync(join(data, "work-ledger"), 0o700);
+  rmSync(join(data, "work-ledger"), { recursive: true, force: true });
+  new WorkLedgerRead().of(store(data, 1_200, []));
+  expect(readWorkLedgerFoldFile(data)?.seq).toBe(1_200);
+  expect(readWorkLedgerFoldNote(data)).toBeNull();
+  expect(readdirSync(data).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+});
+
+it("keeps no fold past its bound, and notes how large it was", () => {
+  const data = dataDirectory();
+  const ledger = {
+    ...EMPTY_WORK_LEDGER,
+    changedAt: new Map([["pli_a", "x".repeat(MAXIMUM_BYTES)]]),
+  } as WorkLedger;
+  const write = writeWorkLedgerFoldFile(data, {
+    ledger,
+    seq: 9,
+    eventId: "evt_9",
+    eventHash: "h_9",
+  });
+  expect(write).toMatchObject({ reason: "over_bound", code: null });
+  const { bytes } = write as { bytes: number };
+  expect(bytes).toBeGreaterThan(MAXIMUM_BYTES);
+  expect(existsSync(join(data, FOLD))).toBe(false);
+  expect(readWorkLedgerFoldNote(data)).toEqual({ reason: "over_bound", bytes, code: null, seq: 9 });
+});
+
+it("reads no kept fold past its bound", () => {
+  const data = dataDirectory();
+  new WorkLedgerRead().of(store(data, 1_200, []));
+  const path = join(data, FOLD);
+  const kept = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  writeFileSync(path, JSON.stringify({ ...kept, padding: "x".repeat(MAXIMUM_BYTES) }));
+  expect(readWorkLedgerFoldFile(data)).toBeNull();
+});
+
+it("reads no kept fold through a symbolic link", () => {
+  const kept = dataDirectory();
+  new WorkLedgerRead().of(store(kept, 1_200, []));
+  expect(readWorkLedgerFoldFile(kept)?.seq).toBe(1_200);
+  const data = dataDirectory();
+  mkdirSync(join(data, "work-ledger"));
+  symlinkSync(join(kept, FOLD), join(data, FOLD));
+  expect(readWorkLedgerFoldFile(data)).toBeNull();
+});
+
+it("keeps the fold of a read with a deadline once it has read to the end", async () => {
+  const data = dataDirectory();
+  const ledger = await readWorkLedgerWithin(
+    store(data, 1_200, []),
+    Number.POSITIVE_INFINITY,
+    new WorkLedgerRead(),
+  );
+  expect(ledger?.nextNamed.size).toBe(1_200);
+  expect(readWorkLedgerFoldFile(data)?.seq).toBe(1_200);
 });

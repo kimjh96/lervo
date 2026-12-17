@@ -16,6 +16,8 @@ export {
   WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,
 } from "./work-ledger-read.js";
+export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
+export type { KeptFoldNote } from "./kept-fold-file.js";
 export { moveWork, recordWorkCalled, WorkRecordsInactiveError } from "./work-record-store.js";
 export {
   workClosedSince,

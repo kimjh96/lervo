@@ -10,10 +10,12 @@ import {
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
-import { readKeptFoldFile, writeKeptFoldFile } from "./kept-fold-file.js";
+import { noteKeptFoldWrite, readKeptFoldFile, writeKeptFoldFile } from "./kept-fold-file.js";
 
 /** The file beside the store, private to this host's user. */
 const LEDGER_FOLD_FILE = join("ledger", "fold.json");
+/** Why the last fold was not kept, outside the fold's directory, which may be what refused it. */
+const LEDGER_FOLD_NOTE = "ledger-fold-unkept.json";
 
 /** A fold of a store's ledger events up to the one at `seq`, whose hash is `eventHash`. */
 interface KeptLedgerFold {
@@ -69,13 +71,18 @@ export function readLedgerFoldFile(storeDirectory: string): KeptLedgerFold | nul
   return kept === null ? null : foldOf(kept.fields, kept.ledger);
 }
 
-/** Keeps `fold` beside the store at `storeDirectory`; false when it cannot (see writeKeptFoldFile). */
+/**
+ * Keeps `fold` beside the store at `storeDirectory`, or notes why it could not beside the store
+ * (see writeKeptFoldFile); false when it could not.
+ */
 export function writeLedgerFoldFile(storeDirectory: string, fold: KeptLedgerFold): boolean {
   if (fold.seq < 1 || fold.eventHash === null) return false;
-  return writeKeptFoldFile(
+  const write = writeKeptFoldFile(
     ledgerFoldPath(storeDirectory),
     KNOWLEDGE_STORE_FOLD_MODULES,
     { seq: fold.seq, eventHash: fold.eventHash },
     fold.ledger,
   );
+  noteKeptFoldWrite(join(storeDirectory, LEDGER_FOLD_NOTE), write, fold.seq);
+  return write === "kept";
 }

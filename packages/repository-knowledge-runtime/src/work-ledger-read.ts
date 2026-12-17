@@ -114,7 +114,8 @@ export class WorkLedgerRead {
   private keepIfDue(storage: ReadStorage): void {
     if (this.unkept < KEEP_AFTER_EVENTS || this.last === null) return;
     if (storage.paths === undefined || storage.readOnly === true) return;
-    // A fold that could not be kept is folded again by the next process; no read depends on it.
+    // A fold that could not be kept is folded again by the next process, and the write notes why
+    // beside the store for the owner's attention; no read depends on it, and it never throws.
     writeWorkLedgerFoldFile(storage.paths.data, {
       ledger: this.ledger,
       seq: this.seq,

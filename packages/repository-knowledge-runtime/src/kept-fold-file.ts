@@ -133,35 +133,172 @@ export function readKeptFoldFile(
 }
 
 /**
+ * Why a fold was not kept. `over_bound`: it is `bytes` long, past the bound a reader reads.
+ * `unencodable`: it holds a value the file cannot keep. `no_code_identity`: a fold module is not a
+ * file. `unwritable`: the file system refused it with `code`.
+ */
+export interface KeptFoldRefusal {
+  readonly reason: "over_bound" | "unencodable" | "no_code_identity" | "unwritable";
+  readonly bytes: number | null;
+  readonly code: string | null;
+}
+
+export type KeptFoldWrite = "kept" | KeptFoldRefusal;
+
+function refused(
+  reason: KeptFoldRefusal["reason"],
+  detail: { bytes?: number; code?: string } = {},
+): KeptFoldRefusal {
+  return { reason, bytes: detail.bytes ?? null, code: detail.code ?? null };
+}
+
+/** The file system's code for `error`, or `write_failed` when it names none. */
+function codeOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/u.test(code) ? code : "write_failed";
+}
+
+/** The fold as the file keeps it, or why it cannot be kept. */
+function contentOf(
+  fields: Record<string, unknown>,
+  code: string,
+  ledger: object,
+): string | KeptFoldRefusal {
+  let content: string;
+  try {
+    content = JSON.stringify(
+      { ...fields, schemaVersion: SCHEMA_VERSION, code, ledger: encodeLedger(ledger) },
+      refuseFlattened,
+    );
+  } catch {
+    return refused("unencodable");
+  }
+  const bytes = Buffer.byteLength(content);
+  return bytes > MAXIMUM_BYTES ? refused("over_bound", { bytes }) : content;
+}
+
+/**
  * Keeps `fields` and `ledger` at `path`, owner-only and atomically: a temporary file renamed over the last one,
  * so a reader sees one whole fold or the last. Two writers race only to leave one of two folds the
  * store held, and a reader checks either against the store. A fold that cannot be kept is left to
- * the next reader to fold again, so a failure here changes no read; it answers false.
+ * the next reader to fold again, so a failure here changes no read: it never throws, and answers
+ * why it kept nothing for its caller to note (see noteKeptFoldWrite).
  */
 export function writeKeptFoldFile(
   path: string,
   modules: readonly string[],
   fields: Record<string, unknown>,
   ledger: object,
-): boolean {
+): KeptFoldWrite {
   const code = foldCodeIdentity(modules);
-  if (code === null) return false;
+  if (code === null) return refused("no_code_identity");
+  const content = contentOf(fields, code, ledger);
+  if (typeof content !== "string") return content;
   const directory = dirname(path);
   const temporary = join(directory, `.${randomUUID()}.tmp`);
+  let written = false;
   try {
-    const content = JSON.stringify(
-      { ...fields, schemaVersion: SCHEMA_VERSION, code, ledger: encodeLedger(ledger) },
-      refuseFlattened,
-    );
-    if (Buffer.byteLength(content) > MAXIMUM_BYTES) return false;
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const stat = lstatSync(directory);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+    // A symbolic link is not taken for the directory either.
+    if (!stat.isDirectory()) return refused("unwritable", { code: "ENOTDIR" });
     writeFileSync(temporary, content, { mode: 0o600, flag: "wx" });
+    written = true;
     renameSync(temporary, path);
-    return true;
-  } catch {
+    return "kept";
+  } catch (error) {
+    // Only a temporary file this write made is removed, so a directory that refused the write is
+    // never touched again (ENOTDIR, EACCES): its refusal is the answer, not a throw.
+    if (written) removeTemporary(temporary);
+    return refused("unwritable", { code: codeOf(error) });
+  }
+}
+
+/**
+ * Removes a temporary file a write made in a directory it could write. A removal that fails there
+ * too leaves one hidden temporary file; the write's own refusal is still what its caller is told.
+ */
+function removeTemporary(temporary: string): void {
+  try {
     rmSync(temporary, { force: true });
-    return false;
+  } catch {
+    // Intentionally narrow: the refusal of the write above is the failure reported.
+  }
+}
+
+/** The note of a fold that was not kept: why, and the event its read had folded to. */
+export interface KeptFoldNote extends KeptFoldRefusal {
+  readonly seq: number;
+}
+
+const NOTE_SCHEMA_VERSION = 1;
+/** Bounds a note's read; a note is a few fields. */
+const MAXIMUM_NOTE_BYTES = 4096;
+
+/**
+ * Notes at `notePath` why the fold of a read that had folded to `seq` was not kept, or removes the
+ * note once one is kept, so a fold no process can keep is seen, not folded again from the start by
+ * every process without a trace (rule_6fe42568). The note lives outside the fold's directory, which
+ * may be the thing that refused. A note that cannot be written either leaves the store, whose own
+ * files sit beside it, to fail its next write where it is seen.
+ */
+export function noteKeptFoldWrite(notePath: string, write: KeptFoldWrite, seq: number): void {
+  try {
+    if (write === "kept") {
+      rmSync(notePath, { force: true });
+      return;
+    }
+    const temporary = join(dirname(notePath), `.${randomUUID()}.tmp`);
+    writeFileSync(
+      temporary,
+      JSON.stringify({ schemaVersion: NOTE_SCHEMA_VERSION, ...write, seq }),
+      { mode: 0o600, flag: "wx" },
+    );
+    try {
+      renameSync(temporary, notePath);
+    } catch {
+      removeTemporary(temporary);
+    }
+  } catch {
+    // Intentionally narrow: the store's own writes beside the note fail where they are seen.
+  }
+}
+
+/** The note at `notePath`, or `null` when there is none; a note that does not parse is `unknown`. */
+export function readKeptFoldNote(notePath: string): KeptFoldNote | "unknown" | null {
+  let descriptor: number;
+  try {
+    descriptor = openSync(notePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    return codeOf(error) === "ENOENT" ? null : "unknown";
+  }
+  try {
+    const stat = fstatSync(descriptor);
+    if (!stat.isFile() || stat.size > MAXIMUM_NOTE_BYTES) return "unknown";
+    const note = JSON.parse(readFileSync(descriptor, "utf8")) as Record<string, unknown> | null;
+    const reasons: readonly unknown[] = [
+      "over_bound",
+      "unencodable",
+      "no_code_identity",
+      "unwritable",
+    ];
+    if (
+      note?.schemaVersion !== NOTE_SCHEMA_VERSION ||
+      !reasons.includes(note.reason) ||
+      !Number.isSafeInteger(note.seq) ||
+      !(note.bytes === null || Number.isSafeInteger(note.bytes)) ||
+      !(note.code === null || typeof note.code === "string")
+    )
+      return "unknown";
+    return {
+      reason: note.reason as KeptFoldRefusal["reason"],
+      bytes: note.bytes as number | null,
+      code: note.code as string | null,
+      seq: note.seq as number,
+    };
+  } catch {
+    return "unknown";
+  } finally {
+    closeSync(descriptor);
   }
 }

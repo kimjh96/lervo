@@ -11,10 +11,19 @@ import {
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 
-import { readKeptFoldFile, writeKeptFoldFile } from "./kept-fold-file.js";
+import {
+  noteKeptFoldWrite,
+  readKeptFoldFile,
+  readKeptFoldNote,
+  writeKeptFoldFile,
+  type KeptFoldNote,
+  type KeptFoldWrite,
+} from "./kept-fold-file.js";
 
 /** The file beside the store's events, private to this host's user. */
 const WORK_LEDGER_FOLD_FILE = join("work-ledger", "fold.json");
+/** Why the last fold was not kept, outside the fold's directory, which may be what refused it. */
+const WORK_LEDGER_FOLD_NOTE = "work-ledger-fold-unkept.json";
 
 /** A fold of a store's work events up to the one at `seq`, named by its ID and hash. */
 export interface KeptWorkLedgerFold {
@@ -64,12 +73,28 @@ export function readWorkLedgerFoldFile(dataDirectory: string): KeptWorkLedgerFol
   };
 }
 
-/** Keeps `fold` beside the store; false when it cannot (see writeKeptFoldFile). */
-export function writeWorkLedgerFoldFile(dataDirectory: string, fold: KeptWorkLedgerFold): boolean {
-  return writeKeptFoldFile(
+/**
+ * Keeps `fold` beside the store, or notes why it could not (see writeKeptFoldFile), and answers
+ * which. A fold that is kept removes the note.
+ */
+export function writeWorkLedgerFoldFile(
+  dataDirectory: string,
+  fold: KeptWorkLedgerFold,
+): KeptFoldWrite {
+  const write = writeKeptFoldFile(
     foldPath(dataDirectory),
     WORK_LEDGER_FOLD_MODULES,
     { seq: fold.seq, eventId: fold.eventId, eventHash: fold.eventHash },
     fold.ledger,
   );
+  noteKeptFoldWrite(join(dataDirectory, WORK_LEDGER_FOLD_NOTE), write, fold.seq);
+  return write;
+}
+
+/**
+ * Why the last fold of the store whose events are in `dataDirectory` was not kept: `null` when the
+ * last was kept or none was tried, `unknown` when the note does not read.
+ */
+export function readWorkLedgerFoldNote(dataDirectory: string): KeptFoldNote | "unknown" | null {
+  return readKeptFoldNote(join(dataDirectory, WORK_LEDGER_FOLD_NOTE));
 }

@@ -156,6 +156,7 @@ export function attributeOperatingAttention(
     case "work_for_owner":
     case "work_records_unavailable":
     case "work_records_unmoved":
+    case "work_ledger_fold_unkept":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;
     default: {
