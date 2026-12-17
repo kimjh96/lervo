@@ -60,6 +60,10 @@ pub struct Launch {
     pub environment_remove: Vec<String>,
     /// Whether the core can read this session's provider transcript (`Core::transcript`).
     pub transcript: bool,
+    /// The lane's earlier session that this new session continues, because the earlier one's
+    /// provider record reached its bound (ADR-0821). The session host carries that session's
+    /// conversation index to this one.
+    pub continues: Option<String>,
 }
 
 /// A page of a provider's own transcript: complete items, oldest first.

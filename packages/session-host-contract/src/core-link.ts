@@ -289,6 +289,12 @@ export const coreLaunchSchema = {
     },
     /** Whether `transcript.read` can read this session's provider transcript. */
     transcript: { type: "boolean" },
+    /**
+     * The lane's earlier session that this new session continues, because the earlier one's
+     * provider record reached its bound (ADR-0821). The session host carries that session's
+     * conversation index to this one.
+     */
+    continues: identifierSchema,
   },
 } as const;
 

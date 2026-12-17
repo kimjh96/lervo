@@ -577,6 +577,7 @@ impl Core for FakeCore {
                 initial_images: Vec::new(),
                 environment_remove: Vec::new(),
                 transcript: false,
+                continues: None,
             });
         }
         if workspace_id == "wks_sync" {
@@ -593,6 +594,7 @@ impl Core for FakeCore {
                 initial_images: Vec::new(),
                 environment_remove: Vec::new(),
                 transcript: true,
+                continues: None,
             });
         }
         if workspace_id == "wks_term" {
@@ -614,6 +616,7 @@ impl Core for FakeCore {
                 initial_images: Vec::new(),
                 environment_remove: Vec::new(),
                 transcript: false,
+                continues: None,
             });
         }
         // The core found no start waiting, since the join took it: the session starts without
@@ -636,6 +639,7 @@ impl Core for FakeCore {
                 initial_images: Vec::new(),
                 environment_remove: Vec::new(),
                 transcript: false,
+                continues: None,
             });
         }
         if workspace_id == "wks_missing" {
@@ -652,6 +656,7 @@ impl Core for FakeCore {
                 initial_images: Vec::new(),
                 environment_remove: Vec::new(),
                 transcript: false,
+                continues: None,
             });
         }
         let (session_id, mode, script) = match workspace_id {
@@ -736,6 +741,7 @@ impl Core for FakeCore {
             initial_images: Vec::new(),
             environment_remove: Vec::new(),
             transcript: false,
+            continues: None,
         })
     }
 
@@ -899,6 +905,7 @@ impl Core for FakeCore {
                 initial_images: Vec::new(),
                 environment_remove: Vec::new(),
                 transcript: false,
+                continues: None,
             }),
         })
     }

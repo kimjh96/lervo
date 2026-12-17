@@ -238,6 +238,7 @@ async fn reports_a_missing_resident_process_without_failing_the_session() {
         initial_images: Vec::new(),
         environment_remove: Vec::new(),
         transcript: false,
+        continues: None,
     };
     let (input, shown) = core.decoder(&launch).send("hi").await;
     assert!(input.is_empty());
@@ -393,6 +394,7 @@ async fn names_the_session_on_decoder_open_only_to_a_process_that_advertised_it(
             initial_images: Vec::new(),
             environment_remove: Vec::new(),
             transcript: false,
+            continues: None,
         };
         let (input, _) = core.decoder(&launch).send("hi").await;
         assert!(!input.is_empty(), "{release}: the decoder did not open");

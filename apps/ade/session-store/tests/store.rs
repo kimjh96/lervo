@@ -168,3 +168,68 @@ fn removes_a_whole_index() {
     assert!(!path.exists());
     remove(&path).unwrap();
 }
+
+#[test]
+fn truncates_within_a_segment_and_at_its_start_and_appends_after() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = filled(directory.path(), ITEMS_PER_SEGMENT * 3 + 5);
+    // Read the sealed second segment so the cache holds it before it is cut.
+    store
+        .read(ITEMS_PER_SEGMENT, ITEMS_PER_SEGMENT * 2)
+        .unwrap();
+    let cut = ITEMS_PER_SEGMENT + 4;
+    store.truncate(cut).unwrap();
+    assert_eq!(store.len(), cut);
+    assert_eq!(store.append(b"after").unwrap(), cut);
+    for position in cut + 1..ITEMS_PER_SEGMENT * 2 {
+        store.append(&item(position)).unwrap();
+    }
+    assert_eq!(
+        store.read(cut - 1, cut + 2).unwrap(),
+        vec![item(cut - 1), b"after".to_vec(), item(cut + 1)]
+    );
+    drop(store);
+
+    let mut store = ConversationStore::open(directory.path(), 1 << 20).unwrap();
+    assert_eq!(store.len(), ITEMS_PER_SEGMENT * 2);
+    store.truncate(ITEMS_PER_SEGMENT).unwrap();
+    drop(store);
+    let store = ConversationStore::open(directory.path(), 1 << 20).unwrap();
+    assert_eq!(store.len(), ITEMS_PER_SEGMENT);
+}
+
+#[test]
+fn refuses_to_truncate_past_the_end_or_into_a_damaged_segment_and_changes_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = filled(directory.path(), ITEMS_PER_SEGMENT + 3);
+    assert!(matches!(
+        store.truncate(ITEMS_PER_SEGMENT + 4),
+        Err(StoreError::OutOfRange)
+    ));
+    drop(store);
+
+    // The sealed first segment loses its second half.
+    let segment = directory.path().join("0000000000000000.seg");
+    let length = fs::metadata(&segment).unwrap().len();
+    OpenOptions::new()
+        .write(true)
+        .open(&segment)
+        .unwrap()
+        .set_len(length / 2)
+        .unwrap();
+    let mut store = ConversationStore::open(directory.path(), 1 << 20).unwrap();
+    assert!(matches!(
+        store.truncate(ITEMS_PER_SEGMENT - 1),
+        Err(StoreError::Corrupt { segment: 0 })
+    ));
+    assert_eq!(store.len(), ITEMS_PER_SEGMENT + 3);
+    assert_eq!(
+        store
+            .read(ITEMS_PER_SEGMENT, ITEMS_PER_SEGMENT + 3)
+            .unwrap()
+            .len(),
+        3
+    );
+    store.truncate(1).unwrap();
+    assert_eq!(store.read(0, 1).unwrap(), vec![item(0)]);
+}

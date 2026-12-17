@@ -2,6 +2,7 @@
 //! interface, and speaks the session-host protocol over an owner-only local socket.
 
 pub mod arguments;
+mod carried;
 mod claims;
 mod connection;
 mod core_errors;
@@ -25,6 +26,7 @@ pub mod serve;
 mod session;
 mod signals;
 mod start_failures;
+mod start_index;
 mod stops;
 mod stored_range;
 mod subscriber;

@@ -158,6 +158,7 @@ impl Core for InterfaceCore {
             initial_images: Vec::new(),
             environment_remove: Vec::new(),
             transcript: false,
+            continues: None,
         })
     }
 

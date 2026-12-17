@@ -267,6 +267,9 @@
         },
         "transcript": {
           "type": "boolean"
+        },
+        "continues": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },

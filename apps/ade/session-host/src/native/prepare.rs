@@ -56,7 +56,8 @@ pub(crate) struct Prepared<D> {
 /// async workers and outside the registry's lock.
 ///
 /// With the provider's `transcript`, the index is rebuilt from it first when it holds a different
-/// number of items, so turns from the CLI conversation appear here too.
+/// number of items, so turns from the CLI conversation appear here too. Items carried from a
+/// session this one continues (ADR-0821) stay.
 pub(crate) fn prepare<D: StreamDecoder>(
     launch: &Launch,
     session: Identifier,
