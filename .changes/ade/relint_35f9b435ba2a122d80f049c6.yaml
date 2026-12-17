@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_35f9b435ba2a122d80f049c6"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The conversation measures each row while it stands above the reader, so a drag or jump past rows no longer moves the line they read"
