@@ -474,6 +474,35 @@ describe("whether a running turn knows the change that calls its agent", () => {
     }
   });
 
+  it("does not know the end of the core's own wait: run out, or what the session started ended", () => {
+    for (const end of ["run out", "watch"] as const) {
+      const room = new Room();
+      const root = room.owner(yuna);
+      const work = room.given(yuna, haru, root);
+      // A step of Haru's own under other work, so nothing under the waiting record is open.
+      const other = room.given(yuna, haru, root, "other work");
+      room.calls();
+      room.apply({
+        ok: true,
+        itemId: work,
+        events: waitForBackground(room.ledger, { itemId: work, agent: haru, now: later(1) }),
+      });
+      const step = room.given(haru, haru, other, "a step of its own");
+      expect(knownToCalledTurn(room.ledger, { itemId: step, agent: haru })).toBe(true);
+      room.apply(
+        end === "run out"
+          ? waitsRunOut(room.ledger, nextWaitEnd(room.ledger)!)
+          : backgroundWorkEnded(room.ledger, haru, step),
+      );
+      expect(room.ledger.waits.get(work), end).toMatchObject({
+        on: null,
+        ended: end === "watch" ? "watch" : "timeout",
+      });
+      expect(room.ledger.causedBy.get(work), end).toEqual(haru);
+      expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru }), end).toBe(false);
+    }
+  });
+
   it("does not know another party's change", () => {
     const room = new Room();
     const root = room.owner(yuna);

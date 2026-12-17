@@ -55,10 +55,16 @@ function handedWaitCall(ledger: WorkLedger, record: WorkRecord): boolean {
   return wait !== undefined && wait.on !== null && wait.endedAt === record.callRevision;
 }
 
+/** Whether the record's pending call is the change that ended a wait on it, of any kind. */
+function waitEndCall(ledger: WorkLedger, record: WorkRecord): boolean {
+  return ledger.waits.get(record.itemId)?.endedAt === record.callRevision;
+}
+
 /**
  * Whether a running turn of the called agent already knows the change that made the call: a change
- * of the agent's own, but not the end of a wait it handed Lervo. Lervo writes that end apart from
- * any turn, though in the worker's name so that a new wait answers it (pli_92c3e805). On
+ * of the agent's own, but not the end of a wait. Lervo writes every wait's end apart from any turn,
+ * though in the worker's name so that a new wait answers it (pli_92c3e805): a wait the agent handed
+ * that ends, the core's own wait that runs out, and what its session started that ends. On
  * 2026-12-17 Noel's landed wait ended at 11:25Z while Noel's turns ran, was read as known, and
  * reached Noel only at 14:02Z (pli_a023dbaf).
  */
@@ -69,7 +75,7 @@ export function knownToCalledTurn(
   const by = ledger.causedBy.get(call.itemId);
   const record = ledger.records.get(call.itemId);
   if (by === undefined || record === undefined || !sameAgent(by, call.agent)) return false;
-  return !handedWaitCall(ledger, record);
+  return !waitEndCall(ledger, record);
 }
 
 function callable(ledger: WorkLedger, record: WorkRecord): boolean {
