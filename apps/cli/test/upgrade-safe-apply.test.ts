@@ -10,6 +10,7 @@ import { runCli as runUnisolatedCli } from "../src/main.js";
 import { commitRepository } from "./committed-repository.js";
 import { agreeingCrossCheck } from "./plan-cross-check-fixture.js";
 import * as terminalRuntime from "../src/terminal-runtime.js";
+import * as workLedgerStage from "../src/upgrade-work-ledger-stage.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
 
 const runCli = withIsolatedUpgradeHost(runUnisolatedCli);
@@ -121,8 +122,11 @@ describe("lervo upgrade --apply (ADR-0561)", () => {
     expect(presented.stages.terminalIntegration.disposition).toBe("current");
     expect(presented.stages.knowledge.disposition).toBe("safe_apply");
 
+    const foldStep = vi.spyOn(workLedgerStage, "applyWorkLedgerFoldStep");
     const result = await applyWhileRepositoryMoves(root, ["upgrade", "--apply", "--json"]);
     expect(result.code, result.stdout + result.stderr).toBe(0);
+    // pli_fd699609: the apply keeps the repository's work ledger fold with the installed code.
+    expect(foldStep.mock.calls.map(([repositoryRoot]) => repositoryRoot)).toEqual([root]);
     const receipt = JSON.parse(result.stdout) as {
       planId: string;
       appliedStages: string[];
@@ -141,6 +145,7 @@ describe("lervo upgrade --apply (ADR-0561)", () => {
         "knowledge",
         "node_inspection",
         "knowledge_lint",
+        "work_ledger_fold",
         "runtime_retention",
       ]),
     );
