@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_11d424ef17e79521e58d08f2"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Let an agent hand Lervo a wait that ends when a commit lands on the default branch: lervo work wait --landed <commit>."

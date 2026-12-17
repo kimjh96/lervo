@@ -132,7 +132,8 @@ async function knowledgeHookAnswer(
   const reading = knowledgeReading(provider);
   if (reading === null) return only("{}\n");
   const workingDirectory = input.workingDirectory ?? cwd;
-  // ADR-0728: the rules for every reply end this answer, a refusal included; read beside the rest.
+  // ADR-0728: the rules for every reply end this answer, a refusal included, by title (ADR-0822);
+  // read beside the rest.
   const ending = everyReplyEndingAt(workingDirectory, "pre_tool", now);
   const deny = async (reason: string) =>
     only(reading.denyAnswer(endedWithEveryReplyRules(reason, await ending)));

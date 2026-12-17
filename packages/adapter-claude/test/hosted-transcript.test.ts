@@ -172,7 +172,9 @@ describe("Claude Code transcripts", () => {
         [...lines.map((line) => JSON.stringify(line)), "{not json", ""].join("\n"),
       );
       const items = [];
-      for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: configuration }))
+      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(session, {
+        CLAUDE_CONFIG_DIR: configuration,
+      }))
         items.push(item);
       expect(items).toEqual([
         { content: { kind: "user_message", text: "테스트" }, createdAtMs: Date.parse(at(1)) },
@@ -298,7 +300,9 @@ describe("Claude Code transcripts", () => {
       ];
       await writeFile(path, turns.map((line) => JSON.stringify(line)).join("\n"));
       const items = [];
-      for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: configuration }))
+      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(session, {
+        CLAUDE_CONFIG_DIR: configuration,
+      }))
         items.push(item);
       const agent = (second: number, text: string) => ({
         content: { kind: "agent_message", text },

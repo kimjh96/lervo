@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4640b92c8053efa1c38bbf3e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A read-back of a Claude transcript from a time no longer starts at a line written with an earlier time, such as a compaction's summary, so it keeps the agent messages written between that time and the compaction"

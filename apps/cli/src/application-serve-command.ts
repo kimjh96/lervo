@@ -84,8 +84,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   readWork,
   openWorkspace: (workspaceId, mode) => openWorkspace(workspaceId, mode),
   createDecoder: createHostedStreamDecoder,
-  readTranscript: (workspaceId, offset, limit, sessionId) =>
-    transcripts.read(workspaceId, offset, limit, sessionId),
+  readTranscript: (workspaceId, read) => transcripts.read(workspaceId, read),
   retireWorkspace: (workspaceId, options) =>
     retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), options),
   restoreWorkspace: (workspaceId) =>
@@ -120,6 +119,9 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   );
   // A refused join keeps its stage and cause for the call's delivery report (pli_4754061d).
   const joinFailures = new RoomJoinFailures();
+  const report = (message: string) => {
+    process.stderr.write(`${message}\n`);
+  };
   const handlers: CoreLinkHandlers = {
     ...coreLinkHandlers,
     joinRoom: notingJoinFailures(joinWorkspaceRoom, joinFailures),
@@ -127,17 +129,9 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     keepOwnerWords,
     settleOwnerWords,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
-    keptNotices: new KeptNotices(keptNoticesPath(), (message) => {
-      process.stderr.write(`${message}\n`);
-    }),
-    workLink: (notice) =>
-      residentWorkLink(
-        (message) => {
-          process.stderr.write(`${message}\n`);
-        },
-        notice,
-        joinFailures,
-      ),
+    keptNotices: new KeptNotices(keptNoticesPath(), report),
+    report,
+    workLink: (notice) => residentWorkLink(report, notice, joinFailures),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => watchListChanges(report),
   };

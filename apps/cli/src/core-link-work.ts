@@ -10,7 +10,7 @@ import {
 } from "@lervo/adapter-contract";
 
 import { CommandFailure } from "./command-error-output.js";
-import { KEEP_WAIT_MS, within } from "./core-link-wait.js";
+import { answerWithin, KEEP_WAIT_MS, TURN_END_WAIT_MS, within } from "./core-link-wait.js";
 import type { TurnReport, WatchTurns } from "./core-link-turn-push.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
@@ -27,13 +27,19 @@ export interface SentIds {
   readonly pressedAtMs?: number | undefined;
 }
 
-export type WorkDue = Promise<readonly RoomDelivery[]> | null;
+/** The turns the records ask for once a session's output ended a turn. */
+export type WorkDue = {
+  readonly sessionId: string;
+  readonly turns: Promise<readonly RoomDelivery[]>;
+} | null;
 
 export class CoreLinkWork {
   /** This app tells of each stop itself (`session.stopped`). */
   private tells = false;
   /** This app reads the `work_next` line, as its `turns.watch` says. */
   private readsNextSteps = false;
+  /** Sessions told `work_turn_late`, until one of their ends is held within the bound. */
+  private readonly late = new Set<string>();
 
   /** Absent, this core keeps no records and starts no turns. */
   private readonly link: WorkLink | undefined;
@@ -43,7 +49,7 @@ export class CoreLinkWork {
   constructor(
     private readonly handlers: Pick<
       CoreLinkHandlers,
-      "workLink" | "keepOwnerWords" | "settleOwnerWords" | "keptNotices"
+      "workLink" | "keepOwnerWords" | "settleOwnerWords" | "keptNotices" | "report"
     >,
     private readonly track: (task: Promise<void>) => void,
   ) {
@@ -190,15 +196,58 @@ export class CoreLinkWork {
     // A watch may run for ever, so it never keeps a turn from having ended.
     const tasks = said?.filter(({ kind }) => kind !== "monitor").length ?? null;
     const answers = reportsAnswerEnds(decoder) ? decoder.takeAnswerEnds() : [];
-    const due = this.link.output(sessionId, events, ends, tasks, answers);
-    if (ends.length > 0 || tasks === 0) return due;
+    const turns = this.link.output(sessionId, events, ends, tasks, answers);
+    if (ends.length > 0 || tasks === 0) return { sessionId, turns };
     this.track(
-      due.then(
+      turns.then(
         () => undefined,
         () => undefined,
       ),
     );
     return null;
+  }
+
+  /**
+   * Answers a turn's end once the records hold it, or at the bound without the turns it starts
+   * (pli_809926fe). A miss is never silent (rule_71ba2fb3): its conversation is told
+   * `work_turn_late` on the answer at the bound, once until an end is held within it again, and
+   * every miss logs `work_turn_late` at the bound and `work_turn_late_settled` with how long the
+   * records took. The end is still written in order however late, and its names and the turns it starts
+   * follow then; one that cannot be written is shown as `work_turn_unrecorded`.
+   */
+  answerEnd(
+    { sessionId, turns }: NonNullable<WorkDue>,
+    answer: (turns: readonly RoomDelivery[]) => void,
+  ): void {
+    const started = Date.now();
+    const tasks = answerWithin(turns, TURN_END_WAIT_MS, (given, late) => {
+      if (late) this.missed(sessionId, turns, started);
+      else this.late.delete(sessionId);
+      answer(given);
+    });
+    for (const task of tasks) this.track(task);
+  }
+
+  private missed(
+    sessionId: string,
+    turns: Promise<readonly RoomDelivery[]>,
+    started: number,
+  ): void {
+    this.handlers.report?.(`work_turn_late waited_ms=${TURN_END_WAIT_MS}`);
+    if (!this.late.has(sessionId)) {
+      this.late.add(sessionId);
+      this.notices.add(sessionId, "work_turn_late", undefined);
+    }
+    const settled = (outcome: "given" | "rejected") =>
+      this.handlers.report?.(
+        `work_turn_late_settled took_ms=${Date.now() - started} outcome=${outcome}`,
+      );
+    this.track(
+      turns.then(
+        () => settled("given"),
+        () => settled("rejected"),
+      ),
+    );
   }
 
   /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */

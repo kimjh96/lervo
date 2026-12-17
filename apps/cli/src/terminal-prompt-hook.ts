@@ -298,7 +298,13 @@ async function endedPromptContext(
   timing: TerminalStageObservationPort,
 ): Promise<PreparedTerminalPromptContext> {
   const now = new Date(input.occurredAt);
-  const ending = everyReplyEndingFor({ ...input, evidenceRoot: input.root, hook: "prompt", now });
+  const ending = everyReplyEndingFor({
+    ...input,
+    evidenceRoot: input.root,
+    hook: "prompt",
+    form: "full",
+    now,
+  });
   const prepared = await timing.measure("context_assembly", assemble);
   // A fresh clone has no generated knowledge; say so instead of implying no matches.
   const bootstrapNotice = await terminalKnowledgeBootstrapNotice({

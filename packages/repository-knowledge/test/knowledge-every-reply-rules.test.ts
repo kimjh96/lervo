@@ -1,0 +1,53 @@
+// ADR-0822: the rules placed in `every_reply` end a prompt answer in full and a tool answer by
+// title; a rule with no title line is never shortened to nothing.
+import { describe, expect, it } from "vitest";
+
+import {
+  EVERY_REPLY_RULE_TITLES_HEADING,
+  EVERY_REPLY_RULES_HEADING,
+  everyReplyEnding,
+} from "../src/knowledge-every-reply-rules.js";
+import type { RepositoryRuleSetRule } from "../src/knowledge-repository-rule-set.js";
+
+const language: RepositoryRuleSetRule = {
+  ruleId: `rule_${"a".repeat(24)}`,
+  contentHash: "sha256:a",
+  block: `Owner rule rule_${"a".repeat(24)}:\n# Conversation language is Korean\n\nAll language in the conversation is Korean.`,
+  everyReply: true,
+};
+const untitled: RepositoryRuleSetRule = {
+  ruleId: `rule_${"b".repeat(24)}`,
+  contentHash: "sha256:b",
+  block: `Owner rule rule_${"b".repeat(24)}:\nCarry work on until it is done.`,
+  everyReply: true,
+};
+const narrower: RepositoryRuleSetRule = {
+  ruleId: `rule_${"c".repeat(24)}`,
+  contentHash: "sha256:c",
+  block: `Owner rule rule_${"c".repeat(24)}:\n# Sign commits\n\nSign every commit.`,
+};
+
+describe("the ending of a prompt or tool answer", () => {
+  it("carries each placed rule in full at a prompt", () => {
+    expect(everyReplyEnding({ rules: [language, narrower] }, "full")).toBe(
+      `${EVERY_REPLY_RULES_HEADING}\n\n${language.block}`,
+    );
+  });
+
+  it("carries each placed rule by ID and title at a tool answer", () => {
+    expect(everyReplyEnding({ rules: [language, narrower] }, "titles")).toBe(
+      `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${language.ruleId}: Conversation language is Korean`,
+    );
+  });
+
+  it("carries a rule with no title line in full in either form", () => {
+    expect(everyReplyEnding({ rules: [language, untitled] }, "titles")).toBe(
+      `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${language.ruleId}: Conversation language is Korean\n${untitled.block}`,
+    );
+  });
+
+  it("ends nothing when no rule is placed", () => {
+    expect(everyReplyEnding({ rules: [narrower] }, "titles")).toBeNull();
+    expect(everyReplyEnding({ rules: [] }, "full")).toBeNull();
+  });
+});

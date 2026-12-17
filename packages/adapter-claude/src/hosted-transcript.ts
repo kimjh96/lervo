@@ -1,8 +1,6 @@
-import { createReadStream } from "node:fs";
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 
 import {
   type HostedDecodedContent,
@@ -14,7 +12,8 @@ import {
 
 import { askedAndAnswered } from "./hosted-questions.js";
 import { compacted, peerMessage } from "./hosted-stream-items.js";
-import { transcriptStartSince } from "./hosted-transcript-start.js";
+import { MAX_LINE_CHARACTERS, type TranscriptLineSpan } from "./hosted-transcript-lines.js";
+import type { TranscriptCallPlace } from "./hosted-transcript-mark.js";
 import {
   claudeShellOutput,
   claudeToolAddsLine,
@@ -23,8 +22,6 @@ import {
 } from "./hosted-tool-detail.js";
 import { asRecord } from "./normalization-utils.js";
 
-/** A line longer than this is skipped, so one bad line cannot grow memory. */
-const MAX_LINE_CHARACTERS = 16 * 1024 * 1024;
 const MAX_TOOL_NAME_CHARACTERS = 64;
 const COMMAND_NAME = /<command-name>\/?([^<]{1,200})<\/command-name>/u;
 const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/u;
@@ -60,6 +57,11 @@ function transcriptImage(block: Line): HostedImageMark | undefined {
 
 type Line = Record<string, unknown>;
 
+/** A call whose result has not been read, with the line that made it when the reader said. */
+interface PendingCall extends ClaudeToolCall {
+  readonly line: TranscriptLineSpan | undefined;
+}
+
 /** The tool Claude Code asks the person's choices with. */
 const ASK_USER_QUESTION = "AskUserQuestion";
 
@@ -90,7 +92,7 @@ export function claudeTranscriptPath(
  */
 export class ClaudeTranscriptDecoder {
   /** Calls whose result has not been read, by tool use ID. */
-  private readonly tools = new Map<string, ClaudeToolCall>();
+  private readonly tools = new Map<string, PendingCall>();
   /**
    * The last message of a model answer that stopped with `end_turn`, marked as the answer's end
    * and held until the next lines say whether the turn ended there. Claude Code then runs its Stop hooks, and a hook may send
@@ -105,8 +107,9 @@ export class ClaudeTranscriptDecoder {
    * held back until a later line decides: it leaves marked as the turn's end once Claude Code
    * records that its Stop hooks ran and none sent the agent on, and unmarked before anything
    * else the conversation shows. {@link end} releases one still held when the transcript ends.
+   * `place` is where the line lies, so a call it makes can be found again ({@link pending}).
    */
-  line(source: string): HostedTranscriptItem[] {
+  line(source: string, place?: TranscriptLineSpan): HostedTranscriptItem[] {
     if (source.length > MAX_LINE_CHARACTERS) return [];
     let line: Line | undefined;
     try {
@@ -121,7 +124,7 @@ export class ClaudeTranscriptDecoder {
       const stopped = Array.isArray(line.hookErrors) && line.hookErrors.length === 0;
       return [stopped && line.type === "system" ? { ...held, endsTurn: true } : held];
     }
-    const items = this.items(line);
+    const items = this.items(line, place);
     if (items.length === 0) return [];
     this.closing = undefined;
     const last = items.at(-1);
@@ -133,6 +136,44 @@ export class ClaudeTranscriptDecoder {
     return held === undefined ? items : [held, ...items];
   }
 
+  /**
+   * The calls still waiting for their result, with the lines that made them, when nothing else is
+   * held: every item of the lines read so far has left. Null while a message is held, or when a
+   * waiting call's line is unknown, so no read can resume here.
+   */
+  pending(): TranscriptCallPlace[] | null {
+    if (this.closing !== undefined) return null;
+    const places: TranscriptCallPlace[] = [];
+    for (const [id, { line }] of this.tools) {
+      if (line === undefined) return null;
+      places.push({ id, line });
+    }
+    return places;
+  }
+
+  /**
+   * Knows again the calls `ids` that the line `source` at `place` made, as a read that resumes
+   * after that line needs them. False when the line makes no such call.
+   */
+  recall(source: string, ids: readonly string[], place: TranscriptLineSpan): boolean {
+    let line: Line | undefined;
+    try {
+      line = asRecord(JSON.parse(source));
+    } catch {
+      return false;
+    }
+    const content = asRecord(line?.message)?.content;
+    const wanted = new Set(ids);
+    for (const block of Array.isArray(content) ? content.map(asRecord) : []) {
+      const id = text(block?.id);
+      const name = text(block?.name);
+      if (block?.type !== "tool_use" || id === undefined || name === undefined) continue;
+      if (!wanted.delete(id)) continue;
+      this.tools.set(id, { name, input: block.input, line: place });
+    }
+    return wanted.size === 0;
+  }
+
   /** The item still held when the transcript ends: its turn has not ended, or no hook said so. */
   end(): HostedTranscriptItem[] {
     const held = this.closing;
@@ -140,7 +181,10 @@ export class ClaudeTranscriptDecoder {
     return held === undefined ? [] : [held];
   }
 
-  private items(line: Line | undefined): HostedTranscriptItem[] {
+  private items(
+    line: Line | undefined,
+    place: TranscriptLineSpan | undefined,
+  ): HostedTranscriptItem[] {
     // A message another session sent is a meta line with the sender in its origin.
     const peer = line === undefined ? undefined : peerMessage(asRecord(line.origin));
     if (peer !== undefined) {
@@ -168,7 +212,7 @@ export class ClaudeTranscriptDecoder {
         workingDirectory: text(line.cwd),
         structured: line.toolUseResult,
       });
-    if (line.type === "assistant") return this.assistant(content, createdAtMs);
+    if (line.type === "assistant") return this.assistant(content, createdAtMs, place);
     if (line.type === "system" && line.subtype === "compact_boundary")
       return [item(compacted(asRecord(line.compactMetadata)?.trigger), createdAtMs)];
     return [];
@@ -250,7 +294,11 @@ export class ClaudeTranscriptDecoder {
     return items;
   }
 
-  private assistant(content: unknown, createdAtMs: number): HostedTranscriptItem[] {
+  private assistant(
+    content: unknown,
+    createdAtMs: number,
+    place: TranscriptLineSpan | undefined,
+  ): HostedTranscriptItem[] {
     if (!Array.isArray(content)) return [];
     const items: HostedTranscriptItem[] = [];
     for (const block of content.map(asRecord)) {
@@ -259,7 +307,7 @@ export class ClaudeTranscriptDecoder {
         const id = text(block.id);
         const name = text(block.name);
         if (id !== undefined && name !== undefined)
-          this.tools.set(id, { name, input: block.input });
+          this.tools.set(id, { name, input: block.input, line: place });
         // A question the agent asked with choices reads as its question, as it did live.
         const { asked } =
           name === ASK_USER_QUESTION ? askedAndAnswered(block.input, null) : { asked: null };
@@ -290,34 +338,4 @@ export async function claudeSessionRecorded(
     () => true,
     () => false,
   );
-}
-
-/**
- * The session's transcript items, oldest first; none when Claude Code kept no transcript. With
- * `sinceMs`, the read starts at the last line recorded well before it, so items older than that may
- * be left out and the read costs what came since.
- */
-export async function* readClaudeTranscript(
-  session: {
-    readonly sessionId: string;
-    readonly workingDirectory: string;
-    readonly sinceMs?: number;
-  },
-  environment: NodeJS.ProcessEnv = process.env,
-): AsyncGenerator<HostedTranscriptItem> {
-  const path = claudeTranscriptPath(session, environment);
-  const start =
-    session.sinceMs === undefined
-      ? 0
-      : await transcriptStartSince(path, session.sinceMs, MAX_LINE_CHARACTERS);
-  const stream = createReadStream(path, { encoding: "utf8", start });
-  const missing = new Promise<boolean>((resolve) => {
-    stream.once("error", () => resolve(true));
-    stream.once("open", () => resolve(false));
-  });
-  if (await missing) return;
-  const decoder = new ClaudeTranscriptDecoder();
-  for await (const line of createInterface({ input: stream, crlfDelay: Infinity }))
-    yield* decoder.line(line);
-  yield* decoder.end();
 }

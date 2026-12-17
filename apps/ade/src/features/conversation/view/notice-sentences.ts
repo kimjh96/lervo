@@ -52,6 +52,7 @@ export const noticeMessages: Readonly<Record<string, NoticeSentence>> = {
     severity: "warning",
   },
   work_message_unsure: unsureSentence,
+  work_turn_late: { message: { id: "notice.work_turn_late" }, severity: "info" },
   work_turn_unrecorded: { message: { id: "notice.work_turn_unrecorded" }, severity: "warning" },
   owner_words_unsaved: { message: { id: "notice.owner_words_unsaved" }, severity: "warning" },
   work_stop_unsaved: { message: { id: "notice.work_stop_unsaved" }, severity: "warning" },

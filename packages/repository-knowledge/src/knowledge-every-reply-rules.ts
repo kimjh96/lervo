@@ -1,8 +1,10 @@
 // ADR-0728 and ADR-0729: the owner rules placed in `every_reply` end each prompt answer and each
 // pre-tool answer, after all other Lervo context, so they sit just before the agent's next line.
-// This module holds the provider-neutral parts: which rules of a built set they are, the text that
-// ends an answer, and the measures the attention report reads. Nothing here cuts a rule for size.
+// ADR-0822: a prompt answer carries them in full and a tool answer by title. This module holds the
+// provider-neutral parts: which rules of a built set they are, the text that ends an answer, and
+// the measures the attention report reads. Nothing here cuts a rule for size.
 import type { RepositoryRuleSet, RepositoryRuleSetRule } from "./knowledge-repository-rule-set.js";
+import { knowledgeRuleTitle } from "./knowledge-store-items.js";
 
 /** Above this many characters the endings are reported as `every_reply_rules_large` (ADR-0728). */
 export const EVERY_REPLY_RULES_NOTICE_CHARACTERS = 1000;
@@ -10,16 +12,38 @@ export const EVERY_REPLY_RULES_NOTICE_CHARACTERS = 1000;
 /** The heading before the rules that end an answer. */
 export const EVERY_REPLY_RULES_HEADING = "Owner rules for every reply, in full:";
 
+/** The heading before the rules' titles that end a tool answer (ADR-0822). */
+export const EVERY_REPLY_RULE_TITLES_HEADING =
+  "Owner rules for every reply, by title; each prompt carries them in full:";
+
+/**
+ * How an ending carries the rules (ADR-0822): `full` at a prompt answer, `titles` at a tool
+ * answer, where the same rules already came in full with the prompt and in the session's set.
+ */
+export type EveryReplyEndingForm = "full" | "titles";
+
 /** The rules of `set` placed in `every_reply`, in the set's rule ID order. */
 export function everyReplyRules(set: Pick<RepositoryRuleSet, "rules">): RepositoryRuleSetRule[] {
   return set.rules.filter((rule) => rule.everyReply === true);
 }
 
-/** The text that ends a prompt or tool answer, or null when no rule is placed in `every_reply`. */
-export function everyReplyEnding(set: Pick<RepositoryRuleSet, "rules">): string | null {
+/**
+ * The text that ends a prompt or tool answer in `form`, or null when no rule is placed in
+ * `every_reply`. A rule whose block has no title line comes in full in either form.
+ */
+export function everyReplyEnding(
+  set: Pick<RepositoryRuleSet, "rules">,
+  form: EveryReplyEndingForm = "full",
+): string | null {
   const rules = everyReplyRules(set);
   if (rules.length === 0) return null;
-  return [EVERY_REPLY_RULES_HEADING, ...rules.map((rule) => rule.block)].join("\n\n");
+  if (form === "full")
+    return [EVERY_REPLY_RULES_HEADING, ...rules.map((rule) => rule.block)].join("\n\n");
+  const lines = rules.map((rule) => {
+    const title = knowledgeRuleTitle(rule.block);
+    return title === null ? rule.block : `- ${rule.ruleId}: ${title}`;
+  });
+  return [EVERY_REPLY_RULE_TITLES_HEADING, ...lines].join("\n");
 }
 
 /** What the endings cost each prompt and tool call, for `every_reply_rules_large`. */

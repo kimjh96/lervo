@@ -252,6 +252,12 @@ export interface HostedTranscriptItem {
    * end too. A reader that cannot tell omits it.
    */
   readonly endsAnswer?: true;
+  /**
+   * Where a read can resume to continue right after this item ({@link HostedTranscriptResuming}):
+   * an opaque mark, set only where every item before it is final, so a later read from the mark
+   * yields what a whole read yields after the item. A reader that cannot resume omits it.
+   */
+  readonly resumeAfter?: string;
 }
 
 /**
@@ -263,13 +269,41 @@ export interface HostedTranscriptReading {
   /**
    * The session's items, oldest first; none when the provider kept no transcript. With `sinceMs`,
    * items created before that time may be left out: a reader that can find where they end starts
-   * there, so a read costs what came since, not the session's whole history.
+   * there, so a read costs what came since, not the session's whole history. So may an item made
+   * of more than one record when the first lies before the start, such as a tool's activity whose
+   * call began well before the time and ended after it; the agent's and the person's messages are
+   * each one record and are never left out.
    */
   readTranscript(session: {
     readonly sessionId: string;
     readonly workingDirectory: string;
     readonly sinceMs?: number;
   }): AsyncIterable<HostedTranscriptItem>;
+}
+
+/**
+ * A transcript reader that continues a read from an item's {@link HostedTranscriptItem.resumeAfter}
+ * mark, so a read of a long session costs what came after the mark, not the session's history
+ * (rule_e340d7b8, ADR-0824).
+ */
+export interface HostedTranscriptResuming {
+  /**
+   * The session's items after the mark, oldest first, or null when the mark no longer names a
+   * point of the session's transcript: the transcript was replaced, cut, or is gone, or the mark is
+   * not one this reader made. The caller then reads the transcript whole.
+   */
+  resumeTranscript(session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+    readonly after: string;
+  }): Promise<AsyncIterable<HostedTranscriptItem> | null>;
+}
+
+/** Whether `adapter` can resume a read of its provider's transcript from a mark. */
+export function hasTranscriptResumer(
+  adapter: HostedSessionAdapter,
+): adapter is HostedSessionAdapter & HostedTranscriptResuming {
+  return typeof (adapter as Partial<HostedTranscriptResuming>).resumeTranscript === "function";
 }
 
 /** Whether `adapter` can read its provider's transcript. */
