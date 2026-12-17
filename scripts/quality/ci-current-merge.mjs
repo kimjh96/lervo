@@ -5,13 +5,16 @@
 // main without it and failed on a test #930 had fixed. The plan job tests the pull request head
 // merged into its base as it is when the run starts; every later job rebuilds that same merge.
 //
-//   plan   Fetches the base branch tip. GitHub's merge commit stays when its first parent is that
-//          tip; otherwise the head is merged into the tip again. Writes `revision` and
-//          `testedBase` to GITHUB_OUTPUT.
+//   plan   Fetches the tip of the branch the pull request merges into now, read from the API, not
+//          the event's base, which a rerun keeps. GitHub's merge commit stays when its first
+//          parent is that tip; otherwise the head is merged into the tip again. Writes `revision`
+//          and `testedBase` to GITHUB_OUTPUT.
 //   align  Rebuilds the plan's merge when the checkout holds GitHub's other commit, and fails
 //          unless HEAD is then exactly the plan's revision.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
+
+import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 
 const revisionPattern = /^[a-f0-9]{40}$/u;
 
@@ -85,10 +88,33 @@ function output(values) {
   process.stdout.write(lines.join(""));
 }
 
-function plan() {
-  const head = required("HEAD_SHA");
-  const baseRef = process.env.BASE_REF ?? "";
+/**
+ * The branch pull request `number` merges into now. A rerun replays the event its run started
+ * with, so the event's base can name a branch the pull request has left since: on 2026-12-09 the
+ * sweep's rerun of #1604 fetched `sena/main-moved-sweep`, its stacked parent's branch, deleted
+ * after that parent merged and #1604 moved to `main`, and failed on every rerun (pli_2dfbfb6c).
+ */
+export async function currentBaseRef(api, repository, number) {
+  const pullRequest = await api(`repos/${repository}/pulls/${number}`);
+  const baseRef = String(pullRequest?.base?.ref ?? "");
   if (!/^[\w./-]+$/u.test(baseRef)) throw new Error("ci_current_merge_base_ref");
+  return baseRef;
+}
+
+async function plan() {
+  const head = required("HEAD_SHA");
+  const number = process.env.PULL_REQUEST_NUMBER ?? "";
+  const repository = process.env.GITHUB_REPOSITORY ?? "";
+  if (!/^[1-9]\d*$/u.test(number)) throw new Error("ci_current_merge_pull_request_number");
+  if (!/^[\w.-]+\/[\w.-]+$/u.test(repository)) throw new Error("ci_current_merge_repository");
+  // A call that cannot be made fails the plan, never falls back to the event's base: that base
+  // is wrong exactly when the pull request was retargeted.
+  const baseRef = await currentBaseRef(retryTransient(githubApi()), repository, number);
+  const eventBaseRef = process.env.BASE_REF ?? "";
+  if (eventBaseRef && eventBaseRef !== baseRef)
+    process.stderr.write(
+      `The pull request merges into ${baseRef} now, not ${eventBaseRef} as when this run's event fired; verifying on ${baseRef}.\n`,
+    );
   git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${baseRef}:refs/ci/current-base`]);
   const base = git(["rev-parse", "refs/ci/current-base"]);
   const parents = git(["rev-list", "--parents", "-n", "1", "HEAD"]).split(" ").slice(1);
@@ -114,7 +140,7 @@ function align() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const mode = process.argv[2];
-  if (mode === "plan") plan();
+  if (mode === "plan") await plan();
   else if (mode === "align") align();
   else throw new Error("ci_current_merge_mode");
 }

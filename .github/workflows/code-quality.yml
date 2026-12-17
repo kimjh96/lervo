@@ -67,6 +67,11 @@ jobs:
       testProfile: ${{ steps.profile.outputs.testProfile }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The workflow's read scopes, and the pull request's current base for the merge it verifies.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -84,7 +89,11 @@ jobs:
         id: merge
         # GitHub's merge commit can predate the newest merges into the base (pli_50f1d9e5).
         if: github.event_name == 'pull_request'
+        # The base comes from the API: a rerun keeps its event's base, which a retarget left behind
+        # (pli_2dfbfb6c). BASE_REF only names that change in the log.
         env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.base_ref }}
         run: node scripts/quality/ci-current-merge.mjs plan
