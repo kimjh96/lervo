@@ -139,6 +139,46 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
   });
 
+  it("carries every rule a denied write selects in one denial, so the next write runs (ADR-0823)", async () => {
+    const root = await repository();
+    // Four more path rules, 2,900 characters with the fixture's: two denials under ADR-0729 alone.
+    const bodies = ["a", "b", "c", "d"].map((id) => `${id}${" Keep this rule whole.".repeat(32)}`);
+    for (const [index, body] of bodies.entries()) {
+      const ruleId = `rule_${String(index + 5).repeat(24)}`;
+      await writeFile(
+        resolve(root, `docs/instructions/generated/${ruleId}.md`),
+        `---\nlervo:\n  durableInstruction:\n    ruleId: ${ruleId}\n    scope:\n      paths: [apps/**]\n---\n\n# Path rule ${index}\n\n${body}\n`,
+      );
+    }
+    const edit = () =>
+      tool(root, "Edit", {
+        file_path: resolve(root, "apps/a.ts"),
+        old_string: "x",
+        new_string: "y",
+      });
+    const denied = (await edit()).hookSpecificOutput;
+    expect(denied?.permissionDecision).toBe("deny");
+    for (const body of [...bodies, "Split CLI modules by responsibility."])
+      expect(denied?.permissionDecisionReason).toContain(body);
+    expect(denied?.permissionDecisionReason).not.toContain("when you repeat it");
+    expect((await edit()).hookSpecificOutput?.permissionDecision).not.toBe("deny");
+  });
+
+  it("leaves a later call's rules to the repeat once a call of the command is denied (ADR-0823)", async () => {
+    const root = await repository();
+    const command = () =>
+      tool(root, "Bash", { command: "echo x > apps/b.ts && git commit -m 'feat: x'" });
+    const first = (await command()).hookSpecificOutput;
+    expect(first?.permissionDecision).toBe("deny");
+    // The commit is the command's first call here; the write's rules wait for the repeat.
+    expect(first?.permissionDecisionReason).toContain("Use Conventional Commits.");
+    expect(first?.permissionDecisionReason).not.toContain("Split CLI modules by responsibility.");
+    const second = (await command()).hookSpecificOutput;
+    expect(second?.permissionDecision).toBe("deny");
+    expect(second?.permissionDecisionReason).toContain("Split CLI modules by responsibility.");
+    expect((await command()).hookSpecificOutput?.permissionDecision).not.toBe("deny");
+  });
+
   it("carries rules with a prompt only while the session's pre-tool hook was never seen", async () => {
     const root = await repository();
     const prompt = () =>

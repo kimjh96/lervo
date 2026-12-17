@@ -72,6 +72,7 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
   it("follows the owner-confirmed table", () => {
     const severity = (code: string) => noticeMessages[code]?.severity;
     expect(severity("core_decoding_slow")).toBe("info");
+    expect(severity("work_turn_late")).toBe("info");
     expect(severity("work_turn_unrecorded")).toBe("warning");
     expect(severity("work_message_unsure")).toBe("warning");
     expect(severity("message_not_given")).toBe("failure");

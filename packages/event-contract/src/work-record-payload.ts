@@ -7,6 +7,7 @@ export const workRecordPayloadAllowlists = {
     "providerSessionDigest",
     "fromAgentId",
     "textDigest",
+    "toldAt",
     "occurredAt",
   ],
   "plan.work.undelivered": ["itemId", "revision", "code", "stage", "cause", "occurredAt"],

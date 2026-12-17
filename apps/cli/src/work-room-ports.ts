@@ -24,13 +24,14 @@ import { callWords, type Addressed } from "./room-turn.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
-import type { OwnerDelegatePort } from "./work-room-deliveries.js";
+import type { OwnerDelegatePort, WorkOfferPort } from "./work-room-port-contract.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { claimPushedHeads } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
+import { WorkOffers } from "./work-turn-offers.js";
 
 const execute = promisify(execFile);
 const GIT_TIMEOUT_MS = 2_000;
@@ -105,7 +106,7 @@ export async function messageInTranscript({
   saidAt,
   text,
 }: Pick<WorkArrival, "sessionId" | "saidAt" | "text">): Promise<boolean> {
-  const transcript = await sessionTranscript(sessionId);
+  const transcript = await sessionTranscript(sessionId, Date.parse(saidAt) - CLOCK_LEEWAY_MS);
   return transcript !== null && messageIn(transcript, saidAt, text);
 }
 
@@ -115,13 +116,14 @@ export async function messageIn(
   text: string,
 ): Promise<boolean> {
   const since = Date.parse(saidAt) - CLOCK_LEEWAY_MS;
-  let found = false;
   for await (const { content, createdAtMs } of items)
-    found ||=
+    if (
       content.kind === "user_message" &&
       createdAtMs >= since &&
-      content.text.trim() === text.trim();
-  return found;
+      content.text.trim() === text.trim()
+    )
+      return true;
+  return false;
 }
 
 export function newWorkItemId(): string {
@@ -148,8 +150,9 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
  * The ports of the resident process; `runs` says whether a turn of a session runs now, or with a
  * time, whether one that may have run then still runs, `unreadable` takes a repository whose
  * records could not be read, `mentioned` what a turn's end said of its names, `unrecorded` a held
- * end judged before a call that was not saved, `nextNamed` the next steps a turn named, and
- * `delegateUnreadable` a repository whose owner's delegate could not be read.
+ * end judged before a call that was not saved, `nextNamed` the next steps a turn named,
+ * `delegateUnreadable` a repository whose owner's delegate could not be read, `offerFailed` an
+ * offer to a running turn that could not be written, read, or removed (ADR-0700).
  */
 export function workRoomPorts(
   runs: WorkRoomPorts["runs"],
@@ -159,8 +162,10 @@ export function workRoomPorts(
   joinFailure: WorkRoomPorts["joinFailure"] = () => null,
   nextNamed: WorkRoomPorts["nextNamed"] | undefined,
   delegateUnreadable: OwnerDelegatePort["unreadable"],
+  offerFailed: WorkOfferPort["failed"],
 ): WorkRoomPorts {
   const delegates = new OwnerDelegates();
+  const offers = new WorkOffers();
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
     const known = reads.get(root) ?? new WorkLedgerRead();
@@ -213,6 +218,13 @@ export function workRoomPorts(
     opening: async (workspaceId, agentId) =>
       (await pendingStart(pendingStartsPath(), workspaceId, agentId))?.text ?? null,
     runs,
+    offers: {
+      has: (digest, call) => offers.has(digest, call),
+      offer: (digest, offer) => offers.offer(digest, offer),
+      told: (digest) => offers.told(digest),
+      clear: (digest) => offers.clear(digest),
+      failed: offerFailed,
+    },
     changedFiles: async (sessionId, sinceMs) => {
       const worktree = await worktreeOf(sessionId).catch(() => null);
       return worktree === null ? false : committedFilesSince(worktree, sinceMs);
@@ -224,8 +236,8 @@ export function workRoomPorts(
       return worktree === null ? null : claimPushedHeads(worktree);
     },
     lastMessage: async (sessionId, since, addressed) => {
-      const transcript = await sessionTranscript(sessionId).catch(() => null);
       const sinceMs = since === null || Number.isNaN(Date.parse(since)) ? null : Date.parse(since);
+      const transcript = await sessionTranscript(sessionId, sinceMs ?? undefined).catch(() => null);
       return transcript === null
         ? null
         : lastAgentMessage(transcript, sinceMs, addressed).catch(() => null);

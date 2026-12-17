@@ -14,6 +14,7 @@ import {
 
 import { askedAndAnswered } from "./hosted-questions.js";
 import { compacted, peerMessage } from "./hosted-stream-items.js";
+import { transcriptStartSince } from "./hosted-transcript-start.js";
 import {
   claudeShellOutput,
   claudeToolAddsLine,
@@ -302,12 +303,25 @@ export async function removeClaudeTranscript(
   await rm(claudeTranscriptPath(session, environment), { force: true });
 }
 
-/** The session's transcript items, oldest first; none when Claude Code kept no transcript. */
+/**
+ * The session's transcript items, oldest first; none when Claude Code kept no transcript. With
+ * `sinceMs`, the read starts at the last line recorded well before it, so items older than that may
+ * be left out and the read costs what came since.
+ */
 export async function* readClaudeTranscript(
-  session: { readonly sessionId: string; readonly workingDirectory: string },
+  session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+    readonly sinceMs?: number;
+  },
   environment: NodeJS.ProcessEnv = process.env,
 ): AsyncGenerator<HostedTranscriptItem> {
-  const stream = createReadStream(claudeTranscriptPath(session, environment), "utf8");
+  const path = claudeTranscriptPath(session, environment);
+  const start =
+    session.sinceMs === undefined
+      ? 0
+      : await transcriptStartSince(path, session.sinceMs, MAX_LINE_CHARACTERS);
+  const stream = createReadStream(path, { encoding: "utf8", start });
   const missing = new Promise<boolean>((resolve) => {
     stream.once("error", () => resolve(true));
     stream.once("open", () => resolve(false));

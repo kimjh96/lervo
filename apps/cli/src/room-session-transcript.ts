@@ -13,10 +13,12 @@ import { worktreeOfRecord } from "./workspace-worktree.js";
 
 /**
  * The transcript of `sessionId`, or null when any step fails: no launch record names the session,
- * its repository or worktree is gone, or its provider keeps no transcript Lervo can read.
+ * its repository or worktree is gone, or its provider keeps no transcript Lervo can read. With
+ * `sinceMs`, items created before it may be left out, so the read costs what came since.
  */
 export async function sessionTranscript(
   sessionId: string,
+  sinceMs?: number,
 ): Promise<AsyncIterable<HostedTranscriptItem> | null> {
   const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
   if (record === null) return null;
@@ -29,5 +31,9 @@ export async function sessionTranscript(
   if (workingDirectory === null) return null;
   const adapter = await resolveHostedSessionAdapter(record.provider);
   if (!hasTranscriptReader(adapter)) return null;
-  return adapter.readTranscript({ sessionId, workingDirectory });
+  return adapter.readTranscript({
+    sessionId,
+    workingDirectory,
+    ...(sinceMs === undefined ? {} : { sinceMs }),
+  });
 }

@@ -400,13 +400,13 @@ async function acknowledge(
     .map((stored) => stored.itemId);
   if (applied.length === 0) return;
   const ledger = readKnowledgeStore(store);
-  acknowledgeKnowledge(store, {
+  await acknowledgeKnowledge(store, {
     sessionDigest: sha256(providerSessionId),
     agentId: agent.agentId,
     version: ledger.version,
     appliedRuleIds: [],
     checkoutRuleSetDigest: ledger.ruleSetDigest,
-    checkoutRuleIds: [],
+    checkoutRules: [],
     appliedMemoryIds: applied,
     now,
   });

@@ -1703,6 +1703,10 @@
     "defaultMessage": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message.",
     "description": "The core holds the stopped agent and could not save the stop. The app tells the next core again."
   },
+  "notice.work_turn_late": {
+    "defaultMessage": "Recording this turn's end is taking longer than usual. Its names and next steps show once it is recorded.",
+    "description": "The core took longer than its bound to record what an agent's turn end does to the work records, so its answer went without them. The end is still recorded in order, and its names and next steps follow then; an end that cannot be recorded shows notice.work_turn_unrecorded. Shown once per stretch of late ends in a conversation."
+  },
   "notice.work_turn_unrecorded": {
     "defaultMessage": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent.",
     "description": "The core could not record what an agent's turn end does to the work records."

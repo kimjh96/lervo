@@ -32,10 +32,12 @@ export interface CoreLinkHandlers {
   listProviders(): Promise<{ providers: HostedProviderSummary[]; defaultProvider: string }>;
   openWorkspace(workspaceId: string, mode?: "native" | "cli"): Promise<WorkspaceOpenResult>;
   createDecoder(provider: string): HostedStreamDecoder;
+  /** A page of the transcript of the workspace's session, or of `sessionId`, one it ran before. */
   readTranscript(
     workspaceId: string,
     offset: number,
     limit: number,
+    sessionId?: string,
   ): Promise<{ items: HostedTranscriptItem[]; complete: boolean }>;
   /** Retires a hosted workspace without discarding work. */
   retireWorkspace(
@@ -100,6 +102,8 @@ export interface CoreLinkHandlers {
    * sub-conversation links say when a transcript is read back (ADR-0763); none without it.
    */
   crossedRelations?(workspaceId: string): Promise<RelationOf>;
+  /** Writes one line to the core's error log, which the session host keeps (`core-stderr.log`). */
+  report?(line: string): void;
   /** Records the usage a hosted session's decoder reported for its finished turns. */
   recordTurnUsage(
     sessionId: string,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { foldWorkLedger, LERVO, OWNER } from "../src/work-record.js";
-import { ownerMessageUnsure, ownerTookBack, ownerWrote } from "../src/work-record-turns.js";
+import { ownerMessageUnsure, ownerTookBack, ownerWrote } from "../src/work-record-owner-acts.js";
 import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();

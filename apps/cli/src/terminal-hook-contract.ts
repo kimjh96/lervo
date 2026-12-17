@@ -34,6 +34,11 @@ export interface ParsedPreToolUseInput {
   transcriptPath?: string;
   /** The session's permission mode, as the provider names it, when the hook input carries one. */
   permissionMode?: string;
+  /**
+   * The subagent that made the call, when the session's own agent did not: its words and context
+   * are its own, so what the hook adds there is not seen by the session's agent.
+   */
+  subagentId?: string;
 }
 
 /**

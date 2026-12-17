@@ -260,10 +260,18 @@ export interface HostedTranscriptItem {
  * host rebuilds the native conversation's index from it.
  */
 export interface HostedTranscriptReading {
-  /** The session's items, oldest first; none when the provider kept no transcript. */
+  /**
+   * The session's items, oldest first; none when the provider kept no transcript. With `sinceMs`,
+   * items created before that time may be left out: a reader that can find where they end starts
+   * there, so a read costs what came since, not the session's whole history. So may an item made
+   * of more than one record when the first lies before the start, such as a tool's activity whose
+   * call began well before the time and ended after it; the agent's and the person's messages are
+   * each one record and are never left out.
+   */
   readTranscript(session: {
     readonly sessionId: string;
     readonly workingDirectory: string;
+    readonly sinceMs?: number;
   }): AsyncIterable<HostedTranscriptItem>;
 }
 

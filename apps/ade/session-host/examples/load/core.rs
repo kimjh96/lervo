@@ -86,6 +86,7 @@ impl Core for LoadCore {
             initial_images: Vec::new(),
             environment_remove: Vec::new(),
             transcript: false,
+            continues: None,
         })
     }
 

@@ -39,6 +39,23 @@ describe("workspace transcripts in pages", () => {
     expect(fake.opened()).toBe(1);
   });
 
+  it("reads a session the workspace ran before with a reader of its own", async () => {
+    const asked: (string | undefined)[] = [];
+    const transcripts = new WorkspaceTranscripts(async (_workspaceId, sessionId) => {
+      asked.push(sessionId);
+      return (async function* () {
+        yield message(sessionId ?? "current", 1);
+        yield message("more", 2);
+      })();
+    });
+    expect((await transcripts.read("wsp_1", 0, 1)).items).toEqual([message("current", 1)]);
+    expect((await transcripts.read("wsp_1", 0, 1, "ses_earlier")).items).toEqual([
+      message("ses_earlier", 1),
+    ]);
+    expect((await transcripts.read("wsp_1", 1, 1)).items).toEqual([message("more", 2)]);
+    expect(asked).toEqual([undefined, "ses_earlier"]);
+  });
+
   it("starts a new reader at an offset it did not continue", async () => {
     const items = Array.from({ length: 3 }, (_, index) => message(`m${index}`, index));
     const fake = source(items);

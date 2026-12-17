@@ -197,13 +197,13 @@ describe("knowledge store over project storage (ADR-0687)", () => {
   it("acknowledges a version by its rule-set digest, including the empty store", async () => {
     const storage = await project();
     migrateToStore(storage);
-    const empty = acknowledgeKnowledge(storage, {
+    const empty = await acknowledgeKnowledge(storage, {
       sessionDigest,
       agentId,
       version: 0,
       appliedRuleIds: [],
       checkoutRuleSetDigest,
-      checkoutRuleIds: [],
+      checkoutRules: [],
     });
     const korean = rule("Respond to the owner in Korean.");
     await writeKnowledge(storage, {
@@ -211,13 +211,13 @@ describe("knowledge store over project storage (ADR-0687)", () => {
       contents: new Map([[korean.contentHash, korean.bytes]]),
       writer: "local",
     });
-    const acknowledged = acknowledgeKnowledge(storage, {
+    const acknowledged = await acknowledgeKnowledge(storage, {
       sessionDigest,
       agentId,
       version: 1,
       appliedRuleIds: [ruleId, ruleId],
       checkoutRuleSetDigest,
-      checkoutRuleIds: [],
+      checkoutRules: [],
     });
     expect(acknowledged.ruleSetDigest).not.toBe(empty.ruleSetDigest);
     expect(acknowledged.ruleSetDigest).not.toBe(checkoutRuleSetDigest);
@@ -226,16 +226,16 @@ describe("knowledge store over project storage (ADR-0687)", () => {
       ruleSetDigest: acknowledged.ruleSetDigest,
       appliedRuleIds: [ruleId],
     });
-    expect(() =>
+    await expect(
       acknowledgeKnowledge(storage, {
         sessionDigest,
         agentId,
         version: 2,
         appliedRuleIds: [],
         checkoutRuleSetDigest,
-        checkoutRuleIds: [],
+        checkoutRules: [],
       }),
-    ).toThrow(KnowledgeStoreError);
+    ).rejects.toThrow(KnowledgeStoreError);
   });
 
   it("refuses applied rules that were not owner rules at the acknowledged version", async () => {
@@ -273,7 +273,7 @@ describe("knowledge store over project storage (ADR-0687)", () => {
         version,
         appliedRuleIds,
         checkoutRuleSetDigest,
-        checkoutRuleIds: [ruleId, skillId, unknown],
+        checkoutRules: [ruleId, skillId, unknown].map((id) => ({ ruleId: id, state: "active" })),
       });
     for (const [version, applied, named] of [
       [0, [ruleId], ruleId], // not written yet
@@ -283,7 +283,7 @@ describe("knowledge store over project storage (ADR-0687)", () => {
     ] as const) {
       let refused: unknown;
       try {
-        acknowledge(version, [...applied]);
+        await acknowledge(version, [...applied]);
       } catch (error) {
         refused = error;
       }
@@ -294,7 +294,7 @@ describe("knowledge store over project storage (ADR-0687)", () => {
       expect(readKnowledgeStore(storage).acknowledgements.get(sessionDigest)).toBeUndefined();
     }
     // A rule removed later is still in the version that held it.
-    acknowledge(2, [ruleId]);
+    await acknowledge(2, [ruleId]);
     expect(readKnowledgeStore(storage).acknowledgements.get(sessionDigest)).toMatchObject({
       version: 2,
       appliedRuleIds: [ruleId],
@@ -310,14 +310,14 @@ describe("knowledge store over project storage (ADR-0687)", () => {
         version: 0,
         appliedRuleIds: [ruleId],
         checkoutRuleSetDigest,
-        checkoutRuleIds,
+        checkoutRules: checkoutRuleIds.map((id) => ({ ruleId: id, state: "active" })),
       });
-    expect(() => acknowledge([`rule_${"b".repeat(24)}`])).toThrow(
+    await expect(acknowledge([`rule_${"b".repeat(24)}`])).rejects.toThrow(
       `${ruleId} is not in the rules this checkout delivers; nothing was recorded.`,
     );
     expect(readKnowledgeStore(storage).acknowledgements.get(sessionDigest)).toBeUndefined();
     // The store holds none of the repository's rules at any version; the checkout's set decides.
-    acknowledge([ruleId]);
+    await acknowledge([ruleId]);
     expect(readKnowledgeStore(storage).acknowledgements.get(sessionDigest)).toMatchObject({
       version: 0,
       ruleSetDigest: checkoutRuleSetDigest,
@@ -329,13 +329,13 @@ describe("knowledge store over project storage (ADR-0687)", () => {
     // The store's versions carry none of the repository's rules, so their digest would hold every
     // session forever; the acknowledgement keeps the digest delivery named instead.
     const storage = await project();
-    const acknowledged = acknowledgeKnowledge(storage, {
+    const acknowledged = await acknowledgeKnowledge(storage, {
       sessionDigest,
       agentId,
       version: 0,
       appliedRuleIds: [],
       checkoutRuleSetDigest,
-      checkoutRuleIds: [],
+      checkoutRules: [],
     });
     expect(acknowledged.ruleSetDigest).toBe(checkoutRuleSetDigest);
     expect(readKnowledgeStore(storage).acknowledgements.get(sessionDigest)?.ruleSetDigest).toBe(
@@ -353,16 +353,16 @@ describe("knowledge store over project storage (ADR-0687)", () => {
         writer: "local",
       }),
     ).rejects.toMatchObject({ code: "knowledge_store_inactive" });
-    expect(() =>
+    await expect(
       acknowledgeKnowledge(storage, {
         sessionDigest,
         agentId,
         version: 0,
         appliedRuleIds: [],
         checkoutRuleSetDigest,
-        checkoutRuleIds: [],
+        checkoutRules: [],
       }),
-    ).toThrow(KnowledgeStoreError);
+    ).rejects.toThrow(KnowledgeStoreError);
     expect(readKnowledgeStore(storage).version).toBe(0);
   });
 
