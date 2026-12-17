@@ -260,6 +260,16 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
       acknowledged.stderr.join(""),
     ).toBe(0);
     expect(JSON.parse(acknowledged.stdout.join(""))).toMatchObject({ version: 1 });
+    // pli_d5ca9411: without --json the refusal still leads with its fixed code.
+    const absent = io(root);
+    expect(
+      await runKnowledgeAck(["--version", "9", "--agent", agentId], absent.value, {
+        CLAUDE_CODE_SESSION_ID: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e",
+      }),
+    ).toBe(1);
+    expect(absent.stderr.join("")).toBe(
+      "knowledge_acknowledgement_invalid: Version 9 does not exist; the store is at version 1.\n",
+    );
     const person = io(root);
     expect(await runKnowledgeAck(["--version", "1"], person.value, {})).toBe(1);
     expect(person.stderr.join("")).toContain("Only an agent session acknowledges a version");

@@ -2851,8 +2851,6 @@ apps/ade/src/i18n/generated/
 # sha256:b2e424ec98b12de6ff6d3ef628146871b4da06de6155c38c22c509425358a49e
 /docs/specs/repository-knowledge-compilation/structural-publication/policy.md
 # sha256:4365b90544dcba1643d6cbc6e73349bb581c83f8edd30e95f09f4d5ecb953262
-/docs/specs/repository-knowledge-compilation/structural-publication/policy/layout-and-routing.md
-# sha256:15da1388aceb12b1a776b3444d542d0f8b4e4fd660b8bbe5d188897eebc14cfe
 /docs/specs/repository-knowledge-compilation/structural-publication/policy/preservation-boundaries.md
 # sha256:0729b3c4c5c40ed1009b77771ca6355502d0d07dbbdea4877ab001c8d503c02e
 /docs/specs/repository-knowledge-compilation/structural-publication/sources.md
