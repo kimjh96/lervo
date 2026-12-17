@@ -8,6 +8,7 @@ import {
   ownerWrote,
 } from "../src/work-record-owner-acts.js";
 import { ownersWork } from "../src/work-record-owner.js";
+import { handedWaitEnded, handWait } from "../src/work-record-waits.js";
 import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
@@ -176,6 +177,46 @@ describe("a message its agent never read before its process ended (pli_bd37dd56)
     expect(room.pending().map(({ itemId, revision: at }) => [itemId, at])).toEqual([
       [root, revision],
     ]);
+  });
+
+  it("leaves the call a wait's end made while another turn ran (pli_2bfc883a)", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.calls();
+    const since = later(1);
+    room.apply(
+      handWait(room.ledger, {
+        itemId: root,
+        agent: juno,
+        on: "run",
+        now: since,
+        until: later(121),
+      }),
+    );
+    const other = room.given(orin, juno, null, "Other work");
+    room.calls();
+    const message = room.newId();
+    wrote(room, message, { startsTurn: false, now: later(2) });
+    expect(room.ledger.messages.get(message)?.itemId).toBe(root);
+    const ended = {
+      itemId: root,
+      since,
+      ended: "met",
+      exit: { exitCode: 0, signal: null },
+    } as const;
+    room.apply(handedWaitEnded(room.ledger, ended));
+    room.end(juno, other);
+    const { revision } = room.record(root);
+    expect(room.ledger.notByWorker.get(root)).toBe(revision);
+    const before = room.ledger;
+    room.apply(ownerMessageUnread(room.ledger, message, juno));
+    expect(room.ledger).toEqual(before);
+    expect(
+      room
+        .pending()
+        .filter(({ itemId }) => itemId === root)
+        .map(({ revision: at }) => at),
+    ).toEqual([revision]);
   });
 });
 

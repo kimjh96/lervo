@@ -186,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:1b892d7ba466c345ccb81f4d080a27ab7d82b2439aca2b0625f0bfa2b86235a8",
+      "contentHash": "sha256:8ab8cf5df4fd9353ae786f3ce677ca03e4c8797bf583861c8f783d6f5f891275",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"

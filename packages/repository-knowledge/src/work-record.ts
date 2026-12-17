@@ -473,11 +473,14 @@ export function sameAgent(left: WorkParty, right: WorkParty): boolean {
   return left.kind === "agent" && right.kind === "agent" && left.agentId === right.agentId;
 }
 
-/** A wait began, or ended for its reason; an end that is not of the wait it names changes nothing. */
+/**
+ * A wait began, or ended for its reason; an end that is not of the wait it names changes nothing.
+ * True when it ended the wait.
+ */
 function foldWait(
   waits: Map<string, WorkWait>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.waiting" }>["payload"],
-): void {
+): boolean {
   const { itemId, agentId, workspaceId, since, until, ended } = payload;
   const before = waits.get(itemId);
   const revision = payload.revision ?? 0;
@@ -498,12 +501,14 @@ function foldWait(
       commit: payload.commit ?? null,
       exit: null,
     });
-  } else if (before?.since === since && before.on === on && !isWaitEnd(before.ended)) {
-    // A written end replaces one the fold inferred from its own change, as a climb that ran out.
-    const { exitCode, signal } = payload;
-    const exit = exitCode === undefined || signal === undefined ? null : { exitCode, signal };
-    waits.set(itemId, { ...before, ended, endedAt: payload.revision, exit });
+    return false;
   }
+  if (before?.since !== since || before.on !== on || isWaitEnd(before.ended)) return false;
+  // A written end replaces one the fold inferred from its own change, as a climb that ran out.
+  const { exitCode, signal } = payload;
+  const exit = exitCode === undefined || signal === undefined ? null : { exitCode, signal };
+  waits.set(itemId, { ...before, ended, endedAt: payload.revision, exit });
+  return true;
 }
 
 /** The steps a session named last, kept by its digest; a session not known keeps none. */
@@ -572,7 +577,10 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.waiting") {
-      foldWait(waits, event.payload);
+      const { itemId, revision } = event.payload;
+      // The change a wait's end made is not its worker's turn, though the change names the worker.
+      const endChanged = revision !== null && records.get(itemId)?.revision === revision;
+      if (foldWait(waits, event.payload) && endChanged) notByWorker.set(itemId, revision);
       continue;
     }
     if (event.type === "plan.work.held") {
