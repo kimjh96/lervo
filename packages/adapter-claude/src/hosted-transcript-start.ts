@@ -1,8 +1,9 @@
 // Where a read of Claude Code's transcript from a time starts. The transcript only grows, and a
 // long session's reaches gigabytes: read from its first line, each read cost the whole session, and
 // the resident core read one back for every call it made, so turn ends waited behind it for hours
-// (pli_0ca8cf61). Read back from the end to the last line recorded before the time, a read costs
-// what came after it (rule_e340d7b8).
+// (pli_0ca8cf61). A read costs what came after its start (rule_e340d7b8), and finding the start
+// costs a few lines at each of a few dozen offsets, fewer the nearer the end it lies, plus the
+// lines just before it (pli_30ee9f28).
 //
 // A line's time is not always when it was written. Claude Code writes a compaction's summary, and
 // some hook and queued-command attachments, with the time of something earlier, up to ten hours
@@ -12,8 +13,8 @@
 import type { FileHandle } from "node:fs/promises";
 import { open } from "node:fs/promises";
 
-/** How much of the transcript one step back reads. */
-const STEP_BYTES = 256 * 1024;
+import { linesBackward, linesForward } from "./hosted-transcript-timed-lines.js";
+
 /**
  * Lines are appended as they are recorded, but a line's own time may run behind the one before it,
  * so the start goes back this much further than the time asked for, and a line before the start
@@ -26,62 +27,64 @@ const ORDER_LEEWAY_MS = 60_000;
  * this long ends inside the witnesses, at a line later than the start.
  */
 const START_WITNESS_LINES = 64;
-const NEWLINE = 0x0a;
+/**
+ * How many lines from an offset are looked at for one recorded at or after the time. A run of
+ * earlier-dated lines is shorter than this, so past the first such line every offset finds one.
+ */
+const PROBE_LINES = START_WITNESS_LINES + 1;
+/** The offsets are halved until the first line at or after the time lies within this many bytes. */
+const PROBE_SPAN_BYTES = 256 * 1024;
 
-interface TranscriptLine {
-  /** The byte offset the line starts at. */
-  readonly start: number;
-  /** When the line says it was recorded, or null when it says no time or is no whole line. */
-  readonly at: number | null;
-}
-
-/** When a transcript line was recorded, or null when it says no time or is no whole line. */
-function recordedAt(line: Buffer): number | null {
-  try {
-    const value: unknown = JSON.parse(line.toString("utf8"));
-    if (typeof value !== "object" || value === null) return null;
-    const { timestamp } = value as { timestamp?: unknown };
-    if (typeof timestamp !== "string") return null;
-    const at = Date.parse(timestamp);
-    return Number.isNaN(at) ? null : at;
-  } catch {
-    return null;
+/** The start of the first line from `from` on recorded at or after `sinceMs`, or null. */
+async function lateLineFrom(
+  handle: FileHandle,
+  from: number,
+  sinceMs: number,
+  maxLineBytes: number,
+): Promise<number | null> {
+  let looked = 0;
+  for await (const { start, at } of linesForward(handle, from, maxLineBytes)) {
+    if (at !== null && at >= sinceMs) return start;
+    looked += 1;
+    if (looked >= PROBE_LINES) return null;
   }
+  return null;
 }
 
 /**
- * The transcript's lines from the last to the second; the first has no line before it to bear it
- * out, and a start there is the file's start. A line longer than `maxLineBytes` is never held whole
- * and comes with no time.
+ * Where the scan back starts: a line recorded at or after `sinceMs` close after the last line
+ * recorded before it, or the file's size. The backward scan forgets any start it held at such a
+ * line, so starting there gives what a scan from the end gives, unless a start lies after it; that
+ * start needs 64 earlier-dated lines after a later one, and then this start is only earlier.
+ *
+ * Offsets go back from the end at doubling distances until one finds no such line, then halve the
+ * stretch between, so finding a start costs offsets by how far back it lies, not by the file's size.
  */
-async function* linesBackward(
-  handle: FileHandle,
-  maxLineBytes: number,
-): AsyncGenerator<TranscriptLine> {
-  let end = (await handle.stat()).size;
-  // The end of a line whose start lies in an earlier step; null once it is too long to hold.
-  let rest: Buffer | null = Buffer.alloc(0);
-  while (end > 0) {
-    const start = Math.max(0, end - STEP_BYTES);
-    const step = Buffer.alloc(end - start);
-    await handle.read(step, 0, step.length, start);
-    let lineEnd = step.length;
-    for (let index = step.length - 1; index >= 0; index -= 1) {
-      if (step[index] !== NEWLINE) continue;
-      const piece = step.subarray(index + 1, lineEnd);
-      const line = rest === null ? null : Buffer.concat([piece, rest]);
-      const at = line === null || line.length > maxLineBytes ? null : recordedAt(line);
-      yield { start: start + index + 1, at };
-      rest = Buffer.alloc(0);
-      lineEnd = index;
+async function scanEnd(handle: FileHandle, sinceMs: number, maxLineBytes: number): Promise<number> {
+  const size = (await handle.stat()).size;
+  let low = 0;
+  let high = size;
+  let end = size;
+  for (let distance = PROBE_SPAN_BYTES; distance < size; distance *= 2) {
+    const offset = size - distance;
+    const late = await lateLineFrom(handle, offset, sinceMs, maxLineBytes);
+    if (late === null) {
+      low = offset;
+      break;
     }
-    const head = step.subarray(0, lineEnd);
-    rest =
-      rest === null || head.length + rest.length > maxLineBytes
-        ? null
-        : Buffer.concat([head, rest]);
-    end = start;
+    high = offset;
+    end = late;
   }
+  while (high - low > PROBE_SPAN_BYTES) {
+    const middle = low + Math.floor((high - low) / 2);
+    const late = await lateLineFrom(handle, middle, sinceMs, maxLineBytes);
+    if (late === null) low = middle;
+    else {
+      high = middle;
+      end = late;
+    }
+  }
+  return end;
 }
 
 /**
@@ -101,7 +104,8 @@ export async function transcriptStartSince(
   try {
     let candidate: { readonly start: number; readonly at: number } | null = null;
     let witnesses = 0;
-    for await (const { start, at } of linesBackward(handle, maxLineBytes)) {
+    const end = await scanEnd(handle, sinceMs, maxLineBytes);
+    for await (const { start, at } of linesBackward(handle, end, maxLineBytes)) {
       if (at === null) continue;
       if (candidate !== null && at <= candidate.at + ORDER_LEEWAY_MS) {
         witnesses += 1;

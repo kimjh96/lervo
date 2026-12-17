@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_010373df9a3b32835d8c0fdb"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A reply streaming across the reader's middle now waits as soon as a scroll moves the middle above its bottom, instead of growing under the reader until the visible rows change"

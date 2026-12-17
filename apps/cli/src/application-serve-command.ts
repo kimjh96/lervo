@@ -75,7 +75,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   routeRoom: routeRoomTurn,
   roomAnswers,
   readWork,
-  openWorkspace: (workspaceId, mode) => openWorkspace(workspaceId, mode),
+  openWorkspace: (workspaceId, mode, carried) => openWorkspace(workspaceId, mode, carried),
   createDecoder: createHostedStreamDecoder,
   readTranscript: (workspaceId, offset, limit, sessionId) =>
     transcripts.read(workspaceId, offset, limit, sessionId),

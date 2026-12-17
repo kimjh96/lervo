@@ -1212,6 +1212,7 @@ async function configuredRepositoryKnowledgeScan(
       ...(options.supplementalSources === undefined
         ? {}
         : { supplementalSources: options.supplementalSources }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     }));
   if (scan.projectId !== manifest.projectId || scan.policyId !== policy.policyId) {
     throw new RepositoryKnowledgeError(

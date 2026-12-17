@@ -195,6 +195,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       if (outcome !== "served") times.untimed();
     },
     onTimed: timed,
+    now: Date.now,
     run: servedTerminalContextRun(store, warmth),
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the
@@ -251,6 +252,7 @@ export async function serveTerminalContextLaneProcess(entry: string, lane: numbe
     channel: process as unknown as TerminalContextLaneChannel,
     runner: {
       run: servedTerminalContextRun(store),
+      now: Date.now,
       // Exit so the server starts a fresh lane: abandoned work must not reach the next request. The
       // code tells the server that this lane did not crash, so it replaces the lane at once.
       onOverrun: (reason, kind, running) => exitAfterOverrun(lane, reason, kind, running),

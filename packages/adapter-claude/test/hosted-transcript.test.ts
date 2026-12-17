@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CLAUDE_SESSION_MARKERS,
@@ -155,7 +155,61 @@ const lines = [
   },
 ];
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("Claude Code transcripts", () => {
+  it("measures and removes a session's transcript, and holds none for a session never run", async () => {
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
+    try {
+      vi.stubEnv("CLAUDE_CONFIG_DIR", configuration);
+      const adapter = createClaudeHostedSessionAdapter();
+      expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      await adapter.removeSessionRecord(session);
+
+      const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
+      await mkdir(join(path, ".."), { recursive: true });
+      await writeFile(path, "x".repeat(1234));
+      expect(await adapter.sessionRecordBytes(session)).toBe(1234);
+
+      // Its subagents' transcripts and kept tool results sit in a directory named by the session,
+      // which Claude Code's own cleanup leaves; another session's record beside it stays.
+      const kept = join(path, "..", session.sessionId);
+      await mkdir(join(kept, "subagents"), { recursive: true });
+      await writeFile(join(kept, "subagents", "agent-a.jsonl"), "x");
+      await mkdir(join(kept, "tool-results"), { recursive: true });
+      const other = join(path, "..", "other-session");
+      await mkdir(other);
+      await writeFile(`${other}.jsonl`, "x");
+
+      await adapter.removeSessionRecord(session);
+      expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      await expect(stat(kept)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await stat(other)).isDirectory()).toBe(true);
+      expect((await stat(`${other}.jsonl`)).size).toBe(1);
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to remove a record whose session ID is not one name", async () => {
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
+    try {
+      vi.stubEnv("CLAUDE_CONFIG_DIR", configuration);
+      const adapter = createClaudeHostedSessionAdapter();
+      const projects = join(configuration, "projects");
+      await mkdir(projects, { recursive: true });
+      for (const sessionId of ["", ".", "..", "a/b"])
+        await expect(adapter.removeSessionRecord({ ...session, sessionId })).rejects.toThrow(
+          "Lervo could not remove the session record",
+        );
+      expect((await stat(projects)).isDirectory()).toBe(true);
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
   it("names the transcript file from the working directory and the session", () => {
     expect(claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: "/home/me/.claude" })).toBe(
       "/home/me/.claude/projects/-Users-me-orca-lervo-wt-work-3b756e/01c2ec6c-85b1-4314-8dd6-4a7ab3389659.jsonl",

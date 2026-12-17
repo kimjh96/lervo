@@ -19,7 +19,8 @@
 # "fragile" is "watching" and "brittle" is "current", except that the first process of either
 # exits as it starts, as a resident core that is not ready yet does.
 # "joins" also advertises `room.join`, and "running" `room.join` and `room.running`; both record
-# each `room.join` and answer it with a joined session.
+# each `room.join` and answer it with a joined session. "continuing" also advertises `room.join`
+# and `session.continues`; it and "joins" record each `core.open` too.
 # "naming" also advertises `session.decoder`, and "closing" `session.decoder` and `room.interrupted`.
 # "origins" also advertises `decoder.peer_origin`, and answers a `transcript.read` that asks for
 # `peerOrigin` with one peer message that names the conversation it came from. "senders" also
@@ -102,6 +103,7 @@ while IFS= read -r line; do
             numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id","decoder.questions","message.read","decoder.pressed_at","core.notices","core.work_next"]}}\n' "$id" ;;
             numbers) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id"]}}\n' "$id" ;;
             joins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join"]}}\n' "$id" ;;
+            continuing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","session.continues"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
             questions) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.questions"]}}\n' "$id" ;;
@@ -117,7 +119,9 @@ while IFS= read -r line; do
         *'"provider.list"'*) printf '{"kind":"core.result","id":%s,"result":{"providers":[{"provider":"claude","displayName":"Claude Code","capabilities":{"nativeConversation":true,"sessionIdBinding":true,"hooks":false,"mcp":false,"systemPromptFile":false,"resume":true},"conversationModes":["native","cli"],"preferredMode":"native","installed":true}],"defaultProvider":"claude"}}\n' "$id" ;;
         *) printf '{"kind":"core.result","id":%s,"result":{"workspaceId":"wsp_1","sessionId":"0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c","provider":"claude"},"launch":%s}\n' "$id" "$launch" ;;
       esac ;;
-    core.open) printf '{"kind":"core.failed","id":%s,"code":"workspace_not_found"}\n' "$id" ;;
+    core.open)
+      case "$release" in joins|continuing) [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports" ;; esac
+      printf '{"kind":"core.failed","id":%s,"code":"workspace_not_found"}\n' "$id" ;;
     decoder.open)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release:$line" in older:*'"sessionId"'*) exit 1 ;; esac

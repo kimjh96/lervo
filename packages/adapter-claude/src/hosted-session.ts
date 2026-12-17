@@ -17,7 +17,11 @@ import { claudeSignInState } from "./hosted-sign-in.js";
 import type { ClaudeSystemPromptSupport } from "./hosted-system-prompt-probe.js";
 import { ClaudeHostedStreamDecoder } from "./hosted-stream.js";
 import { CLAUDE_CLAIM_TOOLS, claudeClaimAnswer, claudeWriteIntent } from "./hosted-claims.js";
-import { claudeSessionRecorded, readClaudeTranscript } from "./hosted-transcript.js";
+import {
+  claudeTranscriptBytes,
+  readClaudeTranscript,
+  removeClaudeTranscript,
+} from "./hosted-transcript.js";
 
 /**
  * Variables an enclosing Claude Code session sets for its children. A hosted session that
@@ -206,7 +210,8 @@ export function createClaudeHostedSessionAdapter(
   return {
     createStreamDecoder: () => new ClaudeHostedStreamDecoder(),
     readTranscript: (session) => readClaudeTranscript(session),
-    hasSessionRecord: (session) => claudeSessionRecorded(session),
+    sessionRecordBytes: (session) => claudeTranscriptBytes(session),
+    removeSessionRecord: (session) => removeClaudeTranscript(session),
     provider: "claude",
     displayName: "Claude Code",
     capabilities,
