@@ -498,3 +498,67 @@ it("drops a connection the server cancelled, without a word, and serves the next
   await closed;
   expect(ran).toHaveLength(1);
 });
+
+/** A channel that writes each message only when the test says so, as a busy server's would. */
+function heldChannel() {
+  const emitter = new EventEmitter();
+  const sent: unknown[] = [];
+  const unwritten: (() => void)[] = [];
+  return {
+    sent,
+    writeAll: () => {
+      for (const write of unwritten.splice(0)) write();
+    },
+    pass(passedRequest: TerminalContextRequest, socket: Socket) {
+      emitter.emit("message", { type: "request", id: 1, request: passedRequest, rest: "" }, socket);
+      emitter.emit("message", {
+        type: "released",
+        id: 1,
+        rest: Buffer.from("G").toString("base64"),
+      });
+    },
+    channel: {
+      send(message: unknown, callback?: (error: Error | null) => void) {
+        sent.push(message);
+        unwritten.push(() => callback?.(null));
+        return true;
+      },
+      on: (event: string, listener: (...values: never[]) => void) =>
+        void emitter.on(event, listener as (...values: unknown[]) => void),
+    } as TerminalContextLaneChannel,
+  };
+}
+
+it("exits at an overrun only once the given-up hook's time is written, or after a bounded wait", async () => {
+  for (const written of [true, false]) {
+    const lane = heldChannel();
+    let overrunAt: number | null = null;
+    serveTerminalContextLane({
+      channel: lane.channel,
+      runner: {
+        run: () => new Promise<TerminalContextAnswer>(() => undefined),
+        runLimitMs: () => 50,
+        onOverrun: () => (overrunAt = Date.now()),
+      },
+      onFinish: () => undefined,
+    });
+    const { client, server } = await connectedPair();
+    client.resume();
+    const passedAt = Date.now();
+    lane.pass(request({ startedAt: Date.now() }), server);
+    // The lane gave up on the hook and sent its time, which the channel has not written yet.
+    await vi.waitFor(() => expect(types(lane.sent)).toContain("timed"));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(overrunAt).toBeNull();
+    if (written) {
+      lane.writeAll();
+      await vi.waitFor(() => expect(overrunAt).not.toBeNull());
+      expect(overrunAt! - passedAt).toBeLessThan(1_000);
+    } else {
+      // A channel that takes nothing keeps the lane from exiting for at most a second.
+      await vi.waitFor(() => expect(overrunAt).not.toBeNull(), { timeout: 3_000 });
+      expect(overrunAt! - passedAt).toBeGreaterThanOrEqual(1_000);
+    }
+    expect(lane.sent).toContainEqual(expect.objectContaining({ type: "timed", kind: "prompt" }));
+  }
+}, 10_000);

@@ -173,9 +173,15 @@ export function serveAcceptedTerminalContext(
     const releaseWatch = holdEventLoopWatch();
     // What the run left running, once it answered; until then, the hook itself.
     let running = (): readonly TerminalWorkName[] => ["hook"];
+    // The caller exits at an overrun, which closes a connection still unanswered without a `close`
+    // this process sees: the client waited until now, so the request is timed here.
+    const overrun = (reason: TerminalContextOverrunReason, work: readonly TerminalWorkName[]) => {
+      time(true);
+      input.onOverrun?.(reason, current.kind, work);
+    };
     // A run that never settles would keep the server busy forever; the caller exits instead.
     let watchdog = setTimeout(
-      () => input.onOverrun?.("run_limit", current.kind, running()),
+      () => overrun("run_limit", running()),
       input.runLimitMs?.(current.kind) ?? 30_000,
     );
     void input
@@ -217,7 +223,7 @@ export function serveAcceptedTerminalContext(
           clearTimeout(watchdog);
           running = () => [];
           watchdog = setTimeout(
-            () => input.onOverrun?.("run_limit", current.kind, running()),
+            () => overrun("run_limit", running()),
             input.afterDrainLimitMs ?? 10_000,
           );
           return (await answer.afterDrain().catch(() => true)) === false
@@ -236,8 +242,7 @@ export function serveAcceptedTerminalContext(
       .then((reason) => {
         clearTimeout(watchdog);
         settle(reason !== null);
-        if (reason !== null)
-          input.onOverrun?.(reason, current.kind, reason === "left_running" ? [] : running());
+        if (reason !== null) overrun(reason, reason === "left_running" ? [] : running());
         releaseWatch();
       });
   }

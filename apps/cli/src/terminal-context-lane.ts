@@ -15,6 +15,9 @@ import {
 } from "./terminal-context-server.js";
 import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
+/** How long an overrun's exit waits for the lane's last messages to be written. */
+const LANE_EXIT_WRITE_WAIT_MILLISECONDS = 1_000;
+
 /**
  * The lane's side of its IPC channel: `process` in a lane process. `send` always gets a callback:
  * without one, Node reports a closed channel as an `error` event, which ends a process that does
@@ -49,15 +52,35 @@ export function serveTerminalContextLane(input: {
   /** A connection the server passed, until the server says it closed its own copy. */
   let passed: { id: number; socket: Socket; request: TerminalContextRequest; rest: Buffer } | null =
     null;
+  // Messages the channel has not written yet, and who waits until none is left.
+  let unwritten = 0;
+  const written: (() => void)[] = [];
+  const wrote = () => {
+    unwritten -= 1;
+    if (unwritten === 0) for (const resume of written.splice(0)) resume();
+  };
   const send = (message: TerminalContextLaneMessage, failed?: () => void) => {
+    unwritten += 1;
     try {
       input.channel.send(message, (error) => {
+        wrote();
         if (error !== null && error !== undefined) failed?.();
       });
     } catch {
+      wrote();
       failed?.();
     }
   };
+  // An overrun exits the lane at once, which loses a message not yet written, such as the overrun
+  // hook's time; a written one waits in the channel for the server. The wait is bounded, so a
+  // channel that takes nothing never keeps the lane from exiting.
+  const allWritten = () =>
+    unwritten === 0
+      ? Promise.resolve()
+      : new Promise<void>((resume) => {
+          written.push(resume);
+          setTimeout(resume, LANE_EXIT_WRITE_WAIT_MILLISECONDS).unref();
+        });
   // The server holds no copy of the passed connection any more: answer `A` and serve it. Only
   // from here can the client commit, so no other process reads its commit.
   const serve = (late: Buffer) => {
@@ -70,6 +93,8 @@ export function serveTerminalContextLane(input: {
       late.length === 0 ? rest : Buffer.concat([rest, late]),
       {
         ...input.runner,
+        onOverrun: (reason, kind, running) =>
+          void allWritten().then(() => input.runner.onOverrun?.(reason, kind, running)),
         onTimed: (kind, milliseconds) => send({ type: "timed", kind, milliseconds }),
         onOutcome: (outcome, served) => {
           if (outcome !== "served" || served === undefined) return;

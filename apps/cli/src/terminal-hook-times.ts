@@ -7,6 +7,7 @@
 // Each server process writes only its own file, so a server that overlaps its replacement never
 // writes the other's counts; a day's report sums every file. Files untouched for the kept days
 // are removed when a server starts.
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -16,7 +17,7 @@ export const TERMINAL_HOOK_TIMES_DIRECTORY = "hook-times";
 const TERMINAL_HOOK_TIMES_DAYS = 14;
 const DAY_MILLISECONDS = 86_400_000;
 const FILE = /^server-\d{1,10}-\d{1,16}\.json$/u;
-const TEMPORARY = /^server-\d{1,10}-\d{1,16}\.json\.tmp$/u;
+const TEMPORARY = /^server-\d{1,10}-\d{1,16}\.json(?:\.exit)?\.tmp$/u;
 const SCHEMA_VERSION = 1;
 
 /** Ascending upper bounds, in milliseconds, of the buckets a time falls in: at most each bound. */
@@ -81,6 +82,11 @@ export interface TerminalHookTimes {
   untimed(): void;
   /** Resolves once the latest write landed. */
   flush(): Promise<void>;
+  /**
+   * Writes every count so far before the process exits at once, as after an overrun, which waits
+   * for no `flush`. Its own temporary file keeps a write still in flight out of it.
+   */
+  writeBeforeExit(): void;
 }
 
 /** This server's counts in `directory`, which it creates owner-only; `now` reads the clock. */
@@ -108,13 +114,16 @@ export function terminalHookTimes(
     return counts;
   };
   let writing: Promise<void> = ready.catch(() => undefined);
-  const write = () => {
+  const contents = () => {
     const file: TerminalHookTimesFile = {
       schemaVersion: SCHEMA_VERSION,
       bounds: TERMINAL_HOOK_TIME_BOUNDS,
       days: Object.fromEntries(days),
     };
-    const bytes = `${JSON.stringify(file)}\n`;
+    return `${JSON.stringify(file)}\n`;
+  };
+  const write = () => {
+    const bytes = contents();
     const temporary = resolve(directory, `${name}.tmp`);
     writing = writing
       .then(async () => {
@@ -137,6 +146,16 @@ export function terminalHookTimes(
       write();
     },
     flush: () => writing,
+    writeBeforeExit() {
+      const temporary = resolve(directory, `${name}.exit.tmp`);
+      try {
+        mkdirSync(directory, { recursive: true, mode: 0o700 });
+        writeFileSync(temporary, contents(), { mode: 0o600 });
+        renameSync(temporary, resolve(directory, name));
+      } catch {
+        // Like a failed write above: the file keeps what the last write that landed held.
+      }
+    },
   };
 }
 

@@ -605,7 +605,10 @@ it("ends at the answer for a client that does not relay", async () => {
 });
 
 /** A server that notes each request's whole time, and those notes. */
-async function timedServer(run: () => Promise<TerminalContextAnswer>) {
+async function timedServer(
+  run: () => Promise<TerminalContextAnswer>,
+  overrun: Pick<Parameters<typeof startTerminalContextServer>[0], "onOverrun" | "runLimitMs"> = {},
+) {
   const timed: [string, number | null][] = [];
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
@@ -615,6 +618,7 @@ async function timedServer(run: () => Promise<TerminalContextAnswer>) {
     environment,
     run,
     onTimed: (kind, milliseconds) => timed.push([kind, milliseconds]),
+    ...overrun,
   });
   await server.ready;
   cleanups.push(async () => {
@@ -691,4 +695,22 @@ it("notes an unknown time when the client ran the hook itself, sent no start, or
     ["prompt", null],
     ["prompt", null],
   ]);
+});
+
+it("times a hook it gives up on at its run limit before the caller exits, and only once", async () => {
+  // The caller exits at the overrun, which closes the client unanswered: nothing is timed after it
+  // (Orin's probe D2 on #1717).
+  const atOverrun: [string, number | null][][] = [];
+  const { socketPath, timed } = await timedServer(() => new Promise(() => undefined), {
+    runLimitMs: () => 100,
+    onOverrun: () => atOverrun.push([...timed]),
+  });
+  void exchange(socketPath, JSON.stringify(request({ startedAt: Date.now() - 300 })));
+  await vi.waitFor(() => expect(atOverrun).toHaveLength(1));
+  expect(atOverrun[0]).toHaveLength(1);
+  expect(atOverrun[0]![0]![0]).toBe("prompt");
+  expect(atOverrun[0]![0]![1]).toBeGreaterThanOrEqual(400);
+  expect(atOverrun[0]![0]![1]).toBeLessThan(10_000);
+  await new Promise((done) => setTimeout(done, 20));
+  expect(timed).toHaveLength(1);
 });

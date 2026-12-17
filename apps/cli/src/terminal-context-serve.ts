@@ -200,6 +200,8 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     // supervisor that this exit followed served work, so it restarts the server without backing off.
     onOverrun: (reason, kind, running) => {
       release();
+      // The exit waits for no write still in flight, the overrun hook's own count included.
+      times.writeBeforeExit();
       exitAfterOverrun(1, reason, kind, running);
     },
     runLimitMs: terminalContextRunLimitMs,

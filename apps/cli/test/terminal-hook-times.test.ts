@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -141,6 +142,29 @@ describe("a server's hook times", () => {
     expect((await readdir(times)).sort()).toEqual(
       [`server-3-${NOON}.json`, "server-2-2.json"].sort(),
     );
+  });
+
+  it("writes every count before an exit that waits for no write, and removes its old temporary file", async () => {
+    const times = await directory();
+    await mkdir(times, { recursive: true });
+    const leftover = resolve(times, "server-1-1.json.exit.tmp");
+    await writeFile(leftover, "{}");
+    const untouched = new Date(NOON - (KEPT_DAYS * DAY + 60_000));
+    await utimes(leftover, untouched, untouched);
+    const writer = terminalHookTimes(times, () => NOON, 8);
+    writer.answered("tool", 50);
+    await writer.flush();
+    // The count an overrun notes just before it exits; the process ends before an async write lands
+    // (Orin's probe E2 on #1717).
+    writer.answered("tool", 20_500);
+    writer.writeBeforeExit();
+    const name = `server-8-${NOON}.json`;
+    const file = JSON.parse(readFileSync(resolve(times, name), "utf8")) as {
+      days: Record<string, { answered: Record<string, number[]> }>;
+    };
+    expect(file.days["2026-12-17"]!.answered.tool).toEqual(buckets([50, 1], [20_500, 1]));
+    expect(readdirSync(times)).toEqual([name]);
+    await writer.flush();
   });
 
   it("names every file it could not read instead of counting it as none", async () => {
