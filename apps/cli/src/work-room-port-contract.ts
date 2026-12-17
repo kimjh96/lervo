@@ -12,7 +12,7 @@ import type { JoinFailure } from "./room-join-failures.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { WorkCallTrace } from "./work-call-traces.js";
 import type { Addressed } from "./room-turn.js";
-import type { ClaimedPushes } from "./work-pushed-marker.js";
+import type { ClaimedPushes, TurnPushesUnread } from "./work-pushed-marker.js";
 import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
 import type { HandedRunFiles, HandedRunReading } from "./work-wait-files.js";
 import type { WorkExchange } from "./work-words-store.js";
@@ -137,9 +137,15 @@ export interface WorkRoomPorts {
   onMain?(root: string, commits: readonly string[]): Promise<DefaultBranchReading>;
   /**
    * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
-   * absent, or null, where no hook names them, so no record lands by a push.
+   * absent, or null, where no hook names them, so no record lands by a push. It rejects when the
+   * session's worktree could not be looked up or its marker could not be claimed.
    */
   pushed?(sessionId: string): Promise<ClaimedPushes | null>;
+  /**
+   * A turn end whose pushed heads could not be read (pli_9fdc9c26). The marker stays, so the next
+   * end reads it again. Absent where nothing keeps it.
+   */
+  pushesUnknown?(unread: TurnPushesUnread): void;
   /**
    * The last message of the session's agent, from its transcript: the words of the turn that ran at
    * `since`, with the earlier messages `named` accepts. The read starts at `since`, so it costs what

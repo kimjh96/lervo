@@ -11,6 +11,7 @@ import type { WorkPushedHead } from "@lervo/repository-knowledge";
 
 import { claimMarkerFiles, gitMarkerPath } from "./git-directory-markers.js";
 import { DEFAULT_TRACKING_REF } from "./work-landed.js";
+import { readFailureLine } from "./work-save-failures.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 /** A marker larger than this is not read; it is removed, and the heads it held are not kept. */
@@ -111,4 +112,32 @@ export async function claimPushedHeads(
       await Promise.all(files.map((path) => rm(path, { force: true })));
     },
   };
+}
+
+/** A turn end whose pushed heads could not be read: the record it was for, its agent, and why. */
+export interface TurnPushesUnread {
+  readonly itemId: string | null;
+  readonly agentId: string;
+  /** The digest of the turn's session, or null when it is unknown. */
+  readonly session: string | null;
+  /** What the worktree lookup or the claim of the marker threw. */
+  readonly error: unknown;
+}
+
+/** The resident log's line for a turn end whose pushed heads could not be read, with what failed. */
+export function turnPushesUnknownLine({
+  itemId,
+  agentId,
+  session,
+  error,
+}: TurnPushesUnread): string {
+  return readFailureLine(
+    [
+      "work_turn_pushes_unknown",
+      `item=${itemId ?? "none"}`,
+      `agent=${agentId}`,
+      `session=${session ?? "none"}`,
+    ].join(" "),
+    error,
+  );
 }

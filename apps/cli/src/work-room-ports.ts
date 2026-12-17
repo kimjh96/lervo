@@ -167,7 +167,8 @@ export function workRoomPorts(
     landed: landedBy,
     onMain: onDefaultBranch,
     pushed: async (sessionId) => {
-      const worktree = await worktreeOf(sessionId).catch(() => null);
+      // A failed lookup rejects, so the turn end logs it instead of reading no heads (pli_9fdc9c26).
+      const worktree = await worktreeOf(sessionId);
       return worktree === null ? null : claimPushedHeads(worktree);
     },
     lastMessage: callWordsReader(sessionTranscript),

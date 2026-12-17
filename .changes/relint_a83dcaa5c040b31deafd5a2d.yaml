@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a83dcaa5c040b31deafd5a2d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn end whose pushed heads could not be read now logs work_turn_pushes_unknown with the error and keeps the marker for the next end, instead of reading as a turn that pushed nothing."

@@ -24,7 +24,13 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { claimPushedHeads, gitPushReached, type PushReached } from "../src/work-pushed-marker.js";
+import {
+  claimPushedHeads,
+  gitPushReached,
+  type PushReached,
+  turnPushesUnknownLine,
+  type TurnPushesUnread,
+} from "../src/work-pushed-marker.js";
 import { saveTurnEnd, type TurnAt } from "../src/work-room-turn-end.js";
 
 // ADR-0789, ADR-0795: the heads Lervo's pre-push hook names are claimed by the turn's end in that
@@ -363,5 +369,49 @@ describe("a turn's end that keeps its pushed heads (ADR-0789)", () => {
     expect((await claimPushedHeads(top, reached))?.heads).toEqual([
       { commit: a, ref: "refs/heads/juno/work" },
     ]);
+  });
+});
+
+describe("a turn's end whose pushed heads could not be read (pli_9fdc9c26)", () => {
+  it("logs the failure with its error and keeps the marker for the next end", async () => {
+    const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${pushedAt}`]);
+    const { ports, turnAt, ledger } = room(top);
+    const failure = Object.assign(new Error("registry"), { code: "ENOENT" });
+    const unread: TurnPushesUnread[] = [];
+    const written: boolean[] = [];
+    const failing = {
+      ...ports,
+      move: async (top: string, decide: (current: WorkLedger) => WorkMove) => {
+        const move = await ports.move(top, decide);
+        written.push(move.ok);
+        return move;
+      },
+      pushed: async () => Promise.reject(failure),
+      pushesUnknown: (each: TurnPushesUnread) => unread.push(each),
+    };
+    await saveTurnEnd(failing, turnAt, ended, "whole");
+    expect(unread).toEqual([{ itemId, agentId: "agt_juno", session: null, error: failure }]);
+    expect(ledger().pushed.get(itemId)).toBeUndefined();
+    expect(written).toEqual([true]);
+    expect(await readdir(lervo)).toEqual(["pushed"]);
+    await saveTurnEnd(ports, turnAt, ended, "whole");
+    expect(ledger().pushed.get(itemId)?.heads).toEqual([{ commit: a, ref }]);
+  });
+
+  it("logs the record, the agent, the session digest, and the error, never its message", () => {
+    const failure = Object.assign(new Error("/Users/someone/repo"), { code: "ENOENT" });
+    expect(
+      turnPushesUnknownLine({
+        itemId: "pli_a",
+        agentId: "agt_juno",
+        session: "digest-a",
+        error: failure,
+      }),
+    ).toBe(
+      "work_turn_pushes_unknown item=pli_a agent=agt_juno session=digest-a error=Error:ENOENT",
+    );
+    expect(
+      turnPushesUnknownLine({ itemId: null, agentId: "agt_juno", session: null, error: "odd" }),
+    ).toBe("work_turn_pushes_unknown item=none agent=agt_juno session=none error=thrown=string");
   });
 });
