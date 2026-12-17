@@ -18,7 +18,7 @@ import {
 import { grownEdges } from "../model/grown-edges";
 import { showsNothing } from "../model/shown-items";
 import { laterRoom } from "./later-room";
-import { standsAtEnd } from "./live-end";
+import { distanceFromEnd, standsAtEnd } from "./live-end";
 import { rangeMeasuringAbove } from "./measure-above";
 import { useShownItems } from "./shown-rows";
 
@@ -149,7 +149,9 @@ export function useConversationList<W extends ShownWindow>(input: {
       return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
     },
     observeElementOffset: (virtual, report) =>
-      observeElementOffset(virtual, (offset, scrolling) => report(Math.abs(offset), scrolling)),
+      observeElementOffset(virtual, (offset, scrolling) =>
+        report(distanceFromEnd(offset), scrolling),
+      ),
     // Only a jump the reader asks for writes the scroll (`useJump`, a question's row); a size
     // adjustment never does (`shouldAdjustScrollPositionOnItemSizeChange`).
     scrollToFn: (offset, { behavior }, virtual) =>
@@ -191,7 +193,7 @@ function useAtEnd(
 ): boolean {
   const [atEnd, setAtEnd] = useState(true);
   const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
-    const offset = Math.abs(element.scrollTop);
+    const offset = distanceFromEnd(element.scrollTop);
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
     const toStart = element.scrollHeight - element.clientHeight - offset;
     if (edges.earlier && window.hasEarlier && toStart < reach) loaders.onLoadEarlier();
