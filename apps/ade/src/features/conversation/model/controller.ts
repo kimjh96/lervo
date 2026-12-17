@@ -112,10 +112,11 @@ export class ConversationController implements ConversationSource {
     const first = this.target.firstMessage;
     const recent = first === undefined ? this.recent.get(this.target.sessionId) : undefined;
     // A recent window holds rows the live session sent when it was last open.
-    if (recent !== undefined && recent.items.length > 0) this.shown = "live";
+    const resumes = recent !== undefined && recent.items.length > 0;
+    if (resumes) this.shown = "live";
     this.hold = holdConversationStore();
     this.hold.set({
-      sessionId: null,
+      sessionId: resumes ? this.target.sessionId : null,
       window:
         first === undefined
           ? (recent ?? emptyWindow)
@@ -141,7 +142,7 @@ export class ConversationController implements ConversationSource {
     this.closed = true;
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
     const state = useConversationStore.getState();
-    if (this.hold.holds() && state.sessionId === this.sessionId)
+    if (this.live && this.hold.holds() && state.sessionId === this.sessionId)
       this.recent.remember(this.target.sessionId, state.window);
     this.hold.release();
     void this.client
@@ -331,6 +332,7 @@ export class ConversationController implements ConversationSource {
     this.shown = "saved";
     // The index can answer after the open failed: the failure then names the saved rows.
     this.hold.set(({ error }) => ({
+      sessionId: this.sessionId,
       window: applyPage(emptyWindow, page, "latest"),
       ...(error === null ? {} : { error: { ...error, step: openStep(this.shown) } }),
     }));
