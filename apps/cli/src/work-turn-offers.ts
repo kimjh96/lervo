@@ -20,8 +20,8 @@ export interface WorkOffer extends Omit<WorkToldCall, "toldAt"> {
 
 /**
  * An offer as kept: `taken` once a hook took it, so no other hook of the turn tells it again;
- * `toldAt` once that hook's answer was out. One taken and never told, such as by a hook whose
- * answer came too late, is called after the turn.
+ * `toldAt` once that hook's answer was out. A hook whose answer came too late puts its calls back
+ * untaken; one taken and never told, such as by a hook that exited first, is called after the turn.
  */
 interface Kept extends WorkOffer {
   readonly taken: boolean;
@@ -119,24 +119,26 @@ export class WorkOffers {
   /**
    * The hook's take: of the offers no hook took yet, in order, each `decide` takes is kept as
    * taken, each it leaves stays for a later hook, as one this answer has no room for, and each it
-   * drops is gone, as one the records left behind; its record calls anew. `left` says the hook's
-   * time left: it waits for the file no longer than that, and takes nothing once that ran out, even
-   * with the file in hand, so a hook that answered without the calls leaves them for the next one.
-   * A taken offer is told only once its answer is out (`shown`); one never shown is called after
-   * the turn. With no file, it reads nothing else and takes no lock.
+   * drops is gone, as one the records left behind; its record calls anew. It waits for the file no
+   * longer than `waitMs`, the hook's time left, and takes nothing once `answeredWithout` aborted,
+   * even with the file in hand: that hook answered without the calls, so they stay for the next
+   * one. A hook whose answer went out after the take puts its calls back (`putBack`). A taken offer
+   * is told only once its answer is out (`shown`); one neither shown nor put back, such as by a
+   * hook that exited first, is called after the turn. With no file, it reads nothing else and takes
+   * no lock.
    */
   async take(
     digest: string,
     decide: (offer: WorkOffer) => OfferTake,
-    left: () => number,
+    within: { readonly waitMs: number; readonly answeredWithout?: AbortSignal },
   ): Promise<WorkOffer[]> {
     const path = fileOf(this.directory, digest);
-    const waitMs = left();
+    const { waitMs, answeredWithout } = within;
     if (waitMs <= 0 || !(await exists(path))) return [];
     return withPrivateFileLock(
       path,
       async () => {
-        if (left() <= 0) return [];
+        if (answeredWithout?.aborted === true) return [];
         const kept = await readKept(path);
         const taken: WorkOffer[] = [];
         const next = kept.flatMap((one): Kept[] => {
@@ -159,21 +161,39 @@ export class WorkOffers {
    * After the hook's answer is out: the taken calls it showed, kept as told at `now`. A file the
    * turn's end removed already stays removed; its calls were called after the turn.
    */
-  async shown(
+  shown(
     digest: string,
     calls: readonly Pick<WorkOffer, "itemId" | "revision">[],
     now: string,
+  ): Promise<void> {
+    return this.settleTaken(digest, calls, (one) => ({ ...one, toldAt: now }));
+  }
+
+  /**
+   * A hook whose answer went out without the calls it took: each still taken and untold is no
+   * longer taken, so the next take tells it (pli_fe059a9c). A file the turn's end removed already
+   * stays removed; its calls were called after the turn.
+   */
+  putBack(digest: string, calls: readonly Pick<WorkOffer, "itemId" | "revision">[]): Promise<void> {
+    return this.settleTaken(digest, calls, (one) => ({ ...one, taken: false }));
+  }
+
+  /** What one hook's answer made of the calls it took and nobody told yet, under the file's lock. */
+  private async settleTaken(
+    digest: string,
+    calls: readonly Pick<WorkOffer, "itemId" | "revision">[],
+    settle: (one: Kept) => Kept,
   ): Promise<void> {
     const path = fileOf(this.directory, digest);
     if (calls.length === 0 || !(await exists(path))) return;
     const keys = new Set(calls.map(keyOf));
     await withPrivateFileLock(path, async () => {
       const kept = await readKept(path);
-      const told = (one: Kept) => one.taken && one.toldAt === null && keys.has(keyOf(one));
-      if (kept.some(told))
+      const untold = (one: Kept) => one.taken && one.toldAt === null && keys.has(keyOf(one));
+      if (kept.some(untold))
         await writeKept(
           path,
-          kept.map((one) => (told(one) ? { ...one, toldAt: now } : one)),
+          kept.map((one) => (untold(one) ? settle(one) : one)),
         );
     });
   }

@@ -12,7 +12,7 @@ const later = "2026-12-17T01:00:05.000Z";
 const SESSION = "sha256:session";
 const OTHER = "sha256:other";
 /** The hook's time left: enough for a lock nobody holds. */
-const LEFT = () => 2000;
+const LEFT = { waitMs: 2000 };
 
 const offerOf = (itemId: string, revision = 1): WorkOffer => ({
   itemId,
@@ -113,13 +113,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     });
     await isLocked;
     const started = performance.now();
-    await expect(
-      kept.take(
-        SESSION,
-        () => "take",
-        () => 50,
-      ),
-    ).rejects.toThrow();
+    await expect(kept.take(SESSION, () => "take", { waitMs: 50 })).rejects.toThrow();
     expect(performance.now() - started).toBeLessThan(1000);
     release();
     await holder;
@@ -128,17 +122,12 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
   });
 
   // The lock's wait and the hook's deadline run on different clocks: a take that got the file just
-  // after its hook answered took the call from the turn's later tool calls.
-  it("takes nothing once the time left ran out, even with the file in hand", async () => {
+  // after its hook answered took the call from the turn's later tool calls. The deadline's timer can
+  // fire before `performance.now()` reaches it (pli_fe059a9c), so the hook's answer decides.
+  it("takes nothing once its hook answered without it, even with the file in hand", async () => {
     const { offers: kept, directory } = await offers();
     await kept.offer(SESSION, offerOf("a"));
-    expect(
-      await kept.take(
-        SESSION,
-        () => "take",
-        () => 0,
-      ),
-    ).toEqual([]);
+    expect(await kept.take(SESSION, () => "take", { waitMs: 0 })).toEqual([]);
     const [file] = await readdir(directory);
     let release!: () => void;
     const held = new Promise<void>((done) => (release = done));
@@ -149,17 +138,33 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
       await held;
     });
     await isLocked;
-    let left = 2000;
-    const late = kept.take(
-      SESSION,
-      () => "take",
-      () => left,
-    );
-    left = 0;
+    const answered = new AbortController();
+    const late = kept.take(SESSION, () => "take", {
+      waitMs: 2000,
+      answeredWithout: answered.signal,
+    });
+    answered.abort();
     release();
     await holder;
     expect(await late).toEqual([]);
     expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("a")]);
+  });
+
+  // pli_fe059a9c: a take that finished after its hook answered without it left the call taken, so
+  // no later tool call of the turn told it.
+  it("puts back the calls a hook answered without, and only those still untold", async () => {
+    const { offers: kept } = await offers();
+    for (const itemId of ["a", "b", "c"]) await kept.offer(SESSION, offerOf(itemId));
+    expect(
+      await kept.take(SESSION, ({ itemId }) => (itemId === "c" ? "leave" : "take"), LEFT),
+    ).toEqual([offerOf("a"), offerOf("b")]);
+    await kept.shown(SESSION, [offerOf("a")], now);
+    await kept.putBack(SESSION, [offerOf("a"), offerOf("b")]);
+    await kept.putBack(OTHER, [offerOf("c")]);
+    expect(await kept.told(SESSION)).toEqual([
+      { itemId: "a", revision: 1, shown: offerOf("a").shown, toldAt: now },
+    ]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("b"), offerOf("c")]);
   });
 
   it("drops a call the records no longer call for, and never tells it", async () => {

@@ -2179,7 +2179,7 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
 
 describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)", () => {
   /** The hook's time left: enough for a lock nobody holds. */
-  const left = () => 2_000;
+  const left = { waitMs: 2_000 };
 
   /** A host whose running turns are offered their calls, kept in a file each, as the hook reads. */
   async function offering(fail = false) {

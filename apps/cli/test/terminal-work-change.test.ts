@@ -21,11 +21,12 @@ import {
   type WorkMove,
 } from "@lervo/repository-knowledge";
 import { moveWork, recordWorkCalled } from "@lervo/repository-knowledge-runtime";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
+import { watchAbandonedTerminalWork } from "../src/terminal-abandoned-work.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { answerLimit } from "../src/terminal-knowledge-reading.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
@@ -405,6 +406,43 @@ describe("the pre-tool hook's line of changed work", () => {
     release();
     await holder;
     await new Promise((done) => setTimeout(done, 300));
+    expect(await offers.told(session)).toEqual([]);
+    expect(await toolCall()).toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  }, 15_000);
+
+  // pli_fe059a9c: the deadline's timer can fire before `performance.now()` reaches the deadline, so
+  // a take that got the offers' file then could finish after the hook answered without the call,
+  // and kept it taken: no later tool call of the turn told it.
+  it("puts back a call its take kept after the hook answered without it; the next tool call tells it", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    const take = WorkOffers.prototype.take;
+    let answered!: () => void;
+    const out = new Promise<void>((done) => (answered = done));
+    // The take keeps the call, then finishes only once the hook answered without it.
+    const late = vi.spyOn(WorkOffers.prototype, "take").mockImplementationOnce(async function (
+      this: WorkOffers,
+      ...args
+    ) {
+      const taken = await take.apply(this, args);
+      await out;
+      return taken;
+    });
+    const abandoned: Promise<unknown>[] = [];
+    watchAbandonedTerminalWork((running) => abandoned.push(running));
+    try {
+      expect(await toolCall()).not.toContain(CALL);
+    } finally {
+      watchAbandonedTerminalWork(null);
+      late.mockRestore();
+    }
+    answered();
+    await Promise.allSettled(abandoned);
+    expect(abandoned.length).toBeGreaterThan(0);
     expect(await offers.told(session)).toEqual([]);
     expect(await toolCall()).toContain(CALL);
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
