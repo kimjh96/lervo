@@ -108,7 +108,7 @@ export async function messageInTranscript({
   saidAt,
   text,
 }: Pick<WorkArrival, "sessionId" | "saidAt" | "text">): Promise<boolean> {
-  const transcript = await sessionTranscript(sessionId);
+  const transcript = await sessionTranscript(sessionId, Date.parse(saidAt) - CLOCK_LEEWAY_MS);
   return transcript !== null && messageIn(transcript, saidAt, text);
 }
 
@@ -118,13 +118,14 @@ export async function messageIn(
   text: string,
 ): Promise<boolean> {
   const since = Date.parse(saidAt) - CLOCK_LEEWAY_MS;
-  let found = false;
   for await (const { content, createdAtMs } of items)
-    found ||=
+    if (
       content.kind === "user_message" &&
       createdAtMs >= since &&
-      content.text.trim() === text.trim();
-  return found;
+      content.text.trim() === text.trim()
+    )
+      return true;
+  return false;
 }
 
 export function newWorkItemId(): string {
@@ -227,8 +228,8 @@ export function workRoomPorts(
       return worktree === null ? null : claimPushedHeads(worktree);
     },
     lastMessage: async (sessionId, since, addressed) => {
-      const transcript = await sessionTranscript(sessionId).catch(() => null);
       const sinceMs = since === null || Number.isNaN(Date.parse(since)) ? null : Date.parse(since);
+      const transcript = await sessionTranscript(sessionId, sinceMs ?? undefined).catch(() => null);
       return transcript === null
         ? null
         : lastAgentMessage(transcript, sinceMs, addressed).catch(() => null);

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fea3fd090c80d886264b623d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The resident core reads a session's transcript back from the time a work record changed instead of from its first line, so turn ends no longer wait behind multi-gigabyte reads and an agent's @Name gets its work popover again"
