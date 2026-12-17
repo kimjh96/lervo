@@ -12,7 +12,7 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import type { TurnEndPart } from "./work-room-turn-end.js";
 
 /** Calls wait for few busy agents at once; the oldest of more fall back to the transcript. */

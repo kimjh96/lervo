@@ -229,6 +229,11 @@ export type WorkLedgerEvent =
         readonly fromAgentId?: string;
         /** With `fromAgentId`: `sha256:` and the digest of the turn's text, white space folded. */
         readonly textDigest?: string;
+        /**
+         * When a running turn of the called agent was told the call at a tool call, instead of a
+         * turn of its own (ADR-0700). Such a call names no session: the turn was for another record.
+         */
+        readonly toldAt?: string;
       };
     }
   | {

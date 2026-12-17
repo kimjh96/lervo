@@ -8,7 +8,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { WatchedSessions } from "./core-link-turn-push.js";
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
 type Ports = Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "move" | "sessionDigest">;
 

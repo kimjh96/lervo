@@ -27,13 +27,14 @@ import { callWords, type Addressed } from "./room-turn.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
-import type { OwnerDelegatePort } from "./work-room-deliveries.js";
+import type { OwnerDelegatePort, WorkOfferPort } from "./work-room-port-contract.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { claimPushedHeads } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
+import { WorkOffers } from "./work-turn-offers.js";
 
 const execute = promisify(execFile);
 const GIT_TIMEOUT_MS = 2_000;
@@ -152,8 +153,9 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
  * The ports of the resident process; `runs` says whether a turn of a session runs now, or with a
  * time, whether one that may have run then still runs, `unreadable` takes a repository whose
  * records could not be read, `mentioned` what a turn's end said of its names, `unrecorded` a held
- * end judged before a call that was not saved, `nextNamed` the next steps a turn named, and
- * `delegateUnreadable` a repository whose owner's delegate could not be read.
+ * end judged before a call that was not saved, `nextNamed` the next steps a turn named,
+ * `delegateUnreadable` a repository whose owner's delegate could not be read, `offerFailed` an
+ * offer to a running turn that could not be written, read, or removed (ADR-0700).
  */
 export function workRoomPorts(
   runs: WorkRoomPorts["runs"],
@@ -163,8 +165,10 @@ export function workRoomPorts(
   joinFailure: WorkRoomPorts["joinFailure"] = () => null,
   nextNamed: WorkRoomPorts["nextNamed"] | undefined,
   delegateUnreadable: OwnerDelegatePort["unreadable"],
+  offerFailed: WorkOfferPort["failed"],
 ): WorkRoomPorts {
   const delegates = new OwnerDelegates();
+  const offers = new WorkOffers();
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
     const known = reads.get(root) ?? new WorkLedgerRead();
@@ -217,6 +221,13 @@ export function workRoomPorts(
     opening: async (workspaceId, agentId) =>
       (await pendingStart(pendingStartsPath(), workspaceId, agentId))?.text ?? null,
     runs,
+    offers: {
+      has: (digest, call) => offers.has(digest, call),
+      offer: (digest, offer) => offers.offer(digest, offer),
+      told: (digest) => offers.told(digest),
+      clear: (digest) => offers.clear(digest),
+      failed: offerFailed,
+    },
     changedFiles: async (sessionId, sinceMs) => {
       const worktree = await worktreeOf(sessionId).catch(() => null);
       return worktree === null ? false : committedFilesSince(worktree, sinceMs);

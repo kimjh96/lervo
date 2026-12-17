@@ -1,138 +1,32 @@
 // The turns the work records ask for now (ADR-0700): one for each agent's conversation that is free,
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
-  type BackedName,
   partyKey,
   pendingWorkCalls,
+  sameAgent,
   sameParty,
-  type ShownNextStep,
   shownResults,
   type WorkAgent,
   type WorkCall,
   type WorkLedger,
-  type WorkMove,
   type WorkParty,
+  type WorkRecord,
 } from "@lervo/repository-knowledge";
 
-import type { JoinFailure } from "./room-join-failures.js";
-import type { ClaimedPushes } from "./work-pushed-marker.js";
-import { approvedCommitsOf, type DefaultBranchReading, type LandedReading } from "./work-landed.js";
+import { approvedCommitsOf } from "./work-landed.js";
 import { lastWorked, readable, resultCommits } from "./work-room-records.js";
 
 import { crossedRelation, type CrossedRelation } from "./room-crossed-relation.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import type { Addressed } from "./room-turn.js";
 import { deliveredTextDigest } from "./room-envelope.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
 import { closeLanded, endLandedWaits } from "./work-room-landing.js";
-import {
-  handedWaitDirectory,
-  outputPath,
-  type HandedRunFiles,
-  type HandedRunReading,
-} from "./work-wait-files.js";
+import { handedWaitDirectory, outputPath } from "./work-wait-files.js";
 import type { TurnWords } from "./work-room-words.js";
 import { keptWordsFor } from "./work-move-words.js";
-import type { WorkExchange } from "./work-words-store.js";
-
-export interface OwnerDelegatePort {
-  /** The owner's delegate and the conversation it works in now; null when there is none. */
-  of(root: string, ledger: WorkLedger): Promise<WorkAgent | null>;
-  /** The delegate could not be read, so what the owner holds called nobody this pass. */
-  unreadable(root: string, error: unknown): void;
-}
-
-export interface WorkRoomPorts {
-  /** The repositories whose records this host serves. */
-  roots(): Promise<readonly string[]>;
-  /** What the runner of a run wait left (ADR-0730); its files by default. */
-  handedRun?(root: string, itemId: string, since: string): Promise<HandedRunReading>;
-  /** The run waits whose files this host keeps; its files by default. */
-  handedRuns?(root: string): Promise<readonly HandedRunFiles[]>;
-  /** Asks the runner of a wait nobody waits for to end its program; true when it was asked. */
-  stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
-  ledger(root: string): Promise<WorkLedger>;
-  /**
-   * Who the records the owner holds call (ADR-0768). Absent where no agents are read, so nobody is
-   * called.
-   */
-  ownerDelegate?: OwnerDelegatePort;
-  /** The records of a repository could not be read; the owner's list says so. */
-  unreadable(root: string, error: unknown): void;
-  /** Decides a move from the latest records and writes all of it, or none. */
-  move(
-    root: string,
-    decide: (ledger: WorkLedger) => WorkMove,
-    providerSessionDigest?: string | null,
-  ): Promise<WorkMove>;
-  /** What the core knows of a conversation, or null when it cannot be loaded. */
-  contextOf(workspaceId: string): Promise<RoomContext | null>;
-  /** What a conversation an agent started opens with, while its session has not opened. */
-  opening(workspaceId: string, agentId: string): Promise<string | null>;
-  /**
-   * Whether a turn of the session runs; with `at`, only one that may have run then, which began by
-   * that time or whose beginning was not seen.
-   */
-  runs(sessionId: string, at?: string): boolean;
-  /** Whether the session's agent made a commit of its own that changes files in this turn. */
-  changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
-  /**
-   * Of each of `commits`, the commits whose approval covers it, as the repository's Git says: what
-   * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it.
-   */
-  landed(
-    root: string,
-    commits: readonly (string | null)[],
-    approved?: readonly (string | null)[],
-  ): Promise<LandedReading>;
-  /**
-   * Which commits the default branch holds, and which Git gave no answer for (ADR-0737); absent
-   * where nothing reads Git, so no result has the landing wait and none closes by landing.
-   */
-  onMain?(root: string, commits: readonly string[]): Promise<DefaultBranchReading>;
-  /**
-   * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
-   * absent, or null, where no hook names them, so no record lands by a push.
-   */
-  pushed?(sessionId: string): Promise<ClaimedPushes | null>;
-  /**
-   * The last message of the session's agent, from its transcript: the words of the turn that ran at
-   * `since`, with the earlier messages `named` accepts, or of its last turn when `since` is null.
-   */
-  lastMessage(sessionId: string, since: string | null, named: Addressed): Promise<string | null>;
-  /**
-   * The words kept with a record, among them each `done --problem` reason (pli_58e7f215); absent
-   * where nothing keeps words, so a call carries no reason.
-   */
-  reasons?(itemId: string): Promise<readonly WorkExchange[]>;
-  /**
-   * What a saved turn's end said of its names: the backed ones with their records; the rest it named
-   * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
-   */
-  mentioned(sessionId: string, backed: readonly BackedName[]): void;
-  /**
-   * The records a saved turn's end named as its next steps, as the ledger holds them, empty for
-   * `none` (ADR-0731). Not told of a turn that named none, so the surface shows nothing for it.
-   */
-  nextNamed?(sessionId: string, next: readonly ShownNextStep[]): void;
-  /**
-   * A held turn end judged before a call went out could not be saved: its session shows that the
-   * end was not recorded, as an end the link could not save does (pli_76a1a262), and the error is
-   * logged (pli_6e2c6336).
-   */
-  unrecorded(sessionId: string, error: unknown): void;
-  newItemId(): string;
-  /** The digest that names a session in the records, by its own provider; null when unknown. */
-  sessionDigest(sessionId: string): Promise<string | null>;
-  /**
-   * Why the core last refused to start the agent's session in the conversation, while recent and
-   * when it refused with `code`, the code the delivery failed with.
-   */
-  joinFailure(workspaceId: string, agentId: string, code: string): JoinFailure | null;
-  now(): string;
-}
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
 /**
  * The agent whose words a delivered turn carries, as this core named it when it made the turn, and
@@ -168,6 +62,24 @@ function sessionsOf(context: RoomContext, agentId: string): readonly string[] {
   const all = context.agentSessions?.get(agentId) ?? [];
   const last = context.sessions.get(agentId);
   return last === undefined ? all : [...all.filter((id) => id !== last), last];
+}
+
+/** A call to make, with the conversation and the sessions of the agent it calls. */
+interface CallAt {
+  readonly root: string;
+  readonly ledger: WorkLedger;
+  readonly call: WorkCall;
+  readonly context: RoomContext;
+  readonly opening: string | null;
+  readonly sessions: readonly string[];
+}
+
+/** The text a call starts or is told with, and who sent its words. */
+interface CallMade {
+  readonly text: string;
+  readonly shown: readonly WorkRecord[];
+  readonly sender: string | null;
+  readonly relation: CrossedRelation | undefined;
 }
 
 /** Where the program of the record's run wait wrote, for the call its end makes (ADR-0730). */
@@ -246,9 +158,61 @@ export class WorkDeliveries {
     const { agentId, workspaceId } = call.agent;
     const opening = await this.ports.opening(workspaceId, agentId);
     const sessions = opening === null ? sessionsOf(context, agentId) : [];
-    if (sessions.some((id) => this.ports.runs(id) || this.waits(id, ledger))) return null;
+    if (sessions.some((id) => this.waits(id, ledger))) return null;
+    // A turn of the agent runs: the call is offered to it, told at its next tool call (ADR-0700).
+    const running = sessions.filter((id) => this.ports.runs(id));
+    if (running.length > 0) {
+      await this.offer({ root, ledger, call, context, opening, sessions }, running.at(-1)!);
+      return null;
+    }
     const last = await lastWorked(this.ports, ledger, sessions);
     const sessionId = last ?? sessions.at(-1) ?? null;
+    const made = await this.callOf({ root, ledger, call, context, opening, sessions });
+    if (made === null) return null;
+    const deliveryId = deliveryIdOf(call);
+    this.keepSender(deliveryId, made.sender, made.text, made.relation);
+    return { deliveryId, workspaceId, agentId, sessionId, text: made.text };
+  }
+
+  /**
+   * Offers the call to the agent's running turn, once per revision; the call stays undelivered, so
+   * one its turn does not take is called after the turn ends. An offer not written is reported, and
+   * the call waits for the turn to end, as it does where no hook takes offers.
+   */
+  private async offer(at: CallAt, sessionId: string): Promise<void> {
+    const offers = this.ports.offers;
+    if (offers === undefined) return;
+    const digest = await this.ports.sessionDigest(sessionId);
+    if (digest === null) return;
+    // The turn knows its agent's own change, and is told of one to the record it is for beside its
+    // rules (terminal-work-change.ts): their calls wait for the turn to end.
+    const by = at.ledger.causedBy.get(at.call.itemId);
+    if (by !== undefined && sameAgent(by, at.call.agent)) return;
+    if (at.ledger.sessions.get(digest)?.itemId === at.call.itemId) return;
+    try {
+      if (await offers.has(digest, at.call)) return;
+      const made = await this.callOf(at);
+      if (made === null) return;
+      const { itemId, revision } = at.call;
+      const shown = made.shown.map((item) => ({ itemId: item.itemId, revision: item.revision }));
+      await offers.offer(digest, {
+        itemId,
+        revision,
+        text: made.text,
+        shown,
+        offeredAt: this.ports.now(),
+      });
+    } catch (error) {
+      offers.failed(error);
+    }
+  }
+
+  /**
+   * The text of the call, with who sent its words; null while the turn or another agent's turn that
+   * made the change still writes, whose last words go with it.
+   */
+  private async callOf(at: CallAt): Promise<CallMade | null> {
+    const { root, ledger, call, context, opening, sessions } = at;
     const record = ledger.records.get(call.itemId)!;
     const kept = this.words.of(ledger, record, call.agent);
     const by = kept?.by ?? ledger.causedBy.get(call.itemId);
@@ -270,7 +234,6 @@ export class WorkDeliveries {
         return null;
     }
     const shown = shownResults(ledger, record);
-    const deliveryId = deliveryIdOf(call);
     const called = ledger.called.get(call.itemId) ?? 0;
     const exchanges = (await this.ports.reasons?.(call.itemId)) ?? [];
     const reasons = keptWordsFor(exchanges, called, call.agent, "reason");
@@ -308,8 +271,7 @@ export class WorkDeliveries {
             context,
             (await this.ports.contextOf(message.source)) ?? { workspaceId: message.source },
           );
-    this.keepSender(deliveryId, sender, text, relation);
-    return { deliveryId, workspaceId, agentId, sessionId, text };
+    return { text, shown, sender, relation };
   }
 
   /**
