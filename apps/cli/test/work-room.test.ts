@@ -2496,6 +2496,53 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(offered).toEqual([]);
   });
 
+  // pli_a023dbaf: on 2026-12-17 Noel's landed wait ended at 11:25Z while Noel's turns ran; the end
+  // was read as Noel's own change, never offered, and reached Noel only at 14:02Z.
+  it("is offered for the end of a wait the agent handed, which its turn did not make", async () => {
+    const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
+    for (const on of ["time", "landed", "run"] as const) {
+      const { host, offered, texts } = await offering();
+      // The room reads the default branch only through a port it was built with.
+      host.mainHolds = new Set();
+      host.restart();
+      await host.owner("yuna");
+      const work = standalone(host, "juno");
+      await host.deliver(await host.end("yuna"));
+      const since = later(1);
+      const until = later(121);
+      const commit = on === "landed" ? { commit: LANDING } : {};
+      host.apply(
+        handWait(host.ledger, {
+          itemId: work,
+          agent: agent("juno"),
+          on,
+          now: since,
+          until,
+          ...commit,
+        }),
+      );
+      expect(await host.end("juno", "Handed Lervo the wait.")).toEqual([]);
+      // A turn of Juno on the owner's words runs when the wait ends.
+      await host.owner("juno");
+      expect(await host.room.due()).toEqual([]);
+      if (on === "time") host.now = until;
+      if (on === "landed") host.mainHolds.add(LANDING);
+      if (on === "run")
+        host.apply(
+          handedWaitEnded(host.ledger, {
+            itemId: work,
+            since,
+            ended: "met",
+            exit: { exitCode: 0, signal: null },
+          }),
+        );
+      expect(await host.room.due()).toEqual([]);
+      expect(host.ledger.waits.get(work), on).toMatchObject({ ended: "met" });
+      expect(offered).toHaveLength(1);
+      expect(texts[0]).toContain(work);
+    }
+  });
+
   // The hook tells the turn what became of its own record, an answer with its words
   // (terminal-work-change.ts); an offer would tell it twice.
   it("is not offered for the record the running turn is for", async () => {
