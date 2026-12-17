@@ -10,7 +10,17 @@ use serde_json::Value;
 use super::awaiting::waiting;
 use super::{Carried, carried, carry, chain, forget, mark, pending, resolve};
 use crate::items::to_wire;
-use crate::rebuild::{open_synced, projected};
+use crate::rebuild::open_synced;
+use crate::transcript_read::Read;
+
+/// A whole read of `items`, with no mark.
+fn whole(items: Vec<Input>) -> Read {
+    Read {
+        items,
+        from: None,
+        mark: None,
+    }
+}
 
 /// The indexes the carries that wait still need, the most recently recorded carry first.
 fn awaited(root: &Path) -> std::io::Result<Vec<String>> {
@@ -89,8 +99,9 @@ fn carries_the_earlier_index_once_and_a_rebuild_keeps_it() {
     assert_eq!(carried(&directory).unwrap(), from_first(2));
 
     // The new session's transcript holds only its own turns, and the rebuild keeps the rest.
-    let mut store =
-        open_synced(&directory, 1024, Some(projected(vec![said("after", 10)]))).unwrap();
+    let mut store = open_synced(&directory, 1024, Some(whole(vec![said("after", 10)])))
+        .unwrap()
+        .store;
     assert_eq!(
         texts(&mut store),
         named(&["before the bound", "its answer", "after"])
@@ -100,12 +111,30 @@ fn carries_the_earlier_index_once_and_a_rebuild_keeps_it() {
     // A join while the session runs names the same earlier session again: nothing moves.
     carry(root.path(), "ses_2", "ses_1").unwrap();
     let transcript = vec![said("after", 10), said("and more", 11)];
-    let mut store = open_synced(&directory, 1024, Some(projected(transcript))).unwrap();
+    let mut store = open_synced(&directory, 1024, Some(whole(transcript)))
+        .unwrap()
+        .store;
     assert_eq!(
         texts(&mut store),
         named(&["before the bound", "its answer", "after", "and more"])
     );
     assert_eq!(carried(&directory).unwrap(), from_first(2));
+}
+
+#[test]
+fn a_carried_index_keeps_no_transcript_mark_of_the_earlier_session() {
+    let root = tempfile::tempdir().unwrap();
+    let earlier = root.path().join("ses_1");
+    index(&earlier, &["before the bound"]);
+    let resume = crate::transcript_mark::Resume {
+        after: "mark of ses_1".to_owned(),
+        kept: 1,
+    };
+    crate::transcript_mark::write(&earlier, &resume).unwrap();
+    carry(root.path(), "ses_2", "ses_1").unwrap();
+    let directory = root.path().join("ses_2");
+    assert!(!directory.join("resume.ses_1").exists());
+    assert_eq!(crate::transcript_mark::read(&directory).unwrap(), None);
 }
 
 #[test]
@@ -217,8 +246,9 @@ fn a_rebuild_keeps_the_carried_items_before_a_damaged_part() {
     let file = OpenOptions::new().write(true).open(&segment).unwrap();
     file.set_len(length / 2).unwrap();
 
-    let mut store =
-        open_synced(&directory, 1024, Some(projected(vec![said("after", 10)]))).unwrap();
+    let mut store = open_synced(&directory, 1024, Some(whole(vec![said("after", 10)])))
+        .unwrap()
+        .store;
     let kept = carried(&directory).unwrap().unwrap().count;
     assert!(kept > 1 && kept < recorded);
     assert_eq!(store.len(), kept + 1);

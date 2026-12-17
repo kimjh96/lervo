@@ -72,3 +72,50 @@ it("reads which subagent made a tool call, and none for the session's own agent"
   expect(call({ agent_id: "" })).not.toHaveProperty("subagentId");
   expect(call({ agent_id: 7 })).not.toHaveProperty("subagentId");
 });
+
+// Bora on 054859fbb (pli_1e12c735): Codex 0.174.0's hook input, as one `codex exec` run gave it on
+// 2026-12-18. The main thread's calls, spawning and waiting on an agent included, carry no
+// agent_id; the spawned agent's call carries its own with the main session's id.
+it("reads Codex's spawned agent as the subagent and its main thread as the agent's own", () => {
+  const codex = (fields: Record<string, unknown>) =>
+    parseTerminalHookIngress(
+      JSON.stringify({
+        session_id: "01a28513-f3d6-7153-b4a6-fd371e2c21dd",
+        turn_id: "01a28513-f9d1-7fc2-bdde-f235bed35b2b",
+        transcript_path: "/tmp/codex/rollout-01a28513-f3d6-7153-b4a6-fd371e2c21dd.jsonl",
+        cwd: "/tmp/codex-project",
+        hook_event_name: "PreToolUse",
+        model: "gpt-6-luna",
+        permission_mode: "bypassPermissions",
+        ...fields,
+      }),
+    );
+  const main = [
+    { tool_name: "Bash", tool_input: { command: "echo main-call" }, tool_use_id: "exec-37e1b9e4" },
+    {
+      tool_name: "collaborationspawn_agent",
+      tool_input: { task_name: "sub_call", fork_turns: "all", message: "..." },
+      tool_use_id: "call_a41cb7dc",
+    },
+    {
+      tool_name: "collaborationwait_agent",
+      tool_input: { timeout_ms: 3600000 },
+      tool_use_id: "call_e3cd2aa9",
+    },
+  ];
+  for (const call of main) expect(codex(call)).not.toHaveProperty("subagentId");
+  expect(
+    codex({
+      turn_id: "01a28514-0aa9-7210-bad2-f98e5d21c7b7",
+      agent_id: "01a28514-0a6a-78c3-a185-d126aae57437",
+      agent_type: "default",
+      transcript_path: "/tmp/codex/rollout-01a28514-0a6a-78c3-a185-d126aae57437.jsonl",
+      tool_name: "Bash",
+      tool_input: { command: "echo sub-call" },
+      tool_use_id: "exec-02fe1763",
+    }),
+  ).toMatchObject({
+    providerSessionId: "01a28513-f3d6-7153-b4a6-fd371e2c21dd",
+    subagentId: "01a28514-0a6a-78c3-a185-d126aae57437",
+  });
+});

@@ -120,6 +120,10 @@ On a Hub-coordinated host that does not own convergence, the candidate instructi
 
 `work_records_unmoved` (`lervo_debt`) appears once per reason while old commitments, owed answers, or held messages of the project, or of the host, have not become [work records](../../knowledge/work-records.md#moving-old-records). It carries `code`, `waiting` (how many, or `null` when that is not known), and `since`. It comes from the host-local `work-move.json` beside `hosted-launches.json`, which holds no text. It is non-blocking and never requires the owner: the room resident tries again at each start.
 
+## Work ledger folds that are not kept
+
+`work_ledger_fold_unkept` appears once per registered repository whose last [work ledger fold](../../knowledge/work-records.md) could not be kept beside its store, so every process there reads all its work events again. It carries `path`, `reason` (`over_bound`, `unencodable`, `no_code_identity`, `unwritable`, or `unknown` when the note does not read), `bytes` (the fold's size, for `over_bound`), `code` (the file system's code, for `unwritable`), and `seq` (the work event the refused fold had read to). It comes from `work-ledger-fold-unkept.json` in the store's data directory, which a read writes when its fold is refused and removes once one is kept; it holds no text. `unwritable` is `action_required` for the owner, with consequence `owner_host_file`: the owner's file system refused the write. Every other reason is `lervo_debt` for an agent. It is non-blocking.
+
 ## Conversation cleanup
 
 Closing finished conversations ([work records](../../knowledge/work-records/closing.md)) reports after the fact through three kinds. Each comes from the host-local `conversation-cleanup.json` beside `hosted-launches.json`, which holds titles, absolute host-local paths, and branches, never message text. No event carries it. A report that does not exist yet produces no item.

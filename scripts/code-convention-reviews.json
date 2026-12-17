@@ -24,6 +24,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "apps/cli/src/work-room.ts",
+      "contentHash": "sha256:99a103554b645a2bd40b7e6c3ab0cd8e4e8c4d7c722c1622f5905646d281c4fe",
+      "responsibility": "Ordering a conversation's arrivals into work ledger moves",
+      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, waits, words, and record reads are in their own modules.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/node-runtime/src/outcome-supervision-runtime.ts",
       "contentHash": "sha256:12ac99b049cb44030b505348809715370b7165aa125e3d3d8a2d5a0e5a6cca5e",
       "responsibility": "Node outcome-supervision port composition",
@@ -67,9 +74,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:2d406ea4e8ccf10c8e52157f45a1c2f77bf4bfa7d6d0d373245cdb9e4357e076",
+      "contentHash": "sha256:230b186401536b439ff758a3d5eb373d8f04aa4769a33231d37453f16da81478",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), and the agent memory items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), agent memory's, and the work items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -186,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:66847636472eb9e4b08fac60b9e1c111a08ff577e5c482371db1288bf1a07e48",
+      "contentHash": "sha256:6859e4376ffedd886b00d37f6b5898abe652a288fcdc41cb9dc7fd6838be7a80",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"

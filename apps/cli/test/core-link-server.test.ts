@@ -113,14 +113,16 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
     listRepositories: async () => ({ repositories: [{ projectId: "prj_1", name: "app" }] }),
     listProviders: () => listHostedProviders({ PATH: "" }),
     createDecoder: createHostedStreamDecoder,
-    async readTranscript(workspaceId, offset) {
+    async readTranscript(workspaceId, { offset, after }) {
       if (workspaceId !== started.workspaceId)
         throw new CommandFailure("workspace_not_found", "missing");
+      if (after === "gone") return { items: [], complete: true, afterLost: true };
       return {
         items: [
           { content: { kind: "user_message", text: "Fix the build." }, createdAtMs: 1000 + offset },
         ],
         complete: true,
+        resume: { after: `${after ?? ""}+1`, settled: 1 },
       };
     },
     async retireWorkspace(workspaceId) {
@@ -790,6 +792,27 @@ describe("the core-link server", () => {
       kind: "core.failed",
       code: "workspace_not_found",
     });
+  });
+
+  it("gives a page's mark only to a session host that asked, and reads after one it sends (ADR-0824)", async () => {
+    const read = { kind: "transcript.read", workspaceId: started.workspaceId, offset: 0, limit: 9 };
+    const { written } = await serve([
+      { ...read, id: 1, resume: true, after: "A" },
+      { ...read, id: 2, resume: true, after: "gone" },
+      { ...read, id: 3, after: "A" },
+    ]);
+    expect(written.find((response) => response.id === 1)).toMatchObject({
+      complete: true,
+      resume: { after: "A+1", settled: 1 },
+    });
+    expect(written.find((response) => response.id === 2)).toEqual({
+      kind: "transcript.page",
+      id: 2,
+      items: [],
+      complete: true,
+      afterLost: true,
+    });
+    expect(written.find((response) => response.id === 3)).not.toHaveProperty("resume");
   });
 
   it("annotates decoded items and transcript pages before the session host receives them", async () => {

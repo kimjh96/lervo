@@ -9,6 +9,7 @@ import {
   type HostedSessionRecords,
   type HostedTerminalHooks,
   type HostedTranscriptReading,
+  type HostedTranscriptResuming,
   type HostedClaimAnswering,
 } from "@lervo/adapter-contract";
 
@@ -17,11 +18,8 @@ import { claudeSignInState } from "./hosted-sign-in.js";
 import type { ClaudeSystemPromptSupport } from "./hosted-system-prompt-probe.js";
 import { ClaudeHostedStreamDecoder } from "./hosted-stream.js";
 import { CLAUDE_CLAIM_TOOLS, claudeClaimAnswer, claudeWriteIntent } from "./hosted-claims.js";
-import {
-  claudeTranscriptBytes,
-  readClaudeTranscript,
-  removeClaudeTranscript,
-} from "./hosted-transcript.js";
+import { claudeTranscriptBytes, removeClaudeTranscript } from "./hosted-transcript.js";
+import { readClaudeTranscript, resumeClaudeTranscript } from "./hosted-transcript-read.js";
 
 /**
  * Variables an enclosing Claude Code session sets for its children. A hosted session that
@@ -201,6 +199,7 @@ export function createClaudeHostedSessionAdapter(
 ): HostedSessionAdapter &
   HostedStreamDecoding &
   HostedTranscriptReading &
+  HostedTranscriptResuming &
   HostedSessionRecords &
   HostedClaimAnswering {
   const capabilities: HostedSessionCapabilities = {
@@ -210,6 +209,7 @@ export function createClaudeHostedSessionAdapter(
   return {
     createStreamDecoder: () => new ClaudeHostedStreamDecoder(),
     readTranscript: (session) => readClaudeTranscript(session),
+    resumeTranscript: (session) => resumeClaudeTranscript(session),
     sessionRecordBytes: (session) => claudeTranscriptBytes(session),
     removeSessionRecord: (session) => removeClaudeTranscript(session),
     provider: "claude",

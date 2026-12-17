@@ -20,8 +20,8 @@ import {
 
 import { readAgentMemory } from "./agent-memory-store.js";
 import { readPlanLedger } from "./plan-ledger-store.js";
+import { readOf } from "./work-ledger-read.js";
 import {
-  readWorkLedger,
   workEventDraft,
   workPlanItemEvents,
   WorkRecordsInactiveError,
@@ -114,8 +114,11 @@ function writeAdopted(
   sources: readonly string[],
   now: string,
 ): AdoptedRecords {
+  // Read before the lock, so under it only the events written since are read and no fold is kept.
+  const ledger = readOf(storage);
+  ledger.of(storage);
   return storage.events.transact((transaction) => {
-    const records = readWorkLedger(storage).records;
+    const records = ledger.ofUnderLock(storage).records;
     const plan = readPlanLedger(storage).items;
     const missing = items.filter(({ itemId, record }) =>
       record === null ? !plan.has(itemId) : !records.has(itemId),

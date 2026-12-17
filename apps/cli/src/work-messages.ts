@@ -5,7 +5,7 @@
 // with its words.
 import type { RoomContext } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
-import type { OwnerMessage } from "./work-room.js";
+import type { MessageRead, OwnerMessage } from "./work-room.js";
 
 export interface OwnerMessagePorts {
   /** Absent, messages are kept in memory alone. */
@@ -21,7 +21,7 @@ export interface OwnerMessagePorts {
     message: OwnerMessage,
   ): Promise<void>;
   /** The message's record calls nobody by itself. */
-  notGiven(context: RoomContext, messageId: string): Promise<void>;
+  notGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void>;
   /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
   given(arrival: WorkArrival): Promise<boolean | null>;
   /** Nobody knows whether its agent got it. */
@@ -267,12 +267,15 @@ export class OwnerMessages {
     if (context === null) return;
     if (arrival.unsure === true) {
       // Nobody knows whether its agent got it: as when a core before recorded it, nobody is given it.
-      await this.ports.notGiven(context, itemId);
+      await this.ports.notGiven(context, itemId, "unknown");
       return this.answered.has(sessionId) ? undefined : this.ports.unsure(arrival);
     }
     if (runs) return this.recorded(arrival);
-    if ((await this.ports.given(arrival).catch(() => null)) === true) return this.dropped(arrival);
-    await this.ports.notGiven(context, itemId);
+    const shown = await this.ports.given(arrival).catch(() => null);
+    if (shown === true) return this.dropped(arrival);
+    // Its process ended, and its transcript does not show it: its agent never read it. A transcript
+    // Lervo cannot read says nothing of that.
+    await this.ports.notGiven(context, itemId, shown === false ? "unread" : "unknown");
     await this.ports.arrivals?.unsure(itemId);
     this.ports.unsure(arrival);
   }

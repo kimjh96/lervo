@@ -17,3 +17,4 @@ export * from "./hosted-stream.js";
 export * from "./hosted-stream-items.js";
 export * from "./hosted-usage.js";
 export * from "./hosted-transcript.js";
+export { readClaudeTranscript, resumeClaudeTranscript } from "./hosted-transcript-read.js";
