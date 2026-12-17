@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cde1782f845024024be1fb7c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Say carriesContinues on core.open and room.join to a core that lists session.continues, so a resting agent past the transcript bound starts a session that continues the old one"
