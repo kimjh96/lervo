@@ -253,9 +253,16 @@ export async function workChangeBeforeTool(input: {
   offers?: WorkOffers;
   /** The characters the hook's answer leaves for these lines; none sets no bound. */
   room?: number;
+  /**
+   * The subagent that made the call, if one did. The lines are the session's agent's, and that
+   * agent never sees what a subagent's call is told, so such a call tells nothing and takes no
+   * offer (Bora, #1714).
+   */
+  subagentId?: string;
 }): Promise<WorkChangeLines | null> {
   const { agent } = input;
-  if (agent === null || agent.conversationId === null) return null;
+  if (agent === null || agent.conversationId === null || input.subagentId !== undefined)
+    return null;
   const self: WorkAgent = {
     kind: "agent",
     agentId: agent.agentId,

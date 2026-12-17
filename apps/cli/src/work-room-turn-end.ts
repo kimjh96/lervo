@@ -6,6 +6,7 @@
 // names judged when it arrives, since its words go out with what it called then (pli_5258517c).
 import {
   type BackedName,
+  endToldCalls,
   endWorkTurn,
   foldWorkLedger,
   MAXIMUM_BACKED_NAMES,
@@ -105,7 +106,6 @@ function namedIn(input: TurnEndInput): NamedInTurn {
 
 function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
   const { agent, turn, ending, part } = input;
-  const nothing: WorkMove = { ok: true, itemId: agent.workspaceId, events: [] };
   const heldSince = part === "whole" ? null : input.heldSince;
   // The turn has not stopped while what it started runs: the core records that it waits.
   const wait =
@@ -115,24 +115,24 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
   const base = wait.length === 0 ? ledger : foldWorkLedger(wait, ledger);
   // Only an end that recorded a wait is judged as the end of it.
   const judgedSince = part === "names" && wait.length === 0 ? null : heldSince;
+  const end = {
+    agent,
+    // What the turn was told while it ran (ADR-0700); a names part leaves it to the end.
+    told: part === "names" ? [] : (input.told ?? []),
+    ending,
+    changedFiles: input.changedFiles,
+    landed: input.landed,
+    onMain: input.onMain,
+    heldSince: judgedSince,
+    ...(input.provider === undefined ? {} : { provider: input.provider }),
+  };
+  // A turn for no record still records what it was told, so no call is told and called again.
   const judged =
     turn !== null
-      ? endWorkTurn(base, {
-          agent,
-          itemId: turn.itemId,
-          shown: turn.shown,
-          // What the turn was told while it ran (ADR-0700); a names part leaves it to the end.
-          told: part === "names" ? [] : (input.told ?? []),
-          ending,
-          changedFiles: input.changedFiles,
-          landed: input.landed,
-          onMain: input.onMain,
-          heldSince: judgedSince,
-          ...(input.provider === undefined ? {} : { provider: input.provider }),
-        })
+      ? endWorkTurn(base, { ...end, itemId: turn.itemId, shown: turn.shown })
       : ending.kind === "stopped"
         ? ownerStopped(base, agent)
-        : nothing;
+        : endToldCalls(base, end);
   const named = namedIn(input);
   if (part === "held")
     return withPushes(withHeldEnd(judged, base, named, input.namesSaved), base, input);
@@ -289,14 +289,11 @@ export async function saveTurnEnd(
   const providerSessionDigest = await ports.sessionDigest(sessionId);
   // A names part leaves the calls its turn was told to the part that ends the turn.
   const told = part === "names" ? [] : await toldIn(ports, providerSessionDigest);
-  const shown =
-    turn === null
-      ? []
-      : [
-          turn.itemId,
-          ...turn.shown.map(({ itemId }) => itemId),
-          ...told.flatMap((call) => [call.itemId, ...call.shown.map(({ itemId }) => itemId)]),
-        ];
+  // A turn for no record is judged on what it was told too.
+  const shown = [
+    ...(turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)]),
+    ...told.flatMap((call) => [call.itemId, ...call.shown.map(({ itemId }) => itemId)]),
+  ];
   const landed = await landedOf(ports, root, shown);
   const onMain = await onMainOf(ports, root, shown);
   // A names part keeps no heads: its held part, which ends the turn, reads them.

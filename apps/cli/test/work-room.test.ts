@@ -2273,6 +2273,22 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(await store.told(offered[0]!)).toEqual([]);
   });
 
+  // Bora on #1714: a turn Lervo never called, such as one the owner began in the terminal, is
+  // for no record; it still had the call it was told, which is never called again.
+  it("is recorded as called when a turn for no record was shown it, and not called again", async () => {
+    const { host, store, offered, texts } = await offering();
+    host.running.add(session("juno"));
+    const work = standalone(host, "juno");
+    expect(await host.room.due()).toEqual([]);
+    expect(offered).toHaveLength(1);
+    const toldAt = "2026-12-02T10:01:00.000Z";
+    await store.shown(offered[0]!, await store.take(offered[0]!, () => "take", left), toldAt);
+    const turns = await host.end("juno");
+    expect(host.called).toContainEqual(expect.objectContaining({ itemId: work, toldAt }));
+    expect(turns.map(({ text }) => text)).not.toContain(texts[0]);
+    expect(await store.told(offered[0]!)).toEqual([]);
+  });
+
   it("is dropped at a tool call once the records left it behind, and called anew", async () => {
     const { host, store, offered, root, work } = await resultWhileYunaRuns();
     expect(await store.take(offered[0]!, () => "drop", left)).toEqual([]);

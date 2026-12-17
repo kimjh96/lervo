@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { stillToTell, toldCallEvents, type WorkToldCall } from "../src/work-record-told.js";
+import { endToldCalls, type WorkTurnEnding } from "../src/work-record-turns.js";
 import { haru, juno, Room, yuna } from "./work-record-fixture.js";
 
 const X = "a".repeat(40);
@@ -113,5 +114,42 @@ describe("whether an offered call is still to be told", () => {
     const ended = resultWhileRunning();
     expect(ended.room.drop(yuna, ended.side).ok).toBe(true);
     expect(stillToTell(ended.room.ledger, ended.told)).toBe(false);
+  });
+});
+
+// Bora on #1714: a turn for no record, such as one the owner began in the terminal.
+describe("a call told to a running turn that was for no record", () => {
+  const endFor = (room: Room, told: WorkToldCall, ending: WorkTurnEnding) =>
+    room.apply(
+      endToldCalls(room.ledger, { agent: yuna, told: [told], ending, changedFiles: false }),
+    );
+
+  it("is recorded as called when the turn ends, and its result is taken", () => {
+    const { room, side, told } = resultWhileRunning();
+    expect(endFor(room, told, { kind: "normal" }).ok).toBe(true);
+    expect(room.ledger.called.get(side)).toBe(told.revision);
+    expect(room.record(side).state).toBe("done");
+    expect(room.calls()).toEqual([]);
+  });
+
+  it("is judged by rule 2 after a turn that failed, and called once more for that", () => {
+    const { room, side, told } = resultWhileRunning();
+    endFor(room, told, { kind: "failed" });
+    expect(room.ledger.called.get(side)).toBe(told.revision);
+    expect(room.record(side)).toMatchObject({ state: "open", again: true });
+    expect(room.record(side).revision).toBeGreaterThan(told.revision);
+  });
+
+  it("is not recorded after a turn that met the usage limit or that its owner stopped", () => {
+    for (const ending of [{ kind: "limited", until: null }, { kind: "stopped" }] as const) {
+      const { room, side, told } = resultWhileRunning();
+      expect(endFor(room, told, ending)).toEqual({
+        ok: true,
+        itemId: yuna.workspaceId,
+        events: [],
+      });
+      expect(room.ledger.called.get(side) ?? 0).toBeLessThan(told.revision);
+      expect(room.calls()).toEqual([`yuna:${side}`]);
+    }
   });
 });

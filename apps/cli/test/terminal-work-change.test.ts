@@ -236,7 +236,8 @@ describe("the pre-tool hook's line of changed work", () => {
     } finally {
       await storage.close();
     }
-    const toolCall = async () => {
+    /** Haru's next tool call, or its subagent's when one is named. */
+    const toolCall = async (subagentId?: string) => {
       const out: string[] = [];
       await answerKnowledgeHook(
         {
@@ -246,6 +247,7 @@ describe("the pre-tool hook's line of changed work", () => {
           toolInput: { command: "git status" },
           toolUseId: null,
           workingDirectory: checkout,
+          ...(subagentId === undefined ? {} : { subagentId }),
         },
         "claude",
         { cwd: checkout, stdout: (line) => out.push(line) },
@@ -328,6 +330,24 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(told.indexOf(`${work} \\"Merge the branch\\"`)).toBeGreaterThan(told.indexOf(CALL));
     expect(told).not.toContain(side);
     expect(await toolCall()).not.toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  });
+
+  // Bora on #1714: Haru never sees what its subagent's call is told.
+  it("tells a subagent's tool call nothing and leaves it all for Haru's own next call", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
+    const bySubagent = await toolCall("a1b2");
+    expect(bySubagent).not.toContain(CALL);
+    expect(bySubagent).not.toContain(work);
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.has(session, sideCall)).toBe(true);
+    const own = await toolCall();
+    expect(own).toContain(CALL);
+    expect(own).toContain(`${work} \\"Merge the branch\\"`);
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
   });
 

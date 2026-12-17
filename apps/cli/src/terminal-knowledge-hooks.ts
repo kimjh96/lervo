@@ -239,7 +239,7 @@ async function knowledgeHookAnswer(
     present([knowledge, proposals.text, freshness]),
     await ending,
   );
-  const work = await workChangeWithin(session, provider, input.providerSessionId, now, room);
+  const work = await workChangeWithin(session, provider, input, now, room);
   const context = present([knowledge, proposals.text, work?.text, freshness]);
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, await ending);
   return context.length === 0
@@ -257,7 +257,10 @@ async function knowledgeHookAnswer(
 function workChangeWithin(
   session: { evidenceRoot: string; agent: SessionAgent | null } | null,
   provider: TerminalIntegrationProvider,
-  providerSessionId: string,
+  {
+    providerSessionId,
+    subagentId,
+  }: Pick<ParsedPreToolUseInput, "providerSessionId" | "subagentId">,
   now: Date,
   room: number,
 ): Promise<WorkChangeLines | null> {
@@ -265,7 +268,15 @@ function workChangeWithin(
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
   const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
   return withinTerminalDeadline(deadlineMs, "work_change", () =>
-    workChangeBeforeTool({ ...session!, provider, providerSessionId, deadlineMs, now, room }),
+    workChangeBeforeTool({
+      ...session!,
+      provider,
+      providerSessionId,
+      deadlineMs,
+      now,
+      room,
+      ...(subagentId === undefined ? {} : { subagentId }),
+    }),
   ).catch(() => null);
 }
 

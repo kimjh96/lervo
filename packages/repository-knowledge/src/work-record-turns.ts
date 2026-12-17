@@ -62,18 +62,25 @@ export interface WorkTurnEnd {
   readonly provider?: string;
 }
 
+/** A turn's end without the record it was for, which a turn for none lacks. */
+type EndJudged = Omit<WorkTurnEnd, "itemId">;
+
 /** Closes the results a normally ended turn was shown and did not send back. */
-function accept(draft: WorkDraft, end: WorkTurnEnd): void {
-  const own = { itemId: end.itemId, revision: draft.ledger.called.get(end.itemId) ?? 0 };
+function accept(draft: WorkDraft, end: EndJudged, ownId: string | null): void {
+  const own =
+    ownId === null ? [] : [{ itemId: ownId, revision: draft.ledger.called.get(ownId) ?? 0 }];
   // What the turn was about comes first: closing its reviews would change it.
-  for (const { itemId, revision } of [own, ...end.shown]) {
+  for (const { itemId, revision } of [...own, ...end.shown]) {
     const item = draft.ledger.records.get(itemId);
     if (item?.state !== "open" || item.result === null || item.revision !== revision) continue;
     if (!sameParty(item.with, end.agent)) continue;
     // Its requester would not have it, so silence of whoever it went up to does not accept it.
     if (!leavingTakes(item)) continue;
     if (unapprovedBy(draft.ledger, item, item.result.commit, end.landed).length > 0) continue;
-    callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), end);
+    callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), {
+      itemId: ownId,
+      agent: end.agent,
+    });
   }
 }
 
@@ -139,29 +146,50 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
     missed.revision === ledger.records.get(end.itemId)?.revision
   )
     return draft.move(end.itemId);
-  // ADR-0700: a call told at one of the turn's tool calls was called in the turn and shown to it,
-  // with the results its text showed, and rule 2 judges its record as the record the turn was for.
-  // A turn whose end judges nothing, stopped, limited, or cut off before the owner's words reached
-  // it, records none of them, so each is called again after it.
-  const told = (end.told ?? []).filter(({ itemId }) => itemId !== end.itemId);
+  judgeTurn(draft, end, end.itemId);
+  return draft.move(end.itemId);
+}
+
+/**
+ * A turn that was for no record ended, such as one the owner began in the terminal: the calls it was
+ * told at its tool calls are recorded and judged as {@link endWorkTurn} records and judges them, so
+ * none of them is called again after it (Bora, #1714). One that the owner stopped or that met a usage
+ * limit records none of them, as a turn for a record does not, and each is called again after it.
+ */
+export function endToldCalls(ledger: WorkLedger, end: Omit<EndJudged, "shown">): WorkMove {
+  const draft = new WorkDraft(ledger, end.agent);
+  const { kind } = end.ending;
+  if (!partyGone(ledger, end.agent) && kind !== "stopped" && kind !== "limited")
+    judgeTurn(draft, { ...end, shown: [] }, null);
+  return draft.move(end.agent.workspaceId);
+}
+
+/**
+ * ADR-0700: a call told at one of the turn's tool calls was called in the turn and shown to it, with
+ * the results its text showed, and rule 2 judges its record as the record the turn was for. A turn
+ * whose end judges nothing, stopped, limited, or cut off before the owner's words reached it, records
+ * none of them, so each is called again after it.
+ */
+function judgeTurn(draft: WorkDraft, end: EndJudged, ownId: string | null): void {
+  const told = (end.told ?? []).filter(({ itemId }) => itemId !== ownId);
   for (const event of toldCallEvents(draft.ledger, told)) draft.add(event);
-  const judged: WorkTurnEnd = {
+  const judged: EndJudged = {
     ...end,
     shown: [
       ...end.shown,
       ...told.flatMap(({ itemId, revision, shown }) => [{ itemId, revision }, ...shown]),
     ],
   };
-  if (end.ending.kind === "normal") accept(draft, judged);
+  if (end.ending.kind === "normal") accept(draft, judged, ownId);
   const onMain = end.onMain ?? null;
   noteShown(draft, judged.shown, end.agent, onMain);
-  for (const itemId of new Set([end.itemId, ...told.map((call) => call.itemId)]))
+  const own = ownId === null ? [] : [ownId];
+  for (const itemId of new Set([...own, ...told.map((call) => call.itemId)]))
     settle(draft, judged, itemId, onMain);
-  return draft.move(end.itemId);
 }
 
 /** Rule 2 for one record the ended turn was for, unless its holder moved it or it waits. */
-function settle(draft: WorkDraft, end: WorkTurnEnd, itemId: string, onMain: OnMain): void {
+function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain): void {
   const normal = end.ending.kind === "normal";
   let record = draft.ledger.records.get(itemId);
   if (record?.state !== "open" || !sameParty(record.with, end.agent)) return;
