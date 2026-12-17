@@ -112,8 +112,10 @@ interface Told {
   readonly path: string;
   readonly offers: WorkOffers;
   readonly now: string;
-  /** Past it, on `performance.now()`'s clock, no call is taken: an answer too late tells nothing. */
+  /** Past it, on `performance.now()`'s clock, the take waits no longer for the offers' file. */
   readonly deadlineMs: number;
+  /** Aborted once the hook answered without these lines: no call is taken after that. */
+  readonly answeredWithout: AbortSignal | undefined;
   /**
    * The characters the hook's answer has left for these lines under the provider's limit
    * (pli_88758379): a call that does not fit is left for a later hook or for after the turn.
@@ -129,13 +131,18 @@ export interface WorkChangeLines {
   readonly text: string;
   /** Keeps the calls the text tells as told; called only after the answer is out (ADR-0700). */
   shown(): Promise<void>;
+  /**
+   * Puts the calls the text tells back for the next hook; called when the answer went out without
+   * the text (pli_fe059a9c).
+   */
+  withheld(): Promise<void>;
 }
 
 /**
  * The calls offered to the session that the records still call for, each taken once, under one
- * head (ADR-0700). Taken last, waiting no longer than the time left and taking nothing once it ran
- * out, so a hook that answered without them leaves them to the next. A call taken is told only by
- * `shown`, so an answer that comes too late loses none. A call is taken only when the very text the
+ * head (ADR-0700). Taken last, waiting no longer than the time left and taking nothing once the hook
+ * answered without them, so they stay for the next. A call taken is told only by `shown`, and an
+ * answer that went out without it puts it back (`withheld`), so a late answer loses none. A call is taken only when the very text the
  * hook would add with it and the calls before it fits the room; one that does not stays offered
  * (pli_88758379). The text is measured whole, since a call can change the lines beside it: the
  * record it tells leaves the other records' list, and a line that list hid may then show.
@@ -152,7 +159,10 @@ async function callsTaken(
     chosen.push(offer);
     return "take";
   };
-  return told.offers.take(told.digest, decide, () => told.deadlineMs - performance.now());
+  return told.offers.take(told.digest, decide, {
+    waitMs: told.deadlineMs - performance.now(),
+    ...(told.answeredWithout === undefined ? {} : { answeredWithout: told.answeredWithout }),
+  });
 }
 
 /**
@@ -212,7 +222,11 @@ async function linesOf(
   const taken = await callsTaken(ledger, told, textOf);
   const text = textOf(taken);
   if (text === null) return null;
-  return { text, shown: () => told.offers.shown(digest, taken, told.now) };
+  return {
+    text,
+    shown: () => told.offers.shown(digest, taken, told.now),
+    withheld: () => told.offers.putBack(digest, taken),
+  };
 }
 
 /**
@@ -247,6 +261,8 @@ export async function workChangeBeforeTool(input: {
    * and the next one goes on from where this read stopped. None reads to the end.
    */
   deadlineMs?: number;
+  /** Aborted once the hook answered without these lines; past it, no call is taken. */
+  answeredWithout?: AbortSignal;
   /** When this tool call is: a call it tells is kept as told then, once its answer is out. */
   now: Date;
   /** The calls offered to running turns; the host's own when none is given. */
@@ -299,6 +315,7 @@ export async function workChangeBeforeTool(input: {
         offers: input.offers ?? new WorkOffers(),
         now: input.now.toISOString(),
         deadlineMs: input.deadlineMs ?? Number.POSITIVE_INFINITY,
+        answeredWithout: input.answeredWithout,
         room: input.room ?? Number.POSITIVE_INFINITY,
       }),
     );

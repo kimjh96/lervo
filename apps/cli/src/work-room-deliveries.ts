@@ -21,6 +21,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { deliveredTextDigest } from "./room-envelope.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
+import { WorkCallTraces, type WorkOfferOutcome } from "./work-call-traces.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
 import { closeLanded, endLandedWaits } from "./work-room-landing.js";
 import { handedWaitDirectory, outputPath } from "./work-wait-files.js";
@@ -82,6 +83,11 @@ interface CallMade {
   readonly relation: CrossedRelation | undefined;
 }
 
+/** A call that waits for the session of the turn that made its change, still writing. */
+interface StillWriting {
+  readonly writing: string;
+}
+
 /** Where the program of the record's run wait wrote, for the call its end makes (ADR-0730). */
 function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string | null {
   const wait = ledger.waits.get(itemId);
@@ -109,6 +115,8 @@ export async function ownerDelegateOf(
 export class WorkDeliveries {
   /** By delivery: the sender of each turn this process made, the latest {@link SENDERS_KEPT}. */
   private readonly senders = new Map<string, DeliverySender>();
+  /** What became of each call at a look, said once per outcome of its revision (pli_14bd4574). */
+  private readonly traces: WorkCallTraces;
 
   constructor(
     private readonly ports: WorkRoomPorts,
@@ -116,7 +124,11 @@ export class WorkDeliveries {
     private readonly words: Pick<TurnWords, "of" | "writers">,
     /** Whether a session's ended turn still waits for what it started, and holds its calls back. */
     private readonly waits: (sessionId: string, ledger: WorkLedger) => boolean,
-  ) {}
+  ) {
+    this.traces = new WorkCallTraces(ports.callTraced?.bind(ports), (id) =>
+      ports.sessionDigest(id),
+    );
+  }
 
   /**
    * Every call that may go out now, one for each agent's conversation, once waits ran out; none of
@@ -124,28 +136,46 @@ export class WorkDeliveries {
    */
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
-    for await (const [root, read] of readable(this.ports, held)) {
-      // A commit that landed by the deadline meets its wait, even when the look comes after it.
-      const landed = await endLandedWaits(this.ports, root, read);
-      let ledger = await endHandedRunWaits(
-        this.ports,
-        root,
-        await endWaitsRunOut(this.ports, root, landed),
-      );
-      await stopUnwaitedRunners(this.ports, root, ledger);
-      ledger = await closeLanded(this.ports, root, ledger);
-      const taken = new Set<string>();
-      const delegate = await ownerDelegateOf(this.ports, root, ledger);
-      for (const call of pendingWorkCalls(ledger, this.ports.now(), delegate)) {
-        const key = partyKey(call.agent);
-        if (taken.has(key)) continue;
-        const turn = await this.deliveryOf(root, ledger, call);
-        if (turn === null) continue;
-        taken.add(key);
-        made.push(turn);
-      }
+    // What fails is said where it fails and stops only its own part of the look: a failure that
+    // ended the whole look would leave every later call unsaid (pli_14bd4574).
+    try {
+      for await (const [root, read] of readable(this.ports, held))
+        await this.dueIn(root, read, made).catch((error: unknown) =>
+          this.ports.lookFailed?.(error),
+        );
+    } catch (error) {
+      this.ports.lookFailed?.(error);
     }
     return made;
+  }
+
+  /** The calls of one repository that may go out now, added to `made`. */
+  private async dueIn(root: string, read: WorkLedger, made: RoomDelivery[]): Promise<void> {
+    // A commit that landed by the deadline meets its wait, even when the look comes after it.
+    const landed = await endLandedWaits(this.ports, root, read);
+    let ledger = await endHandedRunWaits(
+      this.ports,
+      root,
+      await endWaitsRunOut(this.ports, root, landed),
+    );
+    await stopUnwaitedRunners(this.ports, root, ledger);
+    ledger = await closeLanded(this.ports, root, ledger);
+    const taken = new Set<string>();
+    const delegate = await ownerDelegateOf(this.ports, root, ledger);
+    for (const call of pendingWorkCalls(ledger, this.ports.now(), delegate)) {
+      const key = partyKey(call.agent);
+      if (taken.has(key)) {
+        await this.traces.note({ call, outcome: "queued", sessionId: null });
+        continue;
+      }
+      const turn = await this.deliveryOf(root, ledger, call).catch(async (error: unknown) => {
+        await this.traces.note({ call, outcome: "failed", sessionId: null, error });
+        return null;
+      });
+      if (turn === null) continue;
+      taken.add(key);
+      made.push(turn);
+    }
   }
 
   private async deliveryOf(
@@ -154,23 +184,44 @@ export class WorkDeliveries {
     call: WorkCall,
   ): Promise<RoomDelivery | null> {
     const context = await this.ports.contextOf(call.agent.workspaceId);
-    if (context === null) return null;
+    if (context === null) {
+      await this.traces.note({ call, outcome: "no_conversation", sessionId: null });
+      return null;
+    }
     const { agentId, workspaceId } = call.agent;
+    // A conversation the agent is opening holds nothing back: the call starts its first turn.
     const opening = await this.ports.opening(workspaceId, agentId);
     const sessions = opening === null ? sessionsOf(context, agentId) : [];
-    if (sessions.some((id) => this.waits(id, ledger))) return null;
     // A turn of the agent runs: the call is offered to it, told at its next tool call (ADR-0700).
-    const running = sessions.filter((id) => this.ports.runs(id));
-    if (running.length > 0) {
-      await this.offer({ root, ledger, call, context, opening, sessions }, running.at(-1)!);
+    // Before an ended turn that holds calls, which the running turn would otherwise keep waiting
+    // until it ends too (pli_14bd4574): an offer starts no turn, so that end still comes first.
+    const at = { root, ledger, call, context, opening, sessions };
+    const running = sessions.filter((id) => this.ports.runs(id)).at(-1);
+    if (running !== undefined) {
+      const offer = await this.offer(at, running);
+      await this.traces.note({ call, outcome: "running", sessionId: running, offer });
+      return null;
+    }
+    const held = sessions.find((id) => this.waits(id, ledger));
+    if (held !== undefined) {
+      await this.traces.note({ call, outcome: "held_end", sessionId: held });
       return null;
     }
     const last = await lastWorked(this.ports, ledger, sessions);
     const sessionId = last ?? sessions.at(-1) ?? null;
-    const made = await this.callOf({ root, ledger, call, context, opening, sessions });
-    if (made === null) return null;
+    // Decided before the call is said to go out: a call held here after that went unsaid (Bora, #1740).
+    if (this.ports.stopUnsaved(call.agent, sessionId)) {
+      await this.traces.note({ call, outcome: "stop_unsaved", sessionId });
+      return null;
+    }
+    const made = await this.callOf(at);
+    if ("writing" in made) {
+      await this.traces.note({ call, outcome: "writing", sessionId: made.writing });
+      return null;
+    }
     const deliveryId = deliveryIdOf(call);
     this.keepSender(deliveryId, made.sender, made.text, made.relation);
+    await this.traces.note({ call, outcome: "given", sessionId });
     return { deliveryId, workspaceId, agentId, sessionId, text: made.text };
   }
 
@@ -179,19 +230,19 @@ export class WorkDeliveries {
    * one its turn does not take is called after the turn ends. An offer not written is reported, and
    * the call waits for the turn to end, as it does where no hook takes offers.
    */
-  private async offer(at: CallAt, sessionId: string): Promise<void> {
+  private async offer(at: CallAt, sessionId: string): Promise<WorkOfferOutcome> {
     const offers = this.ports.offers;
-    if (offers === undefined) return;
+    if (offers === undefined) return "no_offers";
     const digest = await this.ports.sessionDigest(sessionId);
-    if (digest === null) return;
+    if (digest === null) return "no_digest";
     // The turn knows its agent's own change, and is told of one to the record it is for beside its
     // rules (terminal-work-change.ts): their calls wait for the turn to end.
-    if (knownToCalledTurn(at.ledger, at.call)) return;
-    if (at.ledger.sessions.get(digest)?.itemId === at.call.itemId) return;
+    if (knownToCalledTurn(at.ledger, at.call)) return "own_change";
+    if (at.ledger.sessions.get(digest)?.itemId === at.call.itemId) return "own_record";
     try {
-      if (await offers.has(digest, at.call)) return;
+      if (await offers.has(digest, at.call)) return "kept";
       const made = await this.callOf(at);
-      if (made === null) return;
+      if ("writing" in made) return "writing";
       const { itemId, revision } = at.call;
       const shown = made.shown.map((item) => ({ itemId: item.itemId, revision: item.revision }));
       await offers.offer(digest, {
@@ -201,16 +252,18 @@ export class WorkDeliveries {
         shown,
         offeredAt: this.ports.now(),
       });
+      return "offered";
     } catch (error) {
       offers.failed(error);
+      return "failed";
     }
   }
 
   /**
-   * The text of the call, with who sent its words; null while the turn or another agent's turn that
-   * made the change still writes, whose last words go with it.
+   * The text of the call, with who sent its words; the session still writing while the turn or
+   * another agent's turn that made the change still writes, whose last words go with it.
    */
-  private async callOf(at: CallAt): Promise<CallMade | null> {
+  private async callOf(at: CallAt): Promise<CallMade | StillWriting> {
     const { root, ledger, call, context, opening, sessions } = at;
     const record = ledger.records.get(call.itemId)!;
     const kept = this.words.of(ledger, record, call.agent);
@@ -224,13 +277,13 @@ export class WorkDeliveries {
     // lost: only a turn that ran when the change was written made it (pli_da69b098).
     const writing =
       causing !== null && !sessions.includes(causing) && this.ports.runs(causing, since);
-    if (kept === null && writing) return null;
+    if (kept === null && writing) return { writing: causing };
     // Another agent's turn that changed the record still runs: its words go with the call, also
     // when a change of the called agent's own came after it (Bora, #1074).
     for (const { writer, at } of this.words.writers(ledger, call.itemId, call.agent)) {
       const session = await this.sessionOf(writer);
       if (session !== null && !sessions.includes(session) && this.ports.runs(session, at))
-        return null;
+        return { writing: session };
     }
     const shown = shownResults(ledger, record);
     const called = ledger.called.get(call.itemId) ?? 0;

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e17b9bede979762bc21546e3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A waiting upgrade now abandons background knowledge discovery while it reads the repository, so a long scan no longer holds the host until the upgrade's 15-minute wait expires; the cycle yields with knowledge_cycle_yielded_to_upgrade"

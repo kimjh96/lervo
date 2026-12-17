@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c7c9f2739a340c7b71486836"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The terminal context server reads a hook's whole time against a wall clock it is given, so the time it notes at a run limit no longer depends on when the process clock ticks"
