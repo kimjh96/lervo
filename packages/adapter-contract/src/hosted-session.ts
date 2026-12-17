@@ -76,6 +76,14 @@ export function hostedConversationModes(
  */
 export const HOSTED_CONTEXT_BUDGET_TOKENS = 200_000;
 
+/**
+ * The size of a provider's record of a session past which a resting agent's next session starts
+ * under a new ID (ADR-0821). A provider appends every resumed turn to one record and a compaction
+ * never shrinks it; measured 2026-12-17, the largest team records held 624 MB to 2,278 MB and grew
+ * by up to 314 MB a day.
+ */
+export const HOSTED_TRANSCRIPT_BOUND_BYTES = 256 * 1024 * 1024;
+
 export interface HostedLaunchIntent {
   readonly sessionId: string;
   readonly mode: HostedConversationMode;

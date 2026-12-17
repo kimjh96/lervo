@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { access } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -277,18 +277,29 @@ function item(content: HostedDecodedContent, createdAtMs: number): HostedTranscr
 }
 
 /**
- * Whether Claude Code keeps a transcript of the session in `workingDirectory`. Claude Code writes
- * one once the session's first message arrives, and `--resume` of a session without one ends at
- * once with "No conversation found".
+ * The size of Claude Code's transcript of the session in `workingDirectory`, or null when it keeps
+ * none. Claude Code writes one once the session's first message arrives, and `--resume` of a
+ * session without one ends at once with "No conversation found". A failure other than a missing
+ * file is thrown, so an unreadable transcript is never taken for an absent one.
  */
-export async function claudeSessionRecorded(
+export async function claudeTranscriptBytes(
   session: { readonly sessionId: string; readonly workingDirectory: string },
   environment: NodeJS.ProcessEnv = process.env,
-): Promise<boolean> {
-  return access(claudeTranscriptPath(session, environment)).then(
-    () => true,
-    () => false,
-  );
+): Promise<number | null> {
+  try {
+    return (await stat(claudeTranscriptPath(session, environment))).size;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** Removes Claude Code's transcript of the session; a transcript already gone is no failure. */
+export async function removeClaudeTranscript(
+  session: { readonly sessionId: string; readonly workingDirectory: string },
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  await rm(claudeTranscriptPath(session, environment), { force: true });
 }
 
 /** The session's transcript items, oldest first; none when Claude Code kept no transcript. */

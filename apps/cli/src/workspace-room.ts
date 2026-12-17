@@ -5,7 +5,6 @@ import type { HostedLaunch } from "@lervo/adapter-contract";
 import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
-import { resumesSession } from "./hosted-resume.js";
 import {
   agentSessionRecords,
   isConversationLead,
@@ -15,6 +14,7 @@ import {
   type HostedLaunchRecord,
 } from "./hosted-launch-records.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
+import { planSessionLaunch } from "./hosted-session-rotation.js";
 import {
   hostedSessionHooks,
   settingsFileDigest,
@@ -59,6 +59,12 @@ export interface RoomJoinResult {
    * started for it, or resuming to receive a turn, such as work a teammate sent (ADR-0657).
    */
   lead?: true;
+  /**
+   * The agent's earlier session, which this new session continues because its provider record
+   * reached the bound (ADR-0821). The session host keeps that session's conversation as this
+   * one's.
+   */
+  continues?: string;
   /**
    * The session's worktree could not be found, and why. Only a join that answers a session the
    * session host says runs carries it: the launch then cannot start, and the running process is
@@ -277,13 +283,21 @@ async function continueSession(
   const leads = isConversationLead(own, workspaceId);
   // The lead of a conversation it started opens its prepared session from the delivered turn.
   const starting = leads ? await pendingStart(pendingStartsPath(), workspaceId, agentId) : null;
-  // A session that keeps its ID resumes only when it runs, or when the provider holds a record
-  // of it: one that never ran starts under its ID.
-  const keeps = starting !== null || adapter.capabilities.resume;
-  const resume =
-    starting === null &&
-    keeps &&
-    (runs || (await resumesSession(adapter, { sessionId: own.sessionId, workingDirectory })));
+  // A session that keeps its ID resumes when it runs, or when the provider holds a record of it
+  // under the bound: one that never ran starts under its ID, and one whose record reached the
+  // bound starts under a new ID that continues it (ADR-0821).
+  const plan =
+    starting === null
+      ? await planSessionLaunch({
+          adapter,
+          session: { sessionId: own.sessionId, workingDirectory, continues: own.continues },
+          runs,
+          repositoryRoot,
+        })
+      : { continuation: "start" as const, continues: own.continues };
+  const resume = plan.continuation === "resume";
+  const rotates = plan.continuation === "rotate";
+  const keeps = resume || plan.continuation === "start";
   const sessionId = keeps ? own.sessionId : randomUUID();
   const start = resume
     ? ({ kind: "resume" } as const)
@@ -320,10 +334,12 @@ async function continueSession(
   const preparedAt = new Date().toISOString();
   // A member's record keeps its own workspace; the lead's, and a reader's, the conversation's.
   // Only the lead's record names the participants the conversation started with.
+  // What a record continues is its own session's, never copied from another record.
   const {
     terminalHooks: _terminal,
     participants,
     startedBy,
+    continues: _continues,
     ...kept
   } = own.room === undefined ? previous : own;
   const record: HostedLaunchRecord = {
@@ -334,13 +350,15 @@ async function continueSession(
     sessionId,
     agentId,
     ...(reads ? { access: "read" as const } : {}),
+    ...(plan.continues === undefined ? {} : { continues: plan.continues }),
     conversationMode: "native",
     argumentDigest: launchArgumentDigest(launch),
     settingsDigest: launch.settingsFile === null ? null : settingsFileDigest(launch.settingsFile),
     preparedAt,
     // Resuming a session, as opening the conversation does, keeps the conversation's place in
-    // the list; a new session of a joined agent is activity.
-    listedAt: resume ? listedTime(own) : preparedAt,
+    // the list, and so does the session that continues it; a new session of a joined agent is
+    // activity.
+    listedAt: resume || rotates ? listedTime(own) : preparedAt,
   };
   await recordLaunch(record, repositoryRoot);
   if (starting !== null) await dropPendingStart(pendingStartsPath(), workspaceId, agentId);
@@ -358,8 +376,10 @@ async function continueSession(
     transcript: false,
     launch,
     hostedEvents,
-    // The lead's own session opens as the conversation's, whether it starts or resumes here.
-    ...(leads && (starting !== null || resume) ? { lead: true as const } : {}),
+    // The lead's own session opens as the conversation's, whether it starts, resumes, or
+    // continues its session here.
+    ...(leads && (starting !== null || resume || rotates) ? { lead: true as const } : {}),
+    ...(rotates ? { continues: own.sessionId } : {}),
   };
 }
 

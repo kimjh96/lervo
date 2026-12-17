@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CLAUDE_SESSION_MARKERS,
@@ -155,7 +155,31 @@ const lines = [
   },
 ];
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("Claude Code transcripts", () => {
+  it("measures and removes a session's transcript, and holds none for a session never run", async () => {
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
+    try {
+      vi.stubEnv("CLAUDE_CONFIG_DIR", configuration);
+      const adapter = createClaudeHostedSessionAdapter();
+      expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      await adapter.removeSessionRecord(session);
+
+      const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
+      await mkdir(join(path, ".."), { recursive: true });
+      await writeFile(path, "x".repeat(1234));
+      expect(await adapter.sessionRecordBytes(session)).toBe(1234);
+
+      await adapter.removeSessionRecord(session);
+      expect(await adapter.sessionRecordBytes(session)).toBeNull();
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
   it("names the transcript file from the working directory and the session", () => {
     expect(claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: "/home/me/.claude" })).toBe(
       "/home/me/.claude/projects/-Users-me-orca-lervo-wt-work-3b756e/01c2ec6c-85b1-4314-8dd6-4a7ab3389659.jsonl",

@@ -16,9 +16,9 @@ import {
   listedTime,
   type HostedLaunchRecord,
 } from "./hosted-launch-records.js";
-import { resumesSession } from "./hosted-resume.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
 import { sessionNames } from "./hosted-session-environment.js";
+import { planSessionLaunch } from "./hosted-session-rotation.js";
 import { prepareLaunchWithSessionPrompt } from "./hosted-session-prompt.js";
 import {
   hostedSessionHooks,
@@ -41,6 +41,12 @@ export interface WorkspaceOpenResult {
   launch: HostedLaunch;
   /** Whether the repository took the `launch_prepared` event (`hosted_events_inactive` otherwise). */
   hostedEvents: HostedSessionEventOutcome | "unavailable";
+  /**
+   * The workspace's earlier session, which this new session continues because its provider record
+   * reached the bound (ADR-0821). The session host keeps that session's conversation as this
+   * one's.
+   */
+  continues?: string;
 }
 
 /**
@@ -64,17 +70,25 @@ export async function openWorkspace(
     await locateWorkspaceSession(workspaceId);
   const mode = requestedMode ?? previous.conversationMode;
   // The session keeps its ID wherever the provider resumes, and resumes only when the provider
-  // holds a record of it. One that never ran has no context to continue: while the first turn its
-  // lead starts from still waits, opening starts nothing, since that turn starts it; otherwise it
-  // starts under its ID and waits for the owner's first message.
-  const keeps = adapter.capabilities.resume;
-  const resume = await resumesSession(adapter, { sessionId: previous.sessionId, workingDirectory });
-  if (keeps && !resume && (await startWaits(workspaceId, previous.agentId)))
+  // holds a record of it under the bound. One that never ran has no context to continue: while the
+  // first turn its lead starts from still waits, opening starts nothing, since that turn starts
+  // it; otherwise it starts under its ID and waits for the owner's first message. One whose record
+  // reached the bound starts under a new ID that continues it and waits the same way (ADR-0821).
+  // The session host opens only a session that does not run.
+  const plan = await planSessionLaunch({
+    adapter,
+    session: { sessionId: previous.sessionId, workingDirectory, continues: previous.continues },
+    runs: false,
+    repositoryRoot,
+  });
+  const resume = plan.continuation === "resume";
+  const rotates = plan.continuation === "rotate";
+  if (plan.continuation === "start" && (await startWaits(workspaceId, previous.agentId)))
     throw new CommandFailure(
       "workspace_not_started",
       "The workspace's session has not run yet; the first turn its lead starts from starts it.",
     );
-  const sessionId = keeps ? previous.sessionId : randomUUID();
+  const sessionId = resume || plan.continuation === "start" ? previous.sessionId : randomUUID();
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   // A conversation that claims keeps claiming when it reopens, even if its worktree lost the
   // handler the start wrote.
@@ -101,9 +115,9 @@ export async function openWorkspace(
       ...chosen,
       start: resume
         ? { kind: "resume" }
-        : keeps
-          ? { kind: "new" }
-          : { kind: "new", instruction: "Continue." },
+        : plan.continuation === null
+          ? { kind: "new", instruction: "Continue." }
+          : { kind: "new" },
       ...(hooks === undefined ? {} : { hooks }),
       // The conversation keeps answering questions with choices while it runs natively.
       ...(previous.questions === true && mode === "native" ? { questions: true } : {}),
@@ -114,11 +128,12 @@ export async function openWorkspace(
   await writeSessionPrompt();
   const written =
     terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);
-  const { terminalHooks: _previousTerminal, ...kept } = previous;
+  const { terminalHooks: _previousTerminal, continues: _continues, ...kept } = previous;
   const record: HostedLaunchRecord = {
     ...kept,
     ...(written === undefined ? {} : { terminalHooks: written }),
     sessionId,
+    ...(plan.continues === undefined ? {} : { continues: plan.continues }),
     conversationMode: mode,
     argumentDigest: launchArgumentDigest(launch),
     settingsDigest: launch.settingsFile === null ? null : settingsFileDigest(launch.settingsFile),
@@ -138,5 +153,6 @@ export async function openWorkspace(
     transcript: resume && hasTranscriptReader(adapter),
     launch,
     hostedEvents,
+    ...(rotates ? { continues: previous.sessionId } : {}),
   };
 }

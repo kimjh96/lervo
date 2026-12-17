@@ -275,23 +275,36 @@ export function hasTranscriptReader(
 }
 
 /**
- * A hosted-session adapter that can tell whether its provider holds a record of a session. A
+ * A hosted-session adapter that can measure and remove its provider's record of a session. A
  * session the core prepared but that never ran, such as a newly hired agent's, has none, and a
- * provider fails a resume of it before its first turn.
+ * provider fails a resume of it before its first turn. A record grows with every resumed turn, so
+ * the core starts a new session past a bound and removes the old record (ADR-0821).
  */
 export interface HostedSessionRecords {
-  /** Whether the provider holds a record of the session that a resume can continue. */
-  hasSessionRecord(session: {
+  /**
+   * The size in bytes of the provider's record of the session that a resume continues, or null
+   * when the provider holds none.
+   */
+  sessionRecordBytes(session: {
     readonly sessionId: string;
     readonly workingDirectory: string;
-  }): Promise<boolean>;
+  }): Promise<number | null>;
+  /** Removes the provider's record of the session; a record already gone is no failure. */
+  removeSessionRecord(session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+  }): Promise<void>;
 }
 
-/** Whether `adapter` can tell if its provider holds a record of a session. */
+/** Whether `adapter` can measure and remove its provider's record of a session. */
 export function hasSessionRecords(
   adapter: HostedSessionAdapter,
 ): adapter is HostedSessionAdapter & HostedSessionRecords {
-  return typeof (adapter as Partial<HostedSessionRecords>).hasSessionRecord === "function";
+  const records = adapter as Partial<HostedSessionRecords>;
+  return (
+    typeof records.sessionRecordBytes === "function" &&
+    typeof records.removeSessionRecord === "function"
+  );
 }
 
 /** Whether `adapter` can decode the native conversation it declares. */

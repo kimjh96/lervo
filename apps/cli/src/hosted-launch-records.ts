@@ -91,6 +91,12 @@ export interface HostedLaunchRecord {
    * leave first once the host keeps more than its bound; an open one's newest stay.
    */
   retiredAt?: string;
+  /**
+   * The session this one continues (ADR-0821): the agent's earlier session, whose provider record
+   * reached `HOSTED_TRANSCRIPT_BOUND_BYTES` while it rested. Lervo removes that record once this
+   * session is resumed after resting, and then drops the field.
+   */
+  continues?: string;
 }
 
 /** The host's record file, next to the repository registry in the user state directory. */
@@ -119,7 +125,8 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
     (record.room === undefined || typeof record.room === "string") &&
     (record.parent === undefined || typeof record.parent === "string") &&
     (record.questions === undefined || record.questions === true) &&
-    (record.retiredAt === undefined || typeof record.retiredAt === "string")
+    (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
+    (record.continues === undefined || typeof record.continues === "string")
   );
 }
 
