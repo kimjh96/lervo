@@ -764,6 +764,21 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
         `(read back) ${session("yuna")}, the turn at ${host.ledger.changedAt.get(work)}`,
       );
     });
+
+    it("reads back from the record's creation when the ledger notes no change time for it", async () => {
+      const host = new Host();
+      const work = await answered(host);
+      host.restart();
+      // The fold notes a change time with every record; a ledger without one still reads from a start.
+      const changedAt = new Map(host.ledger.changedAt);
+      changedAt.delete(work);
+      host.ledger = { ...host.ledger, changedAt };
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call!.text).toContain(
+        `(read back) ${session("yuna")}, the turn at ${host.ledger.records.get(work)!.createdAt}`,
+      );
+    });
   });
 
   it("does not judge a turn while its command or subagent still runs, and wakes it after", async () => {
