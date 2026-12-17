@@ -129,6 +129,8 @@ export function createConvergenceRuntimeHost(
     root,
     context.storage.events,
     context.storage.artifacts,
+    Date.now,
+    context,
   );
   return {
     discover,

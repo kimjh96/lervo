@@ -32,6 +32,7 @@ import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
+import { isUpgradePreemption } from "./upgrade-preemption.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
@@ -309,6 +310,8 @@ async function runKnowledgeWorkerCycle(
         }),
       );
     } catch (error) {
+      // ADR-0825: a waiting upgrade abandoned a discovery outside any stage; the cycle yields.
+      if (isUpgradePreemption(error)) return YIELDED_TO_UPGRADE;
       // Another process's transaction can begin while discovery reads knowledge currency.
       if ((error as { code?: unknown } | null)?.code !== "knowledge_recovery_required") throw error;
       if ((await materializationTransactionState(root)) === "recovery_required")

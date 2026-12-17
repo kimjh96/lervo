@@ -175,9 +175,11 @@ export class RepositoryScanFingerprintRecorder {
 async function filesUnchanged(
   fingerprint: RepositoryScanFingerprint,
   scan: RepositoryKnowledgeScan,
+  signal: AbortSignal | undefined,
 ): Promise<boolean> {
   let hashes: Map<string, string | null> | null = null;
   for (const [path, file] of fingerprint.files) {
+    signal?.throwIfAborted();
     const stats = await lstat(file.absolute, { bigint: true });
     if (fileStamp(stats) !== file.stamp) return false;
     if (!file.racy) continue;
@@ -195,6 +197,7 @@ async function filesUnchanged(
 export async function repositoryScanFingerprintHolds(
   fingerprint: RepositoryScanFingerprint,
   scan: RepositoryKnowledgeScan,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   try {
     const opening = await observeGitScanOpening(fingerprint.root, {});
@@ -202,11 +205,12 @@ export async function repositoryScanFingerprintHolds(
     const ignored = await opening.observeIgnoredPaths();
     if (ignored.identity?.(fingerprint.walkable) !== fingerprint.ignored) return false;
     for (const [absolute, listing] of fingerprint.directories) {
+      signal?.throwIfAborted();
       if (listingDigest(await readdir(absolute, { withFileTypes: true })) !== listing) return false;
     }
     for (const absolute of fingerprint.nestedWorkingTrees)
       if (!(await isNestedGitWorkingTree(absolute))) return false;
-    if (!(await filesUnchanged(fingerprint, scan))) return false;
+    if (!(await filesUnchanged(fingerprint, scan, signal))) return false;
     for (const [directory, contentHash] of fingerprint.skillPackages)
       if ((await hashSkillPackage(directory)) !== contentHash) return false;
     const lineages = await loadDocumentMoveLineages({
@@ -218,6 +222,8 @@ export async function repositoryScanFingerprintHolds(
       sha256(canonicalJson(await scanDocumentTaxonomy(fingerprint.root))) === fingerprint.taxonomy
     );
   } catch {
+    // An abandoned check proves nothing about the repository, so it is not a changed one.
+    if (signal?.aborted === true) throw signal.reason;
     return false;
   }
 }

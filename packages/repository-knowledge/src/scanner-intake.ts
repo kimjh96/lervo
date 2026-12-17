@@ -45,6 +45,8 @@ export interface RepositoryKnowledgeScanInput {
   supplementalSources?: readonly RepositorySupplementalSource[];
   sourceUnitFailureMode?: "fail" | "file_only";
   sourceUnitCache?: SourceUnitCache;
+  /** Abandons the scan at its next directory entry or file read; see the scan options. */
+  signal?: AbortSignal;
 }
 
 export async function readRepositoryKnowledgeSources(
@@ -76,6 +78,7 @@ export async function readRepositoryKnowledgeSources(
     fingerprint?.directory(directory, entries);
     entries.sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
+      input.signal?.throwIfAborted();
       if (isIgnorableFilesystemMetadata(entry)) continue;
       const absolute = resolve(directory, entry.name);
       const path = relative(root, absolute).split(sep).join("/");
@@ -196,7 +199,10 @@ export async function readRepositoryKnowledgeSources(
         path,
         byteCount: stats.size,
         priority: repositoryScanPriority(path, taxonomy),
-        read: () => readRepositoryFileSource(absolute, source),
+        read: () => {
+          input.signal?.throwIfAborted();
+          return readRepositoryFileSource(absolute, source);
+        },
       });
     }
   };
