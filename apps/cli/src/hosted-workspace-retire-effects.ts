@@ -15,11 +15,10 @@ import { conversationClosingEffects } from "./conversation-closing.js";
 import { conversationRetirementEffects } from "./conversation-retirement-effects.js";
 import {
   hostedLaunchRecordsPath,
-  hostedSessionsOfWorkspace,
   latestHostedLaunch,
   markHostedWorkspaceRetired,
-  memberWorkspacesOf,
 } from "./hosted-launch-records.js";
+import { hostedSessionsOfWorkspace, memberWorkspacesOf } from "./hosted-launch-conversations.js";
 import { hostedSessionSettingsDirectory } from "./hosted-session-settings.js";
 import type { WorkspaceRetireEffects } from "./hosted-workspace-retire.js";
 import { branchMergedIntoDefault } from "./hosted-branch-merged.js";

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_962c24a815e5e7a6cb988920"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Offer a running turn the end of any wait on its agent's work, handed or Lervo's own, instead of holding it until the turn ends."
