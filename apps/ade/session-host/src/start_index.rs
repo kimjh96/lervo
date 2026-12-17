@@ -3,18 +3,12 @@
 //! native index is rebuilt from.
 
 use lervo_session_core::ports::Core;
-use lervo_session_core::transcript::{Content, Input, Item};
 use lervo_session_protocol::Identifier;
 
 use crate::diagnostics::Field;
 use crate::host::Host;
-use crate::{carried, messages, rebuild};
-
-/// Transcript items in one `transcript.read` page.
-const TRANSCRIPT_PAGE: u64 = 500;
-/// A transcript larger than this is not read whole, and the index stays as it is.
-const MAX_TRANSCRIPT_ITEMS: usize = 100_000;
-const MAX_TRANSCRIPT_TEXT_BYTES: usize = 64 * 1024 * 1024;
+use crate::transcript_read::{self, Read};
+use crate::{carried, messages, rebuild, transcript_mark};
 /// Carrying reads each segment once, so it keeps none in memory.
 const NO_CACHE: usize = 0;
 
@@ -125,18 +119,25 @@ impl<C: Core> Host<C> {
         } else {
             None
         };
+        let earlier_session = continues.clone();
         let carrying = tokio::task::spawn_blocking(move || {
             let earlier = root.join(&continues);
             // A session whose index was never written, such as one that ran only in the CLI
             // conversation, gets one from its transcript here.
+            let mut mark_dropped = None;
             if transcript.is_some() || (pending && earlier.is_dir()) {
-                drop(rebuild::open_synced(&earlier, NO_CACHE, transcript)?);
+                mark_dropped = rebuild::open_synced(&earlier, NO_CACHE, transcript)?.mark_dropped;
             }
-            carried::carry(&root, &own, &continues)
+            carried::carry(&root, &own, &continues).map(|carried| (carried, mark_dropped))
         })
         .await;
         match carrying {
-            Ok(Ok(carried)) => Some(carried),
+            Ok(Ok((carried, mark_dropped))) => {
+                if let Some(reason) = mark_dropped {
+                    self.mark_dropped(&earlier_session, reason);
+                }
+                Some(carried)
+            }
             Ok(Err(error)) => {
                 self.carry_failed(session, &error.to_string());
                 None
@@ -198,16 +199,19 @@ impl<C: Core> Host<C> {
         Some(continues)
     }
 
-    /// The projected transcript of the earlier session, or `None`, recorded, when it cannot be
-    /// read whole; the earlier index is then carried as it is.
+    /// The transcript of the earlier session, after its index's mark when it has one, or `None`,
+    /// recorded, when it cannot be read; the earlier index is then carried as it is.
     async fn earlier_transcript(
         &self,
         session: &Identifier,
         workspace: &str,
         continues: &str,
-    ) -> Option<Vec<Item>> {
-        match self.transcript(workspace, Some(continues)).await {
-            Ok(transcript) => Some(rebuild::projected(transcript)),
+    ) -> Option<Read> {
+        match self
+            .read_transcript(workspace, continues, Some(continues))
+            .await
+        {
+            Ok(transcript) => Some(transcript),
             Err(reason) => {
                 let fields = [
                     ("session", Field::Code(session.as_str())),
@@ -229,46 +233,36 @@ impl<C: Core> Host<C> {
         self.diagnostics.record("session.carry_failed", &fields);
     }
 
-    /// The provider transcript of the workspace's session, or of `session`, a session it ran
-    /// before, read page by page. It fails with `transcript_unreadable` when the core does not
-    /// answer a page and `transcript_too_large` past its bounds; the index then stays as it is.
-    pub(crate) async fn transcript(
+    /// The provider transcript of the workspace's session, or of `named`, a session it ran
+    /// before, for the index of `index`: after the index's mark when it has one (ADR-0824). It
+    /// fails with `transcript_unreadable` when the core does not answer a page and
+    /// `transcript_too_large` past its bounds; the index then stays as it is.
+    pub(crate) async fn read_transcript(
         &self,
         workspace: &str,
-        session: Option<&str>,
-    ) -> Result<Vec<Input>, &'static str> {
-        let mut items = Vec::new();
-        let mut bytes = 0;
-        loop {
-            let page = self
-                .core
-                .transcript(workspace, session, items.len() as u64, TRANSCRIPT_PAGE)
-                .await
-                .map_err(|_| "transcript_unreadable")?;
-            let ended = page.complete || page.items.is_empty();
-            for item in page.items {
-                bytes += text_bytes(&item);
-                items.push(item);
-            }
-            if items.len() > MAX_TRANSCRIPT_ITEMS || bytes > MAX_TRANSCRIPT_TEXT_BYTES {
-                return Err("transcript_too_large");
-            }
-            if ended {
-                return Ok(items);
-            }
-        }
+        index: &str,
+        named: Option<&str>,
+    ) -> Result<Read, &'static str> {
+        let directory = self.indexes.join(index);
+        let resume =
+            match tokio::task::spawn_blocking(move || transcript_mark::read(&directory)).await {
+                Ok(Ok(resume)) => resume,
+                Ok(Err(_)) | Err(_) => {
+                    self.mark_dropped(index, "mark_unreadable");
+                    None
+                }
+            };
+        transcript_read::read(&*self.core, workspace, named, resume.as_ref()).await
     }
-}
 
-fn text_bytes(input: &Input) -> usize {
-    match input {
-        Input::Item {
-            content:
-                Content::UserMessage { text, .. }
-                | Content::AgentMessage(text)
-                | Content::Question { text, .. },
-            ..
-        } => text.len(),
-        _ => 0,
+    /// Records that the index of `index` dropped its transcript mark, so its next open reads the
+    /// transcript whole.
+    pub(crate) fn mark_dropped(&self, index: &str, reason: &str) {
+        let fields = [
+            ("session", Field::Code(index)),
+            ("reason", Field::Code(reason)),
+        ];
+        self.diagnostics
+            .record("session.transcript_mark_dropped", &fields);
     }
 }

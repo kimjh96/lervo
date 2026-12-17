@@ -22,7 +22,7 @@ A time is no point to resume from. A Claude Code line's own time is not always w
 - **The core's mark names the session.** The core wraps the adapter's mark with the session ID, so a workspace whose session changed never resumes another session's transcript. A mark of another session reads as lost.
 - **The protocol.** The core advertises `transcript.resume`. A session host sends `resume: true` only to a core that advertises it; the last page of such a read carries `resume: { after, settled }`, the read's latest mark and how many of its items lie before it. The items after `settled` may still change, such as a message whose turn the transcript does not yet show as over, so a later read gives them again and the session host replaces them. A later `transcript.read` with `after` starts right after the mark, and `offset` counts from there. A read whose `after` is lost answers an empty, complete page with `afterLost: true`.
 - **Only the last page carries the mark.** A mark from a page in the middle of a read would be older than the read's end, and the session host keeps only one mark per conversation. A read with nothing new answers the same `after` with `settled: 0`.
-- **The session host side is separate work.** The session host stores the mark with the settled position, sends `after` on the next open, replaces the items after `settled`, and reads whole on `afterLost`. Until it does, the core's change costs nothing and changes no open.
+- **The session host keeps one mark per session.** It stores the mark with the index position its `settled` items end at, sends `after` on the next open, replaces the items after that position, and reads whole on `afterLost` (pli_efdaaa68, [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md#conversation-index)). A session host that does not keep marks costs nothing from the core's change.
 
 ## Consequences
 
@@ -36,6 +36,8 @@ A time is no point to resume from. A Claude Code line's own time is not always w
 - `packages/adapter-claude/test/hosted-transcript-resume.test.ts`: a read resumed from every mark of a whole read yields what the whole read yields after it, including the result of a tool call made before the mark; a resumed read gives only what was appended; a line still being written and a read from a time set no mark; byte places hold across carriage returns and multi-byte characters; a replaced, cut, foreign, or missing transcript reads as lost; and a point with 17 waiting calls sets no mark.
 - `apps/cli/test/workspace-transcript-open.test.ts`: the core resumes a mark only in the session that gave it, finds a foreign or no longer held mark lost, and marks nothing for an adapter that cannot resume.
 - `apps/cli/test/workspace-transcript-service.test.ts` and `apps/cli/test/core-link-server.test.ts`: the last page carries the mark only when asked, a read with `after` starts after it, and a lost mark answers `afterLost`.
+- `apps/ade/core-link/tests/core_link.rs`: only a process that advertised `transcript.resume` hears `resume` and `after`, and the adapter maps the mark and `afterLost`; a read with `after` from any other process is lost without asking it.
+- `apps/ade/session-host/src/transcript_read.rs`, `transcript_mark.rs`, and `rebuild.rs`: the session host sends the kept mark, counts `offset` from it, starts again whole on `afterLost`, replaces only the items after the mark's settled ones and keeps the next mark, and drops a mark the index no longer holds. `apps/ade/session-host/tests/serve.rs`: across three starts of the session host, an open reads whole, the next reads after the mark, and one after a lost mark reads whole again.
 - Before and after on a frozen clone of the 2.41 GB transcript, in `## Measurement` below.
 - On the installed build, once the session host sends `after`: the time from opening a long native conversation to its last page, before and after.
 
@@ -53,4 +55,4 @@ Measured on 2026-12-17 on the owner's Mac, with other work running, at `nice -n 
 
 The first page of a whole open came in 441, 181, and 83 ms. Each resumed read reported no lost mark. The script's own comparison of resumed item counts mixed core and adapter items, so it says nothing; the tests above hold what a resumed read yields.
 
-Not measured: the installed build, because the session host does not send `after` yet; and the time from a conversation's open to its last page in the ADE.
+Not measured: the installed build, because no release holds the session host change yet (pli_efdaaa68); and the time from a conversation's open to its last page in the ADE.

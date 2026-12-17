@@ -11,7 +11,8 @@ use std::time::Duration;
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, ConversationNotice, Core, CoreCall,
     Decoded, DeliveredTurn, Failure, FailureCode, Launch, ListChange, OwnerMessage, RoomDelivery,
-    RunningTurns, SentImage, StopHeard, StreamDecoder, TranscriptPage, TurnOutcome, TurnReport,
+    RunningTurns, SentImage, StopHeard, StreamDecoder, TranscriptMark, TranscriptPage, TurnOutcome,
+    TurnReport,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
@@ -48,6 +49,41 @@ struct FakeCore {
 /// What the hosts told their fake cores about delivered turns, in order:
 /// `written:<delivery>:<session>` and `returned:<delivery>:<code>`.
 static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The marks the fake cores' reads of `wks_resume` started after, in order; `None` reads whole.
+static RESUMED: std::sync::Mutex<Vec<Option<String>>> = std::sync::Mutex::new(Vec::new());
+
+/// The transcript of `wks_resume` as a core that resumes reads gives it (ADR-0824): a whole read
+/// gives two turns and mark `m_first`; a read after `m_first` gives the turn that followed and
+/// mark `m_next`; any other mark is lost.
+fn resumed_transcript(after: Option<&str>) -> TranscriptPage {
+    RESUMED.lock().unwrap().push(after.map(str::to_owned));
+    let item = |text: &str, at: u64| Input::Item {
+        content: Content::AgentMessage(text.to_owned()),
+        created_at_ms: at,
+    };
+    let (items, mark) = match after {
+        None => (vec![item("first", 1), item("second", 2)], "m_first"),
+        Some("m_first") => (vec![item("third", 3)], "m_next"),
+        Some(_) => {
+            return TranscriptPage {
+                complete: true,
+                after_lost: true,
+                ..TranscriptPage::empty()
+            };
+        }
+    };
+    let settled = u64::try_from(items.len()).unwrap();
+    TranscriptPage {
+        items,
+        complete: true,
+        resume: Some(TranscriptMark {
+            after: mark.to_owned(),
+            settled,
+        }),
+        ..TranscriptPage::empty()
+    }
+}
 
 /// The messages of the owner's the fake cores heard, by number, with their words.
 static NUMBERED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
@@ -580,9 +616,14 @@ impl Core for FakeCore {
                 continues: None,
             });
         }
-        if workspace_id == "wks_sync" {
+        let transcribed = match workspace_id {
+            "wks_sync" => Some("ses_sync"),
+            "wks_resume" => Some("ses_resume"),
+            _ => None,
+        };
+        if let Some(session) = transcribed {
             return Ok(Launch {
-                session_id: "ses_sync".to_owned(),
+                session_id: session.to_owned(),
                 workspace_id: workspace_id.to_owned(),
                 mode: ConversationMode::Native,
                 program: "/bin/sh".to_owned(),
@@ -992,9 +1033,13 @@ impl Core for FakeCore {
         &self,
         workspace_id: &str,
         _session_id: Option<&str>,
+        after: Option<&str>,
         offset: u64,
         _limit: u64,
     ) -> Result<TranscriptPage, Failure> {
+        if workspace_id == "wks_resume" {
+            return Ok(resumed_transcript(after));
+        }
         if workspace_id != "wks_sync" {
             return Ok(TranscriptPage::empty());
         }
@@ -1016,6 +1061,7 @@ impl Core for FakeCore {
                 .into_iter()
                 .collect(),
             complete: at + 1 >= items.len(),
+            ..TranscriptPage::empty()
         })
     }
 }
@@ -1628,12 +1674,22 @@ async fn shows_turns_from_the_provider_transcript_in_the_native_conversation() {
         client.next_message().await,
         HostMessage::SessionOpenedMessage(_)
     ));
-    client.send(json!({"kind": "conversation.range", "requestId": "req_2", "sessionId": "ses_sync", "direction": "before", "limit": 50})).await;
+    assert_eq!(
+        conversation_texts(&mut client, "req_2", "ses_sync").await,
+        ["from the terminal", "answered there"]
+    );
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// The texts of the conversation of `session` the session host gives, oldest first.
+async fn conversation_texts(client: &mut Client, request: &str, session: &str) -> Vec<String> {
+    client.send(json!({"kind": "conversation.range", "requestId": request, "sessionId": session, "direction": "before", "limit": 50})).await;
     let HostMessage::ConversationPageMessage(page) = client.next_message().await else {
         panic!("expected conversation.page")
     };
-    let texts: Vec<String> = page
-        .items
+    page.items
         .iter()
         .map(|item| {
             serde_json::to_value(item).unwrap()["text"]
@@ -1641,11 +1697,45 @@ async fn shows_turns_from_the_provider_transcript_in_the_native_conversation() {
                 .unwrap_or_default()
                 .to_owned()
         })
-        .collect();
-    assert_eq!(texts, ["from the terminal", "answered there"]);
+        .collect()
+}
 
-    stop.send(()).unwrap();
-    serving.await.unwrap().unwrap();
+#[tokio::test]
+async fn reads_a_native_transcript_after_its_mark_and_whole_once_the_mark_is_lost() {
+    // ADR-0824: each open after the first reads only past the mark the last read kept, and a
+    // lost mark reads the transcript whole again, so the index matches it.
+    let directory = tempfile::tempdir().unwrap();
+    let mut seen = Vec::new();
+    for (round, after, texts) in [
+        (1, None, &["first", "second"][..]),
+        (2, Some("m_first"), &["first", "second", "third"][..]),
+        (3, Some("m_next"), &["first", "second"][..]),
+    ] {
+        let (layout, stop, serving) = started(directory.path().join("host")).await;
+        let mut client = Client::connect(&layout).await;
+        client
+            .send(
+                json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_resume"}),
+            )
+            .await;
+        assert!(matches!(
+            client.next_message().await,
+            HostMessage::SessionOpenedMessage(_)
+        ));
+        assert_eq!(
+            conversation_texts(&mut client, "req_2", "ses_resume").await,
+            texts,
+            "round {round}"
+        );
+        seen.push(after.map(str::to_owned));
+        if after == Some("m_next") {
+            // The lost mark's read starts again whole.
+            seen.push(None);
+        }
+        assert_eq!(*RESUMED.lock().unwrap(), seen, "round {round}");
+        stop.send(()).unwrap();
+        serving.await.unwrap().unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

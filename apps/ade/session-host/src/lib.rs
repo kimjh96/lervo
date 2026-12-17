@@ -31,6 +31,8 @@ mod stops;
 mod stored_range;
 mod subscriber;
 mod terminal;
+mod transcript_mark;
+mod transcript_read;
 mod turns;
 mod watch;
 

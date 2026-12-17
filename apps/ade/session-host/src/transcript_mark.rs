@@ -1,0 +1,112 @@
+//! The core's mark of a native index's last transcript read (ADR-0824), kept beside the index so
+//! the next open reads only what the transcript gained after it. Like the carried marker, the file
+//! is named for the session whose index it describes: an index carried to another session keeps
+//! no mark that names the earlier session's transcript.
+
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+/// The prefix of the mark file, which ends with the session whose index it describes.
+const PREFIX: &str = "resume";
+
+/// The suffix of a mark written whole before it takes its name.
+const STAGED_SUFFIX: &str = ".staged";
+
+/// Where the index stands against its session's transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Resume {
+    /// The core's mark, opaque here, which the next read sends as `after`.
+    pub(crate) after: String,
+    /// How many leading items of the index hold everything of the transcript before the mark,
+    /// with the Lervo lines among them and the items carried before them.
+    pub(crate) kept: u64,
+}
+
+/// The mark of the index in `directory`, or `None` when it has none. A file that does not hold
+/// one is `InvalidData`.
+pub(crate) fn read(directory: &Path) -> io::Result<Option<Resume>> {
+    let bytes = match fs::read(directory.join(name(directory))) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let unreadable = || io::Error::new(io::ErrorKind::InvalidData, "transcript_mark_unreadable");
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+    let after = value
+        .get("after")
+        .and_then(Value::as_str)
+        .filter(|after| !after.is_empty())
+        .ok_or_else(unreadable)?;
+    let kept = value
+        .get("kept")
+        .and_then(Value::as_u64)
+        .ok_or_else(unreadable)?;
+    Ok(Some(Resume {
+        after: after.to_owned(),
+        kept,
+    }))
+}
+
+/// Records the mark of the index in `directory`, whole, so a reader never sees part.
+pub(crate) fn write(directory: &Path, resume: &Resume) -> io::Result<()> {
+    let name = name(directory);
+    let mut staged = name.clone();
+    staged.push(STAGED_SUFFIX);
+    let staged = directory.join(staged);
+    let text = json!({ "after": resume.after, "kept": resume.kept }).to_string();
+    fs::write(&staged, text)?;
+    fs::rename(staged, directory.join(name))
+}
+
+/// Drops the mark of the index in `directory`, so its next open reads the transcript whole.
+pub(crate) fn remove(directory: &Path) -> io::Result<()> {
+    match fs::remove_file(directory.join(name(directory))) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+fn name(directory: &Path) -> OsString {
+    let mut name = OsString::from(PREFIX);
+    name.push(".");
+    name.push(directory.file_name().unwrap_or(OsStr::new("")));
+    name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Resume, read, remove, write};
+
+    #[test]
+    fn keeps_one_mark_per_session_and_reads_none_for_another() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("ses_later");
+        std::fs::create_dir(&directory).unwrap();
+        assert_eq!(read(&directory).unwrap(), None);
+
+        let resume = Resume {
+            after: "mark".to_owned(),
+            kept: 7,
+        };
+        write(&directory, &resume).unwrap();
+        assert_eq!(read(&directory).unwrap(), Some(resume));
+
+        // The index moves to another session's name, as a carry renames it.
+        let moved = root.path().join("ses_next");
+        std::fs::rename(&directory, &moved).unwrap();
+        assert_eq!(read(&moved).unwrap(), None);
+
+        remove(&moved).unwrap();
+        std::fs::write(moved.join("resume.ses_next"), "{\"after\":\"\"}").unwrap();
+        assert_eq!(
+            read(&moved).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        remove(&moved).unwrap();
+        assert_eq!(read(&moved).unwrap(), None);
+    }
+}
