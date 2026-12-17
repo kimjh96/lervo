@@ -12,7 +12,7 @@ import type { JoinFailure } from "./room-join-failures.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes } from "./work-pushed-marker.js";
-import type { LandedReading } from "./work-landed.js";
+import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
 import type { HandedRunFiles, HandedRunReading } from "./work-wait-files.js";
 import type { WorkExchange } from "./work-words-store.js";
 import type { WorkOffers } from "./work-turn-offers.js";
@@ -79,10 +79,10 @@ export interface WorkRoomPorts {
     approved?: readonly (string | null)[],
   ): Promise<LandedReading>;
   /**
-   * Which commits the default branch holds (ADR-0737); absent where nothing reads Git, so no result
-   * has the landing wait and none closes by landing.
+   * Which commits the default branch holds, and which Git gave no answer for (ADR-0737); absent
+   * where nothing reads Git, so no result has the landing wait and none closes by landing.
    */
-  onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  onMain?(root: string, commits: readonly string[]): Promise<DefaultBranchReading>;
   /**
    * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
    * absent, or null, where no hook names them, so no record lands by a push.

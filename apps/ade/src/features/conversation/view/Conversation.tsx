@@ -182,7 +182,7 @@ export function Conversation(props: {
   /** Reads the earlier page that failed again; its line offers it only when it can succeed. */
   onRetryEarlier: () => void;
   onLoadLater: () => void;
-  /** Whether the reader stands at the live end; away from it, the window keeps every item. */
+  /** Whether the reader stands at the live end; away from it, the window drops none of it. */
   onLiveEnd: (live: boolean) => void;
   /** Shows the newest page; resolves whether the window reaches the live end. */
   onJumpToLatest: () => Promise<boolean>;
@@ -202,7 +202,7 @@ export function Conversation(props: {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
   // While the reader is away from the live end, the list holds what it shows (`useHeldWindow`).
-  const { window, holding } = useHeldWindow(room.window, scroller);
+  const { window, holding, owed } = useHeldWindow(room.window, scroller);
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
   const arrived = useConversationStore((store) => store.arrived);
@@ -219,6 +219,7 @@ export function Conversation(props: {
     scroller,
     window,
     over,
+    owed,
     endRoom,
     startRoom: earlierHeight,
     continues: props.continues === true,

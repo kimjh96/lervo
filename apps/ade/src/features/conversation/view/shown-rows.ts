@@ -1,8 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { useMemo, useState } from "react";
 
-import { noticesOver } from "../model/notices-over";
-import { repeatedMessages } from "../model/repeated-messages";
+import { itemsOver } from "../model/items-over";
 import { showsNothing } from "../model/shown-items";
 
 /**
@@ -28,10 +27,20 @@ export function useShownItems(window: {
   return { behind, shown };
 }
 
-/** The notices that are over and the messages a later copy repeats: they show nothing any more. */
+/**
+ * The items that show nothing any more (`itemsOver`), each as long as the window holds it: found again
+ * as the window changes, from what it found before.
+ */
 export function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
-  return useMemo(() => new Set([...noticesOver(items), ...repeatedMessages(items)]), [items]);
+  const [found, setFound] = useState({ items, over: itemsOver(items, NONE_OVER) });
+  if (found.items === items) return found.over;
+  const over = itemsOver(items, found.over);
+  setFound({ items, over });
+  return over;
 }
+
+/** No item over. */
+const NONE_OVER: ReadonlySet<string> = new Set();
 
 /**
  * The item of the row that ends the conversation, or null while later items are still to load: its

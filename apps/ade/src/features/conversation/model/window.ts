@@ -3,11 +3,12 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { shownItem } from "./delivered";
 
 /**
- * Items the interface keeps while the conversation grows at its live end; older items beyond it stay
- * in the session host's index. While the reader stands away from the live end, every item is kept
- * until they stand there again (`ConversationWindow.readBack`): the list lays out from its end, so
- * dropping its newest items would move every row they read, and dropping the oldest drops the rows
- * they read up to.
+ * Items the window holds; the items beyond it stay in the session host's index. What arrives at
+ * its end, live or in a later page, drops the oldest items. While the reader stands away from the
+ * live end (`ConversationWindow.readBack`), what arrives stops at the bound instead, and the rest
+ * waits in the index for the later page they read down to; an earlier page they read drops the
+ * newest items, which wait there the same way. The list keeps the room the dropped rows had, so
+ * none of the rows they read moves (`laterRoom`).
  */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
@@ -21,13 +22,22 @@ export interface ConversationWindow {
   /**
    * Whether the reader stands away from the live end, from when they leave it or read an earlier
    * page until they stand at the live end again or the newest page replaces the window: the window
-   * then keeps every item. Trimmed while they read, each item arriving at the live end and each
-   * later page dropped the oldest rows, and a busy agent's 600 items dropped every row they read,
-   * which then gave way whole (Bora, pli_dbe7f8bc). An arriving item still joins the window, which
-   * tells the truth; the view decides when it shows below them. The window grows by what arrives
-   * while they are away, and keeps the bound again once they return.
+   * then drops none of the rows they read. Trimmed while they read, each item arriving at the live
+   * end dropped the oldest rows, and a busy agent's 600 items dropped every row they read, which
+   * then gave way whole (Bora, pli_dbe7f8bc). An arriving item joins the window only up to the
+   * bound (`MAX_WINDOW_ITEMS`), and an earlier page drops the newest items past it; either way the
+   * window says more exists later, so it holds no more than the bound however much arrives or they
+   * read back (pli_e1334151, pli_3245e595).
    */
   readonly readBack?: boolean;
+  /**
+   * The newest item that arrived while the window said more exists later, which it did not take: a
+   * later page must bring it before the window reaches the live end. A page answers for the
+   * conversation as it stood when the session host read the request, and the host sends the items
+   * that arrive meanwhile at once, so they can land before the page that says nothing is later
+   * (Bora, pli_e1334151).
+   */
+  readonly arrivedLater?: string;
 }
 
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
@@ -51,7 +61,9 @@ type Page = { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater:
 
 /**
  * Applies a `conversation.page`. The newest page replaces the window. A page before or after an
- * item extends the window on that side, only while that item is still the
+ * item extends the window on that side, and keeps the bound from the far side: a later page drops
+ * the oldest items, and an earlier page the newest (`beforePage`).
+ * Each extends the window only while its item is still the
  * window's edge there: the window can change while the page is read, as when a jump shows the
  * newest page or the far side trims it away, and a page read from an edge the window no longer has
  * would put its items beside items they do not follow. Such a page changes nothing.
@@ -82,9 +94,41 @@ export function applyPage(
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
   const { items, fresh } = replaceKnown(window.items, page.items);
-  if (side === "after")
-    return trim({ ...window, items: [...items, ...fresh], hasLater: page.hasLater });
-  return { ...window, items: [...fresh, ...items], hasEarlier: page.hasEarlier, readBack: true };
+  if (side === "after") return trim(afterPage(window, [...items, ...fresh], page));
+  return beforePage(window, [...fresh, ...items], page);
+}
+
+/**
+ * Extends the window with an earlier page, which the reader reads up to (`readBack`). A reader
+ * away from the live end reads far above the newest items, so past the bound the window drops
+ * those and says more exists later. A reader at the live end reads the newest items, so the
+ * window keeps them and drops the oldest once they stand there (`applyReaderAtLiveEnd`).
+ */
+function beforePage(
+  window: ConversationWindow,
+  items: ConversationItem[],
+  page: Page,
+): ConversationWindow {
+  const next = { ...window, items, hasEarlier: page.hasEarlier, readBack: true };
+  if (window.readBack !== true || items.length <= MAX_WINDOW_ITEMS) return next;
+  return { ...next, items: items.slice(0, MAX_WINDOW_ITEMS), hasLater: true };
+}
+
+/**
+ * Extends the window with a later page. The window still says more exists later while the page
+ * leaves out an item that arrived past the window's end (`arrivedLater`), which the next later page
+ * brings.
+ */
+function afterPage(
+  window: ConversationWindow,
+  items: ConversationItem[],
+  page: Page,
+): ConversationWindow {
+  const { arrivedLater, ...rest } = window;
+  const waiting =
+    arrivedLater !== undefined && !page.items.some((item) => item.itemId === arrivedLater);
+  if (!waiting) return { ...rest, items, hasLater: page.hasLater };
+  return { ...rest, items, hasLater: true, arrivedLater };
 }
 
 /**
@@ -121,7 +165,7 @@ export function applyAppended(
 
 /**
  * Applies where the reader stands, as the view hears it: away from the live end (`live` false), the
- * window keeps every item (`readBack`). At the live end of a window that reaches it, it keeps the
+ * window drops none of the rows they read (`readBack`). At the live end of a window that reaches it, it keeps the
  * bound again from the oldest items: the list lays out from its end, so rows dropped at its start
  * move none the reader sees there.
  */
@@ -137,15 +181,24 @@ export function applyReaderAtLiveEnd(
 /**
  * The one rule for items that arrive at the live end, live or with the newest page: they join a
  * window that reaches the live end, and otherwise the window already says more exists later, so
- * they arrive with the next later page.
+ * they arrive with the next later page. While the reader is away (`readBack`), they join only up to
+ * the bound and the window then says more exists later: the window drops none of the rows the
+ * reader reads, so it takes no more than it can hold. The window keeps the newest item it does not
+ * take (`arrivedLater`), so a later page read before it arrived cannot end the window short of it.
  */
 function atLiveEnd(
   window: ConversationWindow,
   items: ConversationItem[],
   fresh: readonly ConversationItem[],
 ): ConversationWindow {
-  if (fresh.length === 0 || window.hasLater) return { ...window, items };
-  return trim({ ...window, items: [...items, ...fresh] });
+  const newest = fresh.at(-1);
+  if (newest === undefined) return { ...window, items };
+  if (window.hasLater) return { ...window, items, arrivedLater: newest.itemId };
+  if (window.readBack !== true) return trim({ ...window, items: [...items, ...fresh] });
+  const room = Math.max(0, MAX_WINDOW_ITEMS - items.length);
+  if (fresh.length <= room) return { ...window, items: [...items, ...fresh] };
+  const joined = [...items, ...fresh.slice(0, room)];
+  return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId };
 }
 
 /** Applies streamed text to the item it extends, if the window holds it. */
@@ -163,12 +216,10 @@ export function applyDelta(
 }
 
 /**
- * Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest, unless the reader stands away from the
- * live end: then the rows past the bound stand on both sides of the rows they read, and dropping
- * either moves or drops those rows.
+ * Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest. Only what the window takes at its end
+ * calls it, where the oldest items stand farthest from the reader.
  */
 function trim(window: ConversationWindow): ConversationWindow {
-  if (window.readBack === true) return window;
   const excess = window.items.length - MAX_WINDOW_ITEMS;
   if (excess <= 0) return window;
   return { ...window, items: window.items.slice(excess), hasEarlier: true };

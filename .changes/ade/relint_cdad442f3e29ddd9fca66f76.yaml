@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cdad442f3e29ddd9fca66f76"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The conversation list is a reversed virtual list laid out from its end, with rows in reading order and the virtualizer's default size adjustment"

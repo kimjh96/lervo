@@ -1508,7 +1508,9 @@ describe("lervo work (ADR-0700)", () => {
     expect(refused.stderr.join("")).toContain("Unknown option '--pr'");
     const bare = io(at.root);
     expect(await runWorkCommand(["wait"], bare.value, caller(at.orin))).toBe(1);
-    expect(bare.stderr.join("")).toContain("Give one of --run -- <program> and --until <time>.");
+    expect(bare.stderr.join("")).toContain(
+      "Give one of --run -- <program>, --until <time>, and --landed <commit>.",
+    );
     // A turn that waits for what it left running is listed so, and is not the agent's move.
     const room = await at.store((storage) => readWorkLedger(storage));
     const record = [...room.records.values()].find(({ worker }) => worker.agentId === at.orin)!;

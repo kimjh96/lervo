@@ -40,6 +40,8 @@ export interface HandedWaitLine {
   readonly itemId: string;
   readonly on: HandedWaitKind;
   readonly until: string;
+  /** The commit a landed wait waits for; null for any other wait. */
+  readonly commit: string | null;
 }
 
 function waits(ledger: WorkLedger, record: WorkRecord): boolean {
@@ -71,8 +73,8 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = fa
     return wait === null ? [] : [{ itemId, wait }];
   });
   const background = held.flatMap(({ itemId, wait }) => (wait.on === null ? [itemId] : []));
-  const handed = held.flatMap(({ itemId, wait: { on, until } }) =>
-    on === null ? [] : [{ itemId, on, until }],
+  const handed = held.flatMap(({ itemId, wait: { on, until, commit } }) =>
+    on === null ? [] : [{ itemId, on, until, commit }],
   );
   return {
     background,

@@ -54,6 +54,7 @@ export const workRecordPayloadAllowlists = {
     "ended",
     "revision",
     "on",
+    "commit",
     "exitCode",
     "signal",
     "occurredAt",
