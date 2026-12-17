@@ -28,6 +28,7 @@ import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { answerLimit } from "../src/terminal-knowledge-reading.js";
+import { keepAnswerWords } from "../src/work-answer-words.js";
 import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
 import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
@@ -178,6 +179,7 @@ describe("the pre-tool hook's line of changed work", () => {
     try {
       const move = moveWork(storage, decide, { now });
       if (!move.ok) throw new Error(move.code);
+      return move;
     } finally {
       await storage.close();
     }
@@ -279,6 +281,7 @@ describe("the pre-tool hook's line of changed work", () => {
     checkout: string,
     itemId = side,
     title = "Check the release",
+    words: string | null = null,
   ): Promise<void> {
     await change(checkout, (ledger) =>
       assignWork(ledger, {
@@ -293,7 +296,8 @@ describe("the pre-tool hook's line of changed work", () => {
       }),
     );
     await change(checkout, (ledger) => askWork(ledger, { itemId, by: haru, to: yuna }));
-    await change(checkout, (ledger) => returnWork(ledger, { itemId, by: yuna }));
+    const move = await change(checkout, (ledger) => returnWork(ledger, { itemId, by: yuna }));
+    if (words !== null) expect(await keepAnswerWords(words, { move, by: yuna, at: now })).toBe("");
   }
 
   /** The core offers the call for it to Haru's running turn. */
@@ -425,6 +429,29 @@ describe("the pre-tool hook's line of changed work", () => {
     const lines = await linesWithin(checkout, HEAD.length + 2 + CALL.length);
     expect(lines?.text).toContain(`${work} "Merge the branch"`);
     expect(lines?.text).not.toContain(CALL);
+    await lines!.shown();
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.has(session, sideCall)).toBe(true);
+  });
+
+  // Orin on #1714 (pli_c433965c): the room was counted with the other records' list whole, but the
+  // text was made without the called record, and the list shows only its last lines: the line it
+  // hid behind the called one then showed, and the text outgrew the room.
+  it("counts the other records' list as the call leaves it, with the line it no longer hides", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    const WORDS = `${"답".repeat(3_000)}END-OF-ANSWER`;
+    await answerSide(checkout, "pli_000000000000000000000010", "Read the long answer", WORDS);
+    for (const n of [1, 2, 3, 4, 5])
+      await answerSide(checkout, `pli_00000000000000000000001${n}`, `Check part ${n}`);
+    await answerSide(checkout);
+    const offers = await offerSide();
+    const characters = 2_000;
+    const lines = await linesWithin(checkout, characters);
+    expect(lines?.text).toContain("earlier changes are not listed");
+    expect(lines?.text).not.toContain(CALL);
+    expect(lines?.text).not.toContain("END-OF-ANSWER");
+    expect(lines!.text.length).toBeLessThanOrEqual(characters);
     await lines!.shown();
     expect(await offers.told(session)).toEqual([]);
     expect(await offers.has(session, sideCall)).toBe(true);

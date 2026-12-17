@@ -16,6 +16,7 @@ import {
   type TerminalIntegrationProvider,
   type WorkReadFrom,
   type WorkAgent,
+  type WorkElsewhere,
   type WorkLedger,
   type WorkRecord,
   withProcessCostScope as step,
@@ -134,42 +135,50 @@ export interface WorkChangeLines {
  * The calls offered to the session that the records still call for, each taken once, under one
  * head (ADR-0700). Taken last, waiting no longer than the time left and taking nothing once it ran
  * out, so a hook that answered without them leaves them to the next. A call taken is told only by
- * `shown`, so an answer that comes too late loses none. A call takes room only while the head and
- * the calls before it leave it some; one that does not fit stays offered (pli_88758379).
+ * `shown`, so an answer that comes too late loses none. A call is taken only when the very text the
+ * hook would add with it and the calls before it fits the room; one that does not stays offered
+ * (pli_88758379). The text is measured whole, since a call can change the lines beside it: the
+ * record it tells leaves the other records' list, and a line that list hid may then show.
  */
 async function callsTaken(
   ledger: WorkLedger,
   told: Told,
-  room: number,
-): Promise<{ readonly text: string | null; readonly taken: readonly WorkOffer[] }> {
-  let left = room - CALLS_HEAD.length;
+  textOf: (calls: readonly WorkOffer[]) => string | null,
+): Promise<readonly WorkOffer[]> {
+  const chosen: WorkOffer[] = [];
   const decide = (offer: WorkOffer): OfferTake => {
     if (!stillToTell(ledger, offer)) return "drop";
-    const needs = LINES_SEPARATOR.length + offer.text.length;
-    if (needs > left) return "leave";
-    left -= needs;
+    if ((textOf([...chosen, offer])?.length ?? 0) > told.room) return "leave";
+    chosen.push(offer);
     return "take";
   };
-  const taken = await told.offers.take(
-    told.digest,
-    decide,
-    () => told.deadlineMs - performance.now(),
-  );
-  return {
-    text:
-      taken.length === 0
-        ? null
-        : [CALLS_HEAD, ...taken.map(({ text }) => text)].join(LINES_SEPARATOR),
-    taken,
-  };
+  return told.offers.take(told.digest, decide, () => told.deadlineMs - performance.now());
 }
 
-/** The room left once the texts are in, each with the separator before the next part. */
-function roomLeft(room: number, texts: readonly (string | null)[]): number {
-  return texts.reduce(
-    (left, text) => (text === null ? left : left - text.length - LINES_SEPARATOR.length),
-    room,
-  );
+/**
+ * The text a hook adds with these calls: the calls under their head, the turn's own line, and the
+ * other records' lines without the records the calls tell, each part once.
+ */
+function linesText(
+  calls: readonly WorkOffer[],
+  own: string | null,
+  read: readonly WorkElsewhere[],
+  self: WorkAgent,
+  words: AnswerWords,
+): string | null {
+  const called = new Set(calls.map(({ itemId }) => itemId));
+  const parts = [
+    calls.length === 0
+      ? null
+      : [CALLS_HEAD, ...calls.map(({ text }) => text)].join(LINES_SEPARATOR),
+    own,
+    workElsewhereText(
+      read.filter(({ record }) => !called.has(record.itemId)),
+      self,
+      words,
+    ),
+  ].filter((text) => text !== null);
+  return parts.length === 0 ? null : parts.join(LINES_SEPARATOR);
 }
 
 /**
@@ -198,20 +207,12 @@ async function linesOf(
     change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
       ? change.text
       : null;
-  // The other records' lines are counted before the calls leave some of them out, so the calls
-  // never take room those lines end up using.
-  const room = roomLeft(told.room, [own, workElsewhereText(read, self, words)]);
-  const calls = await callsTaken(ledger, told, room);
-  const called = new Set(calls.taken.map(({ itemId }) => itemId));
-  const elsewhere = read.filter(({ record }) => !called.has(record.itemId));
-  const lines = [calls.text, own, workElsewhereText(elsewhere, self, words)].filter(
-    (text) => text !== null,
-  );
-  if (lines.length === 0) return null;
-  return {
-    text: lines.join(LINES_SEPARATOR),
-    shown: () => told.offers.shown(digest, calls.taken, told.now),
-  };
+  // One builder both measures the calls and makes the text, so what is counted is what is said.
+  const textOf = (calls: readonly WorkOffer[]) => linesText(calls, own, read, self, words);
+  const taken = await callsTaken(ledger, told, textOf);
+  const text = textOf(taken);
+  if (text === null) return null;
+  return { text, shown: () => told.offers.shown(digest, taken, told.now) };
 }
 
 /**
