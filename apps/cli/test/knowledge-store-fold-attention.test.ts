@@ -1,10 +1,11 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
 import { expect, it } from "vitest";
 
 import { readKnowledgeStoreFoldAttention } from "../src/knowledge-store-fold-attention.js";
+import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import { repository, useSessionFixture } from "./agent-session-fixture.js";
 
 useSessionFixture();
@@ -51,9 +52,11 @@ it("names the knowledge store whose fold is not kept, and why (pli_6fd8ab2c)", a
       seq: 301,
     }),
   );
-  expect(await readKnowledgeStoreFoldAttention(root)).toMatchObject([
+  expect(await readKnowledgeStoreFoldAttention(root)).toEqual([
     {
       code: "knowledge_store_fold_over_bound",
+      command:
+        "report it to the Lervo maintainers: the fold is larger than a fold is kept at; until a fold is kept, every Git-hook gate and every hook the context server does not serve folds the store's whole ledger again",
       detail: `${directory} · ${70 * 1024 * 1024} bytes · at event 301`,
     },
   ]);
@@ -64,3 +67,31 @@ it("names the knowledge store whose fold is not kept, and why (pli_6fd8ab2c)", a
     { code: "knowledge_store_fold_unknown", detail: directory },
   ]);
 });
+
+it("shows the unkept knowledge store fold in the operating attention report (pli_6fd8ab2c)", async () => {
+  // The report is what reads the note: without it, the note is read by nothing.
+  const { root } = await repository();
+  const directory = await knowledgeStoreDirectoryOf(root);
+  const folds = async () =>
+    (await inspectOperatingAttention({ repositoryRoot: root })).items
+      .filter((item) => item.kind === "knowledge_lifecycle")
+      .filter((item) => item.issueCode?.startsWith("knowledge_store_fold_"));
+  expect(await folds()).toEqual([]);
+
+  await noted(
+    directory,
+    JSON.stringify({ schemaVersion: 1, reason: "unwritable", bytes: null, code: "EEXIST", seq: 7 }),
+  );
+  expect(await folds()).toMatchObject([
+    {
+      issueCode: "knowledge_store_fold_unwritable",
+      detail: `${directory} · EEXIST · at event 7`,
+      recordedInstruction:
+        "let Lervo write the ledger folder of the knowledge store named in the detail; until a fold is kept, every Git-hook gate and every hook the context server does not serve folds the store's whole ledger again",
+    },
+  ]);
+
+  // A kept fold removes the note, and the item with it.
+  await rm(join(directory, "ledger-fold-unkept.json"));
+  expect(await folds()).toEqual([]);
+}, 60_000);
