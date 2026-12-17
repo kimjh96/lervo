@@ -1,0 +1,50 @@
+// ADR-0677: the messages a context server and its lanes exchange over the lane's IPC channel. The
+// server (terminal-context-lanes.ts) and the lane (terminal-context-lane.ts) both speak it, so its
+// shape changes only when the two sides agree on a new message, never with either side's policy.
+import type { TerminalContextKind, TerminalContextRequest } from "./terminal-context-request.js";
+
+/** What a lane sends the server that owns it. */
+export type TerminalContextLaneMessage =
+  | { type: "ready" }
+  /** The lane holds connection `id`, which the server passed it; the server may close its copy. */
+  | { type: "received"; id: number }
+  /** The lane holds no request any more: the last one drained, or its client left. */
+  | { type: "idle" }
+  | { type: "served"; kind: TerminalContextKind; launcher?: string }
+  /** How long the provider waited for a request the lane took; null when unknown (`onTimed`). */
+  | { type: "timed"; kind: TerminalContextKind; milliseconds: number | null };
+
+/**
+ * What the server sends a lane. The request's connection travels with `request`, under an `id`
+ * the later messages name. `released` says the server closed its own copy of that connection, and
+ * carries any bytes it read meanwhile. `cancel` says the client left before the lane held the
+ * connection: the lane drops it.
+ */
+export type TerminalContextLaneCommand =
+  | { type: "request"; id: number; request: TerminalContextRequest; rest: string }
+  | { type: "released"; id: number; rest: string }
+  | { type: "cancel"; id: number }
+  | { type: "finish" };
+
+const KINDS = new Set(["prompt", "stop", "tool"]);
+
+/** A lane's message as the server reads it off the channel; null for anything it does not know. */
+export function parseTerminalContextLaneMessage(value: unknown): TerminalContextLaneMessage | null {
+  if (typeof value !== "object" || value === null) return null;
+  const message = value as Record<string, unknown>;
+  if (message.type === "ready" || message.type === "idle") return { type: message.type };
+  if (message.type === "received")
+    return typeof message.id === "number" ? { type: "received", id: message.id } : null;
+  if (typeof message.kind !== "string" || !KINDS.has(message.kind)) return null;
+  const kind = message.kind as TerminalContextKind;
+  if (message.type === "served")
+    return typeof message.launcher === "string"
+      ? { type: "served", kind, launcher: message.launcher }
+      : { type: "served", kind };
+  if (
+    message.type === "timed" &&
+    (typeof message.milliseconds === "number" || message.milliseconds === null)
+  )
+    return { type: "timed", kind, milliseconds: message.milliseconds };
+  return null;
+}

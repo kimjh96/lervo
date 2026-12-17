@@ -9,8 +9,12 @@ import type { ChildProcess } from "node:child_process";
 import type { Socket } from "node:net";
 
 import {
+  parseTerminalContextLaneMessage,
+  type TerminalContextLaneCommand,
+  type TerminalContextLaneMessage,
+} from "./terminal-context-lane-protocol.js";
+import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
-  type TerminalContextKind,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
 import type { TerminalContextLanes } from "./terminal-context-server.js";
@@ -26,51 +30,6 @@ export const TERMINAL_CONTEXT_LANE_FLAG = "--lane";
 /** How long a lane that died before it served anything waits before an overflow starts it again. */
 const FIRST_FAILURE_WAIT_MILLISECONDS = 200;
 const LAST_FAILURE_WAIT_MILLISECONDS = 60_000;
-
-/** What a lane sends the server that owns it. */
-export type TerminalContextLaneMessage =
-  | { type: "ready" }
-  /** The lane holds connection `id`, which the server passed it; the server may close its copy. */
-  | { type: "received"; id: number }
-  /** The lane holds no request any more: the last one drained, or its client left. */
-  | { type: "idle" }
-  | { type: "served"; kind: TerminalContextKind; launcher?: string }
-  /** How long the provider waited for a request the lane took; null when unknown (`onTimed`). */
-  | { type: "timed"; kind: TerminalContextKind; milliseconds: number | null };
-
-/**
- * What the server sends a lane. The request's connection travels with `request`, under an `id`
- * the later messages name. `released` says the server closed its own copy of that connection, and
- * carries any bytes it read meanwhile. `cancel` says the client left before the lane held the
- * connection: the lane drops it.
- */
-export type TerminalContextLaneCommand =
-  | { type: "request"; id: number; request: TerminalContextRequest; rest: string }
-  | { type: "released"; id: number; rest: string }
-  | { type: "cancel"; id: number }
-  | { type: "finish" };
-
-const KINDS = new Set(["prompt", "stop", "tool"]);
-
-function laneMessage(value: unknown): TerminalContextLaneMessage | null {
-  if (typeof value !== "object" || value === null) return null;
-  const message = value as Record<string, unknown>;
-  if (message.type === "ready" || message.type === "idle") return { type: message.type };
-  if (message.type === "received")
-    return typeof message.id === "number" ? { type: "received", id: message.id } : null;
-  if (typeof message.kind !== "string" || !KINDS.has(message.kind)) return null;
-  const kind = message.kind as TerminalContextKind;
-  if (message.type === "served")
-    return typeof message.launcher === "string"
-      ? { type: "served", kind, launcher: message.launcher }
-      : { type: "served", kind };
-  if (
-    message.type === "timed" &&
-    (typeof message.milliseconds === "number" || message.milliseconds === null)
-  )
-    return { type: "timed", kind, milliseconds: message.milliseconds };
-  return null;
-}
 
 interface Lane {
   readonly number: number;
@@ -307,7 +266,7 @@ export function startTerminalContextLanes(input: {
     input.onStart?.(lane.number);
     child.on("error", () => undefined);
     child.on("message", (value: unknown) => {
-      const message = laneMessage(value);
+      const message = parseTerminalContextLaneMessage(value);
       if (lane.child !== child || message === null) return;
       if (message.type === "ready") {
         // A lane told to finish before it was ready stays out of service.

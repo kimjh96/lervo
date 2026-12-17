@@ -7,7 +7,7 @@ import type { Socket } from "node:net";
 import type {
   TerminalContextLaneCommand,
   TerminalContextLaneMessage,
-} from "./terminal-context-lanes.js";
+} from "./terminal-context-lane-protocol.js";
 import type { TerminalContextRequest } from "./terminal-context-request.js";
 import {
   serveAcceptedTerminalContext,
