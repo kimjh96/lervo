@@ -33,6 +33,12 @@ import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 export const KEPT_HEAD_READABLE_MS = 60 * 60 * 1000;
 /** The rows a read keeps of each map once looked up, so repeated lookups of one key read it once. */
 const ROWS_REMEMBERED = 4096;
+/**
+ * Keys are read back as their stored bytes: node:sqlite on Node 22.13, the oldest Node Lervo runs
+ * on, ends a text column at its first NUL, and some keys join their parts with one, as reached's
+ * agent and workspace do.
+ */
+const KEY_TEXT = new TextDecoder("utf-8", { fatal: true });
 
 /** The work event a kept head folds to, named by its ID and hash. */
 export interface KeptWorkHead {
@@ -71,6 +77,12 @@ function encodeValue(value: unknown): string {
   return JSON.stringify(value, refuseFlattened);
 }
 
+/** A key or item ID selected as `CAST(... AS BLOB)`, whole. */
+function keyOf(column: unknown): string {
+  if (column instanceof Uint8Array) return KEY_TEXT.decode(column);
+  throw new TypeError("A kept work ledger key was not read as bytes.");
+}
+
 /** The rows of the store's work ledger fold, open for this process. */
 export class WorkLedgerFoldRows {
   private readonly lookup: StatementSync;
@@ -89,11 +101,13 @@ export class WorkLedgerFoldRows {
       "SELECT value, position FROM fold_entries WHERE map = ? AND key = ? AND seq <= ? ORDER BY seq DESC LIMIT 1",
     );
     this.allRows = database.prepare(
-      "SELECT key, value, position, max(seq) AS seq FROM fold_entries WHERE map = ? AND seq <= ? GROUP BY key",
+      "SELECT CAST(key AS BLOB) AS key, value, position, max(seq) AS seq FROM fold_entries WHERE map = ? AND seq <= ? GROUP BY key",
     );
-    this.links = database.prepare("SELECT item_id FROM fold_links WHERE kind = ? AND target = ?");
+    this.links = database.prepare(
+      "SELECT CAST(item_id AS BLOB) AS item_id FROM fold_links WHERE kind = ? AND target = ?",
+    );
     this.linksFrom = database.prepare(
-      "SELECT item_id FROM fold_links WHERE kind = ? AND target >= ? ORDER BY target",
+      "SELECT CAST(item_id AS BLOB) AS item_id FROM fold_links WHERE kind = ? AND target >= ? ORDER BY target",
     );
   }
 
@@ -290,7 +304,7 @@ export class WorkLedgerFoldRows {
     const replacing = sqliteRows(
       this.database
         .prepare(
-          "SELECT map, key, max(seq) AS seq FROM fold_entries WHERE seq > ? AND seq <= ? GROUP BY map, key",
+          "SELECT map, CAST(key AS BLOB) AS key, max(seq) AS seq FROM fold_entries WHERE seq > ? AND seq <= ? GROUP BY map, key",
         )
         .all(prunedTo, oldest),
     );
@@ -298,7 +312,7 @@ export class WorkLedgerFoldRows {
       "DELETE FROM fold_entries WHERE map = ? AND key = ? AND (seq < ? OR (seq = ? AND value IS NULL))",
     );
     for (const { map, key, seq } of replacing)
-      older.run(String(map), String(key), Number(seq), Number(seq));
+      older.run(String(map), keyOf(key), Number(seq), Number(seq));
     this.database
       .prepare("UPDATE fold_meta SET value = ? WHERE name = 'pruned_to'")
       .run(String(oldest));
@@ -337,7 +351,7 @@ export class WorkLedgerFoldRows {
         return sqliteRows(this.allRows.all(name, seq))
           .filter(({ value }) => value !== null)
           .map(({ key, value, position }) => ({
-            key: String(key),
+            key: keyOf(key),
             value: JSON.parse(String(value)) as unknown,
             position: Number(position),
           }))
@@ -347,13 +361,13 @@ export class WorkLedgerFoldRows {
       linked: (link, target) => {
         readable();
         return sqliteRows(this.links.all(`${name}:${link}`, target)).map(({ item_id }) =>
-          String(item_id),
+          keyOf(item_id),
         );
       },
       linkedFrom: (link, from) => {
         readable();
         return sqliteRows(this.linksFrom.all(`${name}:${link}`, from)).map(({ item_id }) =>
-          String(item_id),
+          keyOf(item_id),
         );
       },
     };
