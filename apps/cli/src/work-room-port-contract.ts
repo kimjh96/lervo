@@ -10,6 +10,7 @@ import type {
 
 import type { JoinFailure } from "./room-join-failures.js";
 import type { RoomContext } from "./room-delivery.js";
+import type { WorkCallTrace } from "./work-call-traces.js";
 import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes } from "./work-pushed-marker.js";
 import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
@@ -63,10 +64,27 @@ export interface WorkRoomPorts {
    */
   runs(sessionId: string, at?: string): boolean;
   /**
+   * Whether the owner's stop of the agent, or of the session for a conversation that cannot be read,
+   * could not be saved: nothing starts for the agent until the owner writes (ADR-0700).
+   */
+  stopUnsaved(agent: { workspaceId: string; agentId: string }, sessionId: string | null): boolean;
+  /**
    * The calls offered to running turns (ADR-0700); absent where no hook takes them, so a call waits
    * for its agent's turn to end.
    */
   offers?: WorkOfferPort;
+  /**
+   * What became of a call at a look: it went out, or why it did not, each outcome of its revision
+   * once (pli_14bd4574). Absent where nothing keeps them.
+   */
+  callTraced?(trace: WorkCallTrace): void;
+  /**
+   * A look that failed before it reached a call: the list of repositories, or a repository's
+   * records that read but whose waits, landings, or owner could not be settled. The look goes on with
+   * the next repository, and the calls left are looked at again at the next look (pli_14bd4574).
+   * Absent where nothing keeps them.
+   */
+  lookFailed?(error: unknown): void;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
   /**

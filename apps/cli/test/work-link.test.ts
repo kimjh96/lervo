@@ -43,6 +43,8 @@ function link(
     cutOffFails?: number;
     /** Settles when the first end may be saved. */
     firstSaved?: Promise<void>;
+    /** Settles when a stop may be saved. */
+    stopSaved?: Promise<void>;
     /** What may go out, as the room judges it from which sessions this link counts as running. */
     dueOf?: (runs: (sessionId: string) => boolean) => RoomDelivery[];
   } = {},
@@ -59,7 +61,10 @@ function link(
   const turnMessages: (readonly string[])[] = [];
   const turnAnswers: (readonly string[])[] = [];
   let due = options.due ?? [];
-  const dueNow = () => options.dueOf?.((sessionId) => made.runs(sessionId)) ?? due;
+  // As the room does, it asks the link whether an agent's stop waits to be saved (Bora, #1740).
+  const free = (turns: RoomDelivery[]) =>
+    turns.filter((turn) => !made.stopUnsaved(turn, turn.sessionId ?? null));
+  const dueNow = () => free(options.dueOf?.((sessionId) => made.runs(sessionId)) ?? due);
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
     senderOf: () => null,
@@ -87,13 +92,14 @@ function link(
       did.push(
         `ended ${sessionId} ${end.kind} ${text ?? "-"} ${background ? "background" : "done"}`,
       );
-      return due;
+      return free(due);
     },
     backgroundEnded: async (_c, sessionId) => {
       did.push(`background ${sessionId}`);
-      return due;
+      return free(due);
     },
     stopped: async (_c) => {
+      await options.stopSaved;
       did.push("stopped");
       if (failing > 0) {
         failing -= 1;
@@ -289,6 +295,22 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     await made.settled();
     expect(did).toEqual([`began juno ${CALL}`, "ended juno cut_off - done"]);
   });
+
+  it("counts no turn as running once its process ended without the turn's end (pli_14bd4574)", async () => {
+    const { made } = link();
+    // A call's turn, a turn the provider began by itself, and one the app said runs.
+    made.sent("juno", CALL, false);
+    await made.output("orin", [begins], [], null);
+    made.watch(() => undefined, { running: ["noel"], unknown: [] });
+    await made.settled();
+    for (const sessionId of ["juno", "orin", "noel"]) {
+      expect(made.runs(sessionId)).toBe(true);
+      made.exited(sessionId);
+      expect(made.runs(sessionId)).toBe(false);
+      expect(made.runs(sessionId, "2026-12-02T10:01:00.000Z")).toBe(false);
+    }
+    await made.settled();
+  });
 });
 
 describe("what cannot be saved (ADR-0700)", () => {
@@ -432,6 +454,34 @@ describe("what cannot be read or saved (ADR-0700)", () => {
 });
 
 describe("an agent that is stopped (ADR-0700)", () => {
+  it("gives a turn end's calls before a stop pressed after that end can hold them (Bora, #1740)", async () => {
+    // The room judges a turn end's calls in one step and logs them as given. They went out only
+    // after that step, so a stop pressed meanwhile held the agent before its calls left, which
+    // then went to the stopped session all the same.
+    let save = () => {};
+    const juno = { ...turn(1), sessionId: "juno" };
+    const { made, end, did } = link({
+      due: [juno],
+      stopSaved: new Promise<void>((settle) => (save = settle)),
+    });
+    const sent: { turns: RoomDelivery[]; held: boolean }[] = [];
+    made.watch(
+      (turns) => sent.push({ turns: [...turns], held: made.stopUnsaved(juno, "juno") }),
+      NONE,
+    );
+    await made.settled();
+    sent.length = 0;
+    made.sent("juno", CALL, false);
+    await made.settled();
+    const ended = end("juno", [{ kind: "normal" }], [finished]);
+    const stopped = made.stop("juno");
+    expect(await ended).toEqual([]);
+    expect(sent).toEqual([{ turns: [juno], held: false }]);
+    save();
+    expect(await stopped).toBe(true);
+    expect(did.slice(-2)).toEqual(["ended juno normal - done", "stopped"]);
+  });
+
   it("lets what it already gave a teammate start when its turn has ended", async () => {
     const { made, end, setDue } = link();
     made.sent("juno", undefined, true);

@@ -47,6 +47,7 @@ async function scanRepositoryKnowledgeWithRetries(
   recordFingerprint: boolean,
 ): Promise<FingerprintedScan> {
   for (let attempt = 1; ; attempt += 1) {
+    input.signal?.throwIfAborted();
     const fingerprint = recordFingerprint
       ? new RepositoryScanFingerprintRecorder(
           resolve(input.repositoryRoot),
@@ -83,6 +84,7 @@ async function scanRepositoryKnowledgeOnce(
     skippedForBudget,
     retention,
   } = await readRepositoryKnowledgeSources(input, fingerprint);
+  input.signal?.throwIfAborted();
   const root = input.repositoryRoot;
   const extractSourceUnits =
     input.sourceUnitCache?.begin(input) ??

@@ -107,6 +107,7 @@ class Host {
       mentioned: () => undefined,
       unrecorded: () => undefined,
       runs: () => false,
+      stopUnsaved: () => false,
       changedFiles: async () => false,
       landed: async () => ({ landed: new Map(), misses: new Map() }),
       lastMessage: async () => null,
