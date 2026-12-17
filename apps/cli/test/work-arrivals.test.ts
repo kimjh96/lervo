@@ -43,6 +43,8 @@ class Host {
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
   /** What the provider's transcript shows. */
   readonly transcript = new Set<string>();
+  /** Whether Lervo can read the provider's transcript. */
+  readable = true;
   readonly shown: string[] = [];
   /** What the conversation shows: the same message is one line. */
   readonly lines = new Map<string, string>();
@@ -132,7 +134,7 @@ class Host {
       },
       arrivals: new WorkArrivals(this.path, newItemId, (message) => this.reports.push(message)),
       newItemId,
-      given: async ({ text }) => this.transcript.has(text),
+      given: async ({ text }) => (this.readable ? this.transcript.has(text) : null),
     });
   }
 
@@ -716,6 +718,21 @@ describe("the number of a message (ADR-0700)", () => {
     await turnEnds(link);
     await link.settled();
     expect(await host.kept()).toEqual([]);
+  });
+
+  it("takes a turn's end for the message when its provider keeps no transcript Lervo can read", async () => {
+    const { host, link, watch } = await started();
+    host.readable = false;
+    await says(link, "one", "a");
+    await report(watch, "a", "written");
+    await turnEnds(link);
+    await link.settled();
+    expect(await host.kept()).toEqual([]);
+    link.exited("s1");
+    await link.settled();
+    await link.settled();
+    expect(host.shown).toEqual([]);
+    expect(host.undelivered).toEqual([]);
   });
 
   it("calls nobody for a message written to its agent's input that its process ended without reading", async () => {

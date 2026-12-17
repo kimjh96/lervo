@@ -22,8 +22,8 @@ export interface OwnerMessagePorts {
   ): Promise<void>;
   /** The message's record calls nobody by itself. */
   notGiven(context: RoomContext, messageId: string): Promise<void>;
-  /** Whether the session's transcript shows the message. */
-  given(arrival: WorkArrival): Promise<boolean>;
+  /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
+  given(arrival: WorkArrival): Promise<boolean | null>;
   /** Nobody knows whether its agent got it. */
   unsure(arrival: WorkArrival): void;
   unrecorded(arrival: WorkArrival): void;
@@ -170,12 +170,14 @@ export class OwnerMessages {
 
   /**
    * A turn of the session ended: what its transcript shows is with its agent. The rest waits for a
-   * later turn's end, or for its process to end, when nobody is given it.
+   * later turn's end, or for its process to end, when nobody is given it. Without a transcript Lervo
+   * can read, as of a provider that keeps none, the turn's end is all there is to go by, and it
+   * stands for the message, as it did before transcripts were read.
    */
   async turnEnded(sessionId: string): Promise<void> {
     const read: string[] = [];
     for (const arrival of this.written.get(sessionId) ?? [])
-      if (await this.ports.given(arrival).catch(() => false)) read.push(arrival.itemId);
+      if ((await this.ports.given(arrival).catch(() => null)) !== false) read.push(arrival.itemId);
     if (read.length === 0) return;
     const unread = (this.written.get(sessionId) ?? []).filter(
       (item) => !read.includes(item.itemId),
@@ -269,7 +271,7 @@ export class OwnerMessages {
       return this.answered.has(sessionId) ? undefined : this.ports.unsure(arrival);
     }
     if (runs) return this.recorded(arrival);
-    if (await this.ports.given(arrival).catch(() => false)) return this.dropped(arrival);
+    if ((await this.ports.given(arrival).catch(() => null)) === true) return this.dropped(arrival);
     await this.ports.notGiven(context, itemId);
     await this.ports.arrivals?.unsure(itemId);
     this.ports.unsure(arrival);
