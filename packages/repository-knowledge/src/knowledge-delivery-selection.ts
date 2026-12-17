@@ -12,7 +12,8 @@ import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 /**
  * Budgets in characters for rules with a narrower scope (delivery, "Session start" and "Before an
- * action"). Rules that apply to every action have no such budget (ADR-0719).
+ * action"). Rules that apply to every action have no such budget (ADR-0719). A write or an action
+ * that is denied for its rules fills the provider's answer instead (ADR-0823).
  */
 export const KNOWLEDGE_SESSION_START_CHARACTERS = 2000;
 export const KNOWLEDGE_ACTION_CHARACTERS = 1500;
@@ -248,7 +249,8 @@ function leftOutLine(action: boolean, left: readonly Candidate[], room: number):
 /**
  * Chooses what one delivery carries (delivery, "What is delivered"). It starts with `header`, the
  * version line. Rules with a narrower scope that the session has not received follow by
- * relevance while they fit in `characterLimit`; dormant and `reference` ones get one title line.
+ * relevance while they fit in `characterLimit`, or at a write or action in what the rules for
+ * every action leave of `wholeCharacterLimit`; dormant and `reference` ones get one title line.
  * At a read, those that do not fit are named by ID; at a write or action, at least one comes whole
  * and the rest are counted, never named. Then every rule that applies to every action and the
  * session has not received, in full whatever its weight, within `repositoryWideCharacterLimit`;
@@ -265,6 +267,13 @@ export function selectKnowledgeDelivery(input: {
   characterLimit: number;
   /** Room for the rules that apply to every action; defaults to `characterLimit`. */
   repositoryWideCharacterLimit?: number;
+  /**
+   * Room of the whole answer at a write or an action, which its narrower rules deny until each
+   * arrived (ADR-0729): they fill what the rules for every action leave of it, never less than
+   * `characterLimit`, so one denial carries as many as the provider takes (ADR-0823). Defaults to
+   * `characterLimit`.
+   */
+  wholeCharacterLimit?: number;
   /**
    * The largest answer the provider takes into the model's context whole. A rule for every action
    * longer than one part of such an answer is named by ID once, never sent cut off (ADR-0719).
@@ -287,12 +296,30 @@ export function selectKnowledgeDelivery(input: {
   // ADR-0729: the rules of an action or a write arrive whole. What does not fit is never named by
   // ID: the call is denied with as many as fit, at least one, and each retry brings the next.
   const action = wholeTrigger(trigger);
+  const everywhere = packRepositoryWide(
+    wide,
+    input.repositoryWideCharacterLimit ?? input.characterLimit,
+  );
+  const wideParts = [
+    ...everywhere.loaded.map(fullBlock),
+    everywhere.deferred.length === 0 ? "" : deferredLine(everywhere.deferred.length),
+    repositoryRuleTooLongLine(tooLong.map((candidate) => candidate.rule.ruleId)),
+  ].filter((part) => part !== "");
+  // ADR-0823: the call is denied while any of its rules is undelivered, so splitting them across
+  // denials adds only retries, each resending the call; they fill what one answer holds.
+  const limit =
+    action && input.wholeCharacterLimit !== undefined
+      ? Math.max(
+          input.characterLimit,
+          input.wholeCharacterLimit - wideParts.join("\n\n").length - "\n\n".length,
+        )
+      : input.characterLimit;
   const reserve = (left: readonly Candidate[]) => [leftOutLine(action, left, 0), countLine];
   for (const [index, candidate] of full.entries()) {
     const block = fullBlock(candidate);
     const rest = [...omitted, ...full.slice(index + 1), ...titles];
     const first = action && loaded.length === 0;
-    if (first || length([block, ...reserve(rest)]) <= input.characterLimit) {
+    if (first || length([block, ...reserve(rest)]) <= limit) {
       parts.push(block);
       loaded.push(candidate);
     } else omitted.push(candidate);
@@ -302,25 +329,16 @@ export function selectKnowledgeDelivery(input: {
     const line = titleLine(candidate.rule);
     const rest = [...omitted, ...titles.slice(index + 1)];
     const first = action && loaded.length + lines.length === 0;
-    if (first || length([[...lines, line].join("\n"), ...reserve(rest)]) <= input.characterLimit) {
+    if (first || length([[...lines, line].join("\n"), ...reserve(rest)]) <= limit) {
       lines.push(line);
       shown.push(candidate);
     } else omitted.push(candidate);
   }
   if (lines.length > 0) parts.push(`Also applies; read before relying on it:\n${lines.join("\n")}`);
-  const room = input.characterLimit - length([countLine]) - 2 * "\n\n".length;
+  const room = limit - length([countLine]) - 2 * "\n\n".length;
   const actionDeferred = action ? [...omitted] : [];
   parts.push(leftOutLine(action, omitted, room));
-  const everywhere = packRepositoryWide(
-    wide,
-    input.repositoryWideCharacterLimit ?? input.characterLimit,
-  );
-  parts.push(
-    ...everywhere.loaded.map(fullBlock),
-    everywhere.deferred.length === 0 ? "" : deferredLine(everywhere.deferred.length),
-    repositoryRuleTooLongLine(tooLong.map((candidate) => candidate.rule.ruleId)),
-    countLine,
-  );
+  parts.push(...wideParts, countLine);
   loaded.push(...everywhere.loaded);
   omitted.push(...tooLong);
 

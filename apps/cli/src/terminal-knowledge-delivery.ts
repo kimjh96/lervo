@@ -88,6 +88,11 @@ export interface TerminalKnowledgeDeliveryInput {
    */
   repositoryWideCharacterLimit?: number;
   /**
+   * The provider's whole answer less what the hook adds after it: a write or an action denied for
+   * its rules carries as many as fit in it (ADR-0823). Defaults to `characterLimit`.
+   */
+  wholeCharacterLimit?: number;
+  /**
    * At a session start whose part handlers carry the rules that apply to every action: the start
    * leaves those rules to them. They count as delivered only by the evidence each part leaves,
    * which the session's next delivery takes (ADR-0719).
@@ -149,6 +154,10 @@ async function callsMemory(
     }).catch(() => null),
   );
 }
+
+/** The length of the answer `texts` make so far, joined as the answer joins them. */
+const answerLength = (texts: readonly string[]) =>
+  texts.filter((text) => text !== "").join("\n\n").length;
 
 /**
  * Delivers knowledge for `calls`, in order, within `characterLimit` each, and keeps the session's
@@ -226,6 +235,9 @@ export async function deliverTerminalKnowledge(
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     for (const [index, call] of (denied ? [] : input.calls).entries()) {
+      // ADR-0823: a denial that fills the answer leaves later calls no room; the repeated call
+      // selects for them, so nothing the provider cuts is counted as delivered.
+      if (denied && input.wholeCharacterLimit !== undefined) break;
       const callTrigger = triggers[index]!;
       const selection = selectKnowledgeDelivery({
         header: versionLine,
@@ -238,6 +250,10 @@ export async function deliverTerminalKnowledge(
         session,
         characterLimit: input.characterLimit,
         repositoryWideCharacterLimit: input.repositoryWideCharacterLimit ?? input.characterLimit,
+        // What earlier calls of this answer took comes out of the room first.
+        ...(input.wholeCharacterLimit === undefined
+          ? {}
+          : { wholeCharacterLimit: input.wholeCharacterLimit - answerLength(texts) }),
         ...(input.answerCharacterLimit === undefined
           ? {}
           : { answerCharacterLimit: input.answerCharacterLimit }),
