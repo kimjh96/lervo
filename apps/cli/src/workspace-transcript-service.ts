@@ -74,18 +74,19 @@ function textBytes(item: HostedTranscriptItem): number {
  * The session host's `turn_ended` mark, which it records live where the agent stopped: the
  * transcript places it after the item its turn ended with, so a rebuilt conversation keeps where
  * each turn ended and a reply sent mid-turn stays inside its turn (pli_f6518b82). The item's mark
- * moves to the notice, so a read that resumes there does not add it twice.
+ * moves to the notice, so a read that resumes there does not add it twice. A cursor forgotten
+ * mid-read closes the reader through it, so the reader's file does not stay open.
  */
 async function* withTurnEnds(
-  items: AsyncIterator<HostedTranscriptItem>,
+  items: AsyncIterable<HostedTranscriptItem>,
 ): AsyncGenerator<HostedTranscriptItem, void, undefined> {
-  for (let next = await items.next(); next.done !== true; next = await items.next()) {
-    const { content, createdAtMs, endsTurn } = next.value;
+  for await (const next of items) {
+    const { content, createdAtMs, endsTurn } = next;
     if (endsTurn !== true || content.kind === "lervo_notice") {
-      yield next.value;
+      yield next;
       continue;
     }
-    const { resumeAfter, ...item } = next.value;
+    const { resumeAfter, ...item } = next;
     yield item;
     yield {
       content: { kind: "lervo_notice", code: "turn_ended", parameters: {} },
