@@ -60,6 +60,10 @@ pub struct Launch {
     pub environment_remove: Vec<String>,
     /// Whether the core can read this session's provider transcript (`Core::transcript`).
     pub transcript: bool,
+    /// The lane's earlier session that this new session continues, because the earlier one's
+    /// provider record reached its bound (ADR-0821). The session host carries that session's
+    /// conversation index to this one.
+    pub continues: Option<String>,
 }
 
 /// A page of a provider's own transcript: complete items, oldest first.
@@ -208,10 +212,12 @@ pub trait Core: Send + Sync + 'static {
     ) -> impl Future<Output = Result<CommandOutcome, Failure>> + Send;
 
     /// A page of the provider's own transcript of the workspace's session, for a launch the core
-    /// marked `transcript`. A core that reads no transcripts answers an empty, complete page.
+    /// marked `transcript`, or of `session_id`, the session a launch continues (ADR-0821). A core
+    /// that reads no transcripts answers an empty, complete page.
     fn transcript(
         &self,
         _workspace_id: &str,
+        _session_id: Option<&str>,
         _offset: u64,
         _limit: u64,
     ) -> impl Future<Output = Result<TranscriptPage, Failure>> + Send {

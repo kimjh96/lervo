@@ -10,9 +10,9 @@ use lervo_session_core::paging::{ITEMS_PER_SEGMENT, item_id};
 use lervo_session_core::transcript::{Change, Content, Input, Item, Transcript};
 use lervo_session_protocol::codec::{decode_record, encode};
 use lervo_session_protocol::{ConversationItem, Identifier, LervoNoticeItem};
-use lervo_session_store::{ConversationStore, StoreError, retention};
+use lervo_session_store::{ConversationStore, StoreError};
 
-use crate::images;
+use crate::carried::{self, Carried};
 use crate::items::to_wire;
 
 /// The items `transcript` places, as the live transcript would: long text splits the same way.
@@ -31,27 +31,6 @@ pub(crate) fn projected(transcript: Vec<Input>) -> Vec<Item> {
     items
 }
 
-/// Removes everything in `directory` but the images its messages carried, which the rebuilt items
-/// name by the same identity.
-fn clear_keeping_images(directory: &Path) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(directory)? {
-        let entry = entry?;
-        let keep = entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(images::PREFIX);
-        if keep {
-            continue;
-        }
-        if entry.file_type()?.is_dir() {
-            std::fs::remove_dir_all(entry.path())?;
-        } else {
-            std::fs::remove_file(entry.path())?;
-        }
-    }
-    Ok(())
-}
-
 /// What the index holds besides the transcript's items.
 struct Kept {
     /// Its Lervo lines, in their order, from the segments that could be read.
@@ -65,7 +44,7 @@ struct Kept {
 /// session host, the core, and the live stream added, such as `work_mentions` and
 /// `provider_turn_failed`, which the transcript never holds. A notice whose code the transcript
 /// does have, such as `turn_ended`, comes from the transcript.
-fn kept(store: &mut ConversationStore, items: &[Item]) -> Result<Kept, StoreError> {
+fn kept(store: &mut ConversationStore, items: &[Item], from: u64) -> Result<Kept, StoreError> {
     let transcript_codes: BTreeSet<&str> = items
         .iter()
         .filter_map(|item| match &item.content {
@@ -75,9 +54,12 @@ fn kept(store: &mut ConversationStore, items: &[Item]) -> Result<Kept, StoreErro
         .collect();
     let mut lines = Vec::new();
     let mut damaged = false;
-    let mut start = 0;
+    let mut start = from;
     while start < store.len() {
-        let end = store.len().min(start + ITEMS_PER_SEGMENT);
+        // Read one segment at a time, so a damaged one loses only its own lines.
+        let end = store
+            .len()
+            .min((start / ITEMS_PER_SEGMENT + 1) * ITEMS_PER_SEGMENT);
         let records = match store.read(start, end) {
             Ok(records) => records,
             Err(StoreError::Corrupt { .. }) => {
@@ -100,8 +82,10 @@ fn kept(store: &mut ConversationStore, items: &[Item]) -> Result<Kept, StoreErro
 }
 
 /// Opens the index in `directory`. When the transcript `items` differ in number from the items
-/// the index holds besides its Lervo lines, or a sealed segment is damaged, it replaces the index
-/// with them and the Lervo lines it could read, each line before the first item made after it.
+/// the index holds after those it carried and besides its Lervo lines, or a sealed segment after
+/// the carried items is damaged, it replaces those items with the transcript's and the Lervo lines
+/// it could read, each line before the first item made after it. The carried items, which came
+/// from the sessions this one continues (ADR-0821) and are in no transcript of its own, stay.
 /// An empty transcript, such as one the provider did not keep, never replaces anything.
 pub(crate) fn open_synced(
     directory: &Path,
@@ -115,14 +99,18 @@ pub(crate) fn open_synced(
     if items.is_empty() {
         return Ok(store);
     }
-    let Kept { lines, damaged } = kept(&mut store, &items)?;
-    if !damaged && store.len() - lines.len() as u64 == items.len() as u64 {
+    let recorded = carried::carried(directory)?;
+    let carried = recorded
+        .as_ref()
+        .map_or(0, |recorded| recorded.count.min(store.len()));
+    let Kept { lines, damaged } = kept(&mut store, &items, carried)?;
+    if !damaged && store.len() - carried - lines.len() as u64 == items.len() as u64 {
         return Ok(store);
     }
-    drop(store);
-    clear_keeping_images(directory)?;
-    retention::touch(directory)?;
-    let mut store = ConversationStore::open(directory, cache_bytes)?;
+    let count = keep_carried(&mut store, carried)?;
+    if let Some(recorded) = recorded.filter(|recorded| recorded.count != count) {
+        carried::mark(directory, &Carried { count, ..recorded })?;
+    }
     let mut lines = VecDeque::from(lines);
     for mut item in items {
         while lines
@@ -143,6 +131,21 @@ pub(crate) fn open_synced(
         append_line(&mut store, line)?;
     }
     Ok(store)
+}
+
+/// Cuts `store` back to its `carried` items and returns how many it keeps. When the segment that
+/// holds the cut is damaged, the carried items end after the last one of it that reads back whole:
+/// the items after it cannot be read back from any transcript.
+fn keep_carried(store: &mut ConversationStore, carried: u64) -> Result<u64, StoreError> {
+    match store.truncate(carried) {
+        Ok(()) => Ok(carried),
+        Err(StoreError::Corrupt { segment }) => {
+            let kept = segment * ITEMS_PER_SEGMENT + store.intact(segment)?.len() as u64;
+            store.truncate(kept)?;
+            Ok(kept)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Appends a kept Lervo line at the index's end, named by its new position.
