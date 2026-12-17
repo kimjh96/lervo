@@ -9,8 +9,7 @@ import type { FromSchema } from "json-schema-to-ts";
 
 import { applicationCommandNames } from "./application-results.js";
 import { providerIdSchema } from "./application-workspace-results.js";
-import { codeSchema, epochMillisecondsSchema, identifierSchema } from "./primitives.js";
-import { decodedContentSchema } from "./core-link-decoded.js";
+import { codeSchema, identifierSchema } from "./primitives.js";
 import { watchedListNames } from "./lists-changed.js";
 import { conversationModeSchema } from "./session.js";
 import {
@@ -32,6 +31,10 @@ import {
   turnsReportRequestSchema,
   turnsWatchRequestSchema,
 } from "./core-link-turns.js";
+import {
+  transcriptPageResponseSchema,
+  transcriptReadRequestSchema,
+} from "./core-link-transcript.js";
 
 export const coreCommandRequestSchema = request(
   "CoreCommandRequest",
@@ -131,31 +134,6 @@ export const decoderCloseRequestSchema = request(
 );
 
 /**
- * A page of the provider's own transcript of a workspace's session, which the session host
- * rebuilds the native conversation's index from. The session host sends it only for a launch the
- * core marked with `transcript`, so an older core never receives it.
- */
-export const transcriptReadRequestSchema = request(
-  "TranscriptReadRequest",
-  "transcript.read",
-  {
-    workspaceId: identifierSchema,
-    offset: { type: "integer", minimum: 0 },
-    limit: { type: "integer", minimum: 1, maximum: 500 },
-    /** As `decoder.open`'s `peerOrigin`, for the items of the page. */
-    peerOrigin: { type: "boolean" },
-    /** As `decoder.open`'s `peerSender`, for the items of the page. */
-    peerSender: { type: "boolean" },
-    /**
-     * A session the workspace ran before, read instead of its session: the one a launch named in
-     * `continues`, whose index the session host carries (ADR-0821). An older core refuses it.
-     */
-    sessionId: identifierSchema,
-  },
-  ["workspaceId", "offset", "limit"],
-);
-
-/**
  * The session host's report that a hosted session's process ended. It sends it only to a core
  * whose `workspace.list` advertises `session.exited`, so an older core never receives it. The
  * core records `terminal.session.ended` unless the provider's own `SessionEnd` hook already did.
@@ -242,6 +220,7 @@ export const advertisedCoreRequestNames = [
   "decoder.peer_sender",
   "work.read_people",
   "session.continues",
+  "transcript.resume",
 ] as const;
 
 export const coreLinkRequestSchemas = [
@@ -295,29 +274,6 @@ export const coreFailedResponseSchema = {
      * `workspace.restore` could not put the kept changes back in the new worktree.
      */
     stage: { type: "string", enum: ["workspace", "workstream", "launch", "changes"] },
-  },
-} as const;
-
-/** Answers `transcript.read`: complete items, oldest first, and whether the transcript ended. */
-export const transcriptPageResponseSchema = {
-  title: "TranscriptPageResponse",
-  type: "object",
-  additionalProperties: false,
-  required: ["kind", "id", "items", "complete"],
-  properties: {
-    kind: { type: "string", enum: ["transcript.page"] },
-    id: requestIdSchema,
-    items: {
-      type: "array",
-      maxItems: 500,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["content", "createdAtMs"],
-        properties: { content: decodedContentSchema, createdAtMs: epochMillisecondsSchema },
-      },
-    },
-    complete: { type: "boolean" },
   },
 } as const;
 

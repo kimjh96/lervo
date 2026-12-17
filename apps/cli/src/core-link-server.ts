@@ -172,12 +172,12 @@ export class CoreLinkServer {
 
   private page(request: Request): void {
     const task = this.handlers
-      .readTranscript(
-        request.workspaceId as string,
-        request.offset as number,
-        request.limit as number,
-        request.sessionId as string | undefined,
-      )
+      .readTranscript(request.workspaceId as string, {
+        offset: request.offset as number,
+        limit: request.limit as number,
+        ...(typeof request.after === "string" ? { after: request.after } : {}),
+        ...(typeof request.sessionId === "string" ? { sessionId: request.sessionId } : {}),
+      })
       .then((page) =>
         transcriptPage(
           request,

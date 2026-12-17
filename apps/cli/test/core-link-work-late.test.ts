@@ -34,6 +34,7 @@ function linked() {
   const link = {
     output: () =>
       new Promise<readonly RoomDelivery[]>((settle, fail) => records.push({ settle, fail })),
+    exited: () => undefined,
   } as unknown as WorkLink;
   const handlers: Pick<CoreLinkHandlers, "workLink" | "report"> = {
     workLink: () => link,
@@ -55,7 +56,9 @@ function linked() {
     );
     return records.at(-1)!;
   };
-  return { reported, answers, end };
+  /** The session's process ends, as the core link learns it. */
+  const exited = (session = "s1") => work.exited(session);
+  return { reported, answers, end, exited };
 }
 
 /** Past the bound of the answer to a turn's end. */
@@ -120,5 +123,20 @@ describe("a turn's end the records hold past the bound", () => {
     expect(reported.at(-1)).toBe(
       `work_turn_late_settled took_ms=${TURN_END_WAIT_MS} outcome=rejected`,
     );
+  });
+
+  // pli_de01bf8e: a late stretch outlived its session, so the set grew with every session that
+  // exited late, and a session resumed under its ID was never told of a late end again.
+  it("ends a session's late stretch when its process exits", async () => {
+    const { answers, end, exited } = linked();
+    end();
+    await pastBound();
+    exited();
+    end();
+    await pastBound();
+    expect(answers.map(({ codes }) => codes.join(","))).toEqual([
+      "work_turn_late",
+      "work_turn_late",
+    ]);
   });
 });

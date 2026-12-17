@@ -5,12 +5,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use lervo_session_store::ConversationStore;
+use lervo_session_store::{ConversationStore, StoreError};
 use tokio::sync::{mpsc, oneshot};
 
 /// Bytes of appends that may wait for the disk; beyond this the index is damaged, live items keep
 /// flowing, and ranges report `conversation_index_corrupt`.
 const QUEUED_APPEND_BYTES: usize = 16 * 1024 * 1024;
+
+/// Called on the index thread each time a read finds a damaged segment of the stored index.
+pub(crate) type FoundDamaged = Box<dyn FnMut() + Send>;
 
 enum Request {
     Append {
@@ -32,14 +35,18 @@ pub(crate) struct Index {
 }
 
 impl Index {
-    /// Moves `store` to a new thread that serves this index until the actor drops it.
-    pub(crate) fn spawn(store: ConversationStore) -> std::io::Result<Self> {
+    /// Moves `store` to a new thread that serves this index until the actor drops it; a read there
+    /// that finds a damaged segment calls `found_damaged`.
+    pub(crate) fn spawn(
+        store: ConversationStore,
+        found_damaged: FoundDamaged,
+    ) -> std::io::Result<Self> {
         let (requests, receiver) = mpsc::unbounded_channel();
         let queued = Arc::new(AtomicUsize::new(0));
         let draining = Arc::clone(&queued);
         std::thread::Builder::new()
             .name("lervo-conversation-index".to_owned())
-            .spawn(move || serve(store, receiver, &draining))?;
+            .spawn(move || serve(store, receiver, &draining, found_damaged))?;
         Ok(Self {
             requests,
             queued,
@@ -88,6 +95,7 @@ fn serve(
     mut store: ConversationStore,
     mut requests: mpsc::UnboundedReceiver<Request>,
     queued: &AtomicUsize,
+    mut found_damaged: FoundDamaged,
 ) {
     let mut damaged = false;
     while let Some(request) = requests.blocking_recv() {
@@ -105,7 +113,14 @@ fn serve(
                 } else if start >= stored_end {
                     Some(Vec::new())
                 } else {
-                    store.read(start, stored_end).ok()
+                    match store.read(start, stored_end) {
+                        Ok(records) => Some(records),
+                        Err(StoreError::Corrupt { .. }) => {
+                            found_damaged();
+                            None
+                        }
+                        Err(_) => None,
+                    }
                 };
                 let _ = reply.send(records);
             }
@@ -123,7 +138,7 @@ mod tests {
     async fn reads_what_was_appended_before_and_reports_damage() {
         let directory = tempfile::tempdir().unwrap();
         let store = ConversationStore::open(directory.path().join("ses_1"), 1024).unwrap();
-        let mut index = Index::spawn(store).unwrap();
+        let mut index = Index::spawn(store, Box::new(|| {})).unwrap();
         index.append(0, b"first".to_vec());
         index.append(1, b"second".to_vec());
         let records = index.read(0, 5).await.unwrap().unwrap();

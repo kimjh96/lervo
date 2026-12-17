@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5add2a76106fd82482ef8670"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "End a session's late turn-end stretch when its process exits, so a resumed session is told of a late end again and the resident core keeps no entry for exited sessions."

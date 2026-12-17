@@ -7,7 +7,7 @@
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
     ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, FailureCode, ListChange, Running,
-    StreamDecoder,
+    StreamDecoder, TranscriptMark,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
@@ -109,7 +109,7 @@ async fn decodes_through_the_resident_process() {
 #[tokio::test]
 async fn reads_transcript_pages_through_the_resident_process() {
     let core = core("fake-resident.sh");
-    let first = core.transcript("wsp_1", None, 0, 500).await.unwrap();
+    let first = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
     assert!(!first.complete);
     assert_eq!(
         first.items,
@@ -121,8 +121,74 @@ async fn reads_transcript_pages_through_the_resident_process() {
             created_at_ms: 5,
         }]
     );
-    let last = core.transcript("wsp_1", None, 1, 500).await.unwrap();
+    let last = core.transcript("wsp_1", None, None, 1, 500).await.unwrap();
     assert!(last.complete && last.items.is_empty());
+}
+
+/// The user message a stand-in transcript page holds.
+fn user_message(text: &str, created_at_ms: u64) -> Input {
+    Input::Item {
+        content: Content::UserMessage {
+            text: text.to_owned(),
+            images: None,
+        },
+        created_at_ms,
+    }
+}
+
+#[tokio::test]
+async fn resumes_a_transcript_read_only_of_a_process_that_advertised_it() {
+    // ADR-0824: a process that advertised `transcript.resume` hears `resume` and `after`, and
+    // its pages carry the mark or a lost one.
+    let reports = std::env::temp_dir().join(format!(
+        "lervo-transcript-resume-{}.log",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&reports);
+    let core = reporting("resumes", &reports);
+    core.command("workspace.list", none()).await.unwrap();
+    let whole = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
+    assert_eq!(whole.items, [user_message("from the terminal", 5)]);
+    assert_eq!(
+        whole.resume,
+        Some(TranscriptMark {
+            after: "m1".to_owned(),
+            settled: 1
+        })
+    );
+    let resumed = core
+        .transcript("wsp_1", None, Some("m1"), 0, 500)
+        .await
+        .unwrap();
+    assert_eq!(resumed.items, [user_message("after the mark", 6)]);
+    assert_eq!(resumed.resume.map(|mark| mark.settled), Some(0));
+    assert!(!resumed.after_lost);
+    let lost = core
+        .transcript("wsp_1", None, Some("gone"), 0, 500)
+        .await
+        .unwrap();
+    assert!(lost.after_lost && lost.complete && lost.items.is_empty());
+    let asked = collected(&reports, "transcript.read");
+    assert_eq!(asked.len(), 3);
+    assert!(asked.iter().all(|request| request["resume"] == json!(true)));
+    assert_eq!(asked[0].get("after"), None);
+    assert_eq!(asked[1]["after"], json!("m1"));
+
+    // Any other process never hears either: a read from a mark is lost without asking it.
+    let _ = std::fs::remove_file(&reports);
+    let core = reporting("origins", &reports);
+    core.command("workspace.list", none()).await.unwrap();
+    let whole = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
+    assert_eq!(whole.resume, None);
+    let lost = core
+        .transcript("wsp_1", None, Some("m1"), 0, 500)
+        .await
+        .unwrap();
+    assert!(lost.after_lost && lost.items.is_empty());
+    let asked = collected(&reports, "transcript.read");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].get("resume"), None);
+    let _ = std::fs::remove_file(&reports);
 }
 
 #[tokio::test]
@@ -142,7 +208,7 @@ async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends()
     };
     // A conversation reads its transcript before any list, so the read itself learns what the
     // process advertises.
-    let page = core.transcript("wsp_1", None, 0, 500).await.unwrap();
+    let page = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
     assert_eq!(page.items, [crossed()]);
     core.command("workspace.list", none()).await.unwrap();
     // The process that advertised `decoder.peer_origin` ends; the record still names it until the
@@ -152,7 +218,7 @@ async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends()
         .await
         .unwrap_err();
     assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
-    let again = core.transcript("wsp_1", None, 0, 500).await.unwrap();
+    let again = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
     assert_eq!(again.items, [crossed()]);
 }
 
@@ -162,7 +228,7 @@ async fn reads_who_sent_a_delivered_turn_only_of_a_process_that_advertised_it() 
     // that advertised `decoder.peer_sender` hears `peerSender`; any other would end the link.
     for (name, sender) in [("senders", Some("agt_yuna")), ("origins", None)] {
         let core = release("fake-resident.sh", name);
-        let page = core.transcript("wsp_1", None, 0, 500).await.unwrap();
+        let page = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
         let [
             Input::Item {
                 content: Content::PeerMessage { from_agent_id, .. },
