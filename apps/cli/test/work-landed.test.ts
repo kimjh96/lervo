@@ -221,10 +221,34 @@ describe("an approved later commit that carries the result (pli_7b9dc1e7)", () =
 });
 
 describe("onDefaultBranch (ADR-0737)", () => {
-  it("names the commits main holds, and no other or unreadable one", async () => {
+  it("names the commits main holds, and keeps apart those Git gave no answer for", async () => {
     const work = await commitIn(own, "a\nb\nc\nd\n");
-    expect(await onDefaultBranch(root, [work, "f".repeat(40), "nope"])).toEqual(new Set());
+    // `refs/heads/main` answers no for `work`, though `refs/remotes/origin/main` is not there.
+    expect(await onDefaultBranch(root, [work, "f".repeat(40), "nope"])).toEqual({
+      held: new Set(),
+      unknown: new Set(["f".repeat(40), "nope"]),
+    });
     const merge = await land();
-    expect(await onDefaultBranch(root, [work, merge])).toEqual(new Set([work, merge]));
+    expect(await onDefaultBranch(root, [work, merge])).toEqual({
+      held: new Set([work, merge]),
+      unknown: new Set(),
+    });
+  });
+
+  // pli_20e2ba47: in ~/Lervo/conclave the working branch is `develop`, and no main ref is there.
+  it("answers for a commit Git reads only through a main ref that is there", async () => {
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    const first = await gitIn(root, "rev-parse", "HEAD");
+    await gitIn(root, "branch", "-q", "-m", "main", "develop");
+    expect(await onDefaultBranch(root, [work, first])).toEqual({
+      held: new Set(),
+      unknown: new Set([work, first]),
+    });
+    // The remote's copy alone answers, for held and for not held.
+    await gitIn(root, "update-ref", "refs/remotes/origin/main", first);
+    expect(await onDefaultBranch(root, [work, first])).toEqual({
+      held: new Set([first]),
+      unknown: new Set(),
+    });
   });
 });

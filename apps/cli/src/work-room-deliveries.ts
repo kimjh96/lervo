@@ -16,7 +16,7 @@ import {
 
 import type { JoinFailure } from "./room-join-failures.js";
 import type { ClaimedPushes } from "./work-pushed-marker.js";
-import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
+import { approvedCommitsOf, type DefaultBranchReading, type LandedReading } from "./work-landed.js";
 import { lastWorked, readable, resultCommits } from "./work-room-records.js";
 
 import { crossedRelation, type CrossedRelation } from "./room-crossed-relation.js";
@@ -26,7 +26,7 @@ import { deliveredTextDigest } from "./room-envelope.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
-import { closeLanded } from "./work-room-landing.js";
+import { closeLanded, endLandedWaits } from "./work-room-landing.js";
 import {
   handedWaitDirectory,
   outputPath,
@@ -88,10 +88,10 @@ export interface WorkRoomPorts {
     approved?: readonly (string | null)[],
   ): Promise<LandedReading>;
   /**
-   * Which commits the default branch holds (ADR-0737); absent where nothing reads Git, so no result
-   * has the landing wait and none closes by landing.
+   * Which commits the default branch holds, and which Git gave no answer for (ADR-0737); absent
+   * where nothing reads Git, so no result has the landing wait and none closes by landing.
    */
-  onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  onMain?(root: string, commits: readonly string[]): Promise<DefaultBranchReading>;
   /**
    * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
    * absent, or null, where no hook names them, so no record lands by a push.
@@ -213,10 +213,12 @@ export class WorkDeliveries {
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
     for await (const [root, read] of readable(this.ports, held)) {
+      // A commit that landed by the deadline meets its wait, even when the look comes after it.
+      const landed = await endLandedWaits(this.ports, root, read);
       let ledger = await endHandedRunWaits(
         this.ports,
         root,
-        await endWaitsRunOut(this.ports, root, read),
+        await endWaitsRunOut(this.ports, root, landed),
       );
       await stopUnwaitedRunners(this.ports, root, ledger);
       ledger = await closeLanded(this.ports, root, ledger);

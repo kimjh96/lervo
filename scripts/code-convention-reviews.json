@@ -186,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:bc8ef9ca7dfac28059bdef369be002fe371713a41d785c13306e1d8d9c82e49c",
+      "contentHash": "sha256:77ebf01d391cebc4f8410df77925b0b0a44752f50dfbd11bfdfe38db301b7c36",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
@@ -249,7 +249,7 @@
     },
     {
       "path": "packages/schemas/src/work-record-event.ts",
-      "contentHash": "sha256:e453dd53a7e32eecedec9ca20200eb70b392c1dfb19d481266d191359f6b60ee",
+      "contentHash": "sha256:c5247f87a460958993b68693a1a6369e7bbbaae24c868dac41d0a19e6cc4cdec",
       "responsibility": "Declarative work record event payload schemas",
       "rationale": "The module declares the payload schema of each plan.work event type, one constant per type, over shared field fragments such as item, agent, revision, and commit. A new event type, such as plan.work.pushed (ADR-0789), adds one constant beside the others. Folding, deciding, persistence, and catalog registration remain in repository-knowledge and schema-catalog.ts.",
       "disposition": "cohesive"

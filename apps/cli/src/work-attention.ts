@@ -18,7 +18,7 @@ import {
 import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
 import { hostedLaunchRecordsPath, roomSessionRecords } from "./hosted-launch-records.js";
 import type { UnavailableWorkRecords, WorkAttention } from "./work-attention-items.js";
-import { onDefaultBranch } from "./work-landed.js";
+import { type DefaultBranchReading, onDefaultBranch } from "./work-landed.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
 
 function codeOf(error: unknown): string {
@@ -97,7 +97,7 @@ export async function readWorkAttention(
   onMain: (
     root: string,
     commits: readonly string[],
-  ) => Promise<ReadonlySet<string>> = onDefaultBranch,
+  ) => Promise<DefaultBranchReading> = onDefaultBranch,
 ): Promise<Required<WorkAttention>> {
   const roots = await listRegisteredRepositories(registryPath).catch(() => []);
   const found = await Promise.all(roots.map(({ repositoryRoot }) => unavailable(repositoryRoot)));
@@ -105,9 +105,9 @@ export async function readWorkAttention(
   try {
     const ledger = readWorkLedger(storage);
     const closed = await closedConversations(ledger, launchesPath).catch(() => new Set<string>());
-    // Git is read without a fetch; a commit it cannot read is not on the branch, so a stale
-    // approved result is shown rather than hidden.
-    const held = await onMain(repositoryRoot, staleResultCommits(ledger, now));
+    // Git is read without a fetch; a commit Git gives no answer for is not taken as on the branch, so a
+    // stale approved result is shown rather than hidden.
+    const held = (await onMain(repositoryRoot, staleResultCommits(ledger, now))).held;
     work = ownersWork(ledger, now.toISOString(), closed, held);
   } catch {
     // The repository itself is listed as unreadable.

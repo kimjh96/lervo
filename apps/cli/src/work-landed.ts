@@ -164,7 +164,7 @@ async function landedCarriers(
   const carriers: string[] = [];
   for (const later of approved) {
     if ((await within(root, commit, later)) !== true) continue;
-    if ((await onDefaultBranch(root, [later])).has(later)) carriers.push(later);
+    if ((await onDefaultBranch(root, [later])).held.has(later)) carriers.push(later);
   }
   return carriers;
 }
@@ -235,25 +235,41 @@ export function landedMissText(misses: readonly LandedMiss[]): string[] {
 /** The remote's copy of the default branch as last fetched; nothing here fetches it. */
 export const DEFAULT_TRACKING_REF = "refs/remotes/origin/main";
 /** The refs the default branch can mean: the local branch and the remote's copy. */
-const DEFAULT_BRANCH_REFS = ["refs/heads/main", DEFAULT_TRACKING_REF] as const;
+export const DEFAULT_BRANCH_REFS = ["refs/heads/main", DEFAULT_TRACKING_REF] as const;
+
+/** What Git says of the default branch for some commits (ADR-0737). */
+export interface DefaultBranchReading {
+  /** The commits a ref of the default branch holds. */
+  readonly held: ReadonlySet<string>;
+  /**
+   * The commits no ref of the default branch answered for: Git cannot read the commit, neither ref
+   * is there, or Git failed. Each caller decides what not knowing means; none counts it as held.
+   */
+  readonly unknown: ReadonlySet<string>;
+}
 
 /**
  * ADR-0737: which of these commits the default branch holds, locally or in the remote's copy as of
- * the last fetch. No fetch runs: a merge made on the forge is seen after some fetch. A commit Git
- * cannot read is not on it, so nothing closes or calls on a guess.
+ * the last fetch, and for which Git gave no answer. No fetch runs: a merge made on the forge is
+ * seen after some fetch. `merge-base --is-ancestor` exits 0 for held, 1 for not held, and anything
+ * else, 128 for a commit it cannot read or a missing ref, when it cannot tell; only a ref that
+ * answered 1 says a commit is not held (pli_20e2ba47).
  */
 export async function onDefaultBranch(
   root: string,
   commits: readonly string[],
-): Promise<ReadonlySet<string>> {
+): Promise<DefaultBranchReading> {
   const held = new Set<string>();
+  const unknown = new Set<string>();
   for (const commit of new Set(commits)) {
-    if (!COMMIT.test(commit)) continue;
-    for (const ref of DEFAULT_BRANCH_REFS)
-      if ((await within(root, commit, ref)) === true) {
-        held.add(commit);
-        break;
+    const answers: (boolean | null)[] = [];
+    if (COMMIT.test(commit))
+      for (const ref of DEFAULT_BRANCH_REFS) {
+        answers.push(await within(root, commit, ref));
+        if (answers.at(-1) === true) break;
       }
+    if (answers.includes(true)) held.add(commit);
+    else if (!answers.includes(false)) unknown.add(commit);
   }
-  return held;
+  return { held, unknown };
 }
