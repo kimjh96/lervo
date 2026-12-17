@@ -172,7 +172,12 @@ export class CoreLinkWork {
     throw new CommandFailure("work_stop_unsaved", "The stop holds, but it could not be saved.");
   }
 
+  /**
+   * The session's process ended. A late stretch ends with it: a session resumed under its ID is
+   * told its next late end again, and the set holds only sessions that live (pli_de01bf8e).
+   */
   exited(sessionId: string): void {
+    this.late.delete(sessionId);
     this.link?.exited(sessionId);
   }
 
