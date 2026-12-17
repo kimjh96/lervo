@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fc7d8b3401eaaac83a367723"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When Lervo cannot read what a worker committed in a turn, the work now stays with that worker instead of going back to its requester a turn early, and the resident log says why with work_turn_commits_unknown."

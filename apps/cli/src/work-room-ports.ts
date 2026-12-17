@@ -1,9 +1,7 @@
 // What the work room needs from this host (ADR-0700): the records in each repository's event store,
 // the conversations in the launch records, and the agents' own commits and last messages. Nothing
 // here asks a code host.
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { promisify } from "node:util";
 
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 import { openProjectStorage } from "@lervo/project-storage";
@@ -32,43 +30,7 @@ import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { claimPushedHeads } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 import { WorkOffers } from "./work-turn-offers.js";
-
-const execute = promisify(execFile);
-const GIT_TIMEOUT_MS = 2_000;
-const REFLOG_ENTRIES = 64;
-/** A HEAD reflog entry this worktree made by committing, never a merge or a pull. */
-const OWN_COMMIT = /^commit(?: \((?:amend|initial)\))?: /u;
-
-async function git(cwd: string, args: readonly string[]): Promise<string | null> {
-  try {
-    return (await execute("git", ["-C", cwd, ...args], { timeout: GIT_TIMEOUT_MS })).stdout;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether this worktree made a commit since then that changes files. */
-export async function committedFilesSince(worktree: string, sinceMs: number): Promise<boolean> {
-  if (sinceMs === 0) return false;
-  const format = "--format=%H%x09%gd%x09%gs";
-  const reflog = ["reflog", "show", `-${REFLOG_ENTRIES}`, "--date=unix", format, "HEAD"];
-  const lines = (await git(worktree, reflog))?.split("\n") ?? [];
-  for (const line of lines) {
-    const match = /^([a-f0-9]{40,64})\t.*@\{(\d+)\}\t(.*)$/u.exec(line);
-    if (match === null || Number(match[2]) * 1000 < Math.floor(sinceMs / 1000) * 1000) continue;
-    if (!OWN_COMMIT.test(match[3]!)) continue;
-    const changed = await git(worktree, [
-      "diff-tree",
-      "--root",
-      "--no-commit-id",
-      "--name-only",
-      "-r",
-      match[1]!,
-    ]);
-    if (changed !== null && changed.trim() !== "") return true;
-  }
-  return false;
-}
+import { turnCommits } from "./work-turn-commits.js";
 
 /** A provider may note a message a little before the core noted that it came. */
 const CLOCK_LEEWAY_MS = 2_000;
@@ -109,7 +71,7 @@ async function worktreeOf(sessionId: string): Promise<string | null> {
   const repository = await resolveRegisteredRepository({
     registryPath: defaultRepositoryRegistryPath(),
     projectId: record.projectId,
-  }).catch(() => null);
+  });
   return repository === null ? null : worktreeOfRecord(repository.repositoryRoot, record);
 }
 
@@ -201,10 +163,7 @@ export function workRoomPorts(
       clear: (digest) => offers.clear(digest),
       failed: offerFailed,
     },
-    changedFiles: async (sessionId, sinceMs) => {
-      const worktree = await worktreeOf(sessionId).catch(() => null);
-      return worktree === null ? false : committedFilesSince(worktree, sinceMs);
-    },
+    changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOf, sessionId, sinceMs),
     landed: landedBy,
     onMain: onDefaultBranch,
     pushed: async (sessionId) => {
