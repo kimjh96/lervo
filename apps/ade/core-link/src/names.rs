@@ -61,6 +61,9 @@ pub(crate) const DECODER_MESSAGE_ID: &str = "decoder.message_id";
 pub(crate) const DECODER_PRESSED_AT: &str = "decoder.pressed_at";
 /// `turns.watch`'s `notices`, after which a process says lines for quiet conversations by itself.
 pub(crate) const CORE_NOTICES: &str = "core.notices";
+/// `transcript.read`'s `resume` and `after` (ADR-0824): a core that advertises it marks a read's
+/// last page with the point a later read may start after, and reads from such a mark.
+pub(crate) const TRANSCRIPT_RESUME: &str = "transcript.resume";
 /// `message.read`, which answers the whole of a message of the owner's that the core keeps.
 pub(crate) const MESSAGE_READ: &str = "message.read";
 /// `decoder.open`'s `stopInput`: the bytes that stop a turn, with the opening's answer.

@@ -162,6 +162,8 @@ fn carry_index(
         return merge::join(earlier, &directory, from, own);
     }
     // The marker is in place before the one rename that moves the items, so they move together.
+    // The earlier session's transcript mark names no point of this session's transcript.
+    crate::transcript_mark::remove(earlier)?;
     mark_as(earlier, OsStr::new(session), &Carried { from, count })?;
     lervo_session_store::remove(&directory)?;
     fs::rename(earlier, &directory)?;
