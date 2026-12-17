@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2c5ed39586b8842d9a245a47"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "With an ADE that carries the conversation, a resting agent past a 256 MiB provider transcript starts a new session that continues it; the old transcript and its directory go later."

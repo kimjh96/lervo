@@ -9,11 +9,13 @@ import {
   type HostedLaunchRecord,
   latestHostedLaunch,
   recordHostedLaunch,
+} from "../src/hosted-launch-records.js";
+import {
   roomSessionRecords,
   roomSessionsByAgent,
   memberWorkspacesOf,
   conversationsLedBy,
-} from "../src/hosted-launch-records.js";
+} from "../src/hosted-launch-conversations.js";
 import { resolveHostedSessionAdapter } from "../src/hosted-session-adapters.js";
 
 const roots: string[] = [];

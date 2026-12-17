@@ -400,4 +400,49 @@ describe("knowledge delivery selection", () => {
     expect(brought).toContain(huge.ruleId);
     expect(select([huge, ...ade], write, after).decision).toBe("none");
   });
+
+  it("fills a denied write's answer with the rules it selects, so one denial carries them (ADR-0823)", () => {
+    const ade = ["a1", "a2", "a3", "a4", "a5"].map((id) =>
+      rule(id, "scope:\n  paths: [apps/ade/**]", `${id} `.repeat(230)),
+    );
+    const write = { kind: "write", paths: ["apps/ade/src/app.tsx"] } as const;
+    const whole = (
+      rules: readonly KnowledgeRuleProfile[],
+      trigger: KnowledgeDeliveryTrigger,
+      wholeCharacterLimit: number,
+      session = EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+    ) =>
+      selectKnowledgeDelivery({
+        header: HEADER,
+        rules,
+        trigger,
+        actor: anyone,
+        session,
+        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+        repositoryWideCharacterLimit: 4000,
+        wholeCharacterLimit,
+      });
+    const first = whole(ade, write, 8600);
+    expect(first.decision).toBe("deny");
+    expect(first.loadedRuleIds.sort()).toEqual(ade.map((r) => r.ruleId).sort());
+    expect(first.text).not.toContain("when you repeat it");
+    expect(first.text.length).toBeLessThanOrEqual(8600);
+    expect(whole(ade, write, 8600, first.session).decision).toBe("none");
+
+    // The rules for every action the session has not received come out of the room first.
+    const wide = ["w1", "w2", "w3"].map((id) => rule(id, "", "z".repeat(900)));
+    const shared = whole([...wide, ...ade], write, 5000);
+    expect(shared.decision).toBe("deny");
+    expect(shared.loadedRuleIds).toEqual(expect.arrayContaining(wide.map((r) => r.ruleId)));
+    expect(shared.text.length).toBeLessThanOrEqual(5000);
+    expect(shared.text).toContain("more owner rules this call selects come in full");
+
+    // Never less than the action's own budget, and a read keeps it.
+    const narrow = whole(ade, write, 1000);
+    expect(narrow.loadedRuleIds).toEqual(select(ade, write).loadedRuleIds);
+    const read = whole(ade, { kind: "read", paths: ["apps/ade/src/app.tsx"] }, 8600);
+    expect(read.loadedRuleIds).toEqual(
+      select(ade, { kind: "read", paths: ["apps/ade/src/app.tsx"] }).loadedRuleIds,
+    );
+  });
 });

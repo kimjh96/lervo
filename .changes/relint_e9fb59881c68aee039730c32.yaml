@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e9fb59881c68aee039730c32"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read a held message and a work call's words back from a bounded start, never from a transcript's first line."

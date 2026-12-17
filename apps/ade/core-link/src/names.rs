@@ -71,3 +71,6 @@ pub(crate) const DECODER_STOP_INPUT: &str = "decoder.stop_input";
 /// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
 /// session that runs. No other core hears the argument.
 pub(crate) const ROOM_RUNNING: &str = "room.running";
+/// A core that advertises it reads `core.open`'s and `room.join`'s `carriesContinues` and may then
+/// start a session that continues another (ADR-0821). No other core hears the argument.
+pub(crate) const SESSION_CONTINUES: &str = "session.continues";

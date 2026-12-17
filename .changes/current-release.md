@@ -1,5 +1,5 @@
-<!-- lervo-release package="@lervo/cli" version="0.100.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.101.1" schema="1" -->
 
 ## What's changed
 
-- Let an agent hand Lervo a wait that ends when a commit lands on the default branch: lervo work wait --landed <commit>.
+- Core link launch schema accepts continues, naming the earlier session a new session replaces, so the session host can carry its conversation index

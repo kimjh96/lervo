@@ -16,12 +16,12 @@ import {
   decoderAnswerRequestSchema,
   decoderSendRequestSchema,
   messageReadRequestSchema,
-  textSchema,
 } from "./core-link-owner-words.js";
 import {
   backgroundCountsSchema,
   decoderDecodedResponseSchema,
 } from "./core-link-decoder-answer.js";
+import { coreLaunchSchema } from "./core-link-launch.js";
 import { request, requestIdSchema } from "./core-link-request.js";
 import {
   coreNoticesMessageSchema,
@@ -49,7 +49,16 @@ export const coreCommandRequestSchema = request(
 export const coreOpenRequestSchema = request(
   "CoreOpenRequest",
   "core.open",
-  { workspaceId: identifierSchema, mode: conversationModeSchema },
+  {
+    workspaceId: identifierSchema,
+    mode: conversationModeSchema,
+    /**
+     * The session host carries the conversation's index to a session that continues another, so
+     * the core may start one past the transcript bound (ADR-0821). `room.join` takes the same
+     * argument. A session host sends it only to a core that advertises `session.continues`.
+     */
+    carriesContinues: { type: "boolean" },
+  },
   ["workspaceId"],
 );
 
@@ -170,7 +179,9 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.open` and `transcript.read`, `decoder.peer_sender` names their `peerSender`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
- * `decoder.stop_input` names `decoder.open`'s `stopInput`.
+ * `decoder.stop_input` names `decoder.open`'s `stopInput`. `session.continues` names `core.open`'s
+ * and `room.join`'s `carriesContinues`, without which the core never starts a session that
+ * continues another (ADR-0821).
  * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
  * `pressedAtMs`, and `core.notices` names `turns.watch`'s `notices`: a core that knows message
  * numbers may still end the link on these two fields, so each has its own name. `core.work_next`
@@ -208,6 +219,7 @@ export const advertisedCoreRequestNames = [
   "message.read",
   "decoder.peer_sender",
   "work.read_people",
+  "session.continues",
   "transcript.resume",
 ] as const;
 
@@ -233,53 +245,6 @@ export const coreLinkRequestSchemas = [
 export const coreLinkRequestSchema = {
   title: "CoreLinkRequest",
   oneOf: coreLinkRequestSchemas,
-} as const;
-
-/** The process a hosted session runs, as the provider's adapter prepared it. */
-export const coreLaunchSchema = {
-  title: "CoreLaunch",
-  type: "object",
-  additionalProperties: false,
-  required: [
-    "sessionId",
-    "workspaceId",
-    "conversationMode",
-    "provider",
-    "program",
-    "arguments",
-    "environment",
-    "workingDirectory",
-    "initialInput",
-  ],
-  properties: {
-    sessionId: identifierSchema,
-    workspaceId: identifierSchema,
-    conversationMode: conversationModeSchema,
-    provider: providerIdSchema,
-    program: { type: "string", minLength: 1, maxLength: 4096 },
-    arguments: { type: "array", maxItems: 256, items: { type: "string", maxLength: 262144 } },
-    environment: {
-      type: "object",
-      maxProperties: 64,
-      additionalProperties: { type: "string", maxLength: 32768 },
-    },
-    workingDirectory: { type: "string", minLength: 1, maxLength: 4096 },
-    initialInput: { oneOf: [textSchema, { type: "null" }] },
-    /** Variables the session host must not pass on from its own environment. */
-    environmentRemove: {
-      type: "array",
-      maxItems: 64,
-      items: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
-    },
-    /** Whether `transcript.read` can read this session's provider transcript. */
-    transcript: { type: "boolean" },
-    /**
-     * The lane's earlier session that this new session continues, because the earlier one's
-     * provider record reached its bound (ADR-0821). The session host carries that session's
-     * conversation index to this one.
-     */
-    continues: identifierSchema,
-  },
 } as const;
 
 export const coreResultResponseSchema = {
@@ -348,4 +313,3 @@ export const coreLinkResponseSchema = {
 
 export type CoreLinkRequest = FromSchema<typeof coreLinkRequestSchema>;
 export type CoreLinkResponse = FromSchema<typeof coreLinkResponseSchema>;
-export type CoreLaunch = FromSchema<typeof coreLaunchSchema>;

@@ -49,6 +49,8 @@ const started: WorkspaceStartResult = {
 /** Each `recordTurnUsage` call: the session and the models it carried. */
 const recordedUsage: [string, (string | null)[]][] = [];
 const elioSession = "3f1e2d3c-4b5a-4c6d-8e9f-0a1b2c3d4e5f";
+/** The workspace whose session reached its bound, so opening it starts a new one (ADR-0821). */
+const rotatedWorkspace = "wsp_fedcba9876543210fedcba98";
 
 function handlers(release?: Promise<void>): CoreLinkHandlers {
   return {
@@ -58,8 +60,22 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_start_failed", "failed", { stage: "workstream" });
       return started;
     },
-    async openWorkspace() {
-      throw new CommandFailure("workspace_not_found", "missing");
+    async openWorkspace(workspaceId, _mode, carried) {
+      if (workspaceId !== rotatedWorkspace)
+        throw new CommandFailure("workspace_not_found", "missing");
+      const opened = {
+        schemaVersion: 1 as const,
+        status: "opened" as const,
+        workspaceId,
+        sessionId: "9d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+        provider: "claude",
+        resumed: false,
+        transcript: false,
+        launch: { ...started.launch, initialInput: null },
+        hostedEvents: "recorded" as const,
+      };
+      // Only a session host that carries the conversation gets a session that continues another.
+      return carried ? { ...opened, continues: started.sessionId } : opened;
     },
     async joinRoom(arguments_) {
       if (arguments_.agentId !== "agt_arin")
@@ -184,6 +200,29 @@ describe("the core-link server", () => {
       kind: "core.failed",
       id: 3,
       code: "workspace_not_found",
+    });
+    expect(written.find((response) => response.id === 1)!.launch as object).not.toHaveProperty(
+      "continues",
+    );
+  });
+
+  it("names the session a rotated session continues in core.open's launch", async () => {
+    const { written } = await serve([
+      { kind: "core.open", id: 1, workspaceId: rotatedWorkspace, carriesContinues: true },
+      { kind: "core.open", id: 2, workspaceId: rotatedWorkspace },
+    ]);
+    // A session host that does not say it carries the conversation is never given one.
+    expect(written.find((response) => response.id === 2)!.launch as object).not.toHaveProperty(
+      "continues",
+    );
+    expect(written.find((response) => response.id === 1)).toMatchObject({
+      kind: "core.result",
+      launch: {
+        sessionId: "9d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+        workspaceId: rotatedWorkspace,
+        transcript: false,
+        continues: started.sessionId,
+      },
     });
   });
 

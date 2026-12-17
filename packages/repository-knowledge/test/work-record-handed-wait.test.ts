@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { knownToCalledTurn } from "../src/work-record-calls.js";
 import {
   backgroundWorkEnded,
   handedWaitEnded,
@@ -447,5 +448,87 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(() =>
       handWait(room.ledger, { itemId: work, agent: haru, on: "run", now, until }),
     ).toThrow(/24 hours/u);
+  });
+});
+
+// pli_a023dbaf: on 2026-12-17 Noel's landed wait ended at 11:25Z while Noel's turns ran; the end,
+// written in Noel's name, was read as a change Noel's turn knew and reached Noel only at 14:02Z.
+describe("whether a running turn knows the change that calls its agent", () => {
+  it("knows the agent's own change, but not the end of a wait it handed Lervo", () => {
+    for (const on of ["run", "time"] as const) {
+      const { room, work, since, until } = handed(on);
+      const step = room.given(haru, haru, work, "a step of its own");
+      expect(knownToCalledTurn(room.ledger, { itemId: step, agent: haru })).toBe(true);
+      room.apply(
+        on === "run"
+          ? handedWaitEnded(room.ledger, {
+              itemId: work,
+              since,
+              ended: "met",
+              exit: { exitCode: 0, signal: null },
+            })
+          : waitsRunOut(room.ledger, until),
+      );
+      expect(room.ledger.causedBy.get(work)).toEqual(haru);
+      expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru })).toBe(false);
+    }
+  });
+
+  it("does not know the end of the core's own wait: run out, or what the session started ended", () => {
+    for (const end of ["run out", "watch"] as const) {
+      const room = new Room();
+      const root = room.owner(yuna);
+      const work = room.given(yuna, haru, root);
+      // A step of Haru's own under other work, so nothing under the waiting record is open.
+      const other = room.given(yuna, haru, root, "other work");
+      room.calls();
+      room.apply({
+        ok: true,
+        itemId: work,
+        events: waitForBackground(room.ledger, { itemId: work, agent: haru, now: later(1) }),
+      });
+      const step = room.given(haru, haru, other, "a step of its own");
+      expect(knownToCalledTurn(room.ledger, { itemId: step, agent: haru })).toBe(true);
+      room.apply(
+        end === "run out"
+          ? waitsRunOut(room.ledger, nextWaitEnd(room.ledger)!)
+          : backgroundWorkEnded(room.ledger, haru, step),
+      );
+      expect(room.ledger.waits.get(work), end).toMatchObject({
+        on: null,
+        ended: end === "watch" ? "watch" : "timeout",
+      });
+      expect(room.ledger.causedBy.get(work), end).toEqual(haru);
+      expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru }), end).toBe(false);
+    }
+  });
+
+  it("still knows the agent's own change that calls it after a wait on the record ended", () => {
+    // Orin's probe on #1757 (pli_3c77a36f): the wait's end is one revision, not every later one.
+    const { room, work, since } = handed("run");
+    room.apply(
+      handedWaitEnded(room.ledger, {
+        itemId: work,
+        since,
+        ended: "met",
+        exit: { exitCode: 0, signal: null },
+      }),
+    );
+    room.calls();
+    const step = room.given(haru, haru, work, "a step of its own");
+    room.calls();
+    room.done(haru, step, "d".repeat(40), null, step);
+    const record = room.record(work);
+    expect(room.ledger.waits.get(work)?.endedAt).toBeLessThan(record.callRevision);
+    expect(room.ledger.causedBy.get(work)).toEqual(haru);
+    expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru })).toBe(true);
+  });
+
+  it("does not know another party's change", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru })).toBe(false);
+    expect(knownToCalledTurn(room.ledger, { itemId: work, agent: yuna })).toBe(true);
   });
 });

@@ -227,20 +227,26 @@ export class WorkRoom {
       this.held.hold(sessionId, ended, this.ports.now(), context);
       await this.held.saving(sessionId, () => this.save(context, sessionId, ended, "names"));
     } else await this.judge(context, sessionId, ended, "whole");
-    return this.dueNow();
+    return this.dueAfterCutOffs();
   }
 
-  /** The end is saved by now: calls that cannot be read go out with the next change. */
-  private dueNow(): Promise<RoomDelivery[]> {
-    return this.dueAfterCutOffs().catch(() => []);
-  }
-
-  /** Turns cut off before are settled first; a repository still owed gives out nothing yet. */
+  /**
+   * Turns cut off before are settled first; a repository still owed gives out nothing yet. When they
+   * cannot be settled, nothing goes out, the failure is said, and the next look tries again: a call
+   * held back without a word is the miss pli_14bd4574 could not trace.
+   */
   private async dueAfterCutOffs(): Promise<RoomDelivery[]> {
     const judge = (context: RoomContext, id: string, ended: EndedWorkTurn) =>
       this.judge(context, id, ended, "held");
-    await judgeHeldEndsBehindCalls(this.ports, this.held, judge);
-    return this.deliveries.due(await this.cutOffs.settle());
+    let held: ReadonlySet<string>;
+    try {
+      await judgeHeldEndsBehindCalls(this.ports, this.held, judge);
+      held = await this.cutOffs.settle();
+    } catch (error) {
+      this.ports.lookFailed?.(error);
+      return [];
+    }
+    return this.deliveries.due(held);
   }
 
   /** Nothing the session's last turn started runs any more, and no new turn began. */
@@ -261,7 +267,7 @@ export class WorkRoom {
     // now, whose own end is judged (Bora, #1057).
     const current = running ? (this.turns.get(sessionId)?.itemId ?? null) : null;
     if (root !== undefined) await endWatchedWaits(this.ports, root, partyOf(context), current);
-    return running ? [] : this.dueNow();
+    return running ? [] : this.dueAfterCutOffs();
   }
 
   /** Saves the part of a turn's end that is due ({@link TurnEndPart}). */

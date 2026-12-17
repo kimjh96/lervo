@@ -50,7 +50,6 @@ import {
 } from "./application-workspace-results.js";
 import { conversationItemSchema, conversationItemSchemas } from "./conversation.js";
 import {
-  coreLaunchSchema,
   coreLinkRequestSchema,
   coreLinkRequestSchemas,
   coreLinkResponseSchema,
@@ -62,6 +61,7 @@ import {
   decodedEventSchema,
   decodedEventSchemas,
 } from "./core-link-decoded.js";
+import { coreLaunchSchema } from "./core-link-launch.js";
 import { imageMarkSchema, sentImageSchema } from "./image.js";
 import {
   clientMessageSchema,

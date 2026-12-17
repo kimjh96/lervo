@@ -8,14 +8,19 @@ import { readRepositoryHold } from "@lervo/repository-registry";
 
 /**
  * ADR-0561 Lervo debt for a foreground effect Lervo held instead of applying: an upgrade stage
- * whose cross-check disagreed or could not run, or a capability package whose stronger check
- * disagreed. It is Lervo's own debt with its age and reason, never owner work. The owner's own
+ * whose cross-check disagreed or could not run, a capability package whose stronger check
+ * disagreed, or a provider transcript a rotated session continues that could not be removed
+ * (ADR-0821). It is Lervo's own debt with its age and reason, never owner work. The owner's own
  * holds appear the same way: `owner_hold` for a held repository (`repository_hold`, read from
  * the host's hold file, never stored here) and `owner_restored` for a provider hook merge the
  * owner undid, which `lervo repository release` clears.
  */
 export type HeldEffectKind =
-  "upgrade_knowledge" | "upgrade_terminal_integration" | "capability_install" | "repository_hold";
+  | "upgrade_knowledge"
+  | "upgrade_terminal_integration"
+  | "capability_install"
+  | "repository_hold"
+  | "provider_transcript_removal";
 
 export type HeldEffectReason =
   | "cross_check_disagreement_repeated"
@@ -25,6 +30,7 @@ export type HeldEffectReason =
   | "user_owned_content"
   | "paths_uncommitted"
   | "commit_unavailable"
+  | "removal_failed"
   | "owner_hold"
   | "owner_restored";
 
@@ -192,6 +198,7 @@ const RETRY: Record<HeldEffectKind, string> = {
   upgrade_terminal_integration: "lervo upgrade --apply",
   capability_install: "lervo capability install --apply",
   repository_hold: "lervo upgrade --apply",
+  provider_transcript_removal: "the agent's next launch after its session rests",
 };
 
 /** The operating attention items of held effects: Lervo debt with its age, never owner work. */
