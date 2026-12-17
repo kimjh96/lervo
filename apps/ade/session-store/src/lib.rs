@@ -191,14 +191,20 @@ impl ConversationStore {
         Ok(())
     }
 
-    /// How many leading records of `segment` read back whole: where a cut into that segment can
-    /// go when `truncate` finds it damaged. A segment with no file has none.
-    pub fn intact(&self, segment: u64) -> Result<u64, StoreError> {
-        match fs::read(segment_path(&self.directory, segment)) {
-            Ok(bytes) => Ok(spans(&bytes).spans.len() as u64),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
-            Err(error) => Err(error.into()),
-        }
+    /// The leading records of `segment` that read back whole, which `read` refuses for a damaged
+    /// segment: what a cut into that segment can keep when `truncate` finds it damaged. A segment
+    /// with no file has none.
+    pub fn intact(&self, segment: u64) -> Result<Vec<Vec<u8>>, StoreError> {
+        let bytes = match fs::read(segment_path(&self.directory, segment)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(spans(&bytes)
+            .spans
+            .into_iter()
+            .filter_map(|(start, end)| bytes.get(start..end).map(<[u8]>::to_vec))
+            .collect())
     }
 
     /// The encoded items at positions `[start, end)`.

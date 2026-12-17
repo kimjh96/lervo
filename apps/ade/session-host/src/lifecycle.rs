@@ -168,9 +168,8 @@ impl<C: Core> Host<C> {
         {
             return refused;
         }
-        if let Some(continues) = launch.continues.clone() {
-            self.carry(&session, &launch.workspace_id, continues).await;
-        }
+        self.carry(&session, &launch.workspace_id, launch.continues.clone())
+            .await;
         let started = match launch.mode {
             ConversationMode::Cli => {
                 let (launch, session) = (launch.clone(), session.clone());

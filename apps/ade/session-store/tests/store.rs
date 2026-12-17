@@ -231,15 +231,17 @@ fn refuses_to_truncate_past_the_end_or_into_a_damaged_segment_and_changes_nothin
         3
     );
     // The records before the damage still read back whole, so a cut can end after them.
-    let intact = store.intact(0).unwrap();
+    let records = store.intact(0).unwrap();
+    let intact = records.len() as u64;
     assert!(intact > 0 && intact < ITEMS_PER_SEGMENT - 1);
+    assert_eq!(records[records.len() - 1], item(intact - 1));
     store.truncate(intact).unwrap();
     assert_eq!(store.len(), intact);
     assert_eq!(
         store.read(intact - 1, intact).unwrap(),
         vec![item(intact - 1)]
     );
-    assert_eq!(store.intact(1).unwrap(), 0);
+    assert!(store.intact(1).unwrap().is_empty());
     store.truncate(1).unwrap();
     assert_eq!(store.read(0, 1).unwrap(), vec![item(0)]);
 }

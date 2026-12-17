@@ -7,8 +7,13 @@
 //! Every step leaves either the earlier index or the whole carried one: the marker is named for
 //! the session whose index counts it, so it can be written before the rename that moves the
 //! items, and a join that stopped between its renames is finished or undone by the next carry.
+//! The session to carry is kept until the carry is done, so the next start of the session makes
+//! that carry even when its launch names no `continues`.
 
+mod awaiting;
 mod merge;
+
+pub(crate) use awaiting::{awaited, resolve};
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -118,39 +123,60 @@ pub(crate) fn pending(root: &Path, session: &str, continues: &str) -> Result<boo
 
 /// Carries the index of `continues` under `root` to `session`'s, so the lane shows the earlier
 /// session's items before its own. The marker names the session it carried, so a launch that
-/// names the same `continues` again, such as a join while the session runs, changes nothing.
+/// names the same `continues` again changes nothing. Once carried, what a stopped carry left of
+/// the earlier index goes, and so does the record that the session has it to carry. Without an
+/// earlier index, nothing is carried and the record stays for the next start.
 pub(crate) fn carry(root: &Path, session: &str, continues: &str) -> Result<(), StoreError> {
-    let earlier = root.join(continues);
-    if !pending(root, session, continues)? || !earlier.is_dir() {
-        return Ok(());
+    if continues == session {
+        return Ok(awaiting::forget(root, session)?);
     }
+    let earlier = root.join(continues);
+    if pending(root, session, continues)? {
+        if !earlier.is_dir() {
+            return Ok(());
+        }
+        carry_index(&earlier, root, session, continues)?;
+    }
+    lervo_session_store::remove(&earlier)?;
+    Ok(awaiting::forget(root, session)?)
+}
+
+fn carry_index(
+    earlier: &Path,
+    root: &Path,
+    session: &str,
+    continues: &str,
+) -> Result<(), StoreError> {
     // Opening for writing first drops a torn final record, so the count is what reads back.
-    let count = ConversationStore::open(&earlier, NO_CACHE)?.len();
+    let count = ConversationStore::open(earlier, NO_CACHE)?.len();
     let directory = root.join(session);
     let held =
         ConversationStore::open_read_only(&directory, NO_CACHE)?.map_or(0, |store| store.len());
     let from = continues.to_owned();
     if held > 0 {
         let own = carried(&directory)?.map_or(0, |carried| carried.count);
-        return merge::join(&earlier, &directory, from, own);
+        return merge::join(earlier, &directory, from, own);
     }
     // The marker is in place before the one rename that moves the items, so they move together.
-    mark_as(&earlier, OsStr::new(session), &Carried { from, count })?;
+    mark_as(earlier, OsStr::new(session), &Carried { from, count })?;
     lervo_session_store::remove(&directory)?;
-    fs::rename(&earlier, &directory)?;
+    fs::rename(earlier, &directory)?;
     Ok(())
 }
 
-/// Finishes a join whose whole index waits under its staging name while the session's own index
-/// is gone, or undoes one that moved the session's own index aside before it was whole; then
-/// removes what a join left.
+/// Finishes a join that moved the session's own index aside while its whole index waits under
+/// its staging name: whatever took the session's place since was rebuilt from the session's own
+/// transcript, which the next native open reads again. A staging index whose join never moved the
+/// session's index aside may miss what the session appended since, so it goes, and the next carry
+/// joins again from the earlier index, which a join removes last.
 fn settle(directory: &Path) -> Result<(), StoreError> {
     let staging = beside(directory, STAGING_SUFFIX);
     let replaced = beside(directory, REPLACED_SUFFIX);
-    if !directory.exists() {
+    if replaced.is_dir() {
         if carried_as(&staging, session_of(directory))?.is_some() {
+            lervo_session_store::remove(directory)?;
             fs::rename(&staging, directory)?;
-        } else if replaced.is_dir() {
+        } else if !directory.exists() {
             fs::rename(&replaced, directory)?;
         }
     }

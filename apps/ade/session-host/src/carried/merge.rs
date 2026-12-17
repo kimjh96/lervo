@@ -34,14 +34,18 @@ pub(super) fn join(
     mark_as(&staging, session_of(directory), &Carried { from, count })?;
     let replaced = beside(directory, REPLACED_SUFFIX);
     fs::rename(directory, &replaced)?;
-    fs::rename(&staging, directory)?;
+    if let Err(error) = fs::rename(&staging, directory) {
+        // The session's own index goes back, so the session never starts on an empty one.
+        fs::rename(&replaced, directory)?;
+        return Err(error.into());
+    }
     lervo_session_store::remove(&replaced)?;
     lervo_session_store::remove(earlier)
 }
 
 /// Appends the items of the index in `from` to `joined` and returns how many of its first
-/// `leading` items it appended. A damaged segment or an item that does not decode is left out,
-/// as a rebuild would lose it.
+/// `leading` items it appended. Of a damaged segment, the items before the damage are appended,
+/// as a rebuild keeps them; an item that does not decode is left out.
 fn append_all(
     joined: &mut ConversationStore,
     from: &Path,
@@ -54,7 +58,7 @@ fn append_all(
         let end = source.len().min(start + ITEMS_PER_SEGMENT);
         let records = match source.read(start, end) {
             Ok(records) => records,
-            Err(StoreError::Corrupt { .. }) => Vec::new(),
+            Err(StoreError::Corrupt { .. }) => source.intact(start / ITEMS_PER_SEGMENT)?,
             Err(error) => return Err(error),
         };
         for (position, record) in (start..).zip(records) {

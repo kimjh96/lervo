@@ -13,9 +13,9 @@ use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
 use super::{Brake, ExitReport, FirstInput, FirstTurn, Known, Native, Outage};
 use crate::index::Index;
-use crate::rebuild;
 use crate::rooms::Room;
 use crate::session::{Fanout, SessionHandle, StatusSink};
+use crate::{carried, rebuild};
 
 /// Bytes of sealed segments one session keeps in memory.
 const SEGMENT_CACHE_BYTES: usize = 1024 * 1024;
@@ -68,7 +68,10 @@ pub(crate) fn prepare<D: StreamDecoder>(
 ) -> Result<Prepared<D>, StartError> {
     let directory: PathBuf = indexes.root.join(session.as_str());
     retention::touch(&directory)?;
+    // The indexes a carry still waits for stay, so its next start finds them.
+    let awaited = carried::awaited(&indexes.root)?;
     let mut keep: Vec<&str> = indexes.in_use.iter().map(String::as_str).collect();
+    keep.extend(awaited.iter().map(String::as_str));
     keep.push(session.as_str());
     retention::enforce(&indexes.root, INDEX_CAP_BYTES, &keep)?;
     let store = rebuild::open_synced(

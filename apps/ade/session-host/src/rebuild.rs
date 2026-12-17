@@ -140,7 +140,7 @@ fn keep_carried(store: &mut ConversationStore, carried: u64) -> Result<u64, Stor
     match store.truncate(carried) {
         Ok(()) => Ok(carried),
         Err(StoreError::Corrupt { segment }) => {
-            let kept = segment * ITEMS_PER_SEGMENT + store.intact(segment)?;
+            let kept = segment * ITEMS_PER_SEGMENT + store.intact(segment)?.len() as u64;
             store.truncate(kept)?;
             Ok(kept)
         }
