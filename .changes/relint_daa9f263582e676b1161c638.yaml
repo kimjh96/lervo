@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_daa9f263582e676b1161c638"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Tell a running turn the calls that come for its agent at its next tool call, and count them as delivered when the turn ends."

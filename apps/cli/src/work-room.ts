@@ -25,14 +25,11 @@ import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
 import { persistWorkWords } from "./work-words-store.js";
 import { lastWorked, nextRecordTime, readable, recordedSenders } from "./work-room-records.js";
-import {
-  callOf,
-  WorkDeliveries,
-  type DeliverySender,
-  type WorkRoomPorts,
-} from "./work-room-deliveries.js";
+import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
-export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+export { deliveryIdOf } from "./work-room-deliveries.js";
+export type { WorkRoomPorts } from "./work-room-port-contract.js";
 export type { DeliverySender } from "./work-room-deliveries.js";
 
 /**

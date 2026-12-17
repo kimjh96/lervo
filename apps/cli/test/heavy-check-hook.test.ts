@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ParsedPreToolUseInput } from "../src/terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
+import { contextRoom } from "../src/heavy-check-hook.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { repository } from "./knowledge-delivery-fixture.js";
 
@@ -120,5 +121,20 @@ describe("the knowledge hook's heavy check rewrite (ADR-0717)", () => {
     const root = await repository();
     const result = await answer(root, "codex", { command: "pnpm test" });
     expect(result.hookSpecificOutput?.updatedInput).toBeUndefined();
+  });
+});
+
+// pli_88758379: what the answer carries besides the work lines counts against the provider's limit,
+// each part with the separator before the next.
+describe("the room an answer leaves one more context", () => {
+  it("is the limit when the answer carries nothing else", () => {
+    expect(contextRoom(100, { kind: "none" }, [], null)).toBe(100);
+  });
+
+  it("takes away the contexts, the rewrite's line, the ending, and a separator after them", () => {
+    const rewrite = { kind: "unslotted", context: "slot" } as const;
+    expect(contextRoom(100, rewrite, ["knowledge"], "rules")).toBe(
+      100 - "knowledge\n\nslot\n\nrules\n\n".length,
+    );
   });
 });

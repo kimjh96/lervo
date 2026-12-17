@@ -108,6 +108,7 @@ export function residentRoomPorts(
     (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
     (sessionId, next) => notice(sessionId, "work_next", nextShown(next)),
     (_root, error) => report(readFailureLine("owner_delegate_unreadable", error)),
+    (error) => report(readFailureLine("work_offer_failed", error)),
   );
 }
 

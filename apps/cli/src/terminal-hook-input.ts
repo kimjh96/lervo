@@ -59,6 +59,7 @@ export function parseTerminalHookIngress(
     tool_use_id?: unknown;
     permission_mode?: unknown;
     cwd?: unknown;
+    agent_id?: unknown;
   };
   if (
     parsed?.hook_event_name !== "UserPromptSubmit" &&
@@ -122,6 +123,12 @@ export function parseTerminalHookIngress(
       ...(typeof parsed.permission_mode === "string" &&
       /^[A-Za-z]{1,32}$/u.test(parsed.permission_mode)
         ? { permissionMode: parsed.permission_mode }
+        : {}),
+      // A subagent's call carries the subagent's id with the main session's id.
+      ...(typeof parsed.agent_id === "string" &&
+      parsed.agent_id.trim() !== "" &&
+      parsed.agent_id.length <= 512
+        ? { subagentId: parsed.agent_id }
         : {}),
     };
   }

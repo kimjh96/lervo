@@ -15,7 +15,7 @@ import {
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import {
   listHandedRuns,
   readHandedRun,

@@ -49,3 +49,26 @@ it("reads a PreCompact as its own event, with its trigger and transcript (ADR-07
     parseTerminalHookInput(JSON.stringify({ hook_event_name: "PreCompact", session_id: "s" })),
   ).toThrow("Unsupported provider hook event.");
 });
+
+// Bora on #1714: a subagent's tool call carries the main session's id and the subagent's own.
+it("reads which subagent made a tool call, and none for the session's own agent", () => {
+  const call = (fields: Record<string, unknown>) =>
+    parseTerminalHookIngress(
+      JSON.stringify({
+        hook_event_name: "PreToolUse",
+        session_id: "s",
+        tool_name: "Bash",
+        tool_input: { command: "git status" },
+        ...fields,
+      }),
+    );
+  expect(call({ agent_id: "a1b2", agent_type: "Explore" })).toMatchObject({
+    providerSessionId: "s",
+    subagentId: "a1b2",
+  });
+  expect(call({})).not.toHaveProperty("subagentId");
+  // A session started as a named agent has a type and no id: its calls are its own agent's.
+  expect(call({ agent_type: "reviewer" })).not.toHaveProperty("subagentId");
+  expect(call({ agent_id: "" })).not.toHaveProperty("subagentId");
+  expect(call({ agent_id: 7 })).not.toHaveProperty("subagentId");
+});
