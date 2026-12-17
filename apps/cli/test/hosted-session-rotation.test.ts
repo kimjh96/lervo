@@ -25,8 +25,9 @@ function provider(records: Map<string, number>, failing = new Set<string>()) {
   const adapter: HostedSessionAdapter & HostedSessionRecords = {
     provider: "claude",
     capabilities: { resume: true },
-    sessionRecordBytes: async ({ sessionId }) => records.get(sessionId) ?? null,
-    removeSessionRecord: async ({ sessionId }) => {
+    sessionRecordBytes: async ({ sessionId }: { sessionId: string }) =>
+      records.get(sessionId) ?? null,
+    removeSessionRecord: async ({ sessionId }: { sessionId: string }) => {
       if (failing.has(sessionId)) throw Object.assign(new Error("busy"), { code: "EBUSY" });
       removed.push(sessionId);
       records.delete(sessionId);
