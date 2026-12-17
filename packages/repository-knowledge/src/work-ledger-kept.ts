@@ -72,6 +72,7 @@ export const WORK_LEDGER_MAPS = [
   "sessions",
   "undelivered",
   "causedBy",
+  "notByWorker",
   "deliveredFrom",
   "causes",
   "changedAt",
