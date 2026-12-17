@@ -1,0 +1,37 @@
+import type { CoreLinkHandlers } from "./core-link-handlers.js";
+import { watchListChanges } from "./core-link-list-changes.js";
+import { withLervoCall } from "./lervo-command-detail.js";
+import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
+import { notingJoinFailures, RoomJoinFailures } from "./room-join-failures.js";
+import { residentTurnChecks } from "./turn-check-resident.js";
+import { turnCheckWaitsPath } from "./turn-check-waits.js";
+import { residentWorkLink } from "./work-link-resident.js";
+import { KeptNotices, keptNoticesPath } from "./work-notices-kept.js";
+import { joinWorkspaceRoom } from "./workspace-room.js";
+
+/**
+ * The handlers of the resident process (`lervo application serve --stdio`): the shared ones, with
+ * what only a process that lives as long as its session host keeps. Each part that logs writes to
+ * `report`, the session host's log, so a late turn end and a lost notice are seen there (pli_de01bf8e).
+ */
+export function residentCoreLinkHandlers(
+  shared: CoreLinkHandlers,
+  commands: ReadonlySet<string>,
+  report: (message: string) => void,
+): CoreLinkHandlers {
+  // A refused join keeps its stage and cause for the call's delivery report (pli_4754061d).
+  const joinFailures = new RoomJoinFailures();
+  return {
+    ...shared,
+    joinRoom: notingJoinFailures(joinWorkspaceRoom, joinFailures),
+    annotate: (content) => withLervoCall(content, commands),
+    keepOwnerWords,
+    settleOwnerWords,
+    turnChecks: residentTurnChecks(turnCheckWaitsPath()),
+    keptNotices: new KeptNotices(keptNoticesPath(), report),
+    report,
+    workLink: (notice) => residentWorkLink(report, notice, joinFailures),
+    // Only the resident process watches: it lives as long as its session host listens.
+    watchListChanges: (report) => watchListChanges(report),
+  };
+}

@@ -38,7 +38,12 @@ describe("reading a Claude transcript since a time", () => {
   async function read(sinceMs?: number): Promise<HostedTranscriptItem[]> {
     const items: HostedTranscriptItem[] = [];
     const from = sinceMs === undefined ? session : { ...session, sinceMs };
-    for await (const item of readClaudeTranscript(from, environment)) items.push(item);
+    // Only a whole read marks where to resume; which items each read gives is what counts here.
+    for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(
+      from,
+      environment,
+    ))
+      items.push(item);
     return items;
   }
 
@@ -105,7 +110,12 @@ describe("reading a Claude transcript since a time", () => {
 
     const readCompacted = async (from: typeof compacted & { sinceMs?: number }) => {
       const items: HostedTranscriptItem[] = [];
-      for await (const item of readClaudeTranscript(from, environment)) items.push(item);
+      // Only a whole read marks where to resume; which items each read gives is what counts here.
+      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(
+        from,
+        environment,
+      ))
+        items.push(item);
       return items;
     };
     const after = (list: HostedTranscriptItem[]) =>
@@ -137,7 +147,12 @@ describe("reading a Claude transcript since a time", () => {
 
     const readQueued = async (from: typeof queued & { sinceMs?: number }) => {
       const items: HostedTranscriptItem[] = [];
-      for await (const item of readClaudeTranscript(from, environment)) items.push(item);
+      // As in read(): only the whole read marks where to resume.
+      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(
+        from,
+        environment,
+      ))
+        items.push(item);
       return items;
     };
     const after = (list: HostedTranscriptItem[]) =>

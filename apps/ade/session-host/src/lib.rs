@@ -12,6 +12,7 @@ mod holders;
 mod host;
 mod images;
 mod index;
+mod index_damage;
 mod items;
 mod lifecycle;
 mod messages;
@@ -31,6 +32,8 @@ mod stops;
 mod stored_range;
 mod subscriber;
 mod terminal;
+mod transcript_mark;
+mod transcript_read;
 mod turns;
 mod watch;
 

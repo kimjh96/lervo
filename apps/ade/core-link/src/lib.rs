@@ -366,10 +366,11 @@ impl Core for CoreLink {
         &self,
         workspace_id: &str,
         session_id: Option<&str>,
+        after: Option<&str>,
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        self.read_transcript(workspace_id, session_id, offset, limit)
+        self.read_transcript(workspace_id, session_id, after, offset, limit)
             .await
     }
 }

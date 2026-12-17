@@ -59,7 +59,9 @@ function isKept(value: unknown): value is Kept {
     typeof value.text === "string" &&
     typeof value.offeredAt === "string" &&
     typeof value.taken === "boolean" &&
-    (value.toldAt === null || typeof value.toldAt === "string") &&
+    // The turn's end counts a told call's commits from this time, so it must be one.
+    (value.toldAt === null ||
+      (typeof value.toldAt === "string" && Number.isFinite(Date.parse(value.toldAt)))) &&
     Array.isArray(value.shown)
   );
 }

@@ -181,6 +181,16 @@ export interface TurnAt {
   readonly provider?: string;
 }
 
+/**
+ * From when the turn's commits count as brought to the records it is judged on: its start, or, for a
+ * turn for no record, the earliest call it was told, since it knew of none of that work before
+ * (Orin, pli_8d06640b). A turn for no record that was told nothing is judged on no record.
+ */
+function commitsCountFrom(turn: TurnAt["turn"], told: readonly WorkToldCall[]): number | null {
+  if (turn !== null) return turn.startedMs;
+  return told.length === 0 ? null : Math.min(...told.map(({ toldAt }) => Date.parse(toldAt)));
+}
+
 /** When the turn started, when this process saw it start. */
 const sinceOf = (turn: TurnAt["turn"]): string | null =>
   turn === null || turn.startedMs <= 0 ? null : new Date(turn.startedMs).toISOString();
@@ -285,10 +295,11 @@ export async function saveTurnEnd(
   readonly waited: boolean;
   readonly changed: readonly string[];
 }> {
-  const changedFiles = turn !== null && (await ports.changedFiles(sessionId, turn.startedMs));
   const providerSessionDigest = await ports.sessionDigest(sessionId);
   // A names part leaves the calls its turn was told to the part that ends the turn.
   const told = part === "names" ? [] : await toldIn(ports, providerSessionDigest);
+  const commitsSince = commitsCountFrom(turn, told);
+  const changedFiles = commitsSince !== null && (await ports.changedFiles(sessionId, commitsSince));
   // A turn for no record is judged on what it was told too.
   const shown = [
     ...(turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)]),
