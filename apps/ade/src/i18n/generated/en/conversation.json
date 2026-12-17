@@ -3776,6 +3776,12 @@
       "value": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
     }
   ],
+  "notice.work_turn_late": [
+    {
+      "type": 0,
+      "value": "Recording this turn's end is taking longer than usual. Its names and next steps show once it is recorded."
+    }
+  ],
   "notice.work_turn_unrecorded": [
     {
       "type": 0,

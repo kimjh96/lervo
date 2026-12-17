@@ -227,7 +227,11 @@ describe("the core link and work records (ADR-0700)", () => {
       await vi.advanceTimersByTimeAsync(TURN_END_WAIT_MS - 1);
       expect(answered().map(({ id }) => id)).toEqual([1]);
       await vi.advanceTimersByTimeAsync(10);
-      expect(answered().at(-1)).toMatchObject({ id: 2, events: [{}, finished] });
+      // The answer at the bound says that the end is late (rule_71ba2fb3, pli_a3d629b1).
+      expect(answered().at(-1)).toMatchObject({
+        id: 2,
+        events: [{ content: { kind: "lervo_notice", code: "work_turn_late" } }, {}, finished],
+      });
       expect(answered().at(-1)!.deliveries ?? []).toEqual([]);
       // The records are written after all; the turns they start go to an app that watches.
       record();

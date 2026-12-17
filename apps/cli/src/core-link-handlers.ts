@@ -99,6 +99,8 @@ export interface CoreLinkHandlers {
    * sub-conversation links say when a transcript is read back (ADR-0763); none without it.
    */
   crossedRelations?(workspaceId: string): Promise<RelationOf>;
+  /** Writes one line to the core's error log, which the session host keeps (`core-stderr.log`). */
+  report?(line: string): void;
   /** Records the usage a hosted session's decoder reported for its finished turns. */
   recordTurnUsage(
     sessionId: string,
