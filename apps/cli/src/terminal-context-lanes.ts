@@ -199,6 +199,22 @@ function failLane(lane: Lane, now: number): void {
 }
 
 /**
+ * What a lane's exit means. `finished`: the stopping server told it to finish, so it neither
+ * retired nor exited on its own. `retired`: it loaded, ran, and went unused, so an earlier failure
+ * of this lane is behind it. `replaced`: it served, then exited with the overrun code to drop
+ * abandoned work, so a fresh one takes its place without making hooks wait. Anything else failed.
+ */
+function terminalContextLaneClose(
+  lane: Lane,
+  code: number | null,
+  finishing: boolean,
+): "finished" | "retired" | "replaced" | "failed" {
+  if (finishing) return "finished";
+  if (!lane.wanted) return "retired";
+  return lane.served && code === TERMINAL_CONTEXT_OVERRUN_EXIT_CODE ? "replaced" : "failed";
+}
+
+/**
  * Starts lanes on demand. A request goes to the lowest-numbered free lane. A request that finds
  * no lane free is not handed on, and starts the next lane for the hooks after it. A burst starts
  * one process at a time: while a lane an overflow started is loading, further overflows start none.
@@ -288,31 +304,21 @@ export function startTerminalContextLanes(input: {
     // `close` also follows a spawn that failed, which emits no `exit`.
     child.once("close", (code: number | null) => {
       if (lane.child !== child) return;
-      const byDesign = lane.served && code === TERMINAL_CONTEXT_OVERRUN_EXIT_CODE;
-      const retired = !lane.wanted;
+      const close = terminalContextLaneClose(lane, code, finishing);
       // Its channel is closed, so the time of the hook it held will not come.
       if (lane.owesTime) input.onTimeLost?.(lane.number);
       lane.owesTime = false;
       disarm(lane);
       abandonConnection(lane);
       Object.assign(lane, { child: null, ready: false, busy: false, overflowStart: false });
-      // A lane the stopping server told to finish neither retired nor exited on its own.
-      if (finishing) {
+      if (close === "finished") {
         if (allExited()) finished?.();
         return;
       }
-      input.onExit?.(lane.number, retired ? "retired" : "exited");
-      if (retired) {
-        // It loaded, ran, and went unused: an earlier failure of this lane is behind it.
-        lane.failureWait = FIRST_FAILURE_WAIT_MILLISECONDS;
-        return;
-      }
-      if (byDesign) {
-        // It loaded and served, then exited to drop abandoned work: no reason to make hooks wait.
-        launch(lane, false);
-        return;
-      }
-      failLane(lane, now());
+      input.onExit?.(lane.number, close === "retired" ? "retired" : "exited");
+      if (close === "retired") lane.failureWait = FIRST_FAILURE_WAIT_MILLISECONDS;
+      else if (close === "replaced") launch(lane, false);
+      else failLane(lane, now());
     });
   };
 
