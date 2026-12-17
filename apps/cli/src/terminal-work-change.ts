@@ -35,7 +35,7 @@ import {
   type AnswerWords,
 } from "./terminal-work-elsewhere.js";
 import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
-import { WorkOffers, type WorkOffer } from "./work-turn-offers.js";
+import { WorkOffers, type OfferTake, type WorkOffer } from "./work-turn-offers.js";
 
 /** What heads the calls that came for the agent while its turn runs (ADR-0700). */
 const CALLS_HEAD =
@@ -113,7 +113,15 @@ interface Told {
   readonly now: string;
   /** Past it, on `performance.now()`'s clock, no call is taken: an answer too late tells nothing. */
   readonly deadlineMs: number;
+  /**
+   * The characters the hook's answer has left for these lines under the provider's limit
+   * (pli_88758379): a call that does not fit is left for a later hook or for after the turn.
+   */
+  readonly room: number;
 }
+
+/** What parts the lines a hook adds: each part counts it toward the room. */
+const LINES_SEPARATOR = "\n\n";
 
 /** The lines a pre-tool hook adds, and what to keep once its answer is out. */
 export interface WorkChangeLines {
@@ -126,21 +134,42 @@ export interface WorkChangeLines {
  * The calls offered to the session that the records still call for, each taken once, under one
  * head (ADR-0700). Taken last, waiting no longer than the time left and taking nothing once it ran
  * out, so a hook that answered without them leaves them to the next. A call taken is told only by
- * `shown`, so an answer that comes too late loses none.
+ * `shown`, so an answer that comes too late loses none. A call takes room only while the head and
+ * the calls before it leave it some; one that does not fit stays offered (pli_88758379).
  */
 async function callsTaken(
   ledger: WorkLedger,
   told: Told,
+  room: number,
 ): Promise<{ readonly text: string | null; readonly taken: readonly WorkOffer[] }> {
+  let left = room - CALLS_HEAD.length;
+  const decide = (offer: WorkOffer): OfferTake => {
+    if (!stillToTell(ledger, offer)) return "drop";
+    const needs = LINES_SEPARATOR.length + offer.text.length;
+    if (needs > left) return "leave";
+    left -= needs;
+    return "take";
+  };
   const taken = await told.offers.take(
     told.digest,
-    (offer) => stillToTell(ledger, offer),
+    decide,
     () => told.deadlineMs - performance.now(),
   );
   return {
-    text: taken.length === 0 ? null : [CALLS_HEAD, ...taken.map(({ text }) => text)].join("\n\n"),
+    text:
+      taken.length === 0
+        ? null
+        : [CALLS_HEAD, ...taken.map(({ text }) => text)].join(LINES_SEPARATOR),
     taken,
   };
+}
+
+/** The room left once the texts are in, each with the separator before the next part. */
+function roomLeft(room: number, texts: readonly (string | null)[]): number {
+  return texts.reduce(
+    (left, text) => (text === null ? left : left - text.length - LINES_SEPARATOR.length),
+    room,
+  );
 }
 
 /**
@@ -169,7 +198,10 @@ async function linesOf(
     change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
       ? change.text
       : null;
-  const calls = await callsTaken(ledger, told);
+  // The other records' lines are counted before the calls leave some of them out, so the calls
+  // never take room those lines end up using.
+  const room = roomLeft(told.room, [own, workElsewhereText(read, self, words)]);
+  const calls = await callsTaken(ledger, told, room);
   const called = new Set(calls.taken.map(({ itemId }) => itemId));
   const elsewhere = read.filter(({ record }) => !called.has(record.itemId));
   const lines = [calls.text, own, workElsewhereText(elsewhere, self, words)].filter(
@@ -177,7 +209,7 @@ async function linesOf(
   );
   if (lines.length === 0) return null;
   return {
-    text: lines.join("\n\n"),
+    text: lines.join(LINES_SEPARATOR),
     shown: () => told.offers.shown(digest, calls.taken, told.now),
   };
 }
@@ -218,6 +250,8 @@ export async function workChangeBeforeTool(input: {
   now: Date;
   /** The calls offered to running turns; the host's own when none is given. */
   offers?: WorkOffers;
+  /** The characters the hook's answer leaves for these lines; none sets no bound. */
+  room?: number;
 }): Promise<WorkChangeLines | null> {
   const { agent } = input;
   if (agent === null || agent.conversationId === null) return null;
@@ -257,6 +291,7 @@ export async function workChangeBeforeTool(input: {
         offers: input.offers ?? new WorkOffers(),
         now: input.now.toISOString(),
         deadlineMs: input.deadlineMs ?? Number.POSITIVE_INFINITY,
+        room: input.room ?? Number.POSITIVE_INFINITY,
       }),
     );
   } catch {

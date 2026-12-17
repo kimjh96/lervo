@@ -40,7 +40,7 @@ import { memorySessionLookup } from "./memory-session-agent.js";
 import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool, type WorkChangeLines } from "./terminal-work-change.js";
-import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
+import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 import { settingsText } from "./hosted-terminal-hooks.js";
 import {
   answerLimit,
@@ -227,14 +227,20 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const work = await workChangeWithin(session, provider, input.providerSessionId, now);
   const freshness = await freshnessContextBeforeCommit({ workingDirectory, calls, now });
-  const context = [
-    answer?.decision === "context" ? answer.text : null,
-    proposals.text,
-    work?.text ?? null,
-    freshness,
-  ].filter((text): text is string => text !== null && text !== "");
+  const present = (texts: readonly (string | null | undefined)[]) =>
+    texts.filter((text): text is string => typeof text === "string" && text !== "");
+  const knowledge = answer?.decision === "context" ? answer.text : null;
+  // pli_88758379: the work lines take only the room the provider's limit leaves, so a call they
+  // tell is never one the provider cut to a preview.
+  const room = contextRoom(
+    reading.contextCharacterLimit,
+    rewrite,
+    present([knowledge, proposals.text, freshness]),
+    await ending,
+  );
+  const work = await workChangeWithin(session, provider, input.providerSessionId, now, room);
+  const context = present([knowledge, proposals.text, work?.text, freshness]);
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, await ending);
   return context.length === 0
     ? only(answerText)
@@ -253,12 +259,13 @@ function workChangeWithin(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
   now: Date,
+  room: number,
 ): Promise<WorkChangeLines | null> {
   if (session === null) return Promise.resolve(null);
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
   const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
   return withinTerminalDeadline(deadlineMs, "work_change", () =>
-    workChangeBeforeTool({ ...session!, provider, providerSessionId, deadlineMs, now }),
+    workChangeBeforeTool({ ...session!, provider, providerSessionId, deadlineMs, now, room }),
   ).catch(() => null);
 }
 

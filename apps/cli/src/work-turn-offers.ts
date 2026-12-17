@@ -28,6 +28,9 @@ interface Kept extends WorkOffer {
   readonly toldAt: string | null;
 }
 
+/** What a hook does with one offer: tells it, leaves it for a later hook, or drops it. */
+export type OfferTake = "take" | "leave" | "drop";
+
 /** Offers of one session past this many are left for its turn's end to deliver as calls. */
 const MAXIMUM_OFFERS = 32;
 const MAXIMUM_FILE_BYTES = 2 * 1024 * 1024;
@@ -114,8 +117,9 @@ export class WorkOffers {
   }
 
   /**
-   * The hook's take: each offer no hook took yet that `current` still finds due, kept as taken.
-   * An offer the records left behind is dropped; its record calls anew. `left` says the hook's
+   * The hook's take: of the offers no hook took yet, in order, each `decide` takes is kept as
+   * taken, each it leaves stays for a later hook, as one this answer has no room for, and each it
+   * drops is gone, as one the records left behind; its record calls anew. `left` says the hook's
    * time left: it waits for the file no longer than that, and takes nothing once that ran out, even
    * with the file in hand, so a hook that answered without the calls leaves them for the next one.
    * A taken offer is told only once its answer is out (`shown`); one never shown is called after
@@ -123,7 +127,7 @@ export class WorkOffers {
    */
   async take(
     digest: string,
-    current: (offer: WorkOffer) => boolean,
+    decide: (offer: WorkOffer) => OfferTake,
     left: () => number,
   ): Promise<WorkOffer[]> {
     const path = fileOf(this.directory, digest);
@@ -138,7 +142,9 @@ export class WorkOffers {
         const next = kept.flatMap((one): Kept[] => {
           if (one.taken) return [one];
           const { taken: _untaken, toldAt: _untold, ...offer } = one;
-          if (!current(offer)) return [];
+          const decided = decide(offer);
+          if (decided === "drop") return [];
+          if (decided === "leave") return [one];
           taken.push(offer);
           return [{ ...one, taken: true }];
         });

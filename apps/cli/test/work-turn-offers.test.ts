@@ -59,13 +59,13 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     const { offers: kept } = await offers();
     await kept.offer(SESSION, offerOf("a"));
     await kept.offer(SESSION, offerOf("b"));
-    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("a"), offerOf("b")]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("a"), offerOf("b")]);
     // Taken, not told yet: no other hook takes them, and the turn's end would call them anew.
-    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([]);
     expect(await kept.told(SESSION)).toEqual([]);
     await kept.shown(SESSION, [offerOf("a"), offerOf("b")], now);
     await kept.offer(SESSION, offerOf("c"));
-    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("c")]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("c")]);
     await kept.shown(SESSION, [offerOf("c")], later);
     // A second showing keeps the first time.
     await kept.shown(SESSION, [offerOf("a")], later);
@@ -81,7 +81,20 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     await kept.offer(SESSION, offerOf("a"));
     await kept.shown(SESSION, [offerOf("a")], now);
     expect(await kept.told(SESSION)).toEqual([]);
-    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("a")]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("a")]);
+  });
+
+  // pli_88758379: a call the answer has no room for stays for the next take, and the calls after it
+  // are still taken.
+  it("leaves a call it is told to leave for the next take", async () => {
+    const { offers: kept } = await offers();
+    await kept.offer(SESSION, offerOf("a"));
+    await kept.offer(SESSION, offerOf("b"));
+    expect(
+      await kept.take(SESSION, ({ itemId }) => (itemId === "a" ? "leave" : "take"), LEFT),
+    ).toEqual([offerOf("b")]);
+    expect(await kept.has(SESSION, offerOf("a"))).toBe(true);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("a")]);
   });
 
   // Orin on #1714: a take that waited for the file past the hook's deadline wrote the call as told
@@ -103,7 +116,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     await expect(
       kept.take(
         SESSION,
-        () => true,
+        () => "take",
         () => 50,
       ),
     ).rejects.toThrow();
@@ -111,7 +124,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     release();
     await holder;
     expect(await kept.told(SESSION)).toEqual([]);
-    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("a")]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("a")]);
   });
 
   // The lock's wait and the hook's deadline run on different clocks: a take that got the file just
@@ -122,7 +135,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect(
       await kept.take(
         SESSION,
-        () => true,
+        () => "take",
         () => 0,
       ),
     ).toEqual([]);
@@ -139,21 +152,23 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     let left = 2000;
     const late = kept.take(
       SESSION,
-      () => true,
+      () => "take",
       () => left,
     );
     left = 0;
     release();
     await holder;
     expect(await late).toEqual([]);
-    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("a")]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("a")]);
   });
 
   it("drops a call the records no longer call for, and never tells it", async () => {
     const { offers: kept } = await offers();
     await kept.offer(SESSION, offerOf("a"));
     await kept.offer(SESSION, offerOf("b"));
-    expect(await kept.take(SESSION, ({ itemId }) => itemId === "b", LEFT)).toEqual([offerOf("b")]);
+    expect(
+      await kept.take(SESSION, ({ itemId }) => (itemId === "b" ? "take" : "drop"), LEFT),
+    ).toEqual([offerOf("b")]);
     expect(await kept.has(SESSION, offerOf("a"))).toBe(false);
     await kept.shown(SESSION, [offerOf("b")], now);
     expect(await kept.told(SESSION)).toEqual([
@@ -163,7 +178,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
 
   it("says nothing was taken, and writes nothing, for a session with no calls", async () => {
     const { offers: kept, directory } = await offers();
-    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([]);
     await kept.shown(SESSION, [offerOf("a")], now);
     expect(await kept.told(SESSION)).toEqual([]);
     expect(await readdir(directory)).toEqual([]);
@@ -172,7 +187,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
   it("forgets a session's calls at its turn's end, and a later showing writes none back", async () => {
     const { offers: kept, directory } = await offers();
     await kept.offer(SESSION, offerOf("a"));
-    await kept.take(SESSION, () => true, LEFT);
+    await kept.take(SESSION, () => "take", LEFT);
     await kept.offer(OTHER, offerOf("a"));
     await kept.clear(SESSION);
     await kept.shown(SESSION, [offerOf("a")], now);

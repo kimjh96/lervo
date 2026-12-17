@@ -27,6 +27,7 @@ import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launc
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
+import { answerLimit } from "../src/terminal-knowledge-reading.js";
 import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
 import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
@@ -268,26 +269,31 @@ describe("the pre-tool hook's line of changed work", () => {
     "Lervo work came to you while this turn runs; it is yours as if Lervo had called you after the turn:";
   const CALL = "The text Haru's next turn would start with.";
   const sideCall = { itemId: side, revision: 3, shown: [{ itemId: work, revision: 1 }] };
+  const other = "pli_000000000000000000000004";
 
   /**
    * While the turn runs, Yuna answers the question Haru asked on another record of its own: the
    * answer calls Haru, and is also a change to Haru's other records.
    */
-  async function answerSide(checkout: string): Promise<void> {
+  async function answerSide(
+    checkout: string,
+    itemId = side,
+    title = "Check the release",
+  ): Promise<void> {
     await change(checkout, (ledger) =>
       assignWork(ledger, {
-        itemId: side,
+        itemId,
         by: yuna,
         to: haru,
         parentId: null,
-        title: "Check the release",
+        title,
         doneWhen: "It is checked",
         after: [],
         now,
       }),
     );
-    await change(checkout, (ledger) => askWork(ledger, { itemId: side, by: haru, to: yuna }));
-    await change(checkout, (ledger) => returnWork(ledger, { itemId: side, by: yuna }));
+    await change(checkout, (ledger) => askWork(ledger, { itemId, by: haru, to: yuna }));
+    await change(checkout, (ledger) => returnWork(ledger, { itemId, by: yuna }));
   }
 
   /** The core offers the call for it to Haru's running turn. */
@@ -379,6 +385,70 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(await toolCall()).toContain(CALL);
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
   }, 15_000);
+
+  /** Haru's next lines, read with the room the hook's answer leaves them. */
+  function linesWithin(checkout: string, characters: number) {
+    return workChangeBeforeTool({
+      evidenceRoot: checkout,
+      provider: "claude",
+      providerSessionId: SESSION,
+      agent: { agentId: haru.agentId, conversationId: room },
+      now: new Date(now),
+      room: characters,
+    });
+  }
+
+  // Orin on #1714 (pli_88758379): a call longer than the room the answer had left was kept as told,
+  // though the provider showed only a preview of it.
+  it("takes a call only while it fits the room, to the character", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    const fits = HEAD.length + 2 + CALL.length;
+    expect(await linesWithin(checkout, fits - 1)).toBeNull();
+    expect(await offers.has(session, sideCall)).toBe(true);
+    const lines = await linesWithin(checkout, fits);
+    expect(lines?.text).toBe(`${HEAD}\n\n${CALL}`);
+    await lines!.shown();
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  });
+
+  it("counts the turn's own line before the calls take the room", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
+    const lines = await linesWithin(checkout, HEAD.length + 2 + CALL.length);
+    expect(lines?.text).toContain(`${work} "Merge the branch"`);
+    expect(lines?.text).not.toContain(CALL);
+    await lines!.shown();
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.has(session, sideCall)).toBe(true);
+  });
+
+  it("leaves a call longer than the provider's limit for after the turn, and tells the rest", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await answerSide(checkout, other, "Check the notes");
+    await toolCall();
+    const offers = new WorkOffers();
+    const long = { ...sideCall, itemId: other, shown: [] };
+    const LONG = `${"가".repeat(answerLimit("claude") + 1)}END-OF-CALL`;
+    expect(await offers.offer(session, { ...long, text: LONG, offeredAt: now })).toBe(true);
+    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(true);
+    const told = JSON.parse(await toolCall()).hookSpecificOutput.additionalContext as string;
+    expect(told.length).toBeLessThanOrEqual(answerLimit("claude"));
+    expect(told).not.toContain("END-OF-CALL");
+    expect(told).toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+    expect(await offers.has(session, long)).toBe(true);
+    expect(await toolCall()).not.toContain("END-OF-CALL");
+  });
 
   it("keeps a taken call as told only once the answer that tells it is out", async () => {
     const { checkout, toolCall } = await haruRunning();
