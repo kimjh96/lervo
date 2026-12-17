@@ -108,17 +108,7 @@ Nothing is counted.
 
 ## The seven items
 
-Each is a plan item under `pli_cedc79fa6469eb5a69692e0f`.
-
-| #   | Removed                                                                                                    | In its place                                                                                                          |
-| --- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| 1   | Counting messages and stops, held exchanges, the typed resume line, the hourly send limit and "3 in a row" | Nothing                                                                                                               |
-| 2   | The AI guess of promises, its check, and waking the holder                                                 | Nothing                                                                                                               |
-| 3   | Refusing the end of a turn                                                                                 | Rule 2                                                                                                                |
-| 4   | Waking by name, owed answers, progress turns                                                               | The table of calls                                                                                                    |
-| 5   | Everything in "GitHub" of [work records](../../../specifications/knowledge/work-records.md#github)         | Nothing                                                                                                               |
-| 6   | Pull request state, quiet times, the hourly sweep                                                          | An agent's conversation can go when its records have closed and Git holds its work here; the owner's when they say so |
-| 7   | The count of open items, and six unrelated ones, in every turn                                             | The records whose move is that agent's. None: no line                                                                 |
+What this design removed, and what took its place, is in [what work records replaced](../../../specifications/knowledge/work-records/replaced.md), each a plan item under `pli_cedc79fa6469eb5a69692e0f`.
 
 Sizes are in [work records](../../../specifications/knowledge/work-records.md#size).
 
