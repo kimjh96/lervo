@@ -212,10 +212,12 @@ pub trait Core: Send + Sync + 'static {
     ) -> impl Future<Output = Result<CommandOutcome, Failure>> + Send;
 
     /// A page of the provider's own transcript of the workspace's session, for a launch the core
-    /// marked `transcript`. A core that reads no transcripts answers an empty, complete page.
+    /// marked `transcript`, or of `session_id`, the session a launch continues (ADR-0821). A core
+    /// that reads no transcripts answers an empty, complete page.
     fn transcript(
         &self,
         _workspace_id: &str,
+        _session_id: Option<&str>,
         _offset: u64,
         _limit: u64,
     ) -> impl Future<Output = Result<TranscriptPage, Failure>> + Send {

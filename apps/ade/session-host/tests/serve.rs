@@ -991,6 +991,7 @@ impl Core for FakeCore {
     async fn transcript(
         &self,
         workspace_id: &str,
+        _session_id: Option<&str>,
         offset: u64,
         _limit: u64,
     ) -> Result<TranscriptPage, Failure> {

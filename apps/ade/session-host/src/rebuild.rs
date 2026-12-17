@@ -12,7 +12,7 @@ use lervo_session_protocol::codec::{decode_record, encode};
 use lervo_session_protocol::{ConversationItem, Identifier, LervoNoticeItem};
 use lervo_session_store::{ConversationStore, StoreError};
 
-use crate::carried;
+use crate::carried::{self, Carried};
 use crate::items::to_wire;
 
 /// The items `transcript` places, as the live transcript would: long text splits the same way.
@@ -100,14 +100,16 @@ pub(crate) fn open_synced(
         return Ok(store);
     }
     let recorded = carried::carried(directory)?;
-    let carried = recorded.min(store.len());
+    let carried = recorded
+        .as_ref()
+        .map_or(0, |recorded| recorded.count.min(store.len()));
     let Kept { lines, damaged } = kept(&mut store, &items, carried)?;
     if !damaged && store.len() - carried - lines.len() as u64 == items.len() as u64 {
         return Ok(store);
     }
-    let carried = keep_carried(&mut store, carried)?;
-    if carried != recorded {
-        carried::mark(directory, carried)?;
+    let count = keep_carried(&mut store, carried)?;
+    if let Some(recorded) = recorded.filter(|recorded| recorded.count != count) {
+        carried::mark(directory, &Carried { count, ..recorded })?;
     }
     let mut lines = VecDeque::from(lines);
     for mut item in items {
@@ -132,15 +134,15 @@ pub(crate) fn open_synced(
 }
 
 /// Cuts `store` back to its `carried` items and returns how many it keeps. When the segment that
-/// holds the cut is damaged, the carried items end where that segment starts: the items it held
-/// cannot be read back from any transcript.
+/// holds the cut is damaged, the carried items end after the last one of it that reads back whole:
+/// the items after it cannot be read back from any transcript.
 fn keep_carried(store: &mut ConversationStore, carried: u64) -> Result<u64, StoreError> {
     match store.truncate(carried) {
         Ok(()) => Ok(carried),
         Err(StoreError::Corrupt { segment }) => {
-            let start = segment * ITEMS_PER_SEGMENT;
-            store.truncate(start)?;
-            Ok(start)
+            let kept = segment * ITEMS_PER_SEGMENT + store.intact(segment)?;
+            store.truncate(kept)?;
+            Ok(kept)
         }
         Err(error) => Err(error),
     }

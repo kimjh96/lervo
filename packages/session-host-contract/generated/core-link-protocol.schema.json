@@ -2024,6 +2024,9 @@
         },
         "peerSender": {
           "type": "boolean"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },

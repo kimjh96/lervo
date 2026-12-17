@@ -31,10 +31,12 @@ export interface CoreLinkHandlers {
   listProviders(): Promise<{ providers: HostedProviderSummary[]; defaultProvider: string }>;
   openWorkspace(workspaceId: string, mode?: "native" | "cli"): Promise<WorkspaceOpenResult>;
   createDecoder(provider: string): HostedStreamDecoder;
+  /** A page of the transcript of the workspace's session, or of `sessionId`, one it ran before. */
   readTranscript(
     workspaceId: string,
     offset: number,
     limit: number,
+    sessionId?: string,
   ): Promise<{ items: HostedTranscriptItem[]; complete: boolean }>;
   /** Retires a hosted workspace without discarding work. */
   retireWorkspace(

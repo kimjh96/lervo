@@ -39,6 +39,7 @@ impl CoreLink {
     pub(crate) async fn read_transcript(
         &self,
         workspace_id: &str,
+        session_id: Option<&str>,
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
@@ -48,6 +49,9 @@ impl CoreLink {
             "offset": offset,
             "limit": limit,
         });
+        if let Some(session_id) = session_id {
+            request["sessionId"] = Value::from(session_id);
+        }
         // Only the process running now, when it advertised `decoder.peer_origin`, hears
         // `peerOrigin`, so the page names where a crossed turn came from (ADR-0670). Any other
         // read goes to the current process as before, starting one when none runs.

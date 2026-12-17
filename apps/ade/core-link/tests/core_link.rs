@@ -109,7 +109,7 @@ async fn decodes_through_the_resident_process() {
 #[tokio::test]
 async fn reads_transcript_pages_through_the_resident_process() {
     let core = core("fake-resident.sh");
-    let first = core.transcript("wsp_1", 0, 500).await.unwrap();
+    let first = core.transcript("wsp_1", None, 0, 500).await.unwrap();
     assert!(!first.complete);
     assert_eq!(
         first.items,
@@ -121,7 +121,7 @@ async fn reads_transcript_pages_through_the_resident_process() {
             created_at_ms: 5,
         }]
     );
-    let last = core.transcript("wsp_1", 1, 500).await.unwrap();
+    let last = core.transcript("wsp_1", None, 1, 500).await.unwrap();
     assert!(last.complete && last.items.is_empty());
 }
 
@@ -142,7 +142,7 @@ async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends()
     };
     // A conversation reads its transcript before any list, so the read itself learns what the
     // process advertises.
-    let page = core.transcript("wsp_1", 0, 500).await.unwrap();
+    let page = core.transcript("wsp_1", None, 0, 500).await.unwrap();
     assert_eq!(page.items, [crossed()]);
     core.command("workspace.list", none()).await.unwrap();
     // The process that advertised `decoder.peer_origin` ends; the record still names it until the
@@ -152,7 +152,7 @@ async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends()
         .await
         .unwrap_err();
     assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
-    let again = core.transcript("wsp_1", 0, 500).await.unwrap();
+    let again = core.transcript("wsp_1", None, 0, 500).await.unwrap();
     assert_eq!(again.items, [crossed()]);
 }
 
@@ -162,7 +162,7 @@ async fn reads_who_sent_a_delivered_turn_only_of_a_process_that_advertised_it() 
     // that advertised `decoder.peer_sender` hears `peerSender`; any other would end the link.
     for (name, sender) in [("senders", Some("agt_yuna")), ("origins", None)] {
         let core = release("fake-resident.sh", name);
-        let page = core.transcript("wsp_1", 0, 500).await.unwrap();
+        let page = core.transcript("wsp_1", None, 0, 500).await.unwrap();
         let [
             Input::Item {
                 content: Content::PeerMessage { from_agent_id, .. },

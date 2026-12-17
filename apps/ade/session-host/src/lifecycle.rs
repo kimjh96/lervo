@@ -169,7 +169,7 @@ impl<C: Core> Host<C> {
             return refused;
         }
         if let Some(continues) = launch.continues.clone() {
-            self.carry(&session, continues).await;
+            self.carry(&session, &launch.workspace_id, continues).await;
         }
         let started = match launch.mode {
             ConversationMode::Cli => {
@@ -182,7 +182,7 @@ impl<C: Core> Host<C> {
             }
             ConversationMode::Native => {
                 let transcript = if launch.transcript {
-                    self.transcript(&launch.workspace_id).await
+                    self.transcript(&launch.workspace_id, None).await.ok()
                 } else {
                     None
                 };

@@ -6,31 +6,78 @@ use lervo_session_core::ports::Core;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
 
-use crate::carried;
 use crate::diagnostics::Field;
 use crate::host::Host;
+use crate::{carried, messages, rebuild};
 
 /// Transcript items in one `transcript.read` page.
 const TRANSCRIPT_PAGE: u64 = 500;
 /// A transcript larger than this is not read whole, and the index stays as it is.
 const MAX_TRANSCRIPT_ITEMS: usize = 100_000;
 const MAX_TRANSCRIPT_TEXT_BYTES: usize = 64 * 1024 * 1024;
+/// Carrying reads each segment once, so it keeps none in memory.
+const NO_CACHE: usize = 0;
 
 impl<C: Core> Host<C> {
     /// Carries the index of the session `session` continues to it before either mode starts, so
-    /// the lane's conversation follows it (ADR-0821). A failed carry leaves the earlier index for
-    /// the next launch to carry, is recorded, and does not stop the start.
-    pub(crate) async fn carry(&self, session: &Identifier, continues: String) {
+    /// the lane's conversation follows it (ADR-0821). The earlier index is first brought up to
+    /// that session's own transcript, which holds the turns of its CLI conversation the index
+    /// never did. Nothing is carried while the earlier session still runs here. A failure is
+    /// recorded and does not stop the start; the earlier index then stays for the next launch.
+    pub(crate) async fn carry(&self, session: &Identifier, workspace: &str, continues: String) {
+        let still_runs = messages::identifier(&continues).is_some_and(|earlier| {
+            self.registry()
+                .sessions
+                .get(&earlier)
+                .is_some_and(|handle| handle.is_running())
+        });
+        if still_runs {
+            let fields = [("session", Field::Code(session.as_str()))];
+            self.diagnostics.record("session.carry_deferred", &fields);
+            return;
+        }
         let (root, own) = (self.indexes.clone(), session.as_str().to_owned());
-        let failure = match tokio::task::spawn_blocking(move || {
+        let (pending_root, pending_own, pending_from) =
+            (root.clone(), own.clone(), continues.clone());
+        let pending = tokio::task::spawn_blocking(move || {
+            carried::pending(&pending_root, &pending_own, &pending_from)
+        })
+        .await;
+        match pending {
+            Ok(Ok(false)) => return,
+            Ok(Ok(true)) => {}
+            Ok(Err(error)) => return self.carry_failed(session, &error.to_string()),
+            Err(_) => return self.carry_failed(session, "task_failed"),
+        }
+        let transcript = match self.transcript(workspace, Some(&continues)).await {
+            Ok(transcript) => Some(rebuild::projected(transcript)),
+            Err(reason) => {
+                let fields = [
+                    ("session", Field::Code(session.as_str())),
+                    ("reason", Field::Code(reason)),
+                ];
+                self.diagnostics.record("session.carry_unsynced", &fields);
+                None
+            }
+        };
+        let carrying = tokio::task::spawn_blocking(move || {
+            let earlier = root.join(&continues);
+            // A session whose index was never written, such as one that ran only in the CLI
+            // conversation, gets one from its transcript here.
+            if transcript.is_some() || earlier.is_dir() {
+                drop(rebuild::open_synced(&earlier, NO_CACHE, transcript)?);
+            }
             carried::carry(&root, &own, &continues)
         })
-        .await
-        {
-            Ok(Ok(())) => return,
-            Ok(Err(error)) => error.to_string(),
-            Err(_) => "task_failed".to_owned(),
-        };
+        .await;
+        match carrying {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => self.carry_failed(session, &error.to_string()),
+            Err(_) => self.carry_failed(session, "task_failed"),
+        }
+    }
+
+    fn carry_failed(&self, session: &Identifier, failure: &str) {
         // An index error's text starts with its code.
         let code = failure.split(':').next().unwrap_or_default();
         let fields = [
@@ -40,27 +87,32 @@ impl<C: Core> Host<C> {
         self.diagnostics.record("session.carry_failed", &fields);
     }
 
-    /// The provider transcript of the workspace's session, read page by page, or `None` when it
-    /// cannot be read whole within its bounds; the index then stays as it is.
-    pub(crate) async fn transcript(&self, workspace: &str) -> Option<Vec<Input>> {
+    /// The provider transcript of the workspace's session, or of `session`, a session it ran
+    /// before, read page by page. It fails with `transcript_unreadable` when the core does not
+    /// answer a page and `transcript_too_large` past its bounds; the index then stays as it is.
+    pub(crate) async fn transcript(
+        &self,
+        workspace: &str,
+        session: Option<&str>,
+    ) -> Result<Vec<Input>, &'static str> {
         let mut items = Vec::new();
         let mut bytes = 0;
         loop {
             let page = self
                 .core
-                .transcript(workspace, items.len() as u64, TRANSCRIPT_PAGE)
+                .transcript(workspace, session, items.len() as u64, TRANSCRIPT_PAGE)
                 .await
-                .ok()?;
+                .map_err(|_| "transcript_unreadable")?;
             let ended = page.complete || page.items.is_empty();
             for item in page.items {
                 bytes += text_bytes(&item);
                 items.push(item);
             }
             if items.len() > MAX_TRANSCRIPT_ITEMS || bytes > MAX_TRANSCRIPT_TEXT_BYTES {
-                return None;
+                return Err("transcript_too_large");
             }
             if ended {
-                return Some(items);
+                return Ok(items);
             }
         }
     }
