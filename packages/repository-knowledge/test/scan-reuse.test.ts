@@ -44,11 +44,12 @@ async function settle(root: string, ...paths: string[]): Promise<void> {
   for (const path of paths) await utimes(resolve(root, path), past, past);
 }
 
-const scan = (root: string, supplemental = false) =>
+const scan = (root: string, supplemental = false, signal?: AbortSignal) =>
   scanRepositoryKnowledge({
     repositoryRoot: root,
     projectId: "prj_scanreusefixture",
     policy: defaultRepositoryKnowledgePolicy,
+    ...(signal === undefined ? {} : { signal }),
     ...(supplemental
       ? {
           supplementalSources: [
@@ -119,6 +120,34 @@ describe("repository scan reuse (ADR-0582)", () => {
     expect(result.scans).toBe(3);
     expect(result.value[1]).not.toBe(result.value[0]);
     expect(result.value[2]).not.toBe(result.value[1]);
+  });
+
+  it("stops a scan its caller abandons with the abandonment's reason", async () => {
+    const root = await repository();
+    const controller = new AbortController();
+    const reason = new Error("abandoned");
+    const abandoned = scan(root, false, controller.signal);
+    // The scan is past its opening by the time this runs; only its own checks can stop it.
+    setImmediate(() => controller.abort(reason));
+    await expect(abandoned).rejects.toBe(reason);
+  });
+
+  it("keeps the other kept scans when a reuse check is abandoned (ADR-0825)", async () => {
+    const root = await repository();
+    await settle(root, "README.md", "docs/guide.md", "main.ts", "debug.txt");
+    const controller = new AbortController();
+    const reason = new Error("abandoned");
+    controller.abort(reason);
+    const result = await freshScans(() =>
+      withRepositoryKnowledgeScanReuse(async () => {
+        await scan(root);
+        await scan(root, true);
+        await expect(scan(root, false, controller.signal)).rejects.toBe(reason);
+        // An abandoned check proves no change, so the supplemental scan is still reused.
+        await scan(root, true);
+      }),
+    );
+    expect(result.scans).toBe(2);
   });
 
   it("keys reuse on the exact inputs, such as supplemental evidence", async () => {

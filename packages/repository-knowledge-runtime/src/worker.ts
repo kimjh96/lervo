@@ -32,6 +32,7 @@ import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
+import { isUpgradePreemption } from "./upgrade-preemption.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
@@ -111,6 +112,20 @@ function ownerRuleApply(
     await withProcessCostScope("owner_rules", async () => apply());
   };
 }
+/** Why a convergence pass stopped before its stages settled; any other failure propagates. */
+async function convergenceStopReason(
+  error: unknown,
+  root: string,
+): Promise<"upgrade" | "recovery_required" | "busy"> {
+  // ADR-0825: a waiting upgrade abandoned a discovery outside any stage; the cycle yields.
+  if (isUpgradePreemption(error)) return "upgrade";
+  // Another process's transaction can begin while discovery reads knowledge currency.
+  if ((error as { code?: unknown } | null)?.code !== "knowledge_recovery_required") throw error;
+  return (await materializationTransactionState(root)) === "recovery_required"
+    ? "recovery_required"
+    : "busy";
+}
+
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
@@ -309,15 +324,10 @@ async function runKnowledgeWorkerCycle(
         }),
       );
     } catch (error) {
-      // Another process's transaction can begin while discovery reads knowledge currency.
-      if ((error as { code?: unknown } | null)?.code !== "knowledge_recovery_required") throw error;
-      if ((await materializationTransactionState(root)) === "recovery_required")
-        return {
-          outcomes,
-          convergence: convergenceRecoveryStatus(input.storage),
-          ownerTurns,
-        };
-      return MATERIALIZATION_BUSY;
+      const stopped = await convergenceStopReason(error, root);
+      if (stopped === "upgrade") return YIELDED_TO_UPGRADE;
+      if (stopped === "busy") return MATERIALIZATION_BUSY;
+      return { outcomes, convergence: convergenceRecoveryStatus(input.storage), ownerTurns };
     }
     // Freshness runs after intake and convergence (ADR-0463) and only while convergence is parked,
     // so its commit never lands inside an ADR-0465 batch boundary; its failure never blocks them.
