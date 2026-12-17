@@ -227,7 +227,7 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const work = await workChangeWithin(session, provider, input.providerSessionId);
+  const work = await workChangeWithin(session, provider, input.providerSessionId, now);
   const freshness = await freshnessContextBeforeCommit({ workingDirectory, calls, now });
   const context = [
     answer?.decision === "context" ? answer.text : null,
@@ -246,12 +246,13 @@ function workChangeWithin(
   session: { evidenceRoot: string; agent: SessionAgent | null } | null,
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
+  now: Date,
 ): Promise<string | null> {
   if (session === null) return Promise.resolve(null);
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
   const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
   return withinTerminalDeadline(deadlineMs, "work_change", () =>
-    workChangeBeforeTool({ ...session!, provider, providerSessionId, deadlineMs }),
+    workChangeBeforeTool({ ...session!, provider, providerSessionId, deadlineMs, now }),
   ).catch(() => null);
 }
 

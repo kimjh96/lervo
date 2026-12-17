@@ -22,6 +22,7 @@ import {
   type WorkLedger,
   type WorkMove,
   type WorkPushedHead,
+  type WorkToldCall,
   type WorkTurnEnd,
   type WorkTurnEnding,
   type OnMain,
@@ -29,7 +30,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { landedOf } from "./work-room-records.js";
 import { onMainOf } from "./work-room-landing.js";
 import type { TeamAgent } from "./workspace-participants.js";
@@ -67,6 +68,11 @@ export interface TurnEndInput {
   readonly provider?: string;
   /** What the turn's checkout pushed (ADR-0789); a whole or held end keeps it with its record. */
   readonly pushed?: readonly WorkPushedHead[];
+  /**
+   * The calls the turn was told at its tool calls (ADR-0700); a whole or held end records them as
+   * called and judges their records as the turn's own.
+   */
+  readonly told?: readonly WorkToldCall[];
 }
 
 /**
@@ -115,6 +121,8 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
           agent,
           itemId: turn.itemId,
           shown: turn.shown,
+          // What the turn was told while it ran (ADR-0700); a names part leaves it to the end.
+          told: part === "names" ? [] : (input.told ?? []),
           ending,
           changedFiles: input.changedFiles,
           landed: input.landed,
@@ -156,6 +164,7 @@ type TurnEndPorts = Pick<
   | "mentioned"
   | "nextNamed"
   | "move"
+  | "offers"
   | "onMain"
   | "pushed"
   | "sessionDigest"
@@ -228,6 +237,26 @@ async function tellNextSteps(
   if (ledger !== null && next !== null) ports.nextNamed(sessionId, shownNextSteps(ledger, next));
 }
 
+/**
+ * The calls the session's turn was told at its tool calls (ADR-0700). Offers that do not read are
+ * reported, and their calls are called again after the turn.
+ */
+async function toldIn(ports: TurnEndPorts, digest: string | null): Promise<WorkToldCall[]> {
+  const { offers } = ports;
+  if (offers === undefined || digest === null) return [];
+  return offers.told(digest).catch((error: unknown) => {
+    offers.failed(error);
+    return [];
+  });
+}
+
+/** Removes the session's offers once its end is saved; one not removed is reported. */
+async function clearOffers(ports: TurnEndPorts, digest: string | null): Promise<void> {
+  const { offers } = ports;
+  if (offers === undefined || digest === null) return;
+  await offers.clear(digest).catch((error: unknown) => offers.failed(error));
+}
+
 /** The records the saved end changed itself. */
 const changedBy = (saved: WorkMove): string[] =>
   saved.ok
@@ -258,7 +287,16 @@ export async function saveTurnEnd(
 }> {
   const changedFiles = turn !== null && (await ports.changedFiles(sessionId, turn.startedMs));
   const providerSessionDigest = await ports.sessionDigest(sessionId);
-  const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
+  // A names part leaves the calls its turn was told to the part that ends the turn.
+  const told = part === "names" ? [] : await toldIn(ports, providerSessionDigest);
+  const shown =
+    turn === null
+      ? []
+      : [
+          turn.itemId,
+          ...turn.shown.map(({ itemId }) => itemId),
+          ...told.flatMap((call) => [call.itemId, ...call.shown.map(({ itemId }) => itemId)]),
+        ];
   const landed = await landedOf(ports, root, shown);
   const onMain = await onMainOf(ports, root, shown);
   // A names part keeps no heads: its held part, which ends the turn, reads them.
@@ -282,8 +320,11 @@ export async function saveTurnEnd(
       namesSaved: held.earlier !== undefined,
       ...(pushes === null ? {} : { pushed: pushes.heads }),
       ...(provider === undefined ? {} : { provider }),
+      told,
     }),
   );
+  // What the turn did not take is called after it, as without the hook.
+  if (saved.ok && part !== "names") await clearOffers(ports, providerSessionDigest);
   // A marker whose heads were not written stays for the next end.
   if (saved.ok) await pushes?.release().catch(() => undefined);
   const shownNames = mention(ports, sessionId, saved, part, held.earlier);

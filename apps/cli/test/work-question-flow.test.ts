@@ -361,6 +361,7 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
         providerSessionId: sessionOf(agentId),
         agent: { agentId, conversationId: CONVERSATION },
         toldPath: told,
+        now: new Date(),
       });
   };
   const probing = (probe: NonNullable<typeof keeping.probe>) => {
@@ -387,6 +388,7 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
         providerSessionId: sessionOf(at.mira),
         agent: { agentId: at.mira, conversationId: CONVERSATION },
         toldPath: told,
+        now: new Date(),
       });
     const line = await hook();
     expect(line).toContain(work);

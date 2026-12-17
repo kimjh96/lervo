@@ -32,6 +32,8 @@ import { RoomJoinFailures } from "../src/room-join-failures.js";
 import type { HandedRunFiles, HandedRunReading } from "../src/work-wait-files.js";
 import { keepProblemReason, readProblemReasons } from "../src/work-problem-reason.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
+import type { WorkOfferPort } from "../src/work-room-port-contract.js";
+import { WorkOffers } from "../src/work-turn-offers.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -108,6 +110,8 @@ class Host {
   /** The run waits whose files this host keeps, and the records whose runner was asked to stop. */
   runFiles: HandedRunFiles[] = [];
   readonly stoppedRunners: string[] = [];
+  /** The calls offered to running turns; none where no hook takes them (ADR-0700). */
+  offers: WorkOfferPort | undefined = undefined;
   private next = 1;
   room = this.start();
 
@@ -184,6 +188,7 @@ class Host {
         const hex = Buffer.from(`${provider}${sessionId}`).toString("hex");
         return `sha256:${hex.padEnd(64, "0").slice(0, 64)}`;
       },
+      ...(this.offers === undefined ? {} : { offers: this.offers }),
       now: () => this.now,
       handedRun: async (_root, itemId) => this.runners.get(itemId) ?? { exit: null, alive: true },
       handedRuns: async () => this.runFiles,
@@ -2090,5 +2095,150 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(await host.room.due()).toEqual([]);
     expect(host.ledger.waits.get(work)).toMatchObject({ ended: null, on: "run" });
     expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
+  });
+});
+
+describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)", () => {
+  /** A host whose running turns are offered their calls, kept in a file each, as the hook reads. */
+  async function offering(fail = false) {
+    const host = new Host();
+    const directory = await mkdtemp(join(tmpdir(), "lervo-offers-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const store = new WorkOffers(directory);
+    const failures: unknown[] = [];
+    const offered: string[] = [];
+    const texts: string[] = [];
+    host.offers = {
+      has: (digest, call) => store.has(digest, call),
+      offer: async (digest, offer) => {
+        if (fail) throw new Error("the offers cannot be written");
+        offered.push(digest);
+        texts.push(offer.text);
+        return store.offer(digest, offer);
+      },
+      told: (digest) => store.told(digest),
+      clear: (digest) => store.clear(digest),
+      failed: (error) => failures.push(error),
+    };
+    host.restart();
+    return { host, store, failures, offered, texts };
+  }
+
+  /** Work Yuna gives out on its own, not as a step of the record her turn is for. */
+  function standalone(host: Host, to: Name): string {
+    const itemId = id(900 + host.ledger.records.size);
+    const move = host.apply(
+      assignWork(host.ledger, {
+        itemId,
+        by: agent("yuna"),
+        to: agent(to),
+        parentId: null,
+        title: "Measure the hook",
+        doneWhen: "it is measured",
+        after: [],
+        now: at,
+      }),
+    );
+    if (!move.ok) throw new Error(move.code);
+    return itemId;
+  }
+
+  /** Juno's result on Yuna's work comes back while a turn of Yuna on the owner's words runs. */
+  async function resultWhileYunaRuns(fail = false) {
+    const offers = await offering(fail);
+    const { host } = offers;
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    await host.owner("yuna");
+    host.done("juno", work);
+    const turns = await host.end("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    return { ...offers, root, work, turns };
+  }
+
+  it("is offered to the running turn instead of waiting for its end", async () => {
+    const { store, offered, failures, work, turns } = await resultWhileYunaRuns();
+    expect(turns).toEqual([]);
+    expect(failures).toEqual([]);
+    expect(offered).toHaveLength(1);
+    const [taken] = await store.take(offered[0]!, "2026-12-02T10:01:00.000Z", () => true);
+    expect(taken).toMatchObject({ itemId: work });
+    expect(taken!.text).toContain(work);
+  });
+
+  it("is recorded as called when the turn that took it ends, and is not called again", async () => {
+    const { host, store, offered, root, work } = await resultWhileYunaRuns();
+    const toldAt = "2026-12-02T10:01:00.000Z";
+    await store.take(offered[0]!, toldAt, () => true);
+    host.done("yuna", root);
+    const turns = await host.end("yuna");
+    expect(of(turns)).not.toContain("yuna");
+    expect(host.called).toContainEqual(expect.objectContaining({ itemId: work, toldAt }));
+    expect(host.ledger.records.get(work)?.state).toBe("done");
+    expect(await store.told(offered[0]!)).toEqual([]);
+  });
+
+  it("is called after the turn with the same text when the turn never took it", async () => {
+    const { host, store, offered, texts, root, work } = await resultWhileYunaRuns();
+    host.done("yuna", root);
+    const turns = await host.end("yuna");
+    expect(turns.filter(({ agentId }) => agentId === "agt_yuna").map(({ text }) => text)).toEqual(
+      texts,
+    );
+    await host.deliver(turns);
+    expect(host.ledger.called.get(work)).toBe(host.ledger.records.get(work)?.revision);
+    expect(await store.told(offered[0]!)).toEqual([]);
+  });
+
+  it("is dropped at a tool call once the records left it behind, and called anew", async () => {
+    const { host, store, offered, root, work } = await resultWhileYunaRuns();
+    expect(await store.take(offered[0]!, at, () => false)).toEqual([]);
+    host.done("yuna", root);
+    const turns = await host.end("yuna");
+    expect(host.called).not.toContainEqual(expect.objectContaining({ itemId: work, toldAt: at }));
+    expect(of(turns)).toContain("yuna");
+  });
+
+  it("is not offered for the agent's own change, which its turn knows", async () => {
+    const { host, offered } = await offering();
+    await host.owner("yuna");
+    standalone(host, "yuna");
+    expect(await host.room.due()).toEqual([]);
+    expect(offered).toEqual([]);
+  });
+
+  // The hook tells the turn what became of its own record, an answer with its words
+  // (terminal-work-change.ts); an offer would tell it twice.
+  it("is not offered for the record the running turn is for", async () => {
+    const { host, offered } = await offering();
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    host.apply(askWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("yuna") }));
+    await host.deliver(await host.room.due());
+    host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna") }));
+    expect(of(await host.end("yuna"))).toEqual([]);
+    expect(offered).toEqual([]);
+    expect(of(await host.end("juno"))).toContain("juno");
+  });
+
+  it("waits for the turn's end when it cannot be offered, and says why", async () => {
+    const { host, failures, work, turns } = await resultWhileYunaRuns(true);
+    expect(turns).toEqual([]);
+    expect(failures).toEqual([new Error("the offers cannot be written")]);
+    const after = await host.end("yuna");
+    expect(after.find(({ agentId }) => agentId === "agt_yuna")?.text).toContain(work);
+  });
+
+  it("waits for the turn's end where no hook takes it", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    await host.owner("yuna");
+    host.done("juno", work);
+    expect(await host.end("juno")).toEqual([]);
+    expect(of(await host.end("yuna"))).toContain("yuna");
   });
 });

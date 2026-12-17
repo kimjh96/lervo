@@ -187,6 +187,11 @@ export const planWorkCalledEventPayloadSchema = {
     fromAgentId: agentId,
     /** With `fromAgentId`: the digest of the delivered turn's text, white space folded. */
     textDigest: sha256Schema,
+    /**
+     * When a running turn of the called agent was told the call at a tool call instead of a turn of
+     * its own; absent for a call that started a turn (ADR-0700).
+     */
+    toldAt: timestampSchema,
     occurredAt: timestampSchema,
   },
   required: ["itemId", "revision", "providerSessionDigest", "occurredAt"],

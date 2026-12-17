@@ -1,15 +1,17 @@
 // ADR-0700: a turn is never cut off when its work changes, yet its agent should not finish work
 // that is no longer its own. When somebody else drops, puts aside, closes, hands on, or stops the
-// record a turn is for, the agent's next tool call says so, once, beside the rules it brings. A
-// change that leaves the record with the agent, such as a result from below, comes as a call after
-// the turn and is not said here; an answer to the agent's question is said with its words, so the
-// turn does not ask again (pli_d1c21572). A change to the agent's other records, in any
-// conversation, is said beside it (pli_98646d07, terminal-work-elsewhere.ts).
+// record a turn is for, the agent's next tool call says so, once, beside the rules it brings; an
+// answer to the agent's question is said with its words, so the turn does not ask again
+// (pli_d1c21572). A change to the agent's other records, in any conversation, is said beside it
+// (pli_98646d07, terminal-work-elsewhere.ts). A call that came for the agent while the turn runs,
+// such as a result from below, is told first with the text it would start a turn with, once
+// (pli_e6d6146a, work-turn-offers.ts); the turn's end records it as called.
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   answeredBy,
   finishedByOwnSession,
   sameParty,
+  stillToTell,
   workChangedElsewhere,
   type TerminalIntegrationProvider,
   type WorkReadFrom,
@@ -33,6 +35,11 @@ import {
   type AnswerWords,
 } from "./terminal-work-elsewhere.js";
 import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
+import { WorkOffers } from "./work-turn-offers.js";
+
+/** What heads the calls that came for the agent while its turn runs (ADR-0700). */
+const CALLS_HEAD =
+  "Lervo work came to you while this turn runs; it is yours as if Lervo had called you after the turn:";
 
 /** A change somebody else made to the record a session's turn is for, not told yet. */
 export interface ChangedWork {
@@ -90,7 +97,10 @@ export function workChangeOf(
       };
 }
 
-/** The session and what it was told: its digest, where its launch left the records, and the file. */
+/**
+ * The session and what it was told: its digest, where its launch left the records, the file, the
+ * calls offered to it, and when this tool call is.
+ */
 interface Told {
   readonly digest: string;
   /**
@@ -99,21 +109,44 @@ interface Told {
    */
   readonly launched: WorkReadFrom | null;
   readonly path: string;
+  readonly offers: WorkOffers;
+  readonly now: string;
+  /** Past it, on `performance.now()`'s clock, no call is taken: an answer too late tells nothing. */
+  readonly deadlineMs: number;
 }
 
-/** The lines for the turn's own record and for the agent's other records, each told once. */
+/**
+ * The calls offered to the session that the records still call for, each taken once, under one
+ * head (ADR-0700). Taken last, so a read that ran out of time takes none and none is lost.
+ */
+async function callsTaken(
+  ledger: WorkLedger,
+  told: Told,
+): Promise<{ readonly text: string | null; readonly itemIds: ReadonlySet<string> }> {
+  if (performance.now() > told.deadlineMs) return { text: null, itemIds: new Set() };
+  const taken = await told.offers.take(told.digest, told.now, (offer) =>
+    stillToTell(ledger, offer),
+  );
+  return {
+    text: taken.length === 0 ? null : [CALLS_HEAD, ...taken.map(({ text }) => text)].join("\n\n"),
+    itemIds: new Set(taken.map(({ itemId }) => itemId)),
+  };
+}
+
+/**
+ * The lines for the calls that came for the agent, for the turn's own record, and for the agent's
+ * other records, each told once; a record a call told is not said again beside it.
+ */
 async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise<string | null> {
   const { digest, path } = told;
   const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
   // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
-  const elsewhere = await readSince(path, digest, ledger.changes, (after) => {
+  const read = await readSince(path, digest, ledger.changes, (after) => {
     const from = after === undefined ? told.launched : { after };
     if (from === null) return [];
     return workChangedElsewhere(ledger, { agent: self, turnItemId, from });
   });
-  const answered = elsewhere.flatMap(({ record, change }) =>
-    change === "answered" ? [record] : [],
-  );
+  const answered = read.flatMap(({ record, change }) => (change === "answered" ? [record] : []));
   const turn = turnItemId === null ? undefined : ledger.records.get(turnItemId);
   if (turn !== undefined && answeredBy(ledger, turn) !== null) answered.push(turn);
   const words = await answersRead(ledger, answered);
@@ -122,7 +155,11 @@ async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise
     change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
       ? change.text
       : null;
-  const lines = [own, workElsewhereText(elsewhere, self, words)].filter((text) => text !== null);
+  const calls = await callsTaken(ledger, told);
+  const elsewhere = read.filter(({ record }) => !calls.itemIds.has(record.itemId));
+  const lines = [calls.text, own, workElsewhereText(elsewhere, self, words)].filter(
+    (text) => text !== null,
+  );
   return lines.length === 0 ? null : lines.join("\n\n");
 }
 
@@ -158,6 +195,10 @@ export async function workChangeBeforeTool(input: {
    * and the next one goes on from where this read stopped. None reads to the end.
    */
   deadlineMs?: number;
+  /** When this tool call is: a call taken now is kept as told then. */
+  now: Date;
+  /** The calls offered to running turns; the host's own when none is given. */
+  offers?: WorkOffers;
 }): Promise<string | null> {
   const { agent } = input;
   if (agent === null || agent.conversationId === null) return null;
@@ -189,7 +230,16 @@ export async function workChangeBeforeTool(input: {
         : launch.workChanges === undefined
           ? { since: launch.preparedAt }
           : { after: launch.workChanges };
-    return await step("lines", () => linesOf(ledger, self, { digest, launched, path }));
+    return await step("lines", () =>
+      linesOf(ledger, self, {
+        digest,
+        launched,
+        path,
+        offers: input.offers ?? new WorkOffers(),
+        now: input.now.toISOString(),
+        deadlineMs: input.deadlineMs ?? Number.POSITIVE_INFINITY,
+      }),
+    );
   } catch {
     return null;
   }

@@ -5,7 +5,7 @@
 import { landingCommits, resultsLanded, type WorkLedger } from "@lervo/repository-knowledge";
 
 import { approvedCommitsOf } from "./work-landed.js";
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
 /**
  * ADR-0737, section 4: at each look, a result the owner holds whose approved commit Git says the

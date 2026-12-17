@@ -85,7 +85,9 @@ Lervo never refuses a turn's end for work left. The overlap check may refuse it,
 
 **Late messages.** A call shows the record as it is now, above the text.
 
-**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules; added later, as a dropped worker went on to the end of its turn. What leaves the record with the agent, such as an answer, comes as a call after the turn. Nobody is called for the line.
+**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules; added later, as a dropped worker went on to the end of its turn. An answer on that record is named there with its words. Nobody is called for the line.
+
+A call that falls due for an agent while its turn runs in that conversation, such as a result of work it gave out or an answer on another of its records, used to wait for the turn's end, so the turn worked on without it. It is now offered to that turn: the next tool call shows the text the call would have started a turn with, once per revision, before the other lines. The turn's end counts the call as delivered and judges the results it showed as the called turn would have. A call the turn never took, or one the records changed before it was taken, still comes after the turn, as before. A call for the record the turn is for, or for the agent's own change, is never offered ([reach](../../../specifications/knowledge/work-records/reach.md#a-call-reaches-the-turn-that-runs), pli_e6d6146a).
 
 ### Why talk cannot loop
 

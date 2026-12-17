@@ -1,0 +1,126 @@
+// What the work room needs from this host (ADR-0700), as ports the composition point wires:
+// work-room-ports.ts reads them from this host's stores, Git, and transcripts.
+import type {
+  BackedName,
+  ShownNextStep,
+  WorkAgent,
+  WorkLedger,
+  WorkMove,
+} from "@lervo/repository-knowledge";
+
+import type { JoinFailure } from "./room-join-failures.js";
+import type { RoomContext } from "./room-delivery.js";
+import type { Addressed } from "./room-turn.js";
+import type { ClaimedPushes } from "./work-pushed-marker.js";
+import type { LandedReading } from "./work-landed.js";
+import type { HandedRunFiles, HandedRunReading } from "./work-wait-files.js";
+import type { WorkExchange } from "./work-words-store.js";
+import type { WorkOffers } from "./work-turn-offers.js";
+
+export interface OwnerDelegatePort {
+  /** The owner's delegate and the conversation it works in now; null when there is none. */
+  of(root: string, ledger: WorkLedger): Promise<WorkAgent | null>;
+  /** The delegate could not be read, so what the owner holds called nobody this pass. */
+  unreadable(root: string, error: unknown): void;
+}
+
+/** The calls offered to running turns, which their next tool call tells (ADR-0700). */
+export interface WorkOfferPort extends Pick<WorkOffers, "has" | "offer" | "told" | "clear"> {
+  /** An offer could not be written, read, or removed; its call waits for the turn to end. */
+  failed(error: unknown): void;
+}
+
+export interface WorkRoomPorts {
+  /** The repositories whose records this host serves. */
+  roots(): Promise<readonly string[]>;
+  /** What the runner of a run wait left (ADR-0730); its files by default. */
+  handedRun?(root: string, itemId: string, since: string): Promise<HandedRunReading>;
+  /** The run waits whose files this host keeps; its files by default. */
+  handedRuns?(root: string): Promise<readonly HandedRunFiles[]>;
+  /** Asks the runner of a wait nobody waits for to end its program; true when it was asked. */
+  stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
+  ledger(root: string): Promise<WorkLedger>;
+  /**
+   * Who the records the owner holds call (ADR-0768). Absent where no agents are read, so nobody is
+   * called.
+   */
+  ownerDelegate?: OwnerDelegatePort;
+  /** The records of a repository could not be read; the owner's list says so. */
+  unreadable(root: string, error: unknown): void;
+  /** Decides a move from the latest records and writes all of it, or none. */
+  move(
+    root: string,
+    decide: (ledger: WorkLedger) => WorkMove,
+    providerSessionDigest?: string | null,
+  ): Promise<WorkMove>;
+  /** What the core knows of a conversation, or null when it cannot be loaded. */
+  contextOf(workspaceId: string): Promise<RoomContext | null>;
+  /** What a conversation an agent started opens with, while its session has not opened. */
+  opening(workspaceId: string, agentId: string): Promise<string | null>;
+  /**
+   * Whether a turn of the session runs; with `at`, only one that may have run then, which began by
+   * that time or whose beginning was not seen.
+   */
+  runs(sessionId: string, at?: string): boolean;
+  /**
+   * The calls offered to running turns (ADR-0700); absent where no hook takes them, so a call waits
+   * for its agent's turn to end.
+   */
+  offers?: WorkOfferPort;
+  /** Whether the session's agent made a commit of its own that changes files in this turn. */
+  changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
+  /**
+   * Of each of `commits`, the commits whose approval covers it, as the repository's Git says: what
+   * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it.
+   */
+  landed(
+    root: string,
+    commits: readonly (string | null)[],
+    approved?: readonly (string | null)[],
+  ): Promise<LandedReading>;
+  /**
+   * Which commits the default branch holds (ADR-0737); absent where nothing reads Git, so no result
+   * has the landing wait and none closes by landing.
+   */
+  onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
+   * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
+   * absent, or null, where no hook names them, so no record lands by a push.
+   */
+  pushed?(sessionId: string): Promise<ClaimedPushes | null>;
+  /**
+   * The last message of the session's agent, from its transcript: the words of the turn that ran at
+   * `since`, with the earlier messages `named` accepts, or of its last turn when `since` is null.
+   */
+  lastMessage(sessionId: string, since: string | null, named: Addressed): Promise<string | null>;
+  /**
+   * The words kept with a record, among them each `done --problem` reason (pli_58e7f215); absent
+   * where nothing keeps words, so a call carries no reason.
+   */
+  reasons?(itemId: string): Promise<readonly WorkExchange[]>;
+  /**
+   * What a saved turn's end said of its names: the backed ones with their records; the rest it named
+   * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
+   */
+  mentioned(sessionId: string, backed: readonly BackedName[]): void;
+  /**
+   * The records a saved turn's end named as its next steps, as the ledger holds them, empty for
+   * `none` (ADR-0731). Not told of a turn that named none, so the surface shows nothing for it.
+   */
+  nextNamed?(sessionId: string, next: readonly ShownNextStep[]): void;
+  /**
+   * A held turn end judged before a call went out could not be saved: its session shows that the
+   * end was not recorded, as an end the link could not save does (pli_76a1a262), and the error is
+   * logged (pli_6e2c6336).
+   */
+  unrecorded(sessionId: string, error: unknown): void;
+  newItemId(): string;
+  /** The digest that names a session in the records, by its own provider; null when unknown. */
+  sessionDigest(sessionId: string): Promise<string | null>;
+  /**
+   * Why the core last refused to start the agent's session in the conversation, while recent and
+   * when it refused with `code`, the code the delivery failed with.
+   */
+  joinFailure(workspaceId: string, agentId: string, code: string): JoinFailure | null;
+  now(): string;
+}

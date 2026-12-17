@@ -26,7 +26,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
-import { workChangeOf } from "../src/terminal-work-change.js";
+import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
+import { WorkOffers } from "../src/work-turn-offers.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
 
 const now = "2026-12-03T04:00:00.000Z";
@@ -180,7 +181,8 @@ describe("the pre-tool hook's line of changed work", () => {
     }
   }
 
-  it("names the record somebody dropped at the next tool call, once", async () => {
+  /** Haru's session runs the turn for the work Yuna gave it; each tool call runs its hook. */
+  async function haruRunning() {
     const state = await mkdtemp(resolve(tmpdir(), "lervo-work-change-state-"));
     directories.push(state);
     process.env.LERVO_USER_STATE_DIRECTORY = state;
@@ -247,10 +249,105 @@ describe("the pre-tool hook's line of changed work", () => {
       );
       return out.join("");
     };
+    return { checkout, toolCall };
+  }
+
+  it("names the record somebody dropped at the next tool call, once", async () => {
+    const { checkout, toolCall } = await haruRunning();
     const line = `${work} \\"Merge the branch\\": ${yuna.agentId} dropped it; stop working on it.`;
     expect(await toolCall()).not.toContain(work);
     await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
     expect(await toolCall()).toContain(line);
     expect(await toolCall()).not.toContain(work);
+  });
+
+  // pli_e6d6146a: a call the core offered the running turn is told at its next tool call.
+  const side = "pli_000000000000000000000003";
+  const HEAD =
+    "Lervo work came to you while this turn runs; it is yours as if Lervo had called you after the turn:";
+  const CALL = "The text Haru's next turn would start with.";
+  const sideCall = { itemId: side, revision: 3, shown: [{ itemId: work, revision: 1 }] };
+
+  /**
+   * While the turn runs, Yuna answers the question Haru asked on another record of its own: the
+   * answer calls Haru, and is also a change to Haru's other records.
+   */
+  async function answerSide(checkout: string): Promise<void> {
+    await change(checkout, (ledger) =>
+      assignWork(ledger, {
+        itemId: side,
+        by: yuna,
+        to: haru,
+        parentId: null,
+        title: "Check the release",
+        doneWhen: "It is checked",
+        after: [],
+        now,
+      }),
+    );
+    await change(checkout, (ledger) => askWork(ledger, { itemId: side, by: haru, to: yuna }));
+    await change(checkout, (ledger) => returnWork(ledger, { itemId: side, by: yuna }));
+  }
+
+  /** The core offers the call for it to Haru's running turn. */
+  async function offerSide(): Promise<WorkOffers> {
+    const offers = new WorkOffers();
+    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(true);
+    return offers;
+  }
+
+  it("names the answer on another record when no call was offered for it", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const told = await toolCall();
+    expect(told).toContain(side);
+    expect(told).not.toContain(HEAD);
+  });
+
+  it("tells an offered call first, once, in place of its record's line elsewhere", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
+    const told = await toolCall();
+    expect(told.indexOf(HEAD)).toBeGreaterThan(-1);
+    expect(told.indexOf(CALL)).toBeGreaterThan(told.indexOf(HEAD));
+    expect(told.indexOf(`${work} \\"Merge the branch\\"`)).toBeGreaterThan(told.indexOf(CALL));
+    expect(told).not.toContain(side);
+    expect(await toolCall()).not.toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  });
+
+  it("drops an offered call the records left behind; its record calls anew", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: side, by: yuna, aside: true }));
+    expect(await toolCall()).not.toContain(CALL);
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.has(session, sideCall)).toBe(false);
+  });
+
+  it("takes no call past the hook's deadline; the next tool call takes it", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    // The ledger is read to its end here, so the late call below still reads it.
+    await toolCall();
+    const offers = await offerSide();
+    const late = await workChangeBeforeTool({
+      evidenceRoot: checkout,
+      provider: "claude",
+      providerSessionId: SESSION,
+      agent: { agentId: haru.agentId, conversationId: room },
+      deadlineMs: performance.now() - 1,
+      now: new Date(now),
+    });
+    expect(late ?? "").not.toContain(CALL);
+    expect(await offers.told(session)).toEqual([]);
+    expect(await toolCall()).toContain(CALL);
   });
 });

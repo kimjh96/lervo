@@ -9,7 +9,7 @@ import {
   type WorkLedger,
 } from "../src/work-record.js";
 import type { WorkMove } from "../src/work-record-draft.js";
-import { ownerStopped, ownerWrote } from "../src/work-record-turns.js";
+import { ownerStopped, ownerWrote } from "../src/work-record-owner-acts.js";
 
 const noel: WorkAgent = { kind: "agent", agentId: "agt_noel", workspaceId: "wsp_room" };
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
