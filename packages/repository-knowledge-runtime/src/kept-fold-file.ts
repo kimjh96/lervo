@@ -196,27 +196,26 @@ export function writeKeptFoldFile(
   if (typeof content !== "string") return content;
   const directory = dirname(path);
   const temporary = join(directory, `.${randomUUID()}.tmp`);
-  let written = false;
   try {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const stat = lstatSync(directory);
     // A symbolic link is not taken for the directory either.
     if (!stat.isDirectory()) return refused("unwritable", { code: "ENOTDIR" });
     writeFileSync(temporary, content, { mode: 0o600, flag: "wx" });
-    written = true;
     renameSync(temporary, path);
     return "kept";
   } catch (error) {
-    // Only a temporary file this write made is removed, so a directory that refused the write is
-    // never touched again (ENOTDIR, EACCES): its refusal is the answer, not a throw.
-    if (written) removeTemporary(temporary);
+    // A write that made its temporary file and then failed partway (ENOSPC, EDQUOT) leaves that
+    // file, so it is always removed; its refusal is the answer, not a throw (pli_690d21d3).
+    removeTemporary(temporary);
     return refused("unwritable", { code: codeOf(error) });
   }
 }
 
 /**
- * Removes a temporary file a write made in a directory it could write. A removal that fails there
- * too leaves one hidden temporary file; the write's own refusal is still what its caller is told.
+ * Removes the temporary file of a failed write, if there is one. A directory that refused the write
+ * may refuse the removal too (ENOTDIR, EACCES); the write's own refusal is still what its caller is
+ * told, and a removal that fails where the file was made leaves one hidden temporary file.
  */
 function removeTemporary(temporary: string): void {
   try {
