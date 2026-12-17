@@ -33,6 +33,15 @@ describe("what became of a call at a look (pli_14bd4574)", () => {
     );
   });
 
+  it("says a failed look with the error's name and code, and never its message", () => {
+    const error = Object.assign(new Error("ENOENT: /Users/owner/conversation.json"), {
+      code: "ENOENT",
+    });
+    expect(workCallTraceLine({ call: call(2), outcome: "failed", session: null, error })).toBe(
+      "work_call_held reason=failed item=pli_70ca9a7c revision=2 agent=agt_eren session=none error=Error:ENOENT",
+    );
+  });
+
   it("is said once for each outcome of a revision, with the digest read only then", async () => {
     const { kept, said, read } = traces();
     await kept.note({ call: call(1), outcome: "held_end", sessionId: "eren" });

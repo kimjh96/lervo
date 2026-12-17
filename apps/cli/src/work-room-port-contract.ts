@@ -73,6 +73,13 @@ export interface WorkRoomPorts {
    * once (pli_14bd4574). Absent where nothing keeps them.
    */
   callTraced?(trace: WorkCallTrace): void;
+  /**
+   * A look that failed before it reached a call: the list of repositories, or a repository's
+   * records that read but whose waits, landings, or owner could not be settled. The look goes on with
+   * the next repository, and the calls left are looked at again at the next look (pli_14bd4574).
+   * Absent where nothing keeps them.
+   */
+  lookFailed?(error: unknown): void;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
   /**

@@ -112,7 +112,11 @@ export function residentRoomPorts(
     (error) => report(readFailureLine("work_offer_failed", error)),
   );
   // Why each call did or did not go out, so a late or missed turn is traced from the log alone.
-  return { ...ports, callTraced: (trace) => report(workCallTraceLine(trace)) };
+  return {
+    ...ports,
+    callTraced: (trace) => report(workCallTraceLine(trace)),
+    lookFailed: (error) => report(readFailureLine("work_look_failed", error)),
+  };
 }
 
 export function residentWorkLink(

@@ -136,31 +136,46 @@ export class WorkDeliveries {
    */
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
-    for await (const [root, read] of readable(this.ports, held)) {
-      // A commit that landed by the deadline meets its wait, even when the look comes after it.
-      const landed = await endLandedWaits(this.ports, root, read);
-      let ledger = await endHandedRunWaits(
-        this.ports,
-        root,
-        await endWaitsRunOut(this.ports, root, landed),
-      );
-      await stopUnwaitedRunners(this.ports, root, ledger);
-      ledger = await closeLanded(this.ports, root, ledger);
-      const taken = new Set<string>();
-      const delegate = await ownerDelegateOf(this.ports, root, ledger);
-      for (const call of pendingWorkCalls(ledger, this.ports.now(), delegate)) {
-        const key = partyKey(call.agent);
-        if (taken.has(key)) {
-          await this.traces.note({ call, outcome: "queued", sessionId: null });
-          continue;
-        }
-        const turn = await this.deliveryOf(root, ledger, call);
-        if (turn === null) continue;
-        taken.add(key);
-        made.push(turn);
-      }
+    // What fails is said where it fails and stops only its own part of the look: a failure that
+    // ended the whole look would leave every later call unsaid (pli_14bd4574).
+    try {
+      for await (const [root, read] of readable(this.ports, held))
+        await this.dueIn(root, read, made).catch((error: unknown) =>
+          this.ports.lookFailed?.(error),
+        );
+    } catch (error) {
+      this.ports.lookFailed?.(error);
     }
     return made;
+  }
+
+  /** The calls of one repository that may go out now, added to `made`. */
+  private async dueIn(root: string, read: WorkLedger, made: RoomDelivery[]): Promise<void> {
+    // A commit that landed by the deadline meets its wait, even when the look comes after it.
+    const landed = await endLandedWaits(this.ports, root, read);
+    let ledger = await endHandedRunWaits(
+      this.ports,
+      root,
+      await endWaitsRunOut(this.ports, root, landed),
+    );
+    await stopUnwaitedRunners(this.ports, root, ledger);
+    ledger = await closeLanded(this.ports, root, ledger);
+    const taken = new Set<string>();
+    const delegate = await ownerDelegateOf(this.ports, root, ledger);
+    for (const call of pendingWorkCalls(ledger, this.ports.now(), delegate)) {
+      const key = partyKey(call.agent);
+      if (taken.has(key)) {
+        await this.traces.note({ call, outcome: "queued", sessionId: null });
+        continue;
+      }
+      const turn = await this.deliveryOf(root, ledger, call).catch(async (error: unknown) => {
+        await this.traces.note({ call, outcome: "failed", sessionId: null, error });
+        return null;
+      });
+      if (turn === null) continue;
+      taken.add(key);
+      made.push(turn);
+    }
   }
 
   private async deliveryOf(

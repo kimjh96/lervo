@@ -3,13 +3,18 @@
 // only from the core's memory, which ends with it. Each outcome of a call's revision is said once.
 import type { WorkCall } from "@lervo/repository-knowledge";
 
+import { readFailureLine } from "./work-save-failures.js";
+
 /**
  * Why a call did not go out at a look. `no_conversation`: its conversation could not be loaded.
  * `queued`: another call of the same agent went out at this look. `running`: a turn of the agent
  * runs, and the call is offered to it. `held_end`: an ended turn of the agent still waits for what it
  * started. `writing`: the turn that made the change is still writing, and its last words go with it.
+ * `failed`: its look threw, and the error is said with it; the call is looked at again at the next
+ * look, and the calls after it are looked at in this one.
  */
-export type WorkCallHold = "no_conversation" | "queued" | "running" | "held_end" | "writing";
+export type WorkCallHold =
+  "no_conversation" | "queued" | "running" | "held_end" | "writing" | "failed";
 
 /**
  * What became of the offer to a running turn. `offered`: written now. `kept`: written before.
@@ -36,6 +41,8 @@ export interface WorkCallTrace {
    */
   readonly session: string | null;
   readonly offer?: WorkOfferOutcome;
+  /** Why the look of a `failed` call threw. */
+  readonly error?: unknown;
 }
 
 /** The outcomes this process remembers having said; the oldest are forgotten past it. */
@@ -43,10 +50,11 @@ const TRACES_KEPT = 1_024;
 
 /**
  * `work_call_given` or `work_call_held reason=<hold>`, with `item=`, `revision=`, `agent=`,
- * `session=<digest>|none`, and `offer=` for a running turn. No words and no session ID.
+ * `session=<digest>|none`, `offer=` for a running turn, and for a failed look `error=` and its causes
+ * as {@link readFailureLine} says them. No words, no session ID, and no path.
  */
-export function workCallTraceLine({ call, outcome, session, offer }: WorkCallTrace): string {
-  return [
+export function workCallTraceLine({ call, outcome, session, offer, error }: WorkCallTrace): string {
+  const line = [
     outcome === "given" ? "work_call_given" : `work_call_held reason=${outcome}`,
     `item=${call.itemId}`,
     `revision=${call.revision}`,
@@ -54,6 +62,7 @@ export function workCallTraceLine({ call, outcome, session, offer }: WorkCallTra
     `session=${session ?? "none"}`,
     ...(offer === undefined ? [] : [`offer=${offer}`]),
   ].join(" ");
+  return outcome === "failed" ? readFailureLine(line, error) : line;
 }
 
 /** An outcome as a look finds it: the session by its ID, which never leaves this process. */
@@ -71,7 +80,7 @@ export class WorkCallTraces {
   ) {}
 
   /** Says the outcome unless the same outcome of the same revision was said before. */
-  async note({ call, outcome, sessionId, offer }: WorkCallNote): Promise<void> {
+  async note({ call, outcome, sessionId, offer, error }: WorkCallNote): Promise<void> {
     if (this.say === undefined) return;
     // An offer kept from an earlier look is the same outcome as the offer that wrote it.
     const offered = offer === "kept" ? "offered" : (offer ?? "");
@@ -81,6 +90,12 @@ export class WorkCallTraces {
     if (this.said.size > TRACES_KEPT) this.said.delete(this.said.values().next().value!);
     // A digest that cannot be read is unknown, and the outcome is said without it.
     const session = sessionId === null ? null : await this.digestOf(sessionId).catch(() => null);
-    this.say({ call, outcome, session, ...(offer === undefined ? {} : { offer }) });
+    this.say({
+      call,
+      outcome,
+      session,
+      ...(offer === undefined ? {} : { offer }),
+      ...(outcome === "failed" ? { error } : {}),
+    });
   }
 }
