@@ -141,6 +141,7 @@ describe("lervo upgrade --apply (ADR-0561)", () => {
         "knowledge",
         "node_inspection",
         "knowledge_lint",
+        "work_ledger_fold",
         "runtime_retention",
       ]),
     );

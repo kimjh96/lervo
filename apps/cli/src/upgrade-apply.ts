@@ -37,6 +37,7 @@ import type { UpgradeStageClock } from "./upgrade-stage-timing.js";
 import type { CliServices } from "./types.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
 import { applyWorkforceUpkeep } from "./upgrade-workforce-upkeep.js";
+import { applyWorkLedgerFoldStep } from "./upgrade-work-ledger-stage.js";
 
 // The receipt's view of the plan recreated last; ADR-0561: under a hold only host stages applied.
 const finalPlanFields = (final: RepositoryUpgradePlan) => ({
@@ -279,6 +280,9 @@ export async function applyRepositoryUpgrade(
     notices,
   });
   clock.lap("knowledge_store");
+  // Before the host services restart, so a resident the new release starts reads on from the fold.
+  if (!held) await applyWorkLedgerFoldStep(root, { appliedStages, skippedStages });
+  clock.lap("work_ledger_fold");
 
   await applyHostServiceStages(approved, host, { confirmExclusion, clock, appliedStages });
 
