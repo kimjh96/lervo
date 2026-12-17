@@ -35,9 +35,10 @@ describe("reading a Claude transcript since a time", () => {
   let environment: NodeJS.ProcessEnv;
   let everything: HostedTranscriptItem[];
 
-  async function read(sinceMs?: number): Promise<HostedTranscriptItem[]> {
+  async function itemsOf(
+    from: typeof session & { sinceMs?: number },
+  ): Promise<HostedTranscriptItem[]> {
     const items: HostedTranscriptItem[] = [];
-    const from = sinceMs === undefined ? session : { ...session, sinceMs };
     // Only a whole read marks where to resume; which items each read gives is what counts here.
     for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(
       from,
@@ -45,6 +46,10 @@ describe("reading a Claude transcript since a time", () => {
     ))
       items.push(item);
     return items;
+  }
+
+  async function read(sinceMs?: number): Promise<HostedTranscriptItem[]> {
+    return itemsOf(sinceMs === undefined ? session : { ...session, sinceMs });
   }
 
   beforeAll(async () => {
@@ -108,20 +113,10 @@ describe("reading a Claude transcript since a time", () => {
     await mkdir(join(path, ".."), { recursive: true });
     await writeFile(path, `${body.join("\n")}\n`);
 
-    const readCompacted = async (from: typeof compacted & { sinceMs?: number }) => {
-      const items: HostedTranscriptItem[] = [];
-      // Only a whole read marks where to resume; which items each read gives is what counts here.
-      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(
-        from,
-        environment,
-      ))
-        items.push(item);
-      return items;
-    };
     const after = (list: HostedTranscriptItem[]) =>
       list.filter(({ createdAtMs }) => createdAtMs >= sinceMs);
-    const items = await readCompacted({ ...compacted, sinceMs });
-    const written = after(await readCompacted(compacted));
+    const items = await itemsOf({ ...compacted, sinceMs });
+    const written = after(await itemsOf(compacted));
     // The agent's messages between the time and the summary are among them.
     expect(
       written.filter(({ createdAtMs }) => createdAtMs < START_MS + 2_950 * STEP_MS),
@@ -145,20 +140,10 @@ describe("reading a Claude transcript since a time", () => {
     await mkdir(join(path, ".."), { recursive: true });
     await writeFile(path, `${body.join("\n")}\n`);
 
-    const readQueued = async (from: typeof queued & { sinceMs?: number }) => {
-      const items: HostedTranscriptItem[] = [];
-      // As in read(): only the whole read marks where to resume.
-      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(
-        from,
-        environment,
-      ))
-        items.push(item);
-      return items;
-    };
     const after = (list: HostedTranscriptItem[]) =>
       list.filter(({ createdAtMs }) => createdAtMs >= sinceMs);
-    const items = await readQueued({ ...queued, sinceMs });
-    const said = after(await readQueued(queued));
+    const items = await itemsOf({ ...queued, sinceMs });
+    const said = after(await itemsOf(queued));
     // The ten messages said between the time and the queued command are among them.
     expect(said.filter(({ createdAtMs }) => createdAtMs < START_MS + 2_910 * STEP_MS)).toHaveLength(
       10,

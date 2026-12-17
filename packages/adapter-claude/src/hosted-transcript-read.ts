@@ -38,8 +38,7 @@ export async function* readClaudeTranscript(
     session.sinceMs === undefined
       ? 0
       : await transcriptStartSince(path, session.sinceMs, MAX_LINE_CHARACTERS);
-  const lines = await transcriptLines(path, start, MAX_LINE_BYTES);
-  if (lines === null) return;
+  const lines = transcriptLines(path, start, MAX_LINE_BYTES);
   yield* decoded(lines, new ClaudeTranscriptDecoder(), session.sinceMs === undefined);
 }
 
@@ -71,8 +70,12 @@ export async function resumeClaudeTranscript(
   const decoder = new ClaudeTranscriptDecoder();
   for (const [index, { line: place, ids }] of groups.entries())
     if (!decoder.recall((callLines[index] as Buffer).toString("utf8"), ids, place)) return null;
-  const lines = await transcriptLines(path, mark.line.start + mark.line.length, MAX_LINE_BYTES);
-  return lines === null ? null : decoded(lines, decoder, true);
+  // The file held the mark's lines just now; one gone before the first item reads as ended.
+  return decoded(
+    transcriptLines(path, mark.line.start + mark.line.length, MAX_LINE_BYTES),
+    decoder,
+    true,
+  );
 }
 
 /**

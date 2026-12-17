@@ -20,7 +20,12 @@ import {
   readWorkLedgerFoldNote,
   writeWorkLedgerFoldFile,
 } from "../src/work-ledger-fold-file.js";
-import { readWorkLedger, readWorkLedgerWithin, WorkLedgerRead } from "../src/work-ledger-read.js";
+import {
+  keepWorkLedgerFold,
+  readWorkLedger,
+  readWorkLedgerWithin,
+  WorkLedgerRead,
+} from "../src/work-ledger-read.js";
 
 const PAGE = 500;
 const FOLD = join("work-ledger", "fold.json");
@@ -94,6 +99,27 @@ it("starts a new process's read from the fold the last one kept (pli_c7df2503)",
   expect(listed).toEqual([1_200]);
   expect(next.nextNamed.size).toBe(1_230);
   expect([...next.nextNamed].slice(0, 1_200)).toEqual([...first.nextNamed]);
+});
+
+it("keeps the fold when asked, however few events it read past the last (pli_d5b8519c)", () => {
+  // `lervo upgrade` keeps it once per repository, so the first work command after an install
+  // reads on from a fold the installed code made instead of from the store's first work event.
+  const data = dataDirectory();
+  expect(keepWorkLedgerFold(store(data, 0, []), new WorkLedgerRead())).toEqual({
+    unkept: 0,
+    fold: "no_events",
+  });
+  expect(keepWorkLedgerFold(store(data, 30, []), new WorkLedgerRead())).toEqual({
+    unkept: 30,
+    fold: "kept",
+  });
+  const listed: number[] = [];
+  expect(keepWorkLedgerFold(store(data, 30, listed), new WorkLedgerRead())).toEqual({
+    unkept: 0,
+    fold: "current",
+  });
+  expect(listed).toEqual([30]);
+  expect(readWorkLedgerFoldFile(data)?.seq).toBe(30);
 });
 
 it("keeps no fold until a read has folded a page of events past the last", () => {
