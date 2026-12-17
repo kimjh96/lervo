@@ -11,9 +11,11 @@
 //! that carry even when its launch names no `continues`.
 
 mod awaiting;
+mod capped;
 mod merge;
 
-pub(crate) use awaiting::{awaited, chain, forget, resolve};
+pub(crate) use awaiting::{chain, forget, resolve};
+pub(crate) use capped::enforce_cap;
 
 use std::ffi::{OsStr, OsString};
 use std::fs;

@@ -191,6 +191,7 @@ impl<C: Core> Host<C> {
                 let place = IndexPlace {
                     root: self.indexes.clone(),
                     in_use,
+                    diagnostics: self.diagnostics.clone(),
                 };
                 tokio::task::spawn_blocking(move || {
                     native::prepare(&launch, session, channel, decoder, &place, transcript)

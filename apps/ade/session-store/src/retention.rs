@@ -15,8 +15,13 @@ pub fn touch(directory: &Path) -> std::io::Result<()> {
 }
 
 /// Removes the least recently opened indexes under `root` until all fit within `cap` bytes, and
-/// returns how many it removed. Indexes named in `keep` stay.
-pub fn enforce(root: &Path, cap: u64, keep: &[&str]) -> std::io::Result<usize> {
+/// returns the names it removed. Indexes named in `keep` stay; those named in `held` go last.
+pub fn enforce(
+    root: &Path,
+    cap: u64,
+    keep: &[&str],
+    held: &[&str],
+) -> std::io::Result<Vec<String>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;
@@ -32,11 +37,11 @@ pub fn enforce(root: &Path, cap: u64, keep: &[&str]) -> std::io::Result<usize> {
             name,
         });
     }
-    let removed = evictions(entries, cap, keep);
+    let removed = evictions(entries, cap, keep, held);
     for name in &removed {
         fs::remove_dir_all(root.join(name))?;
     }
-    Ok(removed.len())
+    Ok(removed)
 }
 
 fn directory_bytes(directory: &Path) -> std::io::Result<u64> {

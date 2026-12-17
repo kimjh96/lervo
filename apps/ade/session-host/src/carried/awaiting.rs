@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::SystemTime;
 
 use super::{REPLACED_SUFFIX, STAGED_SUFFIX, STAGING_SUFFIX};
 
@@ -60,10 +61,17 @@ pub(crate) fn forget(root: &Path, session: &str) -> io::Result<()> {
     }
 }
 
-/// The indexes the cap on all indexes must keep while a carry waits: each earlier index, and what
-/// a join that stopped left of its session's index.
-pub(crate) fn awaited(root: &Path) -> io::Result<Vec<String>> {
-    let mut names = Vec::new();
+/// A carry that waits for a start of its session, and the indexes it needs until then.
+pub(crate) struct Waiting {
+    pub(crate) session: String,
+    /// The earlier index, and what a join that stopped left of the session's index.
+    pub(crate) indexes: Vec<String>,
+    recorded: SystemTime,
+}
+
+/// The carries that wait, the most recently recorded first.
+pub(crate) fn waiting(root: &Path) -> io::Result<Vec<Waiting>> {
+    let mut carries = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -73,13 +81,24 @@ pub(crate) fn awaited(root: &Path) -> io::Result<Vec<String>> {
         if session.ends_with(STAGED_SUFFIX) {
             continue;
         }
+        let mut indexes = Vec::with_capacity(3);
         if let Some(continues) = recall(root, session)? {
-            names.push(continues);
+            indexes.push(continues);
         }
-        names.push(format!("{session}{STAGING_SUFFIX}"));
-        names.push(format!("{session}{REPLACED_SUFFIX}"));
+        indexes.push(format!("{session}{STAGING_SUFFIX}"));
+        indexes.push(format!("{session}{REPLACED_SUFFIX}"));
+        carries.push(Waiting {
+            session: session.to_owned(),
+            indexes,
+            recorded: entry.metadata()?.modified()?,
+        });
     }
-    Ok(names)
+    carries.sort_by(|a, b| {
+        b.recorded
+            .cmp(&a.recorded)
+            .then_with(|| a.session.cmp(&b.session))
+    });
+    Ok(carries)
 }
 
 fn keep(root: &Path, session: &str, continues: &str) -> io::Result<()> {

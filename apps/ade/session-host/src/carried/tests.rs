@@ -7,9 +7,18 @@ use lervo_session_protocol::codec::{decode_record, encode};
 use lervo_session_store::ConversationStore;
 use serde_json::Value;
 
-use super::{Carried, awaited, carried, carry, chain, forget, mark, pending, resolve};
+use super::awaiting::waiting;
+use super::{Carried, carried, carry, chain, forget, mark, pending, resolve};
 use crate::items::to_wire;
 use crate::rebuild::{open_synced, projected};
+
+/// The indexes the carries that wait still need, the most recently recorded carry first.
+fn awaited(root: &Path) -> std::io::Result<Vec<String>> {
+    Ok(waiting(root)?
+        .into_iter()
+        .flat_map(|carry| carry.indexes)
+        .collect())
+}
 
 fn message(text: &str) -> Content {
     Content::AgentMessage(text.to_owned())

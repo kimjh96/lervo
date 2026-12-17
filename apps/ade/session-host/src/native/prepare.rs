@@ -12,6 +12,7 @@ use lervo_session_store::{StoreError, retention};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
 use super::{Brake, ExitReport, FirstInput, FirstTurn, Known, Native, Outage};
+use crate::diagnostics::{Diagnostics, Field};
 use crate::index::Index;
 use crate::rooms::Room;
 use crate::session::{Fanout, SessionHandle, StatusSink};
@@ -36,6 +37,8 @@ pub(crate) struct IndexPlace {
     pub(crate) root: PathBuf,
     /// Sessions whose indexes are in use and must survive the cap.
     pub(crate) in_use: Vec<String>,
+    /// Where a carry the cap dropped is recorded.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// A native session whose index is open and whose provider process runs, before its actor does.
@@ -68,12 +71,15 @@ pub(crate) fn prepare<D: StreamDecoder>(
 ) -> Result<Prepared<D>, StartError> {
     let directory: PathBuf = indexes.root.join(session.as_str());
     retention::touch(&directory)?;
-    // The indexes a carry still waits for stay, so its next start finds them.
-    let awaited = carried::awaited(&indexes.root)?;
     let mut keep: Vec<&str> = indexes.in_use.iter().map(String::as_str).collect();
-    keep.extend(awaited.iter().map(String::as_str));
     keep.push(session.as_str());
-    retention::enforce(&indexes.root, INDEX_CAP_BYTES, &keep)?;
+    for (later, dropped) in carried::enforce_cap(&indexes.root, INDEX_CAP_BYTES, &keep)? {
+        let fields = [
+            ("session", Field::Code(&later)),
+            ("reason", Field::Code(dropped.code())),
+        ];
+        indexes.diagnostics.record("session.carry_dropped", &fields);
+    }
     let store = rebuild::open_synced(
         &directory,
         SEGMENT_CACHE_BYTES,
