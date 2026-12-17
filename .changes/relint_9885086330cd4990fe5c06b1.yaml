@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9885086330cd4990fe5c06b1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A transcript mark naming a line longer than a read holds, or made by another reader version, reads as lost without reading the line; a transcript file opens only when its first line is read; and a forgotten page cursor closes its file."
