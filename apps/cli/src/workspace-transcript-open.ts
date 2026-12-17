@@ -15,7 +15,7 @@ export type TranscriptOpening =
   | { readonly kind: "none" }
   /** The mark no longer names a point of the session's transcript; read it whole. */
   | { readonly kind: "lost" }
-  | { readonly kind: "open"; readonly items: AsyncIterator<HostedTranscriptItem> };
+  | { readonly kind: "open"; readonly items: AsyncIterable<HostedTranscriptItem> };
 
 const NONE: TranscriptOpening = { kind: "none" };
 const LOST: TranscriptOpening = { kind: "lost" };
