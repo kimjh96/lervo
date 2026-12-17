@@ -12,10 +12,15 @@ import {
   transcriptBytesAt,
   transcriptLines,
 } from "./hosted-transcript-lines.js";
-import { decodeMark, encodeMark, lineCheck, MAX_MARK_CALLS } from "./hosted-transcript-mark.js";
+import {
+  checkedEnd,
+  decodeMark,
+  encodeMark,
+  endHolds,
+  lineCheck,
+  MAX_MARK_CALLS,
+} from "./hosted-transcript-mark.js";
 import { transcriptStartSince } from "./hosted-transcript-start.js";
-
-const NEWLINE = 0x0a;
 
 interface ClaudeSession {
   readonly sessionId: string;
@@ -62,11 +67,14 @@ export async function resumeClaudeTranscript(
     byLine.set(line.start, group);
   }
   const groups = [...byLine.values()];
-  const read = await transcriptBytesAt(path, [mark.line, ...groups.map(({ line }) => line)]);
-  if (read === null) return null;
-  const [line, ...callLines] = read as [Buffer, ...Buffer[]];
-  const end = line.length - 1;
-  if (line[end] !== NEWLINE || lineCheck(line.subarray(0, end)) !== mark.check) return null;
+  // The line's checked end first: a wrong mark is found lost before any call line is read whole.
+  const end = await transcriptBytesAt(path, [checkedEnd(mark.line)]);
+  if (end === null || !endHolds(mark, end[0] as Buffer)) return null;
+  const callLines = await transcriptBytesAt(
+    path,
+    groups.map(({ line }) => line),
+  );
+  if (callLines === null) return null;
   const decoder = new ClaudeTranscriptDecoder();
   for (const [index, { line: place, ids }] of groups.entries())
     if (!decoder.recall((callLines[index] as Buffer).toString("utf8"), ids, place)) return null;

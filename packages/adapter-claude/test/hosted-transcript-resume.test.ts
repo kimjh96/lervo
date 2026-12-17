@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   claudeTranscriptPath,
@@ -22,6 +22,23 @@ import {
 } from "../src/index.js";
 import { MAX_LINE_BYTES } from "../src/hosted-transcript-lines.js";
 import { decodeMark } from "../src/hosted-transcript-mark.js";
+
+/** Bytes the reader's file handles have read, so a test can bound what a resume reads. */
+const reads = vi.hoisted(() => ({ bytes: 0 }));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  const open: typeof actual.open = async (...opening) => {
+    const handle = await actual.open(...opening);
+    const read = handle.read.bind(handle) as (...args: unknown[]) => ReturnType<typeof handle.read>;
+    handle.read = (async (...args: unknown[]) => {
+      const done = await read(...args);
+      reads.bytes += done.bytesRead;
+      return done;
+    }) as typeof handle.read;
+    return handle;
+  };
+  return { ...actual, open };
+});
 
 const session = { sessionId: "3f0c3c1e-5d0c-4d43-9a43-0f1d2e3c4b5a", workingDirectory: "/w/app" };
 const at = (second: number) => `2026-12-17T09:00:${String(second).padStart(2, "0")}.000Z`;
@@ -271,6 +288,41 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
         await resumeClaudeTranscript({ ...session, after: call(length) }, environment),
       ).toBeNull();
     }
+  });
+
+  it("finds a wrong mark lost after reading no more than its line's checked end", async () => {
+    // The check's 4,096 bytes and the newline after them (`CHECK_BYTES` in hosted-transcript-mark.ts).
+    const budget = 4096 + 1;
+    const longest = MAX_LINE_BYTES + 1;
+    // A file holding a marked line and 16 call lines, each as long as a mark can name; sparse, so
+    // only what a read asks for is filled.
+    await writeFile(path, "");
+    await truncate(path, 17 * longest);
+    const calls = Array.from({ length: 16 }, (_, index) => [
+      (index + 1) * longest,
+      longest,
+      `t${index}`,
+    ]);
+    const wrong = markOf([1, 0, longest, "not its check", calls]);
+    reads.bytes = 0;
+    expect(await resumeClaudeTranscript({ ...session, after: wrong }, environment)).toBeNull();
+    expect(reads.bytes).toBeGreaterThan(0);
+    expect(reads.bytes).toBeLessThanOrEqual(budget);
+    // A right mark on a line longer than the check still resumes, after the same bounded read.
+    const long = [
+      said(1, "x".repeat(3 * budget)),
+      answer(2, "Done.", [], "end_turn"),
+      said(3, "Next."),
+    ];
+    await writeFile(path, written(long));
+    const whole = await all(readClaudeTranscript(session, environment));
+    reads.bytes = 0;
+    const resumed = await resumeClaudeTranscript(
+      { ...session, after: whole[0]!.resumeAfter! },
+      environment,
+    );
+    expect(reads.bytes).toBeLessThanOrEqual(budget);
+    expect(unmarked(await all(resumed!))).toEqual(unmarked(whole.slice(1)));
   });
 
   it("sets no mark where more calls wait than a mark carries", async () => {

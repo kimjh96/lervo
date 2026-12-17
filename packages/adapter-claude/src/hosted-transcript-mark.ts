@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { MAX_LINE_BYTES, type TranscriptLineSpan } from "./hosted-transcript-lines.js";
 
 const MARK_VERSION = 1;
+const NEWLINE = 0x0a;
 /** Bytes of a line's end its check covers; Claude Code ends each line with its own uuid and time. */
 const CHECK_BYTES = 4096;
 /**
@@ -39,6 +40,22 @@ export function lineCheck(bytes: Buffer): string {
   return createHash("sha256")
     .update(bytes.subarray(Math.max(0, bytes.length - CHECK_BYTES)))
     .digest("base64url");
+}
+
+/**
+ * The end of `line` its check covers, with the newline after it: all a resume reads of the line, so
+ * a wrong mark is found lost after at most `CHECK_BYTES` and a newline, however long the line it
+ * names (pli_899d0be8).
+ */
+export function checkedEnd(line: TranscriptLineSpan): TranscriptLineSpan {
+  const length = Math.min(line.length, CHECK_BYTES + 1);
+  return { start: line.start + line.length - length, length };
+}
+
+/** Whether `end`, the bytes at {@link checkedEnd} of the mark's line, still ends the line it names. */
+export function endHolds(mark: TranscriptMark, end: Buffer): boolean {
+  const last = end.length - 1;
+  return end[last] === NEWLINE && lineCheck(end.subarray(0, last)) === mark.check;
 }
 
 export function encodeMark(mark: TranscriptMark): string {
