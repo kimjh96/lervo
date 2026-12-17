@@ -170,6 +170,35 @@ describe("no work disappears (ADR-0700)", () => {
     expect(room.record(root).with).toEqual(OWNER);
   });
 
+  it("keeps work with its worker while nobody could read what it committed (pli_16a8adf0)", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    room.end(yuna, root);
+    room.calls();
+    room.end(juno, work, { changedFiles: null });
+    expect(room.record(work)).toMatchObject({ with: juno, again: true });
+    expect(room.calls()).toEqual([`juno:${work}`]);
+    room.end(juno, work, { changedFiles: null });
+    expect(room.record(work)).toMatchObject({ with: juno, again: true });
+    expect(room.calls()).toEqual([]);
+    // A failed end goes up by what it is, whatever was read.
+    room.end(juno, work, { changedFiles: null, ending: { kind: "failed" } });
+    expect(room.record(work).with).toEqual(yuna);
+  });
+
+  it("sends work up once a read says its worker brought nothing again", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    room.end(yuna, root);
+    room.calls();
+    room.end(juno, work, { changedFiles: null });
+    expect(room.calls()).toEqual([`juno:${work}`]);
+    room.end(juno, work, { changedFiles: false });
+    expect(room.record(work).with).toEqual(yuna);
+  });
+
   it("waits while work under it is open and calls once with every result", () => {
     const room = new Room();
     const root = room.owner(yuna);

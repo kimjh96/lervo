@@ -41,8 +41,11 @@ export interface WorkTurnEnd {
    */
   readonly told?: readonly WorkToldCall[];
   readonly ending: WorkTurnEnding;
-  /** The agent made a commit of its own that changes files, not a merge. */
-  readonly changedFiles: boolean;
+  /**
+   * The agent made a commit of its own that changes files, not a merge; null when the CLI could
+   * not read its commits, so rule 2 does not send the work up on that end (pli_16a8adf0).
+   */
+  readonly changedFiles: boolean | null;
   /** What the merge commits of the results it was shown landed, as Git says. */
   readonly landed?: WorkLanded;
   /**
@@ -205,7 +208,9 @@ function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain
     return;
   }
   const byWorker = sameParty(record.worker, end.agent);
-  const brought = end.changedFiles && byWorker;
+  const brought = end.changedFiles === true && byWorker;
+  // Its worker ended normally and nobody could read what it committed: it may have brought the work.
+  const unread = end.changedFiles === null && byWorker && normal;
   if (record.urgent) record = draft.change(record.itemId, "ready", { urgent: false });
   if (brought && (record.again || record.askedOf.length > 0 || record.handedBy.length > 0))
     record = draft.change(record.itemId, "ready", { again: false, askedOf: [], handedBy: [] });
@@ -225,7 +230,8 @@ function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain
   if (waited) return;
   if (!record.again && (byWorker || !normal))
     draft.change(record.itemId, "again", { again: !brought }, true);
-  else moveUp(draft, record, end.agent);
+  // An unread end is no second turn that brought nothing: the record stays with its worker.
+  else if (!unread) moveUp(draft, record, end.agent);
 }
 
 /**
