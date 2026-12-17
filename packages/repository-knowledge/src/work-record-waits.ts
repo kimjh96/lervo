@@ -294,11 +294,13 @@ export function heldRunWaits(
 /** The landed waits that hold, for the core to see whether the default branch holds their commit. */
 export function heldLandedWaits(
   ledger: WorkLedger,
-): { itemId: string; agent: WorkAgent; since: string; commit: string }[] {
+): { itemId: string; agent: WorkAgent; since: string; until: string; commit: string }[] {
   return [...ledger.waits.keys()].flatMap((itemId) => {
     const wait = heldWait(ledger, itemId);
     if (wait?.on !== "landed" || wait.commit === null) return [];
-    return [{ itemId, agent: wait.agent, since: wait.since, commit: wait.commit }];
+    return [
+      { itemId, agent: wait.agent, since: wait.since, until: wait.until, commit: wait.commit },
+    ];
   });
 }
 

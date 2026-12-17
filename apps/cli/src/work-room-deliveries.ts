@@ -93,6 +93,12 @@ export interface WorkRoomPorts {
    */
   onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
   /**
+   * Which of `commits` the repository's Git can read (ADR-0737, section 7). A commit the default
+   * branch does not hold may be one Git cannot read at all; a landed wait on one ends `lost` at its
+   * deadline, not `timeout`. Absent where nothing reads Git.
+   */
+  readable?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
    * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
    * absent, or null, where no hook names them, so no record lands by a push.
    */

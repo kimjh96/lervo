@@ -41,12 +41,14 @@ export async function closeLanded(
 }
 
 /**
- * ADR-0737: at each look, each landed wait whose commit Git says the default branch holds is met,
- * and its worker is called once. A commit not there yet leaves the wait held until its deadline. A
- * write that fails leaves the wait held, and the next look tries again.
+ * ADR-0737, section 7: at each look, each landed wait whose commit Git says the default branch
+ * holds is met, and its worker is called once. A commit not there yet leaves the wait held until
+ * its deadline, where it times out; one Git cannot read at the deadline ends lost instead, since
+ * nothing said whether it landed. A write that fails leaves the wait held, and the next look tries
+ * again.
  */
 export async function endLandedWaits(
-  ports: Pick<WorkRoomPorts, "ledger" | "move" | "onMain">,
+  ports: Pick<WorkRoomPorts, "ledger" | "move" | "onMain" | "readable" | "now">,
   root: string,
   ledger: WorkLedger,
 ): Promise<WorkLedger> {
@@ -56,10 +58,24 @@ export async function endLandedWaits(
     root,
     held.map(({ commit }) => commit),
   );
+  const now = Date.parse(ports.now());
+  const due = held.filter(({ until, commit }) => !onMain.has(commit) && now >= Date.parse(until));
+  const readable =
+    ports.readable === undefined || due.length === 0
+      ? null
+      : await ports.readable(
+          root,
+          due.map(({ commit }) => commit),
+        );
   let moved = false;
   for (const { itemId, since, commit } of held) {
-    if (!onMain.has(commit)) continue;
-    const end = { itemId, since, ended: "met", exit: null } as const;
+    const ended = onMain.has(commit)
+      ? "met"
+      : readable !== null && due.some((wait) => wait.itemId === itemId) && !readable.has(commit)
+        ? "lost"
+        : null;
+    if (ended === null) continue;
+    const end = { itemId, since, ended, exit: null } as const;
     const move = await ports.move(root, (latest) => handedWaitEnded(latest, end)).catch(() => null);
     moved ||= move?.ok === true && move.events.length > 0;
   }

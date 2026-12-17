@@ -31,6 +31,7 @@ import type { OwnerDelegatePort } from "./work-room-deliveries.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
+import { commitsReadable } from "./work-commits.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { claimPushedHeads } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
@@ -222,6 +223,7 @@ export function workRoomPorts(
     },
     landed: landedBy,
     onMain: onDefaultBranch,
+    readable: commitsReadable,
     pushed: async (sessionId) => {
       const worktree = await worktreeOf(sessionId).catch(() => null);
       return worktree === null ? null : claimPushedHeads(worktree);

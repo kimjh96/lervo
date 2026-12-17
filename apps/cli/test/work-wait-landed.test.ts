@@ -8,6 +8,7 @@ import { moveWork, readWorkLedger, recordWorkCalled } from "@lervo/repository-kn
 import { describe, expect, it } from "vitest";
 
 import { runWorkCommand } from "../src/work-command.js";
+import { commitsReadable } from "../src/work-commits.js";
 import { onDefaultBranch } from "../src/work-landed.js";
 import { endLandedWaits } from "../src/work-room-landing.js";
 import {
@@ -93,12 +94,14 @@ async function waiting() {
     move: (_root: string, decide: Parameters<typeof moveWork>[1]) =>
       store((storage) => moveWork(storage, decide, { now: now() })),
     onMain: onDefaultBranch,
+    readable: commitsReadable,
+    now,
   };
   const land = async () => {
     await git("checkout", "-q", "main");
     await git("merge", "-q", "--no-ff", "-m", "Merge pull request", "feature");
   };
-  return { root, juno, wait, ledger, ports, land, onMain, pending };
+  return { root, juno, wait, ledger, ports, land, onMain, pending, git };
 }
 
 describe("lervo work wait --landed (ADR-0737)", () => {
@@ -154,11 +157,34 @@ describe("lervo work wait --landed (ADR-0737)", () => {
     expect((await wait("--landed", pending)).code).toBe(0);
     await endLandedWaits(ports, root, await ledger());
     expect(heldWait(await ledger(), ROOT)).toMatchObject({ on: "landed" });
-    await endLandedWaits({ ledger: ports.ledger, move: ports.move }, root, await ledger());
+    await endLandedWaits({ ledger: ports.ledger, move: ports.move, now }, root, await ledger());
     await land();
     expect(heldWait(await ledger(), ROOT)).toMatchObject({ on: "landed" });
     const after = await endLandedWaits(ports, root, await ledger());
     expect(after.waits.get(ROOT)).toMatchObject({ ended: "met", commit: pending });
+    expect(heldWait(after, ROOT)).toBeNull();
+    expect(after.records.get(ROOT)).toMatchObject({ again: false });
+  });
+
+  it("past the deadline, leaves a commit Git reads to time out, and ends one it cannot read lost", async () => {
+    const { root, wait, ledger, ports, pending, git } = await waiting();
+    expect((await wait("--landed", pending)).code).toBe(0);
+    const until = heldWait(await ledger(), ROOT)!.until;
+    const past = { ...ports, now: () => new Date(Date.parse(until) + 1).toISOString() };
+    // Git reads the commit, and the default branch does not hold it: the deadline's timeout.
+    await endLandedWaits(past, root, await ledger());
+    expect(heldWait(await ledger(), ROOT)).toMatchObject({ on: "landed", commit: pending });
+    // The branch went away unmerged, and Git pruned its commit: Git now fails with exit 128.
+    await git("checkout", "-q", "main");
+    await git("branch", "-q", "-D", "feature");
+    await git("reflog", "expire", "--expire=now", "--all");
+    await git("gc", "-q", "--prune=now");
+    expect(await commitsReadable(root, [pending])).toEqual(new Set());
+    // Before the deadline it still waits; a fetch may bring the commit.
+    await endLandedWaits(ports, root, await ledger());
+    expect(heldWait(await ledger(), ROOT)).toMatchObject({ on: "landed" });
+    const after = await endLandedWaits(past, root, await ledger());
+    expect(after.waits.get(ROOT)).toMatchObject({ ended: "lost", commit: pending });
     expect(heldWait(after, ROOT)).toBeNull();
     expect(after.records.get(ROOT)).toMatchObject({ again: false });
   });

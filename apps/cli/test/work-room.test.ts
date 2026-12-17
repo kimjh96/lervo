@@ -79,6 +79,8 @@ class Host {
   readonly merges = new Map<string, [string, string[]][]>();
   /** The commits the default branch holds; the room cannot tell while null, as without Git. */
   mainHolds: Set<string> | null = null;
+  /** The commits Git cannot read, while the room reads Git. */
+  readonly gitCannotRead = new Set<string>();
   /** The next request takes a while, so a later one could overtake it. */
   slowOnce = false;
   /** One of the host's repositories cannot be read. */
@@ -200,6 +202,8 @@ class Host {
         : {
             onMain: async (_root: string, commits: readonly string[]) =>
               new Set(commits.filter((commit) => this.mainHolds?.has(commit) === true)),
+            readable: async (_root: string, commits: readonly string[]) =>
+              new Set(commits.filter((commit) => !this.gitCannotRead.has(commit))),
           }),
     };
     return new WorkRoom(ports);
@@ -2024,6 +2028,25 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(of(woken)).toEqual(["juno"]);
     expect(woken[0]!.text).toContain(`The default branch did not hold ${LANDING}`);
     expect(host.ledger.waits.get(work)).toMatchObject({ ended: "timeout", commit: LANDING });
+  });
+
+  it("ends the wait lost at the deadline when Git cannot read the commit, and only then", async () => {
+    const { host, work, until } = await handed("landed");
+    host.mainHolds = new Set();
+    host.gitCannotRead.add(LANDING);
+    host.restart();
+    host.now = later(30);
+    expect(Date.parse(host.now)).toBeLessThan(Date.parse(until));
+    expect(await host.room.due()).toEqual([]);
+    expect(host.ledger.waits.get(work)).toMatchObject({ ended: null });
+    host.now = until;
+    const woken = await host.room.due();
+    expect(of(woken)).toEqual(["juno"]);
+    expect(woken[0]!.text).toContain(
+      `Lervo could not see whether the default branch holds ${LANDING}: Git here cannot read that commit.`,
+    );
+    expect(host.ledger.waits.get(work)).toMatchObject({ ended: "lost", commit: LANDING });
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false });
   });
 
   it("starts the worker's turn once the runner writes the program's end", async () => {

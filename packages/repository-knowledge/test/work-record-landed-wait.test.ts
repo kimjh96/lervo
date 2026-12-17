@@ -43,7 +43,7 @@ describe("a wait for a commit to land on the default branch (ADR-0737)", () => {
     expect(move.ok).toBe(true);
     expect(heldWait(room.ledger, work)).toMatchObject({ on: "landed", commit: COMMIT, until });
     expect(heldLandedWaits(room.ledger)).toEqual([
-      { itemId: work, agent: haru, since, commit: COMMIT },
+      { itemId: work, agent: haru, since, until, commit: COMMIT },
     ]);
     expect(heldRunWaits(room.ledger)).toEqual([]);
     expect(nextWaitEnd(room.ledger)).toBe(until);
