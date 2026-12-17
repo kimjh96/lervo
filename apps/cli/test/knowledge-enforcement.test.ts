@@ -694,6 +694,7 @@ describe("digests, not version numbers, once the store holds the rules", () => {
         version: 1,
         appliedRuleIds: [],
         checkoutRuleSetDigest: sha256("unused in store authority"),
+        checkoutRuleIds: [],
       });
       await write(
         storage,

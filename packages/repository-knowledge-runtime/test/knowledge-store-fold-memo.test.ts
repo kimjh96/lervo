@@ -117,6 +117,7 @@ const acknowledge = (storage: ProjectStorage, session: number) =>
     version: 0,
     appliedRuleIds: [],
     checkoutRuleSetDigest: `sha256:${"c".repeat(64)}`,
+    checkoutRuleIds: [],
     now: new Date("2026-12-07T10:00:00.000Z"),
   });
 

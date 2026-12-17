@@ -135,6 +135,7 @@ it("folds schema 19 history and schema 20 writes in one store, in order, after a
     version: 1,
     appliedRuleIds: [ruleId],
     checkoutRuleSetDigest: sha256("checkout rules"),
+    checkoutRuleIds: [ruleId],
     now: new Date("2026-12-01T02:00:00.000Z"),
   });
   recordKnowledgeDelivery(

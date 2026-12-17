@@ -406,6 +406,7 @@ async function acknowledge(
     version: ledger.version,
     appliedRuleIds: [],
     checkoutRuleSetDigest: ledger.ruleSetDigest,
+    checkoutRuleIds: [],
     appliedMemoryIds: applied,
     now,
   });

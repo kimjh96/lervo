@@ -234,6 +234,20 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
   it("acknowledges a version for an agent session and refuses one without an agent", async () => {
     const root = await repository();
     await migrate(root, new Map([[ruleId, "# Rule\n\nText.\n"]]));
+    // A rule that version 1 does not hold is refused by its id, and the command exits 1.
+    const unknown = `rule_${"0".repeat(24)}`;
+    const refused = io(root);
+    expect(
+      await runKnowledgeAck(
+        ["--version", "1", "--applied", ruleId, "--applied", unknown, "--agent", agentId, "--json"],
+        refused.value,
+        { CLAUDE_CODE_SESSION_ID: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e" },
+      ),
+    ).toBe(1);
+    expect(refused.stdout.join("")).toContain("knowledge_acknowledgement_invalid");
+    expect(refused.stdout.join("")).toContain(
+      `${unknown} is not in version 1; nothing was recorded.`,
+    );
     const acknowledged = io(root);
     expect(
       // No launch record names the agent here, so the command names it; `LERVO_AGENT_ID` alone

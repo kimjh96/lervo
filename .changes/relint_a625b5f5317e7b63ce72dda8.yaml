@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a625b5f5317e7b63ce72dda8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge ack refuses an --applied rule that is not in the acknowledged rule set, names it, and records nothing"

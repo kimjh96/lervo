@@ -116,6 +116,7 @@ describe("measuring agent memory (ADR-0693)", () => {
       version: 1,
       appliedRuleIds: [],
       checkoutRuleSetDigest: NO_RULES,
+      checkoutRuleIds: [],
     });
     acknowledgeKnowledge(storage, {
       sessionDigest: session("1"),
@@ -123,6 +124,7 @@ describe("measuring agent memory (ADR-0693)", () => {
       version: 1,
       appliedRuleIds: [],
       checkoutRuleSetDigest: NO_RULES,
+      checkoutRuleIds: [],
       appliedMemoryIds: [itemId],
     });
     recordKnowledgeDeliveryObservation(storage, {
@@ -154,6 +156,7 @@ describe("measuring agent memory (ADR-0693)", () => {
         version: 0,
         appliedRuleIds: [],
         checkoutRuleSetDigest: NO_RULES,
+        checkoutRuleIds: [],
         appliedMemoryIds: [`memory_${"a".repeat(24)}`],
       }),
     ).toThrow(KnowledgeStoreError);

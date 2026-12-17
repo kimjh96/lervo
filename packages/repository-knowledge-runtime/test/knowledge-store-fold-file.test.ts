@@ -88,6 +88,7 @@ const acknowledge = (storage: KnowledgeStoreStorage, session: number) =>
     version: 0,
     appliedRuleIds: [],
     checkoutRuleSetDigest: `sha256:${"c".repeat(64)}`,
+    checkoutRuleIds: [],
     now: new Date("2026-12-09T10:00:00.000Z"),
   });
 
