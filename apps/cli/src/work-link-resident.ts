@@ -9,6 +9,7 @@ import {
 import type { EventStore } from "@lervo/storage-contract";
 
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
+import { workCallTraceLine } from "./work-call-traces.js";
 import { readWorkContext } from "./work-context.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
 import { mentionsShown, nextShown } from "./work-notices.js";
@@ -97,7 +98,7 @@ export function residentRoomPorts(
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
   joinFailures?: RoomJoinFailures,
 ): WorkRoomPorts {
-  return workRoomPorts(
+  const ports = workRoomPorts(
     (sessionId, at) => link()?.runs(sessionId, at) === true,
     (_root, error) => report(readFailureLine("work_records_unreadable", error)),
     (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
@@ -110,6 +111,8 @@ export function residentRoomPorts(
     (_root, error) => report(readFailureLine("owner_delegate_unreadable", error)),
     (error) => report(readFailureLine("work_offer_failed", error)),
   );
+  // Why each call did or did not go out, so a late or missed turn is traced from the log alone.
+  return { ...ports, callTraced: (trace) => report(workCallTraceLine(trace)) };
 }
 
 export function residentWorkLink(

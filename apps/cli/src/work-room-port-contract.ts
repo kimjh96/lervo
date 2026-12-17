@@ -10,6 +10,7 @@ import type {
 
 import type { JoinFailure } from "./room-join-failures.js";
 import type { RoomContext } from "./room-delivery.js";
+import type { WorkCallTrace } from "./work-call-traces.js";
 import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes } from "./work-pushed-marker.js";
 import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
@@ -67,6 +68,11 @@ export interface WorkRoomPorts {
    * for its agent's turn to end.
    */
   offers?: WorkOfferPort;
+  /**
+   * What became of a call at a look: it went out, or why it did not, each outcome of its revision
+   * once (pli_14bd4574). Absent where nothing keeps them.
+   */
+  callTraced?(trace: WorkCallTrace): void;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
   /**

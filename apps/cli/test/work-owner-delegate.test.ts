@@ -413,6 +413,27 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     ]);
   });
 
+  it("logs in the resident what became of each call, by its digest and never its session (pli_14bd4574)", () => {
+    const reported: string[] = [];
+    const ports = residentRoomPorts(
+      () => undefined,
+      (message) => reported.push(message),
+      () => undefined,
+    );
+    ports.callTraced?.({
+      call: {
+        itemId: "pli_70ca9a7c",
+        revision: 2,
+        agent: { kind: "agent", agentId: "agt_eren", workspaceId: "wsp_room" },
+      },
+      outcome: "held_end",
+      session: "sha256:abc",
+    });
+    expect(reported).toEqual([
+      "work_call_held reason=held_end item=pli_70ca9a7c revision=2 agent=agt_eren session=sha256:abc",
+    ]);
+  });
+
   it("asks the resident's work link whether a turn runs with the time a record changed (pli_da69b098)", () => {
     const asked: [string, string | undefined][] = [];
     let link: { runs(sessionId: string, at?: string): boolean } | undefined;

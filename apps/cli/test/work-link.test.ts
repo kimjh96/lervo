@@ -289,6 +289,22 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     await made.settled();
     expect(did).toEqual([`began juno ${CALL}`, "ended juno cut_off - done"]);
   });
+
+  it("counts no turn as running once its process ended without the turn's end (pli_14bd4574)", async () => {
+    const { made } = link();
+    // A call's turn, a turn the provider began by itself, and one the app said runs.
+    made.sent("juno", CALL, false);
+    await made.output("orin", [begins], [], null);
+    made.watch(() => undefined, { running: ["noel"], unknown: [] });
+    await made.settled();
+    for (const sessionId of ["juno", "orin", "noel"]) {
+      expect(made.runs(sessionId)).toBe(true);
+      made.exited(sessionId);
+      expect(made.runs(sessionId)).toBe(false);
+      expect(made.runs(sessionId, "2026-12-02T10:01:00.000Z")).toBe(false);
+    }
+    await made.settled();
+  });
 });
 
 describe("what cannot be saved (ADR-0700)", () => {
