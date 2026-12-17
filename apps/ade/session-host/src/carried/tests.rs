@@ -220,3 +220,53 @@ fn a_rebuild_keeps_the_carried_items_before_a_damaged_part() {
     assert_eq!(texts[0]["text"], format!("carried {}", kept - 1));
     assert_eq!(texts[1]["text"], "after");
 }
+
+#[test]
+fn a_carry_that_stopped_after_its_marker_carries_on_the_next_start() {
+    let root = tempfile::tempdir().unwrap();
+    let earlier = root.path().join("ses_1");
+    index(&earlier, &["before the bound"]);
+    // Stopped after the marker went into the earlier index, before the rename that moves both.
+    super::mark_as(&earlier, "ses_2".as_ref(), &from_first(1).unwrap()).unwrap();
+    assert_eq!(carried(&earlier).unwrap(), None);
+    assert!(pending(root.path(), "ses_2", "ses_1").unwrap());
+
+    carry(root.path(), "ses_2", "ses_1").unwrap();
+    let directory = root.path().join("ses_2");
+    assert_eq!(carried(&directory).unwrap(), from_first(1));
+    assert_eq!(texts_in(&directory), named(&["before the bound"]));
+}
+
+#[test]
+fn a_join_that_stopped_before_its_marker_is_built_again() {
+    let root = tempfile::tempdir().unwrap();
+    index(&root.path().join("ses_1"), &["earlier"]);
+    let directory = root.path().join("ses_2");
+    index(&directory, &["own"]);
+    // Stopped while the staging index was being built: it has part of the items and no marker.
+    let staging = root.path().join("ses_2.carrying");
+    index(&staging, &["earlier"]);
+
+    carry(root.path(), "ses_2", "ses_1").unwrap();
+    assert_eq!(texts_in(&directory), named(&["earlier", "own"]));
+    assert_eq!(carried(&directory).unwrap(), from_first(1));
+    assert!(!staging.exists());
+}
+
+#[test]
+fn a_join_counts_only_the_earlier_items_it_appended() {
+    let root = tempfile::tempdir().unwrap();
+    let earlier = root.path().join("ses_1");
+    index(&earlier, &["first"]);
+    ConversationStore::open(&earlier, 0)
+        .unwrap()
+        .append(b"not an item")
+        .unwrap();
+    index(&earlier, &["second"]);
+    let directory = root.path().join("ses_2");
+    index(&directory, &["own"]);
+
+    carry(root.path(), "ses_2", "ses_1").unwrap();
+    assert_eq!(texts_in(&directory), named(&["first", "second", "own"]));
+    assert_eq!(carried(&directory).unwrap(), from_first(2));
+}
