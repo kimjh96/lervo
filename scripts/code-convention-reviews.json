@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:b3aaed70f2a85453700afc207ff479b750494670861762bd0cf375fedd4758ed",
+      "contentHash": "sha256:230b186401536b439ff758a3d5eb373d8f04aa4769a33231d37453f16da81478",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), agent memory's, and the work items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), agent memory's, and the work items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:d952e617d0e91404f604cc42bddc5dc8257e3f4e843ccf2a54b0d1e265d414f3",
+      "contentHash": "sha256:b0cab126216b6959233715dd2133ed686e8a758204856f80b733422b92620b64",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -179,9 +179,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:177a76b676301a27e8291d58a317de86ffb26fc52926fa5dec6540d4f20fac79",
+      "contentHash": "sha256:e1214944846ce64ec3e004c34b77f8d10b02592749cbedf1317e566907716575",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative repository knowledge contracts share scan, source, projection, query, lint, impact, and migration coordinates without runtime decisions or effects, including coverage summaries, the scan-incomplete reason, the retention marker, the ranker's withheld-concept exclusion, the policy's ADR-0687 knowledge authority, and the policy's optional conversation language (ADR-0726). Evaluation, admission, storage, and rendering stay in their owning modules.",
+      "rationale": "Declarative repository knowledge contracts share scan, source, projection, query, lint, impact, and migration coordinates without runtime decisions or effects, including coverage summaries, the scan-incomplete reason, the retention marker, the ranker's withheld-concept exclusion, the policy's ADR-0687 knowledge authority, the policy's optional conversation language (ADR-0726), and the scan's abort signal (ADR-0825). Evaluation, admission, storage, and rendering stay in their owning modules.",
       "disposition": "cohesive"
     },
     {

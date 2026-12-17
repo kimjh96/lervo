@@ -2,7 +2,12 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import type { ConversationWindow } from "../src/features/conversation/model/window";
-import { type Held, heldWindow, holdsRow } from "../src/features/conversation/view/held-window";
+import {
+  type Held,
+  heldWindow,
+  holdChanges,
+  holdsRow,
+} from "../src/features/conversation/view/held-window";
 
 function agent(position: number, text = `item ${position}`): ConversationItem {
   return {
@@ -117,12 +122,32 @@ describe("holdsRow", () => {
   // The view's bottom stands 1000 px from the list's end and the view is 600 px tall, so the
   // reader reads 1300 px from the end.
   it("holds a row whose bottom stands below the middle of the view", () => {
-    expect(holdsRow(true, 1299, 1000, 600)).toBe(true);
-    expect(holdsRow(true, 200, 1000, 600)).toBe(true);
+    expect(holdsRow({ holding: true, offset: 1000, view: 600 }, 1299)).toBe(true);
+    expect(holdsRow({ holding: true, offset: 1000, view: 600 }, 200)).toBe(true);
   });
 
   it("lets a row above the middle of the view grow, and every row once the list holds nothing", () => {
-    expect(holdsRow(true, 1300, 1000, 600)).toBe(false);
-    expect(holdsRow(false, 200, 1000, 600)).toBe(false);
+    expect(holdsRow({ holding: true, offset: 1000, view: 600 }, 1300)).toBe(false);
+    expect(holdsRow({ holding: false, offset: 1000, view: 600 }, 200)).toBe(false);
+  });
+});
+
+describe("holdChanges", () => {
+  const judged = { holding: true, offset: 1000, view: 600 };
+  const unheld = { ...judged, holding: false };
+
+  it("changes when a scroll moves the reader's middle across a row's bottom", () => {
+    // The reader's middle moves from 1300 px to 1296 px, under the bottom at 1298 px.
+    expect(holdChanges(judged, [200, 1298, 1500], { ...judged, offset: 996 })).toBe(true);
+    expect(holdChanges(judged, [200, 1298, 1500], { ...judged, offset: 1004 })).toBe(false);
+  });
+
+  it("changes when the view's height moves the middle across a row's bottom", () => {
+    expect(holdChanges(judged, [1350], { ...judged, view: 720 })).toBe(true);
+  });
+
+  it("never changes while the list holds nothing, nor when no row's bottom lies between", () => {
+    expect(holdChanges(unheld, [1298], { ...unheld, offset: 900 })).toBe(false);
+    expect(holdChanges(judged, [200, 1500], { ...judged, offset: 900 })).toBe(false);
   });
 });

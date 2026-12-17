@@ -88,12 +88,13 @@ function reuseKey(input: RepositoryKnowledgeScanInput): string | null {
 
 async function reusable(
   previous: Promise<FingerprintedScan> | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<FingerprintedScan | null> {
   const entry = await previous?.catch(() => null);
   const fingerprint = entry?.fingerprint ?? null;
   if (entry === undefined || entry === null || fingerprint === null) return null;
   const holds = await withProcessCostScope("scan_reuse_check", () =>
-    repositoryScanFingerprintHolds(fingerprint, entry.scan),
+    repositoryScanFingerprintHolds(fingerprint, entry.scan, signal),
   );
   return holds ? entry : null;
 }
@@ -113,7 +114,7 @@ export async function reuseRepositoryKnowledgeScan(
   const root = resolve(input.repositoryRoot);
   let previous = scope.get(key)?.scan;
   const pending = (async (): Promise<FingerprintedScan> => {
-    const entry = await reusable(previous);
+    const entry = await reusable(previous, input.signal);
     if (entry !== null) return entry;
     // A kept scan that no longer holds means the repository changed under every kept scan of it,
     // so they are all released before the replacement is read instead of doubling memory.

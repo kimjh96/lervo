@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8bdf789f0750681b4fa2ed31"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Core link launch schema accepts continues, naming the earlier session a new session replaces, so the session host can carry its conversation index"

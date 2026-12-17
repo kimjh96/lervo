@@ -271,17 +271,22 @@ function workChangeWithin(
   if (session === null) return Promise.resolve(null);
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
   const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
-  return withinTerminalDeadline(deadlineMs, "work_change", () =>
-    workChangeBeforeTool({
+  return withinTerminalDeadline(deadlineMs, "work_change", async (answeredWithout) => {
+    const lines = await workChangeBeforeTool({
       ...session!,
       provider,
       providerSessionId,
       deadlineMs,
+      answeredWithout,
       now,
       room,
       ...(subagentId === undefined ? {} : { subagentId }),
-    }),
-  ).catch(() => null);
+    });
+    if (!answeredWithout.aborted) return lines;
+    // pli_fe059a9c: the answer went out without these lines, so the calls they took go back.
+    await lines?.withheld();
+    return null;
+  }).catch(() => null);
 }
 
 /**

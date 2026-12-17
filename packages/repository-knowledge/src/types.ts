@@ -135,6 +135,11 @@ export interface RepositorySupplementalSource {
 export interface RepositoryKnowledgeScanOptions {
   supplementalSources?: readonly RepositorySupplementalSource[];
   sourceUnitFailureMode?: "fail" | "file_only";
+  /**
+   * A scan only reads, so a caller may abandon it: once aborted, the scan stops at its next file,
+   * directory, or fingerprint check and rejects with the signal's reason.
+   */
+  signal?: AbortSignal;
 }
 
 export interface RepositorySourceUnit {

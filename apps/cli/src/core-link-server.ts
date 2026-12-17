@@ -109,6 +109,7 @@ export class CoreLinkServer {
           this.handlers.openWorkspace(
             request.workspaceId as string,
             request.mode as "native" | "cli" | undefined,
+            request.carriesContinues === true,
           ),
         );
         return;

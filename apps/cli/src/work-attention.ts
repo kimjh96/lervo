@@ -16,7 +16,8 @@ import {
 } from "@lervo/repository-registry";
 
 import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
-import { hostedLaunchRecordsPath, roomSessionRecords } from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import type {
   UnavailableWorkRecords,
   UnkeptWorkLedgerFold,

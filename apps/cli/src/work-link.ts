@@ -47,7 +47,7 @@ export class WorkLink {
       contextOf,
       record: (...of) => room.ownerWrote(...of),
       notGiven: (...of) => room.messageNotGiven(...of),
-      given: async (arrival) => ports.given?.(arrival) ?? false,
+      given: async (arrival) => ports.given?.(arrival) ?? null,
       unsure: ({ sessionId, itemId, text }) =>
         ports.notice(sessionId, "work_message_unsure", {
           text: beginning(text),
@@ -192,7 +192,7 @@ export class WorkLink {
           this.room.backgroundEnded(context, sessionId),
         )),
       );
-    return this.given(due);
+    return due;
   }
 
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
@@ -202,7 +202,7 @@ export class WorkLink {
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)
       ? this.judged(sessionId, ended)
-      : this.inOrder(() => this.room.due()).catch(() => []);
+      : this.inOrder(async () => this.given(await this.room.due())).catch(() => []);
   }
 
   private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
@@ -214,16 +214,22 @@ export class WorkLink {
     });
   }
 
-  /** What a turn's end sets off; an end that could not be saved is tried once more, and shown. */
-  private async turned(
+  /**
+   * What a turn's end sets off; an end that could not be saved is tried once more, and shown. Its
+   * calls go out in the step that judged them, so a stop's step comes wholly before the judgment,
+   * which then holds them, or wholly after the calls went out (Bora, #1740).
+   */
+  private turned(
     sessionId: string,
     work: (context: RoomContext) => Promise<readonly RoomDelivery[]>,
   ): Promise<readonly RoomDelivery[]> {
-    let due: readonly RoomDelivery[] = [];
-    await this.with(sessionId, "work_turn_unrecorded", async (context) => {
-      due = await work(context);
-    });
-    return due;
+    return this.inOrder(async () => {
+      let due: readonly RoomDelivery[] = [];
+      await this.passing.pass(sessionId, "work_turn_unrecorded", async (context) => {
+        due = await work(context);
+      });
+      return this.given(due);
+    }).catch(() => []);
   }
 
   /** How the app says a call, or a message of the owner's, went. */
@@ -234,7 +240,7 @@ export class WorkLink {
     const session = sessionId === null ? undefined : this.sessions.get(sessionId);
     const late = outcome === "written" ? null : (session?.notGiven(deliveryId) ?? null);
     const known = await this.inOrder(() => this.passReport({ ...report, sessionId }));
-    if (late !== null) this.give(await this.judged(sessionId!, late));
+    if (late !== null) await this.judged(sessionId!, late);
     // The agent may be free for what waited.
     else if (outcome !== "written") await this.look();
     return known;
@@ -297,9 +303,7 @@ export class WorkLink {
       end: { kind: "cut_off" },
       ...takeTurnWords(session.turn),
       background: false,
-    })
-      .then((due) => this.given(due))
-      .catch(() => undefined);
+    }).catch(() => undefined);
   }
 
   /**
@@ -373,20 +377,20 @@ export class WorkLink {
   }
 
   private give(turns: readonly RoomDelivery[]): void {
-    const free = this.free(turns);
-    if (free.length > 0) this.push?.(free);
+    if (turns.length > 0) this.push?.(turns);
   }
 
-  /** The turns of agents whose stop is not waiting to be saved. */
-  private free(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
-    return turns.filter(
-      (turn) => !this.unsaved.has(keyOf(turn)) && !this.unsaved.has(turn.sessionId ?? ""),
-    );
+  /**
+   * Whether the owner's stop of the agent, or of the session, waits to be saved. The room asks it
+   * before a call goes out, so a call held for it is said as held, never as given (Bora, #1740).
+   */
+  stopUnsaved(agent: { workspaceId: string; agentId: string }, sessionId: string | null): boolean {
+    return this.unsaved.has(keyOf(agent)) || (sessionId !== null && this.unsaved.has(sessionId));
   }
 
   /** What rides this answer: nothing when the app has them already. */
   private given(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
-    if (this.push === null) return this.free(turns);
+    if (this.push === null) return turns;
     this.give(turns);
     return [];
   }
