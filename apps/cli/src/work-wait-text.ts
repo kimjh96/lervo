@@ -72,7 +72,7 @@ export function handedWaitWhy(wait: WorkWait, output: string | null): string | n
   if (wait.ended === "timeout" && wait.on === "landed")
     return `The default branch did not hold ${wait.commit} within the time Lervo waits, as of the last fetch. Check where it is, then go on, ask, or hand it over.`;
   if (wait.ended === "lost" && wait.on === "landed")
-    return `Lervo could not see whether the default branch holds ${wait.commit}: Git here cannot read that commit. Fetch, or check its name, then go on, ask, or hand it over.`;
+    return `Lervo could not see whether the default branch holds ${wait.commit}: Git gave no answer, as when it cannot read that commit or neither main ref is there. Fetch, or check its name, then go on, ask, or hand it over.`;
   if (wait.ended === "met")
     return `The program you handed Lervo has ended${how}.${read} Read what it says, and go on.`;
   if (wait.ended === "timeout")

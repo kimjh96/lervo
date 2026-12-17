@@ -16,7 +16,7 @@ import {
 
 import type { JoinFailure } from "./room-join-failures.js";
 import type { ClaimedPushes } from "./work-pushed-marker.js";
-import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
+import { approvedCommitsOf, type DefaultBranchReading, type LandedReading } from "./work-landed.js";
 import { lastWorked, readable, resultCommits } from "./work-room-records.js";
 
 import { crossedRelation, type CrossedRelation } from "./room-crossed-relation.js";
@@ -88,16 +88,10 @@ export interface WorkRoomPorts {
     approved?: readonly (string | null)[],
   ): Promise<LandedReading>;
   /**
-   * Which commits the default branch holds (ADR-0737); absent where nothing reads Git, so no result
-   * has the landing wait and none closes by landing.
+   * Which commits the default branch holds, and which Git gave no answer for (ADR-0737); absent
+   * where nothing reads Git, so no result has the landing wait and none closes by landing.
    */
-  onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
-  /**
-   * Which of `commits` the repository's Git can read (ADR-0737, section 7). A commit the default
-   * branch does not hold may be one Git cannot read at all; a landed wait on one ends `lost` at its
-   * deadline, not `timeout`. Absent where nothing reads Git.
-   */
-  readable?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  onMain?(root: string, commits: readonly string[]): Promise<DefaultBranchReading>;
   /**
    * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
    * absent, or null, where no hook names them, so no record lands by a push.

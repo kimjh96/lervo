@@ -26,7 +26,8 @@ export async function closeLanded(
 ): Promise<WorkLedger> {
   const commits = landingCommits(ledger);
   if (ports.onMain === undefined || commits.length === 0) return ledger;
-  const onMain = await ports.onMain(root, commits);
+  // A commit Git gave no answer for does not close: nothing closes on a guess.
+  const onMain = (await ports.onMain(root, commits)).held;
   if (onMain.size === 0) return ledger;
   // The approvals of these results, so one of a rebased copy or of a later commit that carries a
   // result counts at the look as it does when `lervo work done` takes it (pli_7b9dc1e7).
@@ -42,36 +43,28 @@ export async function closeLanded(
 
 /**
  * ADR-0737, section 7: at each look, each landed wait whose commit Git says the default branch
- * holds is met, and its worker is called once. A commit not there yet leaves the wait held until
- * its deadline, where it times out; one Git cannot read at the deadline ends lost instead, since
- * nothing said whether it landed. A write that fails leaves the wait held, and the next look tries
- * again.
+ * holds is met, and its worker is called once. Any other wait holds until its deadline. There, one
+ * Git gave no answer for ends lost, since nothing said whether it landed (pli_20e2ba47); the rest
+ * time out when the core ends waits that ran out. A write that fails leaves the wait held, and the
+ * next look tries again.
  */
 export async function endLandedWaits(
-  ports: Pick<WorkRoomPorts, "ledger" | "move" | "onMain" | "readable" | "now">,
+  ports: Pick<WorkRoomPorts, "ledger" | "move" | "onMain" | "now">,
   root: string,
   ledger: WorkLedger,
 ): Promise<WorkLedger> {
   const held = heldLandedWaits(ledger);
   if (ports.onMain === undefined || held.length === 0) return ledger;
-  const onMain = await ports.onMain(
+  const reading = await ports.onMain(
     root,
     held.map(({ commit }) => commit),
   );
   const now = Date.parse(ports.now());
-  const due = held.filter(({ until, commit }) => !onMain.has(commit) && now >= Date.parse(until));
-  const readable =
-    ports.readable === undefined || due.length === 0
-      ? null
-      : await ports.readable(
-          root,
-          due.map(({ commit }) => commit),
-        );
   let moved = false;
-  for (const { itemId, since, commit } of held) {
-    const ended = onMain.has(commit)
+  for (const { itemId, since, until, commit } of held) {
+    const ended = reading.held.has(commit)
       ? "met"
-      : readable !== null && due.some((wait) => wait.itemId === itemId) && !readable.has(commit)
+      : reading.unknown.has(commit) && now >= Date.parse(until)
         ? "lost"
         : null;
     if (ended === null) continue;
@@ -94,5 +87,5 @@ export async function onMainOf(
     const commit = ledger.records.get(itemId)?.result?.commit;
     return commit == null ? [] : [commit];
   });
-  return ports.onMain(root, commits);
+  return (await ports.onMain(root, commits)).held;
 }

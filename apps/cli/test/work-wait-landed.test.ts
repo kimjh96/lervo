@@ -8,7 +8,6 @@ import { moveWork, readWorkLedger, recordWorkCalled } from "@lervo/repository-kn
 import { describe, expect, it } from "vitest";
 
 import { runWorkCommand } from "../src/work-command.js";
-import { commitsReadable } from "../src/work-commits.js";
 import { onDefaultBranch } from "../src/work-landed.js";
 import { endLandedWaits } from "../src/work-room-landing.js";
 import {
@@ -94,7 +93,6 @@ async function waiting() {
     move: (_root: string, decide: Parameters<typeof moveWork>[1]) =>
       store((storage) => moveWork(storage, decide, { now: now() })),
     onMain: onDefaultBranch,
-    readable: commitsReadable,
     now,
   };
   const land = async () => {
@@ -134,6 +132,30 @@ describe("lervo work wait --landed (ADR-0737)", () => {
     expect(landed.code).not.toBe(0);
     expect(landed.said).toContain("work_commit_landed");
     expect(heldWait(await ledger(), ROOT)).toBeNull();
+  });
+
+  // pli_20e2ba47: in ~/Lervo/conclave Git reads HEAD, and both main refs exit 128.
+  it("refuses a commit Git reads when no main ref answers, since that wait could never be met", async () => {
+    const { wait, ledger, pending, git } = await waiting();
+    await git("branch", "-q", "-m", "main", "develop");
+    const refused = await wait("--landed", pending);
+    expect(refused.code).not.toBe(0);
+    expect(refused.said).toContain("work_default_branch_unknown");
+    expect(refused.said).toContain("neither refs/heads/main nor refs/remotes/origin/main answered");
+    expect(heldWait(await ledger(), ROOT)).toBeNull();
+  });
+
+  it("past the deadline, ends lost a wait no main ref answers for any more, though Git reads its commit", async () => {
+    const { root, wait, ledger, ports, pending, git } = await waiting();
+    expect((await wait("--landed", pending)).code).toBe(0);
+    const until = heldWait(await ledger(), ROOT)!.until;
+    const past = { ...ports, now: () => new Date(Date.parse(until) + 1).toISOString() };
+    await git("branch", "-q", "-m", "main", "develop");
+    await endLandedWaits(ports, root, await ledger());
+    expect(heldWait(await ledger(), ROOT)).toMatchObject({ on: "landed" });
+    const after = await endLandedWaits(past, root, await ledger());
+    expect(after.waits.get(ROOT)).toMatchObject({ ended: "lost", commit: pending });
+    expect(after.records.get(ROOT)).toMatchObject({ again: false });
   });
 
   it("goes alone, without a program, a time, or a record", async () => {
@@ -179,7 +201,7 @@ describe("lervo work wait --landed (ADR-0737)", () => {
     await git("branch", "-q", "-D", "feature");
     await git("reflog", "expire", "--expire=now", "--all");
     await git("gc", "-q", "--prune=now");
-    expect(await commitsReadable(root, [pending])).toEqual(new Set());
+    expect((await onDefaultBranch(root, [pending])).unknown).toEqual(new Set([pending]));
     // Before the deadline it still waits; a fetch may bring the commit.
     await endLandedWaits(ports, root, await ledger());
     expect(heldWait(await ledger(), ROOT)).toMatchObject({ on: "landed" });

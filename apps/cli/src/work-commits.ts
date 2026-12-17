@@ -16,17 +16,6 @@ export async function commitNamed(root: string, name: string): Promise<string | 
   return COMMIT.test(found) ? found : null;
 }
 
-/** Of `commits`, each full commit ID this repository's Git can read. */
-export async function commitsReadable(
-  root: string,
-  commits: readonly string[],
-): Promise<ReadonlySet<string>> {
-  const readable = new Set<string>();
-  for (const commit of new Set(commits))
-    if ((await commitNamed(root, commit)) === commit) readable.add(commit);
-  return readable;
-}
-
 /** One state of one file: its path, and the content it had, or that it was absent. */
 type FileState = string;
 const state = (path: string, blob: string): FileState => `${path}\0${blob}`;

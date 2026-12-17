@@ -86,9 +86,7 @@ The core reads `landing` at each look it already makes: when the event store cha
 
 Added 2026-12-17 (`pli_182d0b7e`). A record without a result that waits for a commit to reach main hands `lervo work wait [<item-id>] --landed <commit>`. It is a handed wait of kind `landed` (ADR-0730) with a 24-hour deadline, and it goes alone: with `--run`, `--until`, `--within`, `--for`, or a program it is `work_usage`. Git resolves the name to the full commit. A name Git does not know fails with `work_commit_unknown`, which says to fetch, and a commit a ref of section 1 already holds fails with `work_commit_landed`. `plan.work.waiting` carries `on: landed` and `commit`, the full SHA; no other wait carries a commit.
 
-At each look of section 5, before waits that ran out end, a held `landed` wait whose commit a ref of section 1 holds ends `met` and calls its worker once, even when the look comes after the deadline. At the deadline it ends `timeout` and calls the worker once, never as a step of rule 2. Like `landing`, it sees a merge only at the first look after some fetch, and as of that fetch.
-
-Revised 2026-12-17 (`pli_03304589`): at the deadline, a commit Git cannot read ends the wait `lost`, not `timeout` ([how it ends](../../../specifications/knowledge/work-records/waits.md)).
+At each look of section 5, before waits that ran out end, a held `landed` wait whose commit a ref of section 1 holds ends `met` and calls its worker once, even after the deadline. A ref answers only when `merge-base --is-ancestor` exits 0 or 1; a commit no ref answers for is unknown, never "not held" (`pli_20e2ba47`). `--landed` refuses it with `work_default_branch_unknown`, and nothing closes on it. At the deadline the wait ends `timeout`, or `lost` when its commit is unknown, and calls the worker once, never as a step of rule 2. Like `landing`, it sees a merge only at the first look after some fetch.
 
 ## Today's cases under this decision
 
@@ -114,6 +112,6 @@ Tests replay each case from the records named above. Each test fails on the code
 3. A result without a commit that its review approved only before it was given has the `approval` wait. It calls its holder once. A later turn for the owner's words does not call again. `lervo work return` on the closed review is refused with `work_ended`, while `lervo work assign --reviews` opens a new review, and the record's wait becomes `review`. Its verdict calls the holder again.
 4. When an approved result commit reaches `origin/main`, a result the owner holds closes with cause `landed`. A result an agent holds is not closed, and its holder is called once. A result without a commit does not close.
 5. `plan.work.shown` is not written again for the same revision and wait.
-6. `lervo work wait --landed` on a real repository holds the record until a merge brings the commit to main, then ends `met` once, also at a look past the deadline; without the merge it ends `timeout` at the deadline, or `lost` if Git cannot read the commit. An unknown commit fails with `work_commit_unknown`, and one main holds with `work_commit_landed`.
+6. `lervo work wait --landed` on a real repository holds the record until a merge brings the commit to main, then ends `met` once, also at a look past the deadline; without the merge it ends `timeout` at the deadline, or `lost` when no ref answers. It refuses each commit section 7 refuses, with its code.
 
 Orin reviews this decision against the four cases before implementation merges.
