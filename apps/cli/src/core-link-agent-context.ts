@@ -11,7 +11,8 @@ import {
 } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
-import { conversationsLedBy, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { conversationsLedBy } from "./hosted-launch-conversations.js";
 
 type LearnedEntry = AgentContextResult["entries"][number];
 

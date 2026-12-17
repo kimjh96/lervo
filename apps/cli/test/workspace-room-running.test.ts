@@ -14,20 +14,23 @@ import { registerAgent } from "@lervo/agent-workforce";
 import { commandAnswer } from "../src/core-link-commands.js";
 import type { CoreLinkHandlers } from "../src/core-link-handlers.js";
 import {
-  agentSessionRecords,
   hostedLaunchRecordsPath,
   markHostedWorkspaceRetired,
-  memberWorkspacesOf,
   projectWorkspaceBranches,
   recordHostedLaunch,
-  roomSessionRecords,
 } from "../src/hosted-launch-records.js";
+import {
+  agentSessionRecords,
+  memberWorkspacesOf,
+  roomSessionRecords,
+} from "../src/hosted-launch-conversations.js";
 import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-effects.js";
 import { retireHostedWorkspace } from "../src/hosted-workspace-retire.js";
 import { listWorkspaces } from "../src/workspace-list-service.js";
 import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspace-launch-service.js";
-import { joinWorkspaceRoom as joinRoom, MAXIMUM_RUNNING_SESSIONS } from "../src/workspace-room.js";
+import { MAXIMUM_RUNNING_SESSIONS } from "../src/room-session-choice.js";
+import { joinWorkspaceRoom as joinRoom } from "../src/workspace-room.js";
 import { providerRan } from "./provider-ran-fixture.js";
 import {
   foreignWorktreeAttentionItems,

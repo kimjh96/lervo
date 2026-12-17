@@ -14,7 +14,8 @@ import {
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import type { WorkReadResult } from "@lervo/session-host-contract";
 
-import { hostedLaunchRecordsPath, roomSessionRecords } from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { loadRoomContext } from "./room-context.js";
 
 type Work = NonNullable<WorkReadResult["work"]>;

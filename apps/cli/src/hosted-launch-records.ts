@@ -91,6 +91,12 @@ export interface HostedLaunchRecord {
    * leave first once the host keeps more than its bound; an open one's newest stay.
    */
   retiredAt?: string;
+  /**
+   * The session this one continues (ADR-0821): the agent's earlier session, whose provider record
+   * reached `HOSTED_TRANSCRIPT_BOUND_BYTES` while it rested. Lervo removes that record once this
+   * session is resumed after resting, and then drops the field.
+   */
+  continues?: string;
 }
 
 /** The host's record file, next to the repository registry in the user state directory. */
@@ -119,7 +125,8 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
     (record.room === undefined || typeof record.room === "string") &&
     (record.parent === undefined || typeof record.parent === "string") &&
     (record.questions === undefined || record.questions === true) &&
-    (record.retiredAt === undefined || typeof record.retiredAt === "string")
+    (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
+    (record.continues === undefined || typeof record.continues === "string")
   );
 }
 
@@ -138,26 +145,6 @@ export async function latestHostedLaunchOfAgent(
   return (
     (await readHostedLaunchRecords(path)).findLast((record) => record.agentId === agentId) ?? null
   );
-}
-
-/**
- * The conversations `agentId` leads, by workspace ID, newest first: those whose launch records name
- * it with write access. A joined agent's read-access records and a member's workspace in another
- * agent's conversation (ADR-0661) are not its own conversations.
- */
-export async function conversationsLedBy(path: string, agentId: string): Promise<string[]> {
-  const led = (await readHostedLaunchRecords(path)).filter(
-    (record) => record.agentId === agentId && leadsItsWorkspace(record),
-  );
-  return [...new Set(led.map((record) => record.workspaceId).reverse())];
-}
-
-/** The kept records of conversations `agentId` started (Lervo ADE rooms, slice 2). */
-export async function conversationsStartedBy(
-  path: string,
-  agentId: string,
-): Promise<HostedLaunchRecord[]> {
-  return (await readHostedLaunchRecords(path)).filter((record) => record.startedBy === agentId);
 }
 
 /** The time a record places its conversation in the list (`listedAt`, or its launch). */
@@ -286,7 +273,7 @@ export async function latestHostedLaunch(
  * Whether a record is its workspace's own writer: a conversation's lead, or a member in its member
  * workspace. A joined agent that reads in the lead's worktree is neither.
  */
-function leadsItsWorkspace(record: HostedLaunchRecord): boolean {
+export function leadsItsWorkspace(record: HostedLaunchRecord): boolean {
   return record.access === undefined && record.room === undefined;
 }
 
@@ -298,102 +285,4 @@ export function isConversationLead(record: HostedLaunchRecord, workspaceId: stri
 /** The conversation a session takes part in: its member workspace's conversation, or its own. */
 export function conversationOf(record: HostedLaunchRecord): string {
   return record.room ?? record.workspaceId;
-}
-
-/**
- * The newest record of each agent's session in the conversation `workspaceId`: its lead's, then
- * each member's, in the order the agents joined. A member's record names its own workspace and
- * the conversation as `room` (ADR-0661). A conversation started without agents has none.
- */
-export async function roomSessionRecords(
-  path: string,
-  workspaceId: string,
-): Promise<HostedLaunchRecord[]> {
-  const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readHostedLaunchRecords(path))
-    if (conversationOf(record) === workspaceId && record.agentId !== undefined) {
-      // A re-inserted key keeps its first place, so an agent stays where it joined.
-      newest.set(record.agentId, record);
-    }
-  return [...newest.values()].sort(
-    (a, b) =>
-      Number(!isConversationLead(a, workspaceId)) - Number(!isConversationLead(b, workspaceId)),
-  );
-}
-
-/**
- * Every session each agent has in the conversation `workspaceId`, oldest first by the session's
- * newest record, so an agent's last session is the one {@link roomSessionRecords} names. An agent
- * gains a second session when it joins again, such as after its member worktree was removed.
- */
-export async function roomSessionsByAgent(
-  path: string,
-  workspaceId: string,
-): Promise<Map<string, string[]>> {
-  const sessions = new Map<string, string[]>();
-  for (const record of await readHostedLaunchRecords(path)) {
-    if (conversationOf(record) !== workspaceId || record.agentId === undefined) continue;
-    const others = (sessions.get(record.agentId) ?? []).filter((id) => id !== record.sessionId);
-    sessions.set(record.agentId, [...others, record.sessionId]);
-  }
-  return sessions;
-}
-
-/**
- * The newest record of each session `agentId` has in the conversation `workspaceId`, oldest
- * first, so the last is the one {@link roomSessionRecords} names.
- */
-export async function agentSessionRecords(
-  path: string,
-  workspaceId: string,
-  agentId: string,
-): Promise<HostedLaunchRecord[]> {
-  const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readHostedLaunchRecords(path))
-    if (conversationOf(record) === workspaceId && record.agentId === agentId) {
-      // A session prepared again moves to the end.
-      newest.delete(record.sessionId);
-      newest.set(record.sessionId, record);
-    }
-  return [...newest.values()];
-}
-
-/** The member workspaces of the conversation `workspaceId`, by their own workspace IDs. */
-export async function memberWorkspacesOf(path: string, workspaceId: string): Promise<string[]> {
-  return [
-    ...new Set(
-      (await readHostedLaunchRecords(path))
-        .filter((record) => record.room === workspaceId)
-        .map((record) => record.workspaceId),
-    ),
-  ];
-}
-
-/** Every session the kept records name for `workspaceId`, oldest first. */
-export async function hostedSessionsOfWorkspace(
-  path: string,
-  workspaceId: string,
-): Promise<string[]> {
-  return [
-    ...new Set(
-      (await readHostedLaunchRecords(path))
-        .filter((record) => record.workspaceId === workspaceId)
-        .map((record) => record.sessionId),
-    ),
-  ];
-}
-
-/**
- * The newest lead record of each sub-conversation of `workspaceId` (ADR-0666), newest first: the
- * conversations its agents started from it.
- */
-export async function subConversationsOf(
-  path: string,
-  workspaceId: string,
-): Promise<HostedLaunchRecord[]> {
-  const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readHostedLaunchRecords(path))
-    if (record.parent === workspaceId && leadsItsWorkspace(record))
-      newest.set(record.workspaceId, record);
-  return [...newest.values()].reverse();
 }

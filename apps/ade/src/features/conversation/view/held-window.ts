@@ -24,6 +24,13 @@ import { standsAtEnd } from "./live-end";
  */
 export const ReaderHolds = createContext(false);
 
+/** The view the rows render at: whether the list holds, the scroll from its end, and the height. */
+export interface ReaderView {
+  readonly holding: boolean;
+  readonly offset: number;
+  readonly view: number;
+}
+
 /**
  * Whether the list, holding what it shows, holds the row whose bottom stands `start` px from the
  * list's end, with the view's bottom `offset` px from it and the view `view` px tall. The list lays
@@ -32,8 +39,21 @@ export const ReaderHolds = createContext(false);
  * Holding every row froze a reply that grew above the reader's row (layout check, "a row that grows
  * above the reader's middle row").
  */
-export function holdsRow(holding: boolean, start: number, offset: number, view: number): boolean {
+export function holdsRow({ holding, offset, view }: ReaderView, start: number): boolean {
   return holding && start < offset + view / 2;
+}
+
+/**
+ * Whether `now` holds any of the rows whose bottoms stand at `starts` otherwise than the view they
+ * rendered at (`judged`) did (`holdsRow`).
+ */
+export function holdChanges(
+  judged: ReaderView,
+  starts: Iterable<number>,
+  now: ReaderView,
+): boolean {
+  for (const start of starts) if (holdsRow(judged, start) !== holdsRow(now, start)) return true;
+  return false;
 }
 
 /** What the list shows while it holds for the reader, and what it owes them below its end. */

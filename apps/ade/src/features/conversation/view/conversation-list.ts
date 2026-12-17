@@ -3,6 +3,7 @@ import {
   elementScroll,
   measureElement,
   observeElementOffset,
+  observeElementRect,
   useVirtualizer,
   type Virtualizer,
 } from "@tanstack/react-virtual";
@@ -12,15 +13,24 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
+
 import { grownEdges } from "../model/grown-edges";
 import { showsNothing } from "../model/shown-items";
+import { type ReaderView, holdChanges } from "./held-window";
 import { laterRoom } from "./later-room";
 import { distanceFromEnd, standsAtEnd } from "./live-end";
 import { rangeMeasuringAbove } from "./measure-above";
 import { useShownItems } from "./shown-rows";
+
+/** Where the virtualizer's view stands from the list's end, and how tall it is. */
+function viewOf(virtual: Virtualizer<HTMLDivElement, Element>): { offset: number; view: number } {
+  return { offset: virtual.scrollOffset ?? 0, view: virtual.scrollRect?.height ?? 0 };
+}
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -68,6 +78,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   over: ReadonlySet<string>;
   /** The rows the list owes the reader below its end (`Held.owed`), whose room it keeps. */
   owed: readonly ConversationItem[];
+  /** Whether the list holds what it shows for the reader (`useHeldWindow`). */
+  holding: boolean;
   endRoom: number;
   startRoom: number;
   /** Shows the list at once, when the view continues one already on screen. */
@@ -86,6 +98,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   shown: readonly ConversationItem[];
   behind: number;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
+  /** The view the rows render at, which tells each whether the list holds it (`holdsRow`). */
+  reader: ReaderView;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
   placed: "now" | "arrive" | null;
@@ -97,6 +111,17 @@ export function useConversationList<W extends ShownWindow>(input: {
   const startsConversation = !window.hasEarlier;
   // The room of the rows the list owes the reader, as last measured (`laterRoom`).
   const [room, setRoom] = useState(0);
+  // The view the rows last rendered at. The virtualizer renders only when the rows it mounts change,
+  // so a scroll within them left each row judged at a view the reader had left: a reply across
+  // their middle went on growing under it (pli_627f6466). A scroll or resize that changes whether
+  // the list holds a mounted row renders the rows again, before the frame that paces the reply.
+  const judged = useRef<ReaderView>({ holding: false, offset: 0, view: 0 });
+  const [, rendered] = useReducer((count: number) => count + 1, 0);
+  const judgeAgain = (virtual: Virtualizer<HTMLDivElement, Element>) => {
+    const starts = virtual.getVirtualItems().map((row) => row.start);
+    const now = { ...judged.current, ...viewOf(virtual) };
+    if (holdChanges(judged.current, starts, now)) flushSync(rendered);
+  };
   const atEnd = useAtEnd(scroller, input, window, room);
   const live = atEnd && !window.hasLater;
   const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
@@ -149,9 +174,15 @@ export function useConversationList<W extends ShownWindow>(input: {
       return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
     },
     observeElementOffset: (virtual, report) =>
-      observeElementOffset(virtual, (offset, scrolling) =>
-        report(distanceFromEnd(offset), scrolling),
-      ),
+      observeElementOffset(virtual, (offset, scrolling) => {
+        report(distanceFromEnd(offset), scrolling);
+        judgeAgain(virtual);
+      }),
+    observeElementRect: (virtual, report) =>
+      observeElementRect(virtual, (rect) => {
+        report(rect);
+        judgeAgain(virtual);
+      }),
     // Only a jump the reader asks for writes the scroll (`useJump`, a question's row); a size
     // adjustment never does (`shouldAdjustScrollPositionOnItemSizeChange`).
     scrollToFn: (offset, { behavior }, virtual) =>
@@ -172,7 +203,11 @@ export function useConversationList<W extends ShownWindow>(input: {
   if (owedRoom !== room) setRoom(owedRoom);
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);
-  return { shown, behind, virtualizer, live, placed, follow };
+  const reader: ReaderView = { holding: input.holding, ...viewOf(virtualizer) };
+  useLayoutEffect(() => {
+    judged.current = reader;
+  });
+  return { shown, behind, virtualizer, reader, live, placed, follow };
 }
 
 /**

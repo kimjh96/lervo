@@ -45,6 +45,22 @@ export interface RepositoryKnowledgeScanInput {
   supplementalSources?: readonly RepositorySupplementalSource[];
   sourceUnitFailureMode?: "fail" | "file_only";
   sourceUnitCache?: SourceUnitCache;
+  /** Abandons the scan at its next directory entry or file read; see the scan options. */
+  signal?: AbortSignal;
+}
+
+/** A read that refuses to start once its scan was abandoned (ADR-0825). */
+function abandonable<T>(signal: AbortSignal | undefined, read: () => T): () => T {
+  return () => {
+    signal?.throwIfAborted();
+    return read();
+  };
+}
+
+/** Lists one directory of the walk unless its scan was abandoned (ADR-0825). */
+async function listUnlessAbandoned(directory: string, signal: AbortSignal | undefined) {
+  signal?.throwIfAborted();
+  return readdir(directory, { withFileTypes: true });
 }
 
 export async function readRepositoryKnowledgeSources(
@@ -72,7 +88,7 @@ export async function readRepositoryKnowledgeSources(
   let visitedFiles = 0;
 
   const walk = async (directory: string): Promise<void> => {
-    const entries = await readdir(directory, { withFileTypes: true });
+    const entries = await listUnlessAbandoned(directory, input.signal);
     fingerprint?.directory(directory, entries);
     entries.sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
@@ -196,7 +212,7 @@ export async function readRepositoryKnowledgeSources(
         path,
         byteCount: stats.size,
         priority: repositoryScanPriority(path, taxonomy),
-        read: () => readRepositoryFileSource(absolute, source),
+        read: abandonable(input.signal, () => readRepositoryFileSource(absolute, source)),
       });
     }
   };
