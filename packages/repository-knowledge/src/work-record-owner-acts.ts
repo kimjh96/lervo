@@ -156,9 +156,11 @@ export function ownerMessageUnsure(ledger: WorkLedger, messageId: string): WorkM
 
 /**
  * The agent's transcript shows it never read the owner's message before its process ended. A change
- * since is no sign it had it: the end of the turn the message joined gives its record again
- * (pli_bd37dd56). Its record is called by nothing while it stays with that agent; one handed to
- * another party is that party's to work, and its call stays.
+ * since by that agent is no sign it had it: the end of the turn the message joined gives its record
+ * again (pli_bd37dd56). Its record is called by nothing while it stays with that agent and nobody
+ * else changed it after the message. One handed to another party is that party's to work, and a
+ * change another party made since, such as a result, calls the agent apart from the message: its
+ * call stays (pli_2bfc883a).
  */
 export function ownerMessageUnread(
   ledger: WorkLedger,
@@ -167,11 +169,11 @@ export function ownerMessageUnread(
 ): WorkMove {
   const made = ledger.messages.get(messageId);
   const record = made === undefined ? undefined : ledger.records.get(made.itemId);
-  return markUnknown(
-    ledger,
-    messageId,
-    record !== undefined && sameParty(record.with, agent) ? record : undefined,
-  );
+  const onlyItsOwn =
+    record !== undefined &&
+    sameParty(record.with, agent) &&
+    ledger.notByWorker.get(record.itemId) === made?.revision;
+  return markUnknown(ledger, messageId, onlyItsOwn ? record : undefined);
 }
 
 /** Marks the open record's current revision called by nothing, once. */

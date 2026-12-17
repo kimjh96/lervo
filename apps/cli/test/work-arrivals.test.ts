@@ -735,6 +735,21 @@ describe("the number of a message (ADR-0700)", () => {
     expect(host.undelivered).toEqual([]);
   });
 
+  it("is unsure of a message whose process ended before its turn did, with no transcript Lervo can read", async () => {
+    const { host, link, watch } = await started();
+    host.readable = false;
+    await says(link, "one", "a");
+    const { itemId, revision } = host.records[0]!;
+    await report(watch, "a", "written");
+    link.exited("s1");
+    await link.settled();
+    await link.settled();
+    // Nothing shows whether its agent read it: it is unsure, never taken as given.
+    expect(host.shown).toEqual(["work_message_unsure: one"]);
+    expect(host.undelivered).toEqual([`${itemId}@${revision} unknown`]);
+    expect(await host.kept()).toEqual(["one (unsure)"]);
+  });
+
   it("calls nobody for a message written to its agent's input that its process ended without reading", async () => {
     const { host, link, watch } = await started();
     await says(link, "one", "a");

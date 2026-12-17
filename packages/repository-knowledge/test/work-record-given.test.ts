@@ -157,6 +157,26 @@ describe("a message its agent never read before its process ended (pli_bd37dd56)
     expect(room.ledger).toEqual(before);
     expect(room.pending().map(({ itemId }) => itemId)).toEqual([root]);
   });
+
+  it("leaves the call another agent's result made while that turn ran (pli_2bfc883a)", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    const child = room.given(juno, orin, root);
+    const message = room.newId();
+    wrote(room, message, { startsTurn: false });
+    room.done(orin, child);
+    room.end(juno, root);
+    const { revision } = room.record(root);
+    expect(room.ledger.notByWorker.get(root)).toBeGreaterThan(
+      room.ledger.messages.get(message)!.revision,
+    );
+    const before = room.ledger;
+    room.apply(ownerMessageUnread(room.ledger, message, juno));
+    expect(room.ledger).toEqual(before);
+    expect(room.pending().map(({ itemId, revision: at }) => [itemId, at])).toEqual([
+      [root, revision],
+    ]);
+  });
 });
 
 describe("a call no agent got (ADR-0700)", () => {

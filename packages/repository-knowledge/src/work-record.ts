@@ -322,6 +322,8 @@ export interface WorkLedger {
   readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
+  /** By record: the revision of its last change that its worker did not make. */
+  readonly notByWorker: ReadonlyMap<string, number>;
   /**
    * The records whose last change an agent made for the owner (ADR-0765, `changedForOwner`). Item
    * IDs only; read from the record before and after each change, so no event carries it.
@@ -439,6 +441,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
+  notByWorker: new Map(),
   forOwner: new Set<string>(),
   deliveredFrom: new Map(),
   causes: new Map(),
@@ -525,6 +528,7 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
+  const notByWorker = new Map(base.notByWorker);
   const forOwner = new Set(base.forOwner);
   const deliveredFrom = new Map(base.deliveredFrom);
   const causes = new Map(base.causes);
@@ -602,6 +606,8 @@ export function foldWorkLedger(
     if (wait?.ended === null && !withWorker(record, wait.agent))
       waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
     causedBy.set(record.itemId, event.payload.by);
+    if (!sameParty(event.payload.by, record.worker))
+      notByWorker.set(record.itemId, record.revision);
     if (changedForOwner(current, record, event.payload.by)) forOwner.add(record.itemId);
     else forOwner.delete(record.itemId);
     causes.set(record.itemId, event.payload.cause);
@@ -635,6 +641,7 @@ export function foldWorkLedger(
     sessions,
     undelivered,
     causedBy,
+    notByWorker,
     forOwner,
     deliveredFrom,
     causes,
