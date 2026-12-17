@@ -120,6 +120,38 @@ describe("reading a Claude transcript since a time", () => {
     expect(items.length).toBeLessThan(TURNS / 5);
   });
 
+  it("keeps what was said after the time when a queued command written later is dated minutes before it", async () => {
+    const queued = { ...session, sessionId: "3c7d2e9f-1b4a-4e6c-9d8f-0a5b7c2e4f61" };
+    const sinceMs = START_MS + 2_900 * STEP_MS;
+    // A command queued during a turn carries the time it was queued, not the time it was written.
+    const command = JSON.stringify({
+      type: "attachment",
+      timestamp: new Date(sinceMs - 5 * 60_000).toISOString(),
+      attachment: { type: "queued_command", prompt: PADDING },
+    });
+    const body = Array.from({ length: TURNS }, (_, index) => line(index));
+    body.splice(2_910, 0, command);
+    const path = claudeTranscriptPath(queued, environment);
+    await mkdir(join(path, ".."), { recursive: true });
+    await writeFile(path, `${body.join("\n")}\n`);
+
+    const readQueued = async (from: typeof queued & { sinceMs?: number }) => {
+      const items: HostedTranscriptItem[] = [];
+      for await (const item of readClaudeTranscript(from, environment)) items.push(item);
+      return items;
+    };
+    const after = (list: HostedTranscriptItem[]) =>
+      list.filter(({ createdAtMs }) => createdAtMs >= sinceMs);
+    const items = await readQueued({ ...queued, sinceMs });
+    const said = after(await readQueued(queued));
+    // The ten messages said between the time and the queued command are among them.
+    expect(said.filter(({ createdAtMs }) => createdAtMs < START_MS + 2_910 * STEP_MS)).toHaveLength(
+      10,
+    );
+    expect(after(items)).toEqual(said);
+    expect(items.length).toBeLessThan(TURNS / 5);
+  });
+
   it("reads nothing when Claude Code kept no transcript", async () => {
     const items: HostedTranscriptItem[] = [];
     for await (const item of readClaudeTranscript(
