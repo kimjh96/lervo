@@ -46,7 +46,16 @@ export const coreCommandRequestSchema = request(
 export const coreOpenRequestSchema = request(
   "CoreOpenRequest",
   "core.open",
-  { workspaceId: identifierSchema, mode: conversationModeSchema },
+  {
+    workspaceId: identifierSchema,
+    mode: conversationModeSchema,
+    /**
+     * The session host carries the conversation's index to a session that continues another, so
+     * the core may start one past the transcript bound (ADR-0821). `room.join` takes the same
+     * argument. A session host sends it only to a core that advertises `session.continues`.
+     */
+    carriesContinues: { type: "boolean" },
+  },
   ["workspaceId"],
 );
 
@@ -192,7 +201,9 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.open` and `transcript.read`, `decoder.peer_sender` names their `peerSender`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
- * `decoder.stop_input` names `decoder.open`'s `stopInput`.
+ * `decoder.stop_input` names `decoder.open`'s `stopInput`. `session.continues` names `core.open`'s
+ * and `room.join`'s `carriesContinues`, without which the core never starts a session that
+ * continues another (ADR-0821).
  * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
  * `pressedAtMs`, and `core.notices` names `turns.watch`'s `notices`: a core that knows message
  * numbers may still end the link on these two fields, so each has its own name. `core.work_next`
@@ -230,6 +241,7 @@ export const advertisedCoreRequestNames = [
   "message.read",
   "decoder.peer_sender",
   "work.read_people",
+  "session.continues",
 ] as const;
 
 export const coreLinkRequestSchemas = [

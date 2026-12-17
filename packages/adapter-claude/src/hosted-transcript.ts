@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import {
@@ -295,12 +295,29 @@ export async function claudeTranscriptBytes(
   }
 }
 
-/** Removes Claude Code's transcript of the session; a transcript already gone is no failure. */
+/**
+ * Removes Claude Code's record of the session: its transcript and the directory beside it named
+ * by the session ID, which holds its subagents' transcripts and the tool results it kept apart.
+ * Claude Code's own cleanup removes only the transcript, so a directory left behind would stay.
+ * Either already gone is no failure. The transcript goes last, so a removal that stops part way
+ * leaves the record to be found and removed again.
+ */
 export async function removeClaudeTranscript(
   session: { readonly sessionId: string; readonly workingDirectory: string },
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  await rm(claudeTranscriptPath(session, environment), { force: true });
+  const { sessionId } = session;
+  // The directory is removed whole, so it must be the session's own and never a parent of it.
+  if (
+    sessionId === "" ||
+    sessionId === "." ||
+    sessionId === ".." ||
+    basename(sessionId) !== sessionId
+  )
+    throw new Error(`Lervo could not remove the session record of ${JSON.stringify(sessionId)}.`);
+  const transcript = claudeTranscriptPath(session, environment);
+  await rm(join(dirname(transcript), sessionId), { recursive: true, force: true });
+  await rm(transcript, { force: true });
 }
 
 /**

@@ -60,21 +60,22 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_start_failed", "failed", { stage: "workstream" });
       return started;
     },
-    async openWorkspace(workspaceId) {
+    async openWorkspace(workspaceId, _mode, carried) {
       if (workspaceId !== rotatedWorkspace)
         throw new CommandFailure("workspace_not_found", "missing");
-      return {
-        schemaVersion: 1,
-        status: "opened",
+      const opened = {
+        schemaVersion: 1 as const,
+        status: "opened" as const,
         workspaceId,
         sessionId: "9d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
         provider: "claude",
         resumed: false,
         transcript: false,
         launch: { ...started.launch, initialInput: null },
-        hostedEvents: "recorded",
-        continues: started.sessionId,
+        hostedEvents: "recorded" as const,
       };
+      // Only a session host that carries the conversation gets a session that continues another.
+      return carried ? { ...opened, continues: started.sessionId } : opened;
     },
     async joinRoom(arguments_) {
       if (arguments_.agentId !== "agt_arin")
@@ -204,7 +205,14 @@ describe("the core-link server", () => {
   });
 
   it("names the session a rotated session continues in core.open's launch", async () => {
-    const { written } = await serve([{ kind: "core.open", id: 1, workspaceId: rotatedWorkspace }]);
+    const { written } = await serve([
+      { kind: "core.open", id: 1, workspaceId: rotatedWorkspace, carriesContinues: true },
+      { kind: "core.open", id: 2, workspaceId: rotatedWorkspace },
+    ]);
+    // A session host that does not say it carries the conversation is never given one.
+    expect(written.find((response) => response.id === 2)!.launch as object).not.toHaveProperty(
+      "continues",
+    );
     expect(written.find((response) => response.id === 1)).toMatchObject({
       kind: "core.result",
       launch: {

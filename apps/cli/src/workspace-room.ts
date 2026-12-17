@@ -1,5 +1,4 @@
 // An agent joining a conversation, and where the owner's turn goes (Lervo ADE rooms).
-import { randomUUID } from "node:crypto";
 
 import type { HostedLaunch } from "@lervo/adapter-contract";
 import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
@@ -13,7 +12,7 @@ import {
 } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
-import { planSessionLaunch } from "./hosted-session-rotation.js";
+import { planSessionLaunch, rotatedSessionId } from "./hosted-session-rotation.js";
 import {
   hostedSessionHooks,
   settingsFileDigest,
@@ -226,20 +225,22 @@ async function continueSession(
   const starting = leads ? await pendingStart(pendingStartsPath(), workspaceId, agentId) : null;
   // A session that keeps its ID resumes when it runs, or when the provider holds a record of it
   // under the bound: one that never ran starts under its ID, and one whose record reached the
-  // bound starts under a new ID that continues it (ADR-0821).
+  // bound starts under a new ID that continues it (ADR-0821), when the session host says with
+  // `carriesContinues` that it carries the conversation there.
   const plan =
     starting === null
       ? await planSessionLaunch({
           adapter,
           session: { sessionId: own.sessionId, workingDirectory, continues: own.continues },
           runs,
+          carried: arguments_.carriesContinues === true,
           repositoryRoot,
         })
       : { continuation: "start" as const, continues: own.continues };
   const resume = plan.continuation === "resume";
   const rotates = plan.continuation === "rotate";
   const keeps = resume || plan.continuation === "start";
-  const sessionId = keeps ? own.sessionId : randomUUID();
+  const sessionId = keeps ? own.sessionId : rotatedSessionId(own.sessionId);
   const start = resume
     ? ({ kind: "resume" } as const)
     : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);

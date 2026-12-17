@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_629505669d3a75f2caa1d3e7"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "A resting agent whose provider transcript reached 256 MiB starts its next session under a new ID that continues the old one, and the core removes the old transcript at the launch after that."

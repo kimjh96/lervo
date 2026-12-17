@@ -292,8 +292,13 @@ describe("lervo workspace start and open", () => {
     const old = { sessionId: started.sessionId, workingDirectory };
     await truncate(claudeTranscriptPath(old), HOSTED_TRANSCRIPT_BOUND_BYTES);
 
+    // A session host that does not say it carries the conversation resumes the session as before.
+    expect(await openWorkspace(started.workspaceId)).toMatchObject({
+      resumed: true,
+      sessionId: started.sessionId,
+    });
     // The resting session's next launch starts a new session with no input, which continues it.
-    const rotated = await openWorkspace(started.workspaceId);
+    const rotated = await openWorkspace(started.workspaceId, undefined, true);
     expect(rotated).toMatchObject({ resumed: false, continues: started.sessionId });
     expect(rotated.sessionId).not.toBe(started.sessionId);
     expect(rotated.launch.arguments).toEqual(
@@ -306,7 +311,7 @@ describe("lervo workspace start and open", () => {
       continues: started.sessionId,
     });
     // The old transcript stays until the new session has run.
-    await openWorkspace(started.workspaceId);
+    await openWorkspace(started.workspaceId, undefined, true);
     expect(await stat(claudeTranscriptPath(old))).toBeDefined();
 
     // Once it ran and rested, the next launch resumes it and removes what it continued.
@@ -315,6 +320,31 @@ describe("lervo workspace start and open", () => {
     expect(resumed.continues).toBeUndefined();
     await expect(stat(claudeTranscriptPath(old))).rejects.toMatchObject({ code: "ENOENT" });
     expect((await newest()).continues).toBeUndefined();
+  });
+
+  it("opens one new session when two launches rotate a resting session at once (ADR-0821)", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    await providerRanWorkspace(started.workspaceId);
+    const { workingDirectory } = await locateWorkspaceSession(started.workspaceId);
+    await truncate(
+      claudeTranscriptPath({ sessionId: started.sessionId, workingDirectory }),
+      HOSTED_TRANSCRIPT_BOUND_BYTES,
+    );
+
+    const [first, second] = await Promise.all([
+      openWorkspace(started.workspaceId, undefined, true),
+      openWorkspace(started.workspaceId, undefined, true),
+    ]);
+    expect(first).toMatchObject({ resumed: false, continues: started.sessionId });
+    expect(second).toMatchObject({ sessionId: first.sessionId, continues: started.sessionId });
+    expect((await locateWorkspaceSession(started.workspaceId)).previous).toMatchObject({
+      sessionId: first.sessionId,
+      continues: started.sessionId,
+    });
   });
 
   it("keeps a reopened conversation's place in the list", async () => {
@@ -692,10 +722,16 @@ describe("agents joining a conversation", () => {
       workingDirectory: joined.launch.workingDirectory,
     };
     await truncate(claudeTranscriptPath(memberSession), HOSTED_TRANSCRIPT_BOUND_BYTES);
+    // A session host that does not say it carries the conversation resumes the member as before.
+    expect(await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId })).toMatchObject({
+      resumed: true,
+      sessionId: joined.sessionId,
+    });
     const rotated = await joinWorkspaceRoom({
       workspaceId,
       agentId: researcher.agentId,
       instruction: "Check the footer.",
+      carriesContinues: true,
     });
     expect(rotated).toMatchObject({ resumed: false, continues: joined.sessionId });
     expect(rotated.sessionId).not.toBe(joined.sessionId);

@@ -1,6 +1,5 @@
 // `lervo workspace open` as a service, for the CLI and the resident process alike: the launch that
 // continues a workspace's hosted session, a resume where the provider holds the session.
-import { randomUUID } from "node:crypto";
 
 import {
   hasTranscriptReader,
@@ -18,7 +17,7 @@ import {
 } from "./hosted-launch-records.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
 import { sessionNames } from "./hosted-session-environment.js";
-import { planSessionLaunch } from "./hosted-session-rotation.js";
+import { planSessionLaunch, rotatedSessionId } from "./hosted-session-rotation.js";
 import { prepareLaunchWithSessionPrompt } from "./hosted-session-prompt.js";
 import {
   hostedSessionHooks,
@@ -65,6 +64,7 @@ async function startWaits(workspaceId: string, agentId: string | undefined): Pro
 export async function openWorkspace(
   workspaceId: string,
   requestedMode?: HostedConversationMode,
+  carried = false,
 ): Promise<WorkspaceOpenResult> {
   const { previous, workingDirectory, adapter, repositoryRoot } =
     await locateWorkspaceSession(workspaceId);
@@ -73,12 +73,14 @@ export async function openWorkspace(
   // holds a record of it under the bound. One that never ran has no context to continue: while the
   // first turn its lead starts from still waits, opening starts nothing, since that turn starts
   // it; otherwise it starts under its ID and waits for the owner's first message. One whose record
-  // reached the bound starts under a new ID that continues it and waits the same way (ADR-0821).
+  // reached the bound starts under a new ID that continues it and waits the same way (ADR-0821),
+  // when `carried` says the session host carries the conversation there; a terminal start does not.
   // The session host opens only a session that does not run.
   const plan = await planSessionLaunch({
     adapter,
     session: { sessionId: previous.sessionId, workingDirectory, continues: previous.continues },
     runs: false,
+    carried,
     repositoryRoot,
   });
   const resume = plan.continuation === "resume";
@@ -88,7 +90,10 @@ export async function openWorkspace(
       "workspace_not_started",
       "The workspace's session has not run yet; the first turn its lead starts from starts it.",
     );
-  const sessionId = resume || plan.continuation === "start" ? previous.sessionId : randomUUID();
+  const sessionId =
+    resume || plan.continuation === "start"
+      ? previous.sessionId
+      : rotatedSessionId(previous.sessionId);
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   // A conversation that claims keeps claiming when it reopens, even if its worktree lost the
   // handler the start wrote.

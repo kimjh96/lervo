@@ -1,5 +1,7 @@
 // ADR-0821: how a launch continues an agent's session, and the removal of the provider record a
 // rotated session continues once that session has run.
+import { createHash } from "node:crypto";
+
 import { hasSessionRecords, type HostedSessionAdapter } from "@lervo/adapter-contract";
 
 import { holdEffect, releaseHeldEffects } from "./held-effect-debt.js";
@@ -30,10 +32,12 @@ export async function planSessionLaunch(input: {
     readonly continues: string | undefined;
   };
   readonly runs: boolean;
+  /** The launcher carries the conversation to a session that continues another (ADR-0821). */
+  readonly carried: boolean;
   readonly repositoryRoot: string;
 }): Promise<SessionLaunchPlan> {
-  const { adapter, session, runs } = input;
-  const continuation = await continuesSession(adapter, session, runs);
+  const { adapter, session, runs, carried } = input;
+  const continuation = await continuesSession(adapter, session, { runs, carried });
   if (continuation === null) return { continuation, continues: undefined };
   const rested = !runs && continuation !== "start";
   if (!rested) return { continuation, continues: session.continues };
@@ -48,6 +52,20 @@ export async function planSessionLaunch(input: {
     continuation,
     continues: continuation === "rotate" ? session.sessionId : undefined,
   };
+}
+
+/**
+ * The ID of the session that continues `sessionId` when it rotates. It follows from the session it
+ * continues alone, so two launches of a resting agent that rotate at once choose the same session
+ * and record the same `continues`: neither leaves a provider record no launch record names. The
+ * result is a UUID (version 8, RFC 9562), the form a provider takes as a session ID.
+ */
+export function rotatedSessionId(sessionId: string): string {
+  const bytes = createHash("sha256").update(`lervo-session-rotation:${sessionId}`).digest();
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /**

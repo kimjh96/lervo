@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { readHeldEffects } from "../src/held-effect-debt.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
-import { planSessionLaunch } from "../src/hosted-session-rotation.js";
+import { planSessionLaunch, rotatedSessionId } from "../src/hosted-session-rotation.js";
 
 const roots: string[] = [];
 
@@ -44,6 +44,16 @@ async function repository(): Promise<string> {
 
 const workingDirectory = "/worktree";
 
+describe("the session a rotation starts (ADR-0821)", () => {
+  it("follows from the session it continues alone, as a UUID", () => {
+    const first = rotatedSessionId("0b5c3f0e-2a8d-4c1e-9f1a-5d7e3b2c1a00");
+    expect(rotatedSessionId("0b5c3f0e-2a8d-4c1e-9f1a-5d7e3b2c1a00")).toBe(first);
+    expect(rotatedSessionId("0b5c3f0e-2a8d-4c1e-9f1a-5d7e3b2c1a01")).not.toBe(first);
+    expect(rotatedSessionId(first)).not.toBe(first);
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
 describe("a launch past the transcript bound (ADR-0821)", () => {
   it("rotates a resting session at the bound and continues it", async () => {
     const repositoryRoot = await repository();
@@ -52,9 +62,26 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
       adapter,
       session: { sessionId: "old", workingDirectory, continues: undefined },
       runs: false,
+      carried: true,
       repositoryRoot,
     });
     expect(plan).toEqual({ continuation: "rotate", continues: "old" });
+    expect(removed).toEqual([]);
+  });
+
+  it("resumes a resting session at the bound when its launcher does not carry the conversation", async () => {
+    // A session host from before ADR-0821 keeps no conversation across a change of session ID,
+    // so a new session would leave the old one's conversation behind and later remove its record.
+    const repositoryRoot = await repository();
+    const { adapter, removed } = provider(new Map([["old", HOSTED_TRANSCRIPT_BOUND_BYTES]]));
+    const plan = await planSessionLaunch({
+      adapter,
+      session: { sessionId: "old", workingDirectory, continues: undefined },
+      runs: false,
+      carried: false,
+      repositoryRoot,
+    });
+    expect(plan).toEqual({ continuation: "resume", continues: undefined });
     expect(removed).toEqual([]);
   });
 
@@ -65,6 +92,7 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
       adapter,
       session: { sessionId: "new", workingDirectory, continues: "old" },
       runs: true,
+      carried: true,
       repositoryRoot,
     });
     expect(running).toEqual({ continuation: "resume", continues: "old" });
@@ -72,6 +100,7 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
       adapter,
       session: { sessionId: "new", workingDirectory, continues: "old" },
       runs: false,
+      carried: true,
       repositoryRoot,
     });
     expect(unrun).toEqual({ continuation: "start", continues: "old" });
@@ -89,6 +118,7 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
       adapter,
       session: { sessionId: "new", workingDirectory, continues: "old" },
       runs: false,
+      carried: true,
       repositoryRoot,
     });
     expect(plan).toEqual({ continuation: "resume", continues: undefined });
@@ -105,7 +135,13 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
     const failing = new Set(["old"]);
     const { adapter } = provider(records, failing);
     const session = { sessionId: "new", workingDirectory, continues: "old" };
-    const held = await planSessionLaunch({ adapter, session, runs: false, repositoryRoot });
+    const held = await planSessionLaunch({
+      adapter,
+      session,
+      runs: false,
+      carried: true,
+      repositoryRoot,
+    });
     expect(held).toEqual({ continuation: "resume", continues: "old" });
     expect(await readHeldEffects(repositoryRoot)).toMatchObject([
       {
@@ -117,7 +153,13 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
     ]);
 
     failing.clear();
-    const rotated = await planSessionLaunch({ adapter, session, runs: false, repositoryRoot });
+    const rotated = await planSessionLaunch({
+      adapter,
+      session,
+      runs: false,
+      carried: true,
+      repositoryRoot,
+    });
     expect(rotated).toEqual({ continuation: "rotate", continues: "new" });
     expect(await readHeldEffects(repositoryRoot)).toEqual([]);
   });
