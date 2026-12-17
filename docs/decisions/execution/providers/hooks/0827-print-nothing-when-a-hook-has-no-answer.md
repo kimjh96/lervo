@@ -21,10 +21,10 @@ On 2026-12-18 a probe confirmed this. It ran one Claude Code session with two `P
 
 Agent transcripts grow without a bound. After [ADR-0822](../../../knowledge/store/0822-end-tool-answers-with-the-every-reply-rules-by-title.md) was installed, `{}` entries were a large share of what remained. The window measured is 2026-12-17 from 11:00Z:
 
-| Transcript       | Bytes since 11:00Z | `{}` entries | Their bytes | Share |
-| ---------------- | ------------------ | ------------ | ----------- | ----- |
-| Juno `a9866d9d`  | 17,612,077 B       | 908          | 721,775 B   | 4.10% |
-| Noel `d6a5cde8`  | 16,622,868 B       | 761          | 645,036 B   | 3.88% |
+| Transcript      | Bytes since 11:00Z | `{}` entries | Their bytes | Share |
+| --------------- | ------------------ | ------------ | ----------- | ----- |
+| Juno `a9866d9d` | 17,612,077 B       | 908          | 721,775 B   | 4.10% |
+| Noel `d6a5cde8` | 16,622,868 B       | 761          | 645,036 B   | 3.88% |
 
 Over the whole of Juno's 706 MB transcript, `{}` entries totaled about 19.9 MB:
 
@@ -48,7 +48,7 @@ Every provider already reads an empty answer with exit 0 as "go on". The launche
 - **The launcher.** The tracked launcher cannot import packages. When a served answer carries no output, as when it stops waiting, it prints the same empty answer.
 - **What does not change:**
   - every answer that carries a decision or context;
-  - a claim that fails, which is still refused as unverified ([ADR-0652](0652-refuse-a-claim-that-cannot-be-checked.md));
+  - a claim that fails, which is still refused as unverified ([ADR-0652](0652-refuse-a-write-lervo-could-not-check.md));
   - exit codes;
   - what Lervo records about each hook. Lervo times hooks by its own stage observations, not by provider transcript entries.
 
