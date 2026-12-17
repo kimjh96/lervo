@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_739af172b81287f5802952a2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn end the work records hold past the core link's 10-second bound is no longer silent: its answer carries work_turn_late once per stretch in that conversation, and the core logs work_turn_late and work_turn_late_settled with how long the records took"

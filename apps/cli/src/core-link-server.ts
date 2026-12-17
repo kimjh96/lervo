@@ -17,7 +17,7 @@ import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
 import { PUSHED_AT_ONCE, TurnPushLink } from "./core-link-turn-push.js";
-import { answerWithin, DECODER_ROOM_WAIT_MS, TURN_END_WAIT_MS, within } from "./core-link-wait.js";
+import { DECODER_ROOM_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { CoreLinkWork, type SentIds } from "./core-link-work.js";
@@ -376,7 +376,7 @@ export class CoreLinkServer {
     // A turn's end is answered once the records hold it, or at the bound (pli_809926fe). The work
     // link takes the output's ends before it answers, so a next output past the bound keeps order.
     if (due === null) answer([]);
-    else for (const task of answerWithin(due, TURN_END_WAIT_MS, answer)) this.wait(task);
+    else this.work.answerEnd(due, answer);
     // Usage leaves the decoder after the events are answered: to the queue for a named session,
     // and held, bounded, for one the session host has not named yet.
     if (!reportsUsage(decoder)) return;
