@@ -2,7 +2,8 @@
 // answer, after all other Lervo context, in every session whether or not its launch carried a
 // session block. They come from the same built set the part handlers of ADR-0719 read, so a hook
 // never carries part of them: a set that cannot be read or built ends the answer with nothing.
-import { everyReplyEnding } from "@lervo/repository-knowledge";
+// ADR-0822: the prompt answer carries them in full, a tool answer by title.
+import { everyReplyEnding, type EveryReplyEndingForm } from "@lervo/repository-knowledge";
 
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
@@ -15,11 +16,17 @@ import {
 export const EVERY_REPLY_ENDING_BUDGET_MS = 1500;
 
 /**
- * The text that ends an answer of `hook` in the checkout at `executionRoot`, or null when no rule
- * is placed in `every_reply` or the set could not be read in time. Never throws.
+ * The text that ends an answer of `hook` in the checkout at `executionRoot`, in `form`, or null
+ * when no rule is placed in `every_reply` or the set could not be read in time. Never throws.
  */
 export function everyReplyEndingFor(
-  input: { evidenceRoot: string; executionRoot: string; hook: string; now: Date },
+  input: {
+    evidenceRoot: string;
+    executionRoot: string;
+    hook: string;
+    form: EveryReplyEndingForm;
+    now: Date;
+  },
   ports?: RepositoryRuleSetPorts,
 ): Promise<string | null> {
   return withinTerminalDeadline(
@@ -27,12 +34,12 @@ export function everyReplyEndingFor(
     "every_reply_rules",
     async () => {
       const { set } = await loadRepositoryRuleSet(input, ports);
-      return set === null ? null : everyReplyEnding(set);
+      return set === null ? null : everyReplyEnding(set, input.form);
     },
   ).catch(() => null);
 }
 
-/** The endings for a hook in the checkout at `workingDirectory`, or null. Never throws. */
+/** The titles that end a tool answer in the checkout at `workingDirectory`, or null. Never throws. */
 export function everyReplyEndingAt(
   workingDirectory: string,
   hook: string,
@@ -40,7 +47,7 @@ export function everyReplyEndingAt(
 ): Promise<string | null> {
   return resolveTerminalRoots(workingDirectory).then(
     ({ evidenceRoot, executionRoot }) =>
-      everyReplyEndingFor({ evidenceRoot, executionRoot, hook, now }),
+      everyReplyEndingFor({ evidenceRoot, executionRoot, hook, form: "titles", now }),
     () => null,
   );
 }
