@@ -11,10 +11,11 @@ import { readFailureLine } from "./work-save-failures.js";
  * runs, and the call is offered to it. `held_end`: an ended turn of the agent still waits for what it
  * started. `writing`: the turn that made the change is still writing, and its last words go with it.
  * `failed`: its look threw, and the error is said with it; the call is looked at again at the next
- * look, and the calls after it are looked at in this one.
+ * look, and the calls after it are looked at in this one. `stop_unsaved`: the owner's stop of the
+ * agent could not be saved, and nothing starts for it until the owner writes.
  */
 export type WorkCallHold =
-  "no_conversation" | "queued" | "running" | "held_end" | "writing" | "failed";
+  "no_conversation" | "queued" | "running" | "held_end" | "stop_unsaved" | "writing" | "failed";
 
 /**
  * What became of the offer to a running turn. `offered`: written now. `kept`: written before.

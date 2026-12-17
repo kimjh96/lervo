@@ -209,6 +209,11 @@ export class WorkDeliveries {
     }
     const last = await lastWorked(this.ports, ledger, sessions);
     const sessionId = last ?? sessions.at(-1) ?? null;
+    // Decided before the call is said to go out: a call held here after that went unsaid (Bora, #1740).
+    if (this.ports.stopUnsaved(call.agent, sessionId)) {
+      await this.traces.note({ call, outcome: "stop_unsaved", sessionId });
+      return null;
+    }
     const made = await this.callOf(at);
     if ("writing" in made) {
       await this.traces.note({ call, outcome: "writing", sessionId: made.writing });

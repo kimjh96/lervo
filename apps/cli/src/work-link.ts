@@ -373,20 +373,20 @@ export class WorkLink {
   }
 
   private give(turns: readonly RoomDelivery[]): void {
-    const free = this.free(turns);
-    if (free.length > 0) this.push?.(free);
+    if (turns.length > 0) this.push?.(turns);
   }
 
-  /** The turns of agents whose stop is not waiting to be saved. */
-  private free(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
-    return turns.filter(
-      (turn) => !this.unsaved.has(keyOf(turn)) && !this.unsaved.has(turn.sessionId ?? ""),
-    );
+  /**
+   * Whether the owner's stop of the agent, or of the session, waits to be saved. The room asks it
+   * before a call goes out, so a call held for it is said as held, never as given (Bora, #1740).
+   */
+  stopUnsaved(agent: { workspaceId: string; agentId: string }, sessionId: string | null): boolean {
+    return this.unsaved.has(keyOf(agent)) || (sessionId !== null && this.unsaved.has(sessionId));
   }
 
   /** What rides this answer: nothing when the app has them already. */
   private given(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
-    if (this.push === null) return this.free(turns);
+    if (this.push === null) return turns;
     this.give(turns);
     return [];
   }

@@ -64,6 +64,11 @@ export interface WorkRoomPorts {
    */
   runs(sessionId: string, at?: string): boolean;
   /**
+   * Whether the owner's stop of the agent, or of the session for a conversation that cannot be read,
+   * could not be saved: nothing starts for the agent until the owner writes (ADR-0700).
+   */
+  stopUnsaved(agent: { workspaceId: string; agentId: string }, sessionId: string | null): boolean;
+  /**
    * The calls offered to running turns (ADR-0700); absent where no hook takes them, so a call waits
    * for its agent's turn to end.
    */

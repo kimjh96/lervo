@@ -59,7 +59,10 @@ function link(
   const turnMessages: (readonly string[])[] = [];
   const turnAnswers: (readonly string[])[] = [];
   let due = options.due ?? [];
-  const dueNow = () => options.dueOf?.((sessionId) => made.runs(sessionId)) ?? due;
+  // As the room does, it asks the link whether an agent's stop waits to be saved (Bora, #1740).
+  const free = (turns: RoomDelivery[]) =>
+    turns.filter((turn) => !made.stopUnsaved(turn, turn.sessionId ?? null));
+  const dueNow = () => free(options.dueOf?.((sessionId) => made.runs(sessionId)) ?? due);
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
     senderOf: () => null,
@@ -87,11 +90,11 @@ function link(
       did.push(
         `ended ${sessionId} ${end.kind} ${text ?? "-"} ${background ? "background" : "done"}`,
       );
-      return due;
+      return free(due);
     },
     backgroundEnded: async (_c, sessionId) => {
       did.push(`background ${sessionId}`);
-      return due;
+      return free(due);
     },
     stopped: async (_c) => {
       did.push("stopped");

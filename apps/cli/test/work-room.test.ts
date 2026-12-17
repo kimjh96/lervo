@@ -121,6 +121,8 @@ class Host {
   offers: WorkOfferPort | undefined = undefined;
   /** What became of each call at a look, as the resident core logs it (pli_14bd4574). */
   readonly traces: WorkCallTrace[] = [];
+  /** The agents, or sessions, whose stop the link could not save. */
+  readonly unsavedStops = new Set<string>();
   /** How many of the next conversation reads throw. */
   contextFails = 0;
   /** The list of repositories cannot be read. */
@@ -188,6 +190,8 @@ class Host {
           this.running.has(sessionId) && (at === undefined || began === undefined || began <= at)
         );
       },
+      stopUnsaved: ({ agentId }, sessionId) =>
+        this.unsavedStops.has(agentId) || (sessionId !== null && this.unsavedStops.has(sessionId)),
       joinFailure: (workspaceId, agentId, code) =>
         this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
@@ -624,6 +628,28 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     expect(host.lookFailures).toEqual([]);
     // The next look gives the call that failed.
     expect(of(await host.room.due())).toEqual(["juno", "orin"]);
+  });
+
+  it("says a call held by its agent's unsaved stop as held, never as given (Bora, #1740)", async () => {
+    // The stop is held by the agent, or by its session where the conversation could not be read.
+    for (const held of ["agt_juno", session("juno")]) {
+      const host = new Host();
+      await host.owner("yuna");
+      const root = [...host.ledger.records.keys()][0]!;
+      const juno = host.assign("yuna", "juno", root, "juno");
+      const orin = host.assign("yuna", "orin", root, "orin");
+      host.running.delete(session("yuna"));
+      host.unsavedStops.add(held);
+      expect(of(await host.room.due())).toEqual(["orin"]);
+      expect(traced(host)).toEqual([
+        [juno, 1, "stop_unsaved", digestOf("juno"), undefined],
+        [orin, 1, "given", digestOf("orin"), undefined],
+      ]);
+      // Once the stop is saved, the call goes out, and only then is it said as given.
+      host.unsavedStops.delete(held);
+      expect(of(await host.room.due())).toEqual(["juno", "orin"]);
+      expect(traced(host).slice(2)).toEqual([[juno, 1, "given", digestOf("juno"), undefined]]);
+    }
   });
 
   it("says a look that could not list the repositories, and gives nothing until one can (pli_14bd4574)", async () => {
