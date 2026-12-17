@@ -71,6 +71,42 @@ function transcript(): string[] {
   return lines;
 }
 
+/**
+ * Lines 30 s apart where half are followed by a run of up to 12 lines written an hour earlier or
+ * with no time, so an offset often falls in such a run.
+ */
+function crowded(lines: number): string[] {
+  const next = sequence(23);
+  const crowd: string[] = [];
+  for (let index = 0; index < lines; index += 1) {
+    const at = START_MS + index * STEP_MS;
+    crowd.push(said(at, index));
+    if (next() >= 0.5) continue;
+    const run = 1 + Math.floor(next() * 12);
+    const untimed = next() < 0.5;
+    for (let late = 0; late < run; late += 1)
+      crowd.push(
+        untimed
+          ? JSON.stringify({ type: "summary", summary: PADDING })
+          : said(at - 3_600_000 + late * 1_000, index),
+      );
+  }
+  return crowd;
+}
+
+/**
+ * What finding a start may read at any depth: a few lines at each of a few dozen offsets and the
+ * lines just before the start, so a read that goes back through what came since fails it.
+ */
+const START_READ_BYTES = 1024 * 1024;
+
+/** Times from a tenth to nine tenths of the way through `lines` lines. */
+const depths = (lines: number) =>
+  Array.from(
+    { length: 9 },
+    (_, tenth) => START_MS + Math.floor((lines * (tenth + 1)) / 10) * STEP_MS,
+  );
+
 /** The scan before pli_30ee9f28: from the end back, with the same rule for a start. */
 async function startFromTheEnd(path: string, sinceMs: number, maxLineBytes: number) {
   const handle = await open(path, "r");
@@ -131,13 +167,15 @@ describe("where a transcript read from a time starts", () => {
       ]);
   });
 
-  it("finds a start weeks back reading a small part of the transcript", async () => {
-    const sinceMs = START_MS + Math.floor(LINES * 0.1) * STEP_MS;
-    const start = await transcriptStartSince(path, sinceMs, MAX_LINE_BYTES);
-    expect(start).toBeGreaterThan(0);
-    expect(start).toBeLessThan(size / 5);
-    // A few lines at each halved offset and the lines just before the start, not the 90% after it.
-    expect(reads.bytes).toBeLessThan(size / 4);
+  it("finds a start at any depth reading a bounded part of the transcript", async () => {
+    expect(size).toBeGreaterThan(8 * START_READ_BYTES);
+    for (const sinceMs of depths(LINES)) {
+      reads.bytes = 0;
+      expect(await transcriptStartSince(path, sinceMs, MAX_LINE_BYTES)).toBeGreaterThan(0);
+      expect(reads.bytes, `since ${new Date(sinceMs).toISOString()}`).toBeLessThan(
+        START_READ_BYTES,
+      );
+    }
   });
 
   it("finds a start an hour back reading little more than what came since", async () => {
@@ -153,7 +191,36 @@ describe("where a transcript read from a time starts", () => {
 
   it("reads from the start when the time comes before the transcript, without reading it all", async () => {
     expect(await transcriptStartSince(path, START_MS - 86_400_000, MAX_LINE_BYTES)).toBe(0);
-    expect(reads.bytes).toBeLessThan(size / 4);
+    expect(reads.bytes).toBeLessThan(START_READ_BYTES);
+  });
+});
+
+describe("where a read starts in a transcript crowded with lines written earlier", () => {
+  const LINES_CROWDED = 10_000;
+  let directory: string;
+  let path: string;
+
+  beforeAll(async () => {
+    directory = await mkdtemp(join(tmpdir(), "lervo-claude-crowded-"));
+    path = join(directory, "transcript.jsonl");
+    await writeFile(path, `${crowded(LINES_CROWDED).join("\n")}\n`);
+  });
+
+  afterAll(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("starts where a scan from the end starts, reading a bounded part at any depth", async () => {
+    for (const sinceMs of depths(LINES_CROWDED)) {
+      reads.bytes = 0;
+      const start = await transcriptStartSince(path, sinceMs, MAX_LINE_BYTES);
+      const read = reads.bytes;
+      expect([sinceMs, start]).toEqual([
+        sinceMs,
+        await startFromTheEnd(path, sinceMs, MAX_LINE_BYTES),
+      ]);
+      expect(read, `since ${new Date(sinceMs).toISOString()}`).toBeLessThan(START_READ_BYTES);
+    }
   });
 });
 
