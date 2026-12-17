@@ -215,11 +215,12 @@ export function Conversation(props: {
   const endRoomBox = useRef<HTMLDivElement>(null);
   const endRoom = useBoxHeight(endRoomBox);
   const over = useOver(window.items);
-  const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
+  const { shown, behind, virtualizer, reader, live, placed, follow } = useConversationList({
     scroller,
     window,
     over,
     owed,
+    holding,
     endRoom,
     startRoom: earlierHeight,
     continues: props.continues === true,
@@ -242,9 +243,6 @@ export function Conversation(props: {
     if (index !== -1) virtualizer.scrollToIndex(shown.length - 1 - index, { align: "center" });
   });
   const rows = virtualizer.getVirtualItems();
-  // Where the view stands, from which the list holds only the rows below the reader (`holdsRow`).
-  const offset = virtualizer.scrollOffset ?? 0;
-  const view = virtualizer.scrollRect?.height ?? 0;
 
   return (
     <Questions view={questions}>
@@ -286,7 +284,7 @@ export function Conversation(props: {
                     <Fragment key={row.key}>
                       {/* motion: History loads or a workspace reopens */}
                       {gap === 0 ? null : <div aria-hidden style={{ blockSize: gap }} />}
-                      <ReaderHolds value={holdsRow(holding, row.start, offset, view)}>
+                      <ReaderHolds value={holdsRow(reader, row.start)}>
                         <ConversationRow
                           item={item}
                           at={row.index}
