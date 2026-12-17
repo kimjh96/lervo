@@ -1,5 +1,6 @@
 import {
   appendFile,
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -28,6 +29,7 @@ import {
   claimPushedHeads,
   gitPushReached,
   type PushReached,
+  sessionPushes,
   turnPushesUnknownLine,
   type TurnPushesUnread,
 } from "../src/work-pushed-marker.js";
@@ -372,6 +374,39 @@ describe("a turn's end that keeps its pushed heads (ADR-0789)", () => {
   });
 });
 
+/** Lets every file in `lervo` be read again after a test made it unreadable. */
+async function readable(lervo: string) {
+  for (const name of await readdir(lervo)) await chmod(join(lervo, name), 0o644);
+}
+
+describe("a pushed-heads read that fails (pli_9fdc9c26)", () => {
+  it("rejects with the session's failed checkout lookup, and is nothing without a checkout", async () => {
+    const { top, lervo } = await checkout([`${a} ${ref} ${pushedAt} origin`]);
+    const failure = Object.assign(new Error("registry"), { code: "EACCES" });
+    const lookups: string[] = [];
+    const failing = async (sessionId: string) => {
+      lookups.push(sessionId);
+      throw failure;
+    };
+    await expect(sessionPushes(failing, "ses_juno", reached)).rejects.toBe(failure);
+    expect(lookups).toEqual(["ses_juno"]);
+    expect(await sessionPushes(async () => null, "ses_juno", reached)).toBeNull();
+    expect(await readdir(lervo)).toEqual(["pushed"]);
+    const claimed = await sessionPushes(async () => top, "ses_juno", reached);
+    expect(claimed?.heads).toEqual([{ commit: a, ref }]);
+  });
+
+  it("rejects on a marker it could not read, and releases nothing then", async () => {
+    const { top, lervo } = await checkout([`${a} ${ref} ${pushedAt} origin`]);
+    await chmod(join(lervo, "pushed"), 0o000);
+    await expect(claimPushedHeads(top, reached)).rejects.toMatchObject({ code: "EACCES" });
+    expect(await readdir(lervo)).toHaveLength(1);
+    await readable(lervo);
+    expect(await commits(top)).toEqual([a]);
+    expect(await readdir(lervo)).toHaveLength(1);
+  });
+});
+
 describe("a turn's end whose pushed heads could not be read (pli_9fdc9c26)", () => {
   it("logs the failure with its error and keeps the marker for the next end", async () => {
     const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${pushedAt}`]);
@@ -396,6 +431,30 @@ describe("a turn's end whose pushed heads could not be read (pli_9fdc9c26)", () 
     expect(await readdir(lervo)).toEqual(["pushed"]);
     await saveTurnEnd(ports, turnAt, ended, "whole");
     expect(ledger().pushed.get(itemId)?.heads).toEqual([{ commit: a, ref }]);
+  });
+
+  it("logs a marker it could not read and keeps it for the next end", async () => {
+    const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${pushedAt}`]);
+    const { ports, turnAt, ledger } = room(top);
+    const unread: TurnPushesUnread[] = [];
+    const logging = { ...ports, pushesUnknown: (each: TurnPushesUnread) => unread.push(each) };
+    await chmod(join(lervo, "pushed"), 0o000);
+    await saveTurnEnd(logging, turnAt, ended, "whole");
+    expect(unread).toEqual([
+      {
+        itemId,
+        agentId: "agt_juno",
+        session: null,
+        error: expect.objectContaining({ code: "EACCES" }),
+      },
+    ]);
+    expect(ledger().pushed.get(itemId)).toBeUndefined();
+    expect(await readdir(lervo)).toHaveLength(1);
+    await readable(lervo);
+    await saveTurnEnd(logging, turnAt, ended, "whole");
+    expect(unread).toHaveLength(1);
+    expect(ledger().pushed.get(itemId)?.heads).toEqual([{ commit: a, ref }]);
+    expect(await readdir(lervo)).toEqual([]);
   });
 
   it("logs the record, the agent, the session digest, and the error, never its message", () => {

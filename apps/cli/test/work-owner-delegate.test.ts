@@ -413,6 +413,23 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     ]);
   });
 
+  it("logs in the resident a turn end whose commits or pushed heads could not be read (pli_9fdc9c26)", () => {
+    const reported: string[] = [];
+    const ports = residentRoomPorts(
+      () => undefined,
+      (message) => reported.push(message),
+      () => undefined,
+    );
+    const error = Object.assign(new Error("/repository secret detail"), { code: "EACCES" });
+    const turn = { itemId: "pli_9fdc9c26", agentId: "agt_noel", session: "sha256:abc" };
+    ports.commitsUnknown?.({ ...turn, reason: "worktree_unreadable", error });
+    ports.pushesUnknown?.({ ...turn, error });
+    expect(reported).toEqual([
+      "work_turn_commits_unknown reason=worktree_unreadable item=pli_9fdc9c26 agent=agt_noel session=sha256:abc error=Error:EACCES",
+      "work_turn_pushes_unknown item=pli_9fdc9c26 agent=agt_noel session=sha256:abc error=Error:EACCES",
+    ]);
+  });
+
   it("logs in the resident what became of each call, by its digest and never its session (pli_14bd4574)", () => {
     const reported: string[] = [];
     const ports = residentRoomPorts(
