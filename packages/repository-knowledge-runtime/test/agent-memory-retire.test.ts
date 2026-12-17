@@ -185,6 +185,7 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
       appliedRuleIds: [],
       appliedMemoryIds: [used.itemId],
       checkoutRuleSetDigest: knowledgeRuleSetDigest([]),
+      checkoutRuleIds: [],
       now: new Date("2026-12-02T11:00:00.000Z"),
     });
     // Nine sessions so far; the count carries over to the next scan.

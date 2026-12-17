@@ -24,6 +24,7 @@ async function ledgerOf(root: string, count: number): Promise<void> {
       version: 0,
       appliedRuleIds: [],
       checkoutRuleSetDigest: `sha256:${"c".repeat(64)}`,
+      checkoutRuleIds: [],
       now: new Date("2026-12-06T07:00:00.000Z"),
     });
   await storage.close();
