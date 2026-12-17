@@ -153,8 +153,11 @@ export interface WorkHold {
  */
 export type WorkWaitEnd = "watch" | "timeout" | "turn" | "met" | "lost";
 
-/** What a handed wait waits for: a program Lervo runs apart from the session, or a time. */
-export type HandedWaitKind = "run" | "time";
+/**
+ * What a handed wait waits for: a program Lervo runs apart from the session, a time, or a commit
+ * the default branch holds (ADR-0737).
+ */
+export type HandedWaitKind = "run" | "time" | "landed";
 
 /** How a handed program ended: its exit code, or the signal that ended it. */
 export interface HandedWaitExit {
@@ -187,6 +190,8 @@ export interface WorkWait {
   readonly count: number;
   /** What a wait the agent handed Lervo waits for; null for the core's own wait (ADR-0730). */
   readonly on: HandedWaitKind | null;
+  /** The commit a `landed` wait waits for the default branch to hold; null for any other wait. */
+  readonly commit: string | null;
   /** How a handed program ended, once its end says so; else null. */
   readonly exit: HandedWaitExit | null;
 }
@@ -207,6 +212,8 @@ export type WorkLedgerEvent =
         readonly revision: number | null;
         /** Absent for the core's own wait; what a handed wait waits for (ADR-0730). */
         readonly on?: HandedWaitKind;
+        /** With the start of a `landed` wait only: the commit it waits for. */
+        readonly commit?: string;
         /** With a `met` or `timeout` end of a `run` wait only. */
         readonly exitCode?: number | null;
         readonly signal?: string | null;
@@ -480,6 +487,7 @@ function foldWait(
       endedAt: null,
       count,
       on,
+      commit: payload.commit ?? null,
       exit: null,
     });
   } else if (before?.since === since && before.on === on && !isWaitEnd(before.ended)) {

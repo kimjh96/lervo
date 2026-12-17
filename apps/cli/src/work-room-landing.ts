@@ -1,8 +1,15 @@
 // ADR-0737, section 4: what a look reads of Git for the work records: which commits of open results
 // the default branch holds. A result the owner holds whose approved commit landed closes, an agent
 // that waited for such a landing is called once, and the reviewers of one that landed unapproved
-// are given a review of what landed (pli_78809554). The rules decide; this reads and writes.
-import { landingCommits, resultsLanded, type WorkLedger } from "@lervo/repository-knowledge";
+// are given a review of what landed (pli_78809554). A wait handed with `--landed` is met when its
+// commit landed. The rules decide; this reads and writes.
+import {
+  handedWaitEnded,
+  heldLandedWaits,
+  landingCommits,
+  resultsLanded,
+  type WorkLedger,
+} from "@lervo/repository-knowledge";
 
 import { approvedCommitsOf } from "./work-landed.js";
 import type { WorkRoomPorts } from "./work-room-deliveries.js";
@@ -31,6 +38,32 @@ export async function closeLanded(
     .move(root, (latest) => resultsLanded(latest, onMain, { landed, now: ports.now() }))
     .catch(() => null);
   return moved?.ok === true && moved.events.length > 0 ? ports.ledger(root) : ledger;
+}
+
+/**
+ * ADR-0737: at each look, each landed wait whose commit Git says the default branch holds is met,
+ * and its worker is called once. A commit not there yet leaves the wait held until its deadline. A
+ * write that fails leaves the wait held, and the next look tries again.
+ */
+export async function endLandedWaits(
+  ports: Pick<WorkRoomPorts, "ledger" | "move" | "onMain">,
+  root: string,
+  ledger: WorkLedger,
+): Promise<WorkLedger> {
+  const held = heldLandedWaits(ledger);
+  if (ports.onMain === undefined || held.length === 0) return ledger;
+  const onMain = await ports.onMain(
+    root,
+    held.map(({ commit }) => commit),
+  );
+  let moved = false;
+  for (const { itemId, since, commit } of held) {
+    if (!onMain.has(commit)) continue;
+    const end = { itemId, since, ended: "met", exit: null } as const;
+    const move = await ports.move(root, (latest) => handedWaitEnded(latest, end)).catch(() => null);
+    moved ||= move?.ok === true && move.events.length > 0;
+  }
+  return moved ? ports.ledger(root) : ledger;
 }
 
 /** The commits of these records' results that the default branch holds, or null without Git. */

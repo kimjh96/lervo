@@ -26,7 +26,7 @@ import { deliveredTextDigest } from "./room-envelope.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
-import { closeLanded } from "./work-room-landing.js";
+import { closeLanded, endLandedWaits } from "./work-room-landing.js";
 import {
   handedWaitDirectory,
   outputPath,
@@ -213,10 +213,12 @@ export class WorkDeliveries {
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
     for await (const [root, read] of readable(this.ports, held)) {
+      // A commit that landed by the deadline meets its wait, even when the look comes after it.
+      const landed = await endLandedWaits(this.ports, root, read);
       let ledger = await endHandedRunWaits(
         this.ports,
         root,
-        await endWaitsRunOut(this.ports, root, read),
+        await endWaitsRunOut(this.ports, root, landed),
       );
       await stopUnwaitedRunners(this.ports, root, ledger);
       ledger = await closeLanded(this.ports, root, ledger);

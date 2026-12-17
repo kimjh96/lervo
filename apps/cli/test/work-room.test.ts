@@ -34,6 +34,8 @@ import { keepProblemReason, readProblemReasons } from "../src/work-problem-reaso
 import { keepAnswerWords } from "../src/work-answer-words.js";
 
 const at = "2026-12-02T10:00:00.000Z";
+/** The commit a landed wait waits for the default branch to hold. */
+const LANDING = "c".repeat(40);
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
 const names = ["yuna", "juno", "orin", "noel"] as const;
 type Name = (typeof names)[number];
@@ -75,6 +77,8 @@ class Host {
   now = at;
   /** Each merge commit, with the commits it merged in. */
   readonly merges = new Map<string, [string, string[]][]>();
+  /** The commits the default branch holds; the room cannot tell while null, as without Git. */
+  mainHolds: Set<string> | null = null;
   /** The next request takes a while, so a later one could overtake it. */
   slowOnce = false;
   /** One of the host's repositories cannot be read. */
@@ -191,6 +195,12 @@ class Host {
         this.stoppedRunners.push(`${itemId}@${sinceMs}`);
         return true;
       },
+      ...(this.mainHolds === null
+        ? {}
+        : {
+            onMain: async (_root: string, commits: readonly string[]) =>
+              new Set(commits.filter((commit) => this.mainHolds?.has(commit) === true)),
+          }),
     };
     return new WorkRoom(ports);
   }
@@ -1958,7 +1968,7 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
   const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
 
   /** Yuna gives Juno work; Juno's turn hands Lervo a wait and ends with nothing left running. */
-  async function handed(on: "run" | "time") {
+  async function handed(on: "run" | "time" | "landed") {
     const host = new Host();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
@@ -1967,7 +1977,10 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     const since = later(1);
     const until = later(121);
     const agentOf = agent("juno");
-    host.apply(handWait(host.ledger, { itemId: work, agent: agentOf, on, now: since, until }));
+    const commit = on === "landed" ? { commit: LANDING } : {};
+    host.apply(
+      handWait(host.ledger, { itemId: work, agent: agentOf, on, now: since, until, ...commit }),
+    );
     expect(await host.end("juno", "Handed Lervo the measurement.")).toEqual([]);
     expect(host.running.has(session("juno"))).toBe(false);
     expect(host.ledger.records.get(work)).toMatchObject({ with: agentOf, again: false });
@@ -1982,6 +1995,35 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     const woken = await host.room.due();
     expect(of(woken)).toEqual(["juno"]);
     expect(woken[0]!.text).toContain("The time you handed Lervo has come.");
+  });
+
+  it("starts the worker's turn once the default branch holds the commit, even after its deadline", async () => {
+    const { host, work, until } = await handed("landed");
+    host.mainHolds = new Set();
+    host.restart();
+    expect(await host.room.due()).toEqual([]);
+    // The commit landed before the deadline, but the room looks only after it.
+    host.mainHolds.add(LANDING);
+    host.now = later(180);
+    expect(Date.parse(host.now)).toBeGreaterThan(Date.parse(until));
+    const woken = await host.room.due();
+    expect(of(woken)).toEqual(["juno"]);
+    expect(woken[0]!.text).toContain(`The default branch holds ${LANDING} now.`);
+    expect(host.ledger.waits.get(work)).toMatchObject({ ended: "met", commit: LANDING });
+    // Once that turn began, the landed commit calls nobody again.
+    await host.deliver(woken);
+    expect(await host.room.due()).toEqual([]);
+  });
+
+  it("starts the worker's turn at the deadline when the default branch never held the commit", async () => {
+    const { host, work, until } = await handed("landed");
+    host.mainHolds = new Set();
+    host.restart();
+    host.now = until;
+    const woken = await host.room.due();
+    expect(of(woken)).toEqual(["juno"]);
+    expect(woken[0]!.text).toContain(`The default branch did not hold ${LANDING}`);
+    expect(host.ledger.waits.get(work)).toMatchObject({ ended: "timeout", commit: LANDING });
   });
 
   it("starts the worker's turn once the runner writes the program's end", async () => {
