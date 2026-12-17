@@ -43,6 +43,8 @@ function link(
     cutOffFails?: number;
     /** Settles when the first end may be saved. */
     firstSaved?: Promise<void>;
+    /** Settles when a stop may be saved. */
+    stopSaved?: Promise<void>;
     /** What may go out, as the room judges it from which sessions this link counts as running. */
     dueOf?: (runs: (sessionId: string) => boolean) => RoomDelivery[];
   } = {},
@@ -97,6 +99,7 @@ function link(
       return free(due);
     },
     stopped: async (_c) => {
+      await options.stopSaved;
       did.push("stopped");
       if (failing > 0) {
         failing -= 1;
@@ -451,6 +454,34 @@ describe("what cannot be read or saved (ADR-0700)", () => {
 });
 
 describe("an agent that is stopped (ADR-0700)", () => {
+  it("gives a turn end's calls before a stop pressed after that end can hold them (Bora, #1740)", async () => {
+    // The room judges a turn end's calls in one step and logs them as given. They went out only
+    // after that step, so a stop pressed meanwhile held the agent before its calls left, which
+    // then went to the stopped session all the same.
+    let save = () => {};
+    const juno = { ...turn(1), sessionId: "juno" };
+    const { made, end, did } = link({
+      due: [juno],
+      stopSaved: new Promise<void>((settle) => (save = settle)),
+    });
+    const sent: { turns: RoomDelivery[]; held: boolean }[] = [];
+    made.watch(
+      (turns) => sent.push({ turns: [...turns], held: made.stopUnsaved(juno, "juno") }),
+      NONE,
+    );
+    await made.settled();
+    sent.length = 0;
+    made.sent("juno", CALL, false);
+    await made.settled();
+    const ended = end("juno", [{ kind: "normal" }], [finished]);
+    const stopped = made.stop("juno");
+    expect(await ended).toEqual([]);
+    expect(sent).toEqual([{ turns: [juno], held: false }]);
+    save();
+    expect(await stopped).toBe(true);
+    expect(did.slice(-2)).toEqual(["ended juno normal - done", "stopped"]);
+  });
+
   it("lets what it already gave a teammate start when its turn has ended", async () => {
     const { made, end, setDue } = link();
     made.sent("juno", undefined, true);
