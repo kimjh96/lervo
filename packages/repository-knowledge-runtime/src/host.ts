@@ -109,6 +109,18 @@ const UNCERTAIN_EFFECT_CODES: ReadonlySet<string> = new Set([
   "knowledge_rollback_failed",
 ]);
 
+/** ADR-0825: the host's upgrade preemption also abandons a discovery's repository read. */
+function hostConvergenceDiscovery(context: ConvergenceRuntimeContext) {
+  const { paths, events, artifacts } = context.storage;
+  return cycleScopedConvergenceDiscovery(
+    paths.repositoryRoot,
+    events,
+    artifacts,
+    Date.now,
+    context,
+  );
+}
+
 export function createConvergenceRuntimeHost(
   context: ConvergenceRuntimeContext,
 ): KnowledgeConvergenceHost {
@@ -125,13 +137,7 @@ export function createConvergenceRuntimeHost(
     prepared = null;
     if (!reuse) current(state);
   };
-  const discover = cycleScopedConvergenceDiscovery(
-    root,
-    context.storage.events,
-    context.storage.artifacts,
-    Date.now,
-    context,
-  );
+  const discover = hostConvergenceDiscovery(context);
   return {
     discover,
     evaluationContract: convergenceEvaluationContract(),

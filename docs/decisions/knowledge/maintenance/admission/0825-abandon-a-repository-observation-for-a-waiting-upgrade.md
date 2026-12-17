@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-17
-Amends: [ADR-0587](0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (a read-only discovery is abandoned like a provider call)
-Related: [ADR-0574](0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (upgrades go ahead at stage boundaries), [ADR-0486](../knowledge/semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md) (cycle-scoped observation), [ADR-0582](0582-reuse-one-repository-scan-across-an-upgrade-command.md) (scan reuse), [ADR-0715](../knowledge/repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (observation kept across cycles)
+Amends: [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (a read-only discovery is abandoned like a provider call)
+Related: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (upgrades go ahead at stage boundaries), [ADR-0486](../../semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md) (cycle-scoped observation), [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (scan reuse), [ADR-0715](../../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (observation kept across cycles)
 
 ## Context
 
@@ -42,7 +42,7 @@ One-shot callers, status reads, and practice paths call discovery without a pree
 
 ### Rejected: release admission during discovery
 
-Discovery could run outside the full-cycle admission. Its result describes the repository that the next stage changes, and [ADR-0484](../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md) keeps upgrades exclusive with every stage. An upgrade that ran during discovery would leave a baseline of the repository before the upgrade. Abandoning keeps the exclusion and costs one repeated read.
+Discovery could run outside the full-cycle admission. Its result describes the repository that the next stage changes, and [ADR-0484](../../../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md) keeps upgrades exclusive with every stage. An upgrade that ran during discovery would leave a baseline of the repository before the upgrade. Abandoning keeps the exclusion and costs one repeated read.
 
 ### Not decided here: the scan's own cost
 
@@ -69,4 +69,4 @@ A source-unit extraction pass between two checks is synchronous and is not inter
 - `scan-reuse.test.ts`: a scan whose signal aborts after it starts rejects with the abort reason. An aborted reuse check rejects with the abort reason and keeps the other kept scan of the same repository reused. With the rethrow removed, the second test fails; with the scan checks removed, the first fails.
 - `baseline-discovery.test.ts`: a discovery whose scan runs until it is abandoned rejects with the upgrade preemption error once an upgrade waits, and the next discovery observes the repository again. The real resident worker, with an upgrade that starts waiting while convergence discovery scans, returns `busy` with `knowledge_cycle_yielded_to_upgrade`. With the worker's preemption branch removed, the cycle rejects instead.
 
-Installed verification: after the release that carries this change, the next upgrade on the Mac records an admission wait under the 15-minute bound while a resident cycle runs discovery, as tracked in the [release-to-fleet roadmap](../../roadmap/operations/release-to-fleet.md).
+Installed verification: after the release that carries this change, the next upgrade on the Mac records an admission wait under the 15-minute bound while a resident cycle runs discovery, as tracked in the [release-to-fleet roadmap](../../../../roadmap/operations/release-to-fleet.md).

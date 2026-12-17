@@ -49,6 +49,20 @@ export interface RepositoryKnowledgeScanInput {
   signal?: AbortSignal;
 }
 
+/** A read that refuses to start once its scan was abandoned (ADR-0825). */
+function abandonable<T>(signal: AbortSignal | undefined, read: () => T): () => T {
+  return () => {
+    signal?.throwIfAborted();
+    return read();
+  };
+}
+
+/** Lists one directory of the walk unless its scan was abandoned (ADR-0825). */
+async function listUnlessAbandoned(directory: string, signal: AbortSignal | undefined) {
+  signal?.throwIfAborted();
+  return readdir(directory, { withFileTypes: true });
+}
+
 export async function readRepositoryKnowledgeSources(
   input: RepositoryKnowledgeScanInput,
   fingerprint?: RepositoryScanFingerprintRecorder,
@@ -74,11 +88,10 @@ export async function readRepositoryKnowledgeSources(
   let visitedFiles = 0;
 
   const walk = async (directory: string): Promise<void> => {
-    const entries = await readdir(directory, { withFileTypes: true });
+    const entries = await listUnlessAbandoned(directory, input.signal);
     fingerprint?.directory(directory, entries);
     entries.sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
-      input.signal?.throwIfAborted();
       if (isIgnorableFilesystemMetadata(entry)) continue;
       const absolute = resolve(directory, entry.name);
       const path = relative(root, absolute).split(sep).join("/");
@@ -199,10 +212,7 @@ export async function readRepositoryKnowledgeSources(
         path,
         byteCount: stats.size,
         priority: repositoryScanPriority(path, taxonomy),
-        read: () => {
-          input.signal?.throwIfAborted();
-          return readRepositoryFileSource(absolute, source);
-        },
+        read: abandonable(input.signal, () => readRepositoryFileSource(absolute, source)),
       });
     }
   };
