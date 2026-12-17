@@ -1,4 +1,5 @@
 import { sameParty, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { openRecords, reviewsOf } from "./work-record-links.js";
 
 /**
  * ADR-0700: what a turn for a record is shown of results, and which reviews are still open. The
@@ -31,10 +32,9 @@ export function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean
  */
 export function shownResults(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
   const { itemId, parentId, result } = record;
-  return [...ledger.records.values()].filter(
+  return openRecords(ledger).filter(
     (item) =>
       item.itemId !== itemId &&
-      item.state === "open" &&
       item.result !== null &&
       sameParty(item.with, record.with) &&
       (item.parentId === itemId ||
@@ -50,13 +50,11 @@ export function shownWithReviewed(ledger: WorkLedger, record: WorkRecord): boole
     reviewed?.state === "open" &&
     reviewed.result !== null &&
     sameParty(reviewed.with, record.with) &&
-    shownResults(ledger, reviewed).includes(record)
+    shownResults(ledger, reviewed).some(({ itemId }) => itemId === record.itemId)
   );
 }
 
 /** The reviews of a record that have no verdict yet. */
 export function openReviews(ledger: WorkLedger, itemId: string): WorkRecord[] {
-  return [...ledger.records.values()].filter(
-    (item) => item.reviews === itemId && item.state === "open" && item.result === null,
-  );
+  return reviewsOf(ledger, itemId).filter((item) => item.state === "open" && item.result === null);
 }

@@ -9,7 +9,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
-import { waitingFor, partyGone, partiesWaitingAbove } from "./work-record-links.js";
+import { waitingFor, partyGone, partiesWaitingAbove, openRecords } from "./work-record-links.js";
 import { leavingTakes, openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
@@ -251,7 +251,7 @@ export function retireParty(
       payload: { agentId, workspaceId, named: [], itemId: null, providerSessionDigest: null },
     });
   const heir: WorkParty = partyGone(draft.ledger, input.lead) ? OWNER : input.lead;
-  const records = [...ledger.records.values()].filter((item) => item.state === "open");
+  const records = openRecords(ledger);
   for (const item of records) {
     if (!sameParty(item.requester, input.party)) continue;
     const held = sameParty(item.with, input.party);

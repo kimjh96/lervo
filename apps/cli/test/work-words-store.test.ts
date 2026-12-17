@@ -2,7 +2,13 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { WorkAgent, WorkLedger } from "@lervo/repository-knowledge";
+import {
+  derivedMap,
+  RECORD_SHAPE,
+  type WorkRecord,
+  type WorkAgent,
+  type WorkLedger,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { TurnWords, type PersistWords } from "../src/work-room-words.js";
@@ -58,7 +64,10 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
   it("records the revision, last change, and time from the ledger", async () => {
     const at = await directory();
     const ledger = {
-      records: new Map([[item, { itemId: item, revision: 4 }]]),
+      records: derivedMap(
+        new Map([[item, { itemId: item, revision: 4 } as WorkRecord]]),
+        RECORD_SHAPE,
+      ),
       causes: new Map([[item, "answered"]]),
       changedAt: new Map([[item, "2026-12-06T01:00:00.000Z"]]),
     } as unknown as WorkLedger;
@@ -82,7 +91,10 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
   it("hands a turn's words to persistence when the turn ends, and never fails the end over it", async () => {
     const seen: Parameters<PersistWords>[0][] = [];
     const ledger = {
-      records: new Map([[item, { itemId: item, revision: 2 }]]),
+      records: derivedMap(
+        new Map([[item, { itemId: item, revision: 2 } as WorkRecord]]),
+        RECORD_SHAPE,
+      ),
       called: new Map(),
       reached: new Map(),
     } as unknown as WorkLedger;

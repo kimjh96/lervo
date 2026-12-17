@@ -3,6 +3,7 @@
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   foldWorkLedger,
+  openRecords,
   partyKey,
   retireParty,
   type WorkAgent,
@@ -12,6 +13,7 @@ import {
   type WorkParty,
   type WorkRecord,
   unbackedParties,
+  workedIn,
 } from "@lervo/repository-knowledge";
 import {
   moveWork,
@@ -38,17 +40,16 @@ const partiesOf = (record: WorkRecord): (WorkParty | null)[] => [
  * that waits for the owner's answer: once the conversation is gone, no answer reaches its agent.
  */
 export function conversationWorkFinished(ledger: WorkLedger, workspaceId: string): boolean {
-  let worked = false;
-  for (const record of ledger.records.values()) {
-    if (inConversation(record.worker, workspaceId)) worked = true;
-    if (record.state !== "open") continue;
+  // Every move asks this of each sub-conversation, so it reads the open records and the records
+  // worked in the conversation, never every record made (ADR-0826).
+  for (const record of openRecords(ledger)) {
     if (!partiesOf(record).some((party) => inConversation(party, workspaceId))) continue;
     // A question waits for the owner's answer while it has no result (`waitsForOwnerAnswer`).
     const asks = record.question && record.result === null;
     if (record.with.kind === "owner" && record.stopped === null && !asks) continue;
     return false;
   }
-  return worked;
+  return workedIn(ledger, workspaceId).length > 0;
 }
 
 /** Every agent's side of a conversation that a record names or that keeps names that called nobody. */

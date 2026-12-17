@@ -18,6 +18,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
+import { childrenOf } from "./work-record-links.js";
 
 /**
  * pli_98646d07: a question for the owner is a record of its own, under the record it asks about.
@@ -56,12 +57,8 @@ export function askOwner(
     return refuseWork("work_not_yours", itemId);
   const title = input.title ?? record.title;
   // The same question asked again is the one still open.
-  const same = [...ledger.records.values()].find(
-    (item) =>
-      ledger.questions.has(item.itemId) &&
-      item.state === "open" &&
-      item.parentId === itemId &&
-      item.title === title,
+  const same = childrenOf(ledger, itemId).find(
+    (item) => ledger.questions.has(item.itemId) && item.state === "open" && item.title === title,
   );
   if (same !== undefined) return { ok: true, itemId: same.itemId, events: [] };
   const draft = new WorkDraft(ledger, by);
@@ -161,9 +158,9 @@ export function questionClosed(ledger: WorkLedger, record: WorkRecord): Question
   // The store stamps every change of one write with one time: the question's end and this
   // record's last change are one write when they share it. Readers compare no clocks for order.
   const at = ledger.changedAt.get(record.itemId);
-  for (const questionId of ledger.questions) {
-    const question = ledger.records.get(questionId);
-    if (question?.parentId !== record.itemId || ledger.changedAt.get(questionId) !== at) continue;
+  for (const question of childrenOf(ledger, record.itemId)) {
+    const questionId = question.itemId;
+    if (!ledger.questions.has(questionId) || ledger.changedAt.get(questionId) !== at) continue;
     if (answeredBy(ledger, question) !== null)
       return { itemId: record.itemId, questionId, how: "answered", by: last };
     if (question.state === "cancelled" && ledger.causes.get(questionId) === "dropped")

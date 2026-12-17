@@ -1,5 +1,21 @@
 import { PLAN_ITEM_ID, PLAN_LEDGER_MODULE } from "./plan-ledger.js";
 import { liftsOwnProblem, WORK_RECORD_CLOSED_REVIEW_MODULE } from "./work-record-closed-review.js";
+import {
+  CHANGED_AT_SHAPE,
+  CHANGED_ORDER_SHAPE,
+  plainShape,
+  RECORD_SHAPE,
+  WAIT_SHAPE,
+  WORK_LEDGER_KEPT_MODULE,
+} from "./work-ledger-kept.js";
+import {
+  derivedMap,
+  derivedSet,
+  LayeredMap,
+  LayeredSet,
+  WORK_LEDGER_LAYERS_MODULE,
+  type IndexedMap,
+} from "./work-ledger-layers.js";
 
 /**
  * ADR-0700: one record for one piece of work. A change to a record calls an agent; text never does.
@@ -310,8 +326,12 @@ export type WorkLedgerEvent =
       };
     };
 
+/**
+ * Every map is read by key from the rows of a kept fold, under the changes folded since (ADR-0826):
+ * iterating one reads all its rows, so a list reads a kept index instead (work-record-links.ts).
+ */
 export interface WorkLedger {
-  readonly records: ReadonlyMap<string, WorkRecord>;
+  readonly records: IndexedMap<WorkRecord>;
   /** The latest revision of each record that reached its session. */
   readonly called: ReadonlyMap<string, number>;
   /**
@@ -334,8 +354,8 @@ export interface WorkLedger {
   readonly deliveredFrom: ReadonlyMap<string, string>;
   /** What each record's last change was, such as `answered` or `problem` (ADR-0726). */
   readonly causes: ReadonlyMap<string, WorkCause>;
-  /** When each record last changed. */
-  readonly changedAt: ReadonlyMap<string, string>;
+  /** When each record last changed; `changedSince` reads the records changed after a time. */
+  readonly changedAt: IndexedMap<string>;
   /** How many results each record was given: changes from no result to one, in order. */
   readonly resultsGiven: ReadonlyMap<string, number>;
   /**
@@ -358,7 +378,7 @@ export interface WorkLedger {
    */
   readonly reached: ReadonlyMap<string, readonly WorkReach[]>;
   /** By record: its last wait, held or ended (work-record-waits.ts). */
-  readonly waits: ReadonlyMap<string, WorkWait>;
+  readonly waits: IndexedMap<WorkWait>;
   /**
    * The questions for the owner that are records of their own: those first written `asked`. The
    * answer ends them (work-record-questions.ts). Item IDs only.
@@ -375,8 +395,11 @@ export interface WorkLedger {
   readonly pushed: ReadonlyMap<string, WorkPushed>;
   /** How many changes the fold has applied, in the store's order. */
   readonly changes: number;
-  /** By record: the place of its last change in that order, so readers never compare clocks. */
-  readonly changedOrder: ReadonlyMap<string, number>;
+  /**
+   * By record: the place of its last change in that order, so readers never compare clocks;
+   * `changedAfter` reads the records changed after a place.
+   */
+  readonly changedOrder: IndexedMap<number>;
 }
 
 /** The waits of ADR-0737, in the order the first that holds is taken (work-record-wait-of.ts). */
@@ -442,31 +465,33 @@ export const WORK_LEDGER_FOLD_MODULES: readonly string[] = [
   import.meta.url,
   WORK_RECORD_CLOSED_REVIEW_MODULE,
   PLAN_LEDGER_MODULE,
+  WORK_LEDGER_KEPT_MODULE,
+  WORK_LEDGER_LAYERS_MODULE,
 ];
 
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
-  records: new Map(),
-  called: new Map(),
-  sessions: new Map(),
-  undelivered: new Map(),
-  causedBy: new Map(),
-  forOwner: new Set<string>(),
-  deliveredFrom: new Map(),
-  causes: new Map(),
-  changedAt: new Map(),
-  resultsGiven: new Map(),
-  resultOfVerdict: new Map(),
-  holds: new Map(),
-  messages: new Map(),
-  unbacked: new Map(),
-  reached: new Map(),
-  waits: new Map(),
-  questions: new Set<string>(),
-  nextNamed: new Map(),
-  shown: new Map(),
-  pushed: new Map(),
+  records: LayeredMap.empty(RECORD_SHAPE),
+  called: LayeredMap.empty(plainShape<number>()),
+  sessions: LayeredMap.empty(plainShape<{ itemId: string; revision: number }>()),
+  undelivered: LayeredMap.empty(plainShape<WorkUndelivered>()),
+  causedBy: LayeredMap.empty(plainShape<WorkParty>()),
+  forOwner: LayeredSet.empty(),
+  deliveredFrom: LayeredMap.empty(plainShape<string>()),
+  causes: LayeredMap.empty(plainShape<WorkCause>()),
+  changedAt: LayeredMap.empty(CHANGED_AT_SHAPE),
+  resultsGiven: LayeredMap.empty(plainShape<number>()),
+  resultOfVerdict: LayeredMap.empty(plainShape<readonly number[]>()),
+  holds: LayeredMap.empty(plainShape<WorkHold>()),
+  messages: LayeredMap.empty(plainShape<{ itemId: string; revision: number }>()),
+  unbacked: LayeredMap.empty(plainShape<readonly string[]>()),
+  reached: LayeredMap.empty(plainShape<readonly WorkReach[]>()),
+  waits: LayeredMap.empty(WAIT_SHAPE),
+  questions: LayeredSet.empty(),
+  nextNamed: LayeredMap.empty(plainShape<WorkNextNamed>()),
+  shown: LayeredMap.empty(plainShape<WorkShown>()),
+  pushed: LayeredMap.empty(plainShape<WorkPushed>()),
   changes: 0,
-  changedOrder: new Map(),
+  changedOrder: LayeredMap.empty(CHANGED_ORDER_SHAPE),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -483,7 +508,7 @@ export function sameAgent(left: WorkParty, right: WorkParty): boolean {
 
 /** A wait began, or ended for its reason; an end that is not of the wait it names changes nothing. */
 function foldWait(
-  waits: Map<string, WorkWait>,
+  waits: LayeredMap<WorkWait>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.waiting" }>["payload"],
 ): void {
   const { itemId, agentId, workspaceId, since, until, ended } = payload;
@@ -516,7 +541,7 @@ function foldWait(
 
 /** The steps a session named last, kept by its digest; a session not known keeps none. */
 function noteNextNamed(
-  nextNamed: Map<string, WorkNextNamed>,
+  nextNamed: LayeredMap<WorkNextNamed>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.next" }>["payload"],
 ): void {
   if (payload.providerSessionDigest !== null && payload.occurredAt !== undefined)
@@ -531,27 +556,28 @@ export function foldWorkLedger(
   events: Iterable<WorkLedgerEvent>,
   base: WorkLedger = EMPTY_WORK_LEDGER,
 ): WorkLedger {
-  const records = new Map(base.records);
-  const called = new Map(base.called);
-  const sessions = new Map(base.sessions);
-  const undelivered = new Map(base.undelivered);
-  const causedBy = new Map(base.causedBy);
-  const forOwner = new Set(base.forOwner);
-  const deliveredFrom = new Map(base.deliveredFrom);
-  const causes = new Map(base.causes);
-  const changedAt = new Map(base.changedAt);
-  const resultsGiven = new Map(base.resultsGiven);
-  const resultOfVerdict = new Map(base.resultOfVerdict);
-  const holds = new Map(base.holds);
-  const messages = new Map(base.messages);
-  const unbacked = new Map(base.unbacked);
-  const reached = new Map(base.reached);
-  const waits = new Map(base.waits);
-  const questions = new Set(base.questions);
-  const nextNamed = new Map(base.nextNamed);
-  const shown = new Map(base.shown);
-  const pushed = new Map(base.pushed);
-  const changedOrder = new Map(base.changedOrder);
+  // Each copy holds the changes since the kept head, not the rows (ADR-0826).
+  const records = derivedMap(base.records, RECORD_SHAPE);
+  const called = derivedMap(base.called, plainShape());
+  const sessions = derivedMap(base.sessions, plainShape());
+  const undelivered = derivedMap(base.undelivered, plainShape());
+  const causedBy = derivedMap(base.causedBy, plainShape());
+  const forOwner = derivedSet(base.forOwner);
+  const deliveredFrom = derivedMap(base.deliveredFrom, plainShape());
+  const causes = derivedMap(base.causes, plainShape());
+  const changedAt = derivedMap(base.changedAt, CHANGED_AT_SHAPE);
+  const resultsGiven = derivedMap(base.resultsGiven, plainShape());
+  const resultOfVerdict = derivedMap(base.resultOfVerdict, plainShape());
+  const holds = derivedMap(base.holds, plainShape());
+  const messages = derivedMap(base.messages, plainShape());
+  const unbacked = derivedMap(base.unbacked, plainShape());
+  const reached = derivedMap(base.reached, plainShape());
+  const waits = derivedMap(base.waits, WAIT_SHAPE);
+  const questions = derivedSet(base.questions);
+  const nextNamed = derivedMap(base.nextNamed, plainShape());
+  const shown = derivedMap(base.shown, plainShape());
+  const pushed = derivedMap(base.pushed, plainShape());
+  const changedOrder = derivedMap(base.changedOrder, CHANGED_ORDER_SHAPE);
   let changes = base.changes;
   for (const event of events) {
     // What a turn's names went with; a surface reads it, and no record changes.
@@ -668,7 +694,7 @@ export function foldWorkLedger(
 
 /** An agent's hold is set, or lifted by a null reason. */
 function foldHeld(
-  holds: Map<string, WorkHold>,
+  holds: LayeredMap<WorkHold>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.held" }>["payload"],
 ): void {
   const { agentId, workspaceId, reason, until, unordered, provider } = payload;
@@ -710,7 +736,7 @@ function rememberedCommits(commits: readonly string[]): string[] {
  * it cleared, each once.
  */
 function foldPushed(
-  pushed: Map<string, WorkPushed>,
+  pushed: LayeredMap<WorkPushed>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.pushed" }>["payload"],
 ): void {
   const { itemId, commit, ref, landedRevision } = payload;
@@ -767,7 +793,7 @@ export function withWorker(record: WorkRecord, agent: WorkAgent): boolean {
   );
 }
 
-type Mutable<T> = T extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never;
+type Mutable<T> = T extends ReadonlyMap<string, infer V> ? LayeredMap<V> : never;
 
 /**
  * A call reached its session: the revision it gave, the session that took it, the wait and the

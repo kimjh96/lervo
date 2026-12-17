@@ -11,7 +11,7 @@ import {
   type WorkRecord,
 } from "./work-record.js";
 import type { HoldingWord } from "./work-record-approval.js";
-import { oneStepUp, waitingFor } from "./work-record-links.js";
+import { oneStepUp, waitingFor, openRecords } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
 /**
@@ -171,9 +171,8 @@ export function callWaiting(
 ): void {
   const reviewed = ended.reviews === null ? undefined : draft.ledger.records.get(ended.reviews);
   if (reviewed !== undefined) callReviewed(draft, reviewed, problem);
-  const waiting = [...draft.ledger.records.values()].filter(
+  const waiting = openRecords(draft.ledger).filter(
     (item) =>
-      item.state === "open" &&
       item.result === null &&
       (item.itemId === ended.parentId ||
         item.itemId === reviewed?.parentId ||

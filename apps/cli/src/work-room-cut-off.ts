@@ -1,5 +1,6 @@
 // The turns the records hold as given out that no session runs any more (ADR-0700).
 import {
+  openRecords,
   endWorkTurn,
   type WorkAgent,
   type WorkCall,
@@ -75,7 +76,7 @@ export class CutOffTurns {
       if (owed.roots !== null && !owed.roots.has(root)) continue;
       try {
         const ledger = await ports.ledger(root);
-        for (const record of ledger.records.values())
+        for (const record of openRecords(ledger))
           await cutOffTurn(ports, root, ledger, record, sessions);
       } catch (error) {
         ports.unreadable(root, error);

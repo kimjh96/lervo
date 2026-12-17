@@ -8,7 +8,9 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import {
+  derivedMap,
   EMPTY_WORK_LEDGER,
+  RECORD_SHAPE,
   listDurableInstructionCandidates,
   type WorkLedger,
   type WorkRecord,
@@ -67,7 +69,10 @@ const messageId = (index: number) => `msg_${String(index).padStart(24, "a")}`;
 
 /** A ledger in which each of the messages joined `RECORD`, open or closed. */
 function recordLedger(state: "open" | "done", count: number = EXCHANGE.length): WorkLedger {
-  const records = new Map([[RECORD, { itemId: RECORD, state } as unknown as WorkRecord]]);
+  const records = derivedMap(
+    new Map([[RECORD, { itemId: RECORD, state } as unknown as WorkRecord]]),
+    RECORD_SHAPE,
+  );
   const messages = new Map(
     Array.from({ length: count }, (_, index) => [
       `pli_${String(index).padStart(24, "a")}`,

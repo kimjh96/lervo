@@ -82,13 +82,13 @@ export interface WorkLedgerFoldUnkeptAttentionItemV1 extends OperatingAttentionI
   kind: "work_ledger_fold_unkept";
   /**
    * `action_required` for `unwritable`: the owner's file system refused it. `lervo_debt` otherwise:
-   * Lervo's own fold is too large or holds what the file cannot keep.
+   * Lervo's own fold is too large, holds what the file cannot keep, or another process held it.
    */
   state: "action_required" | "lervo_debt";
   /** The repository: an absolute path on this host. */
   path: string;
   /** Why, or `unknown` when the note of it does not read. */
-  reason: "over_bound" | "unencodable" | "no_code_identity" | "unwritable" | "unknown";
+  reason: "over_bound" | "unencodable" | "no_code_identity" | "unwritable" | "busy" | "unknown";
   /** The fold's size in bytes, for `over_bound`. */
   bytes: number | null;
   /** The file system's code, for `unwritable`. */

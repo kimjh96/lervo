@@ -4,22 +4,34 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-import { EMPTY_WORK_LEDGER, type WorkLedger } from "@lervo/repository-knowledge";
-import { afterEach, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
 
 import {
-  readWorkLedgerFoldFile,
-  readWorkLedgerFoldNote,
-  writeWorkLedgerFoldFile,
-} from "../src/work-ledger-fold-file.js";
+  assignWork,
+  dropWork,
+  EMPTY_WORK_LEDGER,
+  finishWork,
+  foldWorkLedger,
+  LayeredMap,
+  OPEN_RECORDS,
+  ownerWrote,
+  PARENT_LINK,
+  returnWork,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkLedgerEvent,
+  type WorkMove,
+} from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { readWorkLedgerFoldNote } from "../src/work-ledger-fold-file.js";
+import { KEPT_HEAD_READABLE_MS, WorkLedgerFoldRows } from "../src/work-ledger-fold-rows.js";
 import {
   keepWorkLedgerFold,
   readWorkLedger,
@@ -28,9 +40,7 @@ import {
 } from "../src/work-ledger-read.js";
 
 const PAGE = 500;
-const FOLD = join("work-ledger", "fold.json");
-/** The bound a fold file is read and kept within. */
-const MAXIMUM_BYTES = 64 * 1024 * 1024;
+const FOLD = join("work-ledger", "fold.sqlite");
 const directories: string[] = [];
 
 afterEach(() => {
@@ -48,37 +58,66 @@ function dataDirectory(): string {
   return directory;
 }
 
+/** The fold's database, as another process sees it. */
+function folded(data: string): DatabaseSync {
+  return new DatabaseSync(join(data, FOLD));
+}
+
+/** The event the newest kept head folds to, or `null`. */
+function keptHead(data: string): { seq: number; eventHash: string } | null {
+  if (!existsSync(join(data, FOLD))) return null;
+  const database = folded(data);
+  try {
+    const row = database
+      .prepare("SELECT seq, event_hash FROM fold_heads ORDER BY seq DESC LIMIT 1")
+      .get() as { seq: number; event_hash: string } | undefined;
+    return row === undefined ? null : { seq: row.seq, eventHash: row.event_hash };
+  } finally {
+    database.close();
+  }
+}
+
 /**
- * A handle on a store of `count` work events in `data`, one session's named steps each, so the
- * folded ledger shows how many it read. `history` names the store's history: a store recreated with
- * another has other hashes. `listed` records each listing's start.
+ * A handle on a store holding `events` in `data`, or `count` of one session's named steps each.
+ * `history` names the store's history: a store recreated with another has other hashes. `listed`
+ * records each listing's start.
  */
-function store(data: string, count: number, listed: number[], history = "h") {
+function store(
+  data: string,
+  events: number | readonly WorkLedgerEvent[],
+  listed: number[] = [],
+  history = "h",
+) {
+  const count = typeof events === "number" ? events : events.length;
   const event = (seq: number) => ({
     seq,
     eventId: `evt_${seq}`,
     eventHash: `${history}_${seq}`,
-    type: "plan.work.next",
-    payload: {
-      agentId: "agt_juno",
-      workspaceId: "wsp_room",
-      next: [],
-      itemId: null,
-      providerSessionDigest: `sha256:${seq}`,
-      occurredAt: "2026-12-17T00:00:00.000Z",
-    },
+    ...(typeof events === "number"
+      ? {
+          type: "plan.work.next",
+          payload: {
+            agentId: "agt_juno",
+            workspaceId: "wsp_room",
+            next: [],
+            itemId: null,
+            providerSessionDigest: `sha256:${seq}`,
+            occurredAt: "2026-12-17T00:00:00.000Z",
+          },
+        }
+      : events[seq - 1]!),
   });
   return {
     paths: { data } as never,
     events: {
-      latest: () => ({ seq: count }),
+      latest: () => (count === 0 ? null : { seq: count }),
       get: (eventId: string) => {
         const seq = Number(eventId.slice("evt_".length));
         return seq <= count ? { seq, eventHash: `${history}_${seq}` } : null;
       },
-      list: ({ afterSeq }: { afterSeq: number }) => {
+      list: ({ afterSeq, limit }: { afterSeq: number; limit: number }) => {
         listed.push(afterSeq);
-        const last = Math.min(afterSeq + PAGE, count);
+        const last = Math.min(afterSeq + limit, count);
         return Array.from({ length: Math.max(0, last - afterSeq) }, (_, i) =>
           event(afterSeq + i + 1),
         );
@@ -87,9 +126,264 @@ function store(data: string, count: number, listed: number[], history = "h") {
   };
 }
 
-it("starts a new process's read from the fold the last one kept (pli_c7df2503)", () => {
-  // Every `lervo work` command is a new process; on 2026-12-17 each folded the owner's 44,867 work
-  // events again, 11 to 42 s of `lervo work next`.
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1_664_525 + 1_013_904_223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+const agent = (name: string): WorkAgent => ({
+  kind: "agent",
+  agentId: `agt_${name}`,
+  workspaceId: "wsp_room",
+});
+const AGENTS = ["yuna", "juno", "orin", "haru"].map(agent);
+
+/** The work events of `moves` random owner messages, assignments, results, and drops. */
+function history(seed: number, moves: number): WorkLedgerEvent[] {
+  const next = random(seed);
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
+  const events: WorkLedgerEvent[] = [];
+  let ledger = EMPTY_WORK_LEDGER;
+  const apply = (move: WorkMove) => {
+    if (!move.ok) return;
+    events.push(...move.events);
+    ledger = foldWorkLedger(move.events, ledger);
+  };
+  for (let n = 1; n <= moves; n += 1) {
+    const itemId = `pli_${n.toString(16).padStart(24, "0")}`;
+    const now = new Date(Date.parse("2026-12-18T00:00:00.000Z") + n * 1000).toISOString();
+    const open = [...ledger.records.values()].filter((record) => record.state === "open");
+    const roll = next();
+    if (open.length === 0 || roll < 0.2)
+      apply(
+        ownerWrote(ledger, {
+          agent: pick(AGENTS),
+          itemId,
+          title: "Owner message",
+          startsTurn: true,
+          now,
+        }),
+      );
+    else if (roll < 0.55) {
+      const parent = pick(open);
+      apply(
+        assignWork(ledger, {
+          itemId,
+          by: parent.worker as WorkAgent,
+          to: pick(AGENTS),
+          parentId: parent.itemId,
+          title: `work ${n}`,
+          doneWhen: "it is finished",
+          after: [],
+          now,
+        }),
+      );
+    } else if (roll < 0.8) {
+      const item = pick(open);
+      apply(
+        finishWork(ledger, {
+          itemId: item.itemId,
+          by: item.worker as WorkAgent,
+          turnItemId: item.itemId,
+          result: { commit: null, branch: null, verdict: null, messageDigest: null },
+          now,
+        }),
+      );
+    } else if (roll < 0.9) {
+      const item = pick(open);
+      apply(returnWork(ledger, { itemId: item.itemId, by: item.worker as WorkAgent }));
+    } else {
+      const item = pick(open);
+      apply(
+        dropWork(ledger, {
+          itemId: item.itemId,
+          by: item.worker as WorkAgent,
+          aside: next() < 0.5,
+        }),
+      );
+    }
+  }
+  return events;
+}
+
+/** Every map and set of `ledger` in its order, and its count of changes. */
+function contents(ledger: WorkLedger): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(ledger).map(([field, value]) => [
+      field,
+      typeof value === "number" ? value : [...(value as Map<string, unknown>).entries()],
+    ]),
+  );
+}
+
+describe("a fold kept as rows read by key (ADR-0826)", () => {
+  it("reads as the fold in memory, whenever its heads were kept and pruned", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const data = dataDirectory();
+      const events = history(seed, 400);
+      const next = random(seed * 7);
+      let now = 0;
+      let at = 0;
+      while (at < events.length) {
+        at = Math.min(events.length, at + 1 + Math.floor(next() * 120));
+        // Each process reads from the newest head, and some keep their own; an hour between some
+        // keeps prunes every head but the newest.
+        now += next() < 0.3 ? KEPT_HEAD_READABLE_MS + 1 : 1_000;
+        const read = new WorkLedgerRead(() => now);
+        const kept = store(data, events.slice(0, at));
+        const ledger = next() < 0.5 ? read.keep(kept) && read.of(kept) : read.of(kept);
+        const expected = foldWorkLedger(events.slice(0, at), EMPTY_WORK_LEDGER);
+        expect(contents(ledger)).toEqual(contents(expected));
+        const open = [...expected.records].filter(([, record]) => record.state === "open");
+        expect(ledger.records.indexed(OPEN_RECORDS)).toEqual(open);
+        const parent = open[0]?.[1].parentId;
+        if (parent != null)
+          expect(ledger.records.linked(PARENT_LINK, parent)).toEqual(
+            [...expected.records].filter(([, record]) => record.parentId === parent),
+          );
+      }
+    }
+  });
+
+  it("keeps one row per key at or below the oldest head still readable", () => {
+    const data = dataDirectory();
+    const events = history(11, 300);
+    let now = 0;
+    for (const at of [60, 120, 180, events.length]) {
+      now += KEPT_HEAD_READABLE_MS + 1;
+      new WorkLedgerRead(() => now).keep(store(data, events.slice(0, at)));
+    }
+    const database = folded(data);
+    const heads = database.prepare("SELECT seq FROM fold_heads ORDER BY seq").all() as {
+      seq: number;
+    }[];
+    // The head before the newest stays readable for an hour after the newest was kept.
+    expect(heads.map(({ seq }) => seq)).toEqual([180, events.length]);
+    const counted = database
+      .prepare(
+        "SELECT count(*) AS rows, count(DISTINCT map || ' ' || key) AS keys, sum(value IS NULL) AS removed FROM fold_entries WHERE seq <= ?",
+      )
+      .get(heads[0]!.seq) as { rows: number; keys: number; removed: number };
+    database.close();
+    expect(counted.rows).toBe(counted.keys);
+    expect(counted.removed).toBe(0);
+  });
+
+  it("looks up no row past the time its head is readable", () => {
+    const data = dataDirectory();
+    const events = history(12, 200);
+    new WorkLedgerRead().keep(store(data, events));
+    let now = 0;
+    const ledger = new WorkLedgerRead(() => now).of(store(data, events));
+    const [itemId] = [...foldWorkLedger(events, EMPTY_WORK_LEDGER).records.keys()];
+    expect(ledger.records.get(itemId!)).toBeDefined();
+    now = KEPT_HEAD_READABLE_MS + 1;
+    expect(() => ledger.records.get(`${itemId!}x`)).toThrow(
+      expect.objectContaining({ code: "work_ledger_fold_pruned" }),
+    );
+    // A read reads from the newest head again long before that.
+    expect(
+      new WorkLedgerRead(() => now).of(store(data, events)).records.get(itemId!),
+    ).toBeDefined();
+  });
+
+  it("reads from the head another process kept since, and keeps only what is past it", () => {
+    const data = dataDirectory();
+    const events = history(13, 300);
+    new WorkLedgerRead().keep(store(data, events.slice(0, 100)));
+    const first = new WorkLedgerRead();
+    const second = new WorkLedgerRead();
+    first.of(store(data, events.slice(0, 100)));
+    second.of(store(data, events.slice(0, 100)));
+    expect(first.keep(store(data, events.slice(0, 200))).fold).toBe("kept");
+    expect(second.keep(store(data, events)).fold).toBe("kept");
+    expect(keptHead(data)?.seq).toBe(events.length);
+    expect(contents(new WorkLedgerRead().of(store(data, events)))).toEqual(
+      contents(foldWorkLedger(events, EMPTY_WORK_LEDGER)),
+    );
+  });
+
+  it("notes a keep another process holds the database through as busy", () => {
+    const data = dataDirectory();
+    new WorkLedgerRead().keep(store(data, 30));
+    const holder = folded(data);
+    holder.exec("BEGIN IMMEDIATE");
+    try {
+      expect(new WorkLedgerRead().keep(store(data, 60)).fold).toEqual({
+        reason: "busy",
+        bytes: null,
+        code: null,
+      });
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+    expect(readWorkLedgerFoldNote(data)).toEqual({
+      reason: "busy",
+      bytes: null,
+      code: null,
+      seq: 60,
+    });
+  });
+
+  it("leaves the rows at the last head when a keep fails partway, and keeps once it can (pli_690d21d3)", () => {
+    const data = dataDirectory();
+    const events = history(17, 200);
+    new WorkLedgerRead().keep(store(data, events.slice(0, 100)));
+    const rowsBefore = (database: DatabaseSync) =>
+      (database.prepare("SELECT count(*) AS n FROM fold_entries").get() as { n: number }).n;
+    const other = folded(data);
+    const kept = rowsBefore(other);
+    // The head is written after the keep's rows, so this fails it partway, as a full disk does.
+    other.exec(
+      "CREATE TRIGGER refuse_head BEFORE INSERT ON fold_heads BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    try {
+      expect(new WorkLedgerRead().keep(store(data, events)).fold).toEqual({
+        reason: "unwritable",
+        bytes: null,
+        code: expect.stringMatching(/^SQLITE_/u),
+      });
+      expect(rowsBefore(other)).toBe(kept);
+      expect(keptHead(data)?.seq).toBe(100);
+      expect(readWorkLedgerFoldNote(data)).toMatchObject({
+        reason: "unwritable",
+        seq: events.length,
+      });
+      expect(contents(new WorkLedgerRead().of(store(data, events)))).toEqual(
+        contents(foldWorkLedger(events, EMPTY_WORK_LEDGER)),
+      );
+    } finally {
+      other.exec("DROP TRIGGER refuse_head");
+      other.close();
+    }
+    expect(new WorkLedgerRead().keep(store(data, events)).fold).toBe("kept");
+    expect(keptHead(data)?.seq).toBe(events.length);
+    expect(readWorkLedgerFoldNote(data)).toBeNull();
+  });
+
+  it("keeps no head that holds a value below the ledger's own fields JSON would flatten", () => {
+    const data = dataDirectory();
+    const records = (EMPTY_WORK_LEDGER.records as LayeredMap<unknown>).derive();
+    records.set("pli_a", { nested: new Map([["k", 1]]) });
+    const ledger = { ...EMPTY_WORK_LEDGER, records } as unknown as WorkLedger;
+    const rows = WorkLedgerFoldRows.open(data, { readOnly: false, now: () => 0 });
+    if (!(rows instanceof WorkLedgerFoldRows)) throw new Error("The fold did not open.");
+    expect(
+      rows.keep(ledger, null, { seq: 9, eventId: "evt_9", eventHash: "h_9" }, () => true),
+    ).toEqual({
+      reason: "unencodable",
+      bytes: null,
+      code: null,
+    });
+    expect(keptHead(data)).toBeNull();
+  });
+});
+
+it("starts a new process's read from the head the last one kept (pli_c7df2503)", () => {
   const data = dataDirectory();
   const listed: number[] = [];
   const first = new WorkLedgerRead().of(store(data, 1_200, listed));
@@ -102,14 +396,12 @@ it("starts a new process's read from the fold the last one kept (pli_c7df2503)",
 });
 
 it("keeps the fold when asked, however few events it read past the last (pli_d5b8519c)", () => {
-  // `lervo upgrade` keeps it once per repository, so the first work command after an install
-  // reads on from a fold the installed code made instead of from the store's first work event.
   const data = dataDirectory();
-  expect(keepWorkLedgerFold(store(data, 0, []), new WorkLedgerRead())).toEqual({
+  expect(keepWorkLedgerFold(store(data, 0), new WorkLedgerRead())).toEqual({
     unkept: 0,
     fold: "no_events",
   });
-  expect(keepWorkLedgerFold(store(data, 30, []), new WorkLedgerRead())).toEqual({
+  expect(keepWorkLedgerFold(store(data, 30), new WorkLedgerRead())).toEqual({
     unkept: 30,
     fold: "kept",
   });
@@ -119,33 +411,34 @@ it("keeps the fold when asked, however few events it read past the last (pli_d5b
     fold: "current",
   });
   expect(listed).toEqual([30]);
-  expect(readWorkLedgerFoldFile(data)?.seq).toBe(30);
+  expect(keptHead(data)?.seq).toBe(30);
 });
 
-it("keeps no fold until a read has folded a page of events past the last", () => {
+it("keeps no head until a read has folded a page of events past the last", () => {
   const data = dataDirectory();
-  new WorkLedgerRead().of(store(data, PAGE - 1, []));
-  expect(readWorkLedgerFoldFile(data)).toBeNull();
+  new WorkLedgerRead().of(store(data, PAGE - 1));
+  expect(keptHead(data)).toBeNull();
   const read = new WorkLedgerRead();
-  read.of(store(data, PAGE - 1, []));
-  read.of(store(data, PAGE, []));
-  expect(readWorkLedgerFoldFile(data)?.seq).toBe(PAGE);
+  read.of(store(data, PAGE - 1));
+  read.of(store(data, PAGE));
+  expect(keptHead(data)?.seq).toBe(PAGE);
 });
 
-it("reads everything again when the kept fold ends at an event the store no longer has", () => {
+it("reads everything again when the kept head ends at an event the store no longer has", () => {
   const data = dataDirectory();
-  new WorkLedgerRead().of(store(data, 1_200, []));
+  new WorkLedgerRead().of(store(data, 1_200));
   const listed: number[] = [];
   const ledger = new WorkLedgerRead().of(store(data, 1_300, listed, "other"));
   expect(listed).toEqual([0, 500, 1_000]);
   expect(ledger.nextNamed.size).toBe(1_300);
-  // The read that folded the new history keeps its own fold in place of the stale one.
-  expect(readWorkLedgerFoldFile(data)?.eventHash).toBe("other_1300");
+  // The read that folded the new history keeps its own rows in place of the stale ones.
+  expect(keptHead(data)?.eventHash).toBe("other_1300");
+  expect(new WorkLedgerRead().of(store(data, 1_300, [], "other")).nextNamed.size).toBe(1_300);
 });
 
-it("reads everything again from a store whose head is behind the kept fold", () => {
+it("reads everything again from a store whose head is behind the kept head", () => {
   const data = dataDirectory();
-  new WorkLedgerRead().of(store(data, 1_200, []));
+  new WorkLedgerRead().of(store(data, 1_200));
   const listed: number[] = [];
   expect(new WorkLedgerRead().of(store(data, 600, listed)).nextNamed.size).toBe(600);
   expect(listed).toEqual([0, 500]);
@@ -153,146 +446,90 @@ it("reads everything again from a store whose head is behind the kept fold", () 
 
 it("keeps nothing under the write lock or beside a store it may not write", () => {
   const data = dataDirectory();
-  new WorkLedgerRead().ofUnderLock(store(data, 1_200, []));
-  expect(readWorkLedgerFoldFile(data)).toBeNull();
-  readWorkLedger({ ...store(data, 1_200, []), readOnly: true }, new WorkLedgerRead());
-  expect(readWorkLedgerFoldFile(data)).toBeNull();
+  new WorkLedgerRead().ofUnderLock(store(data, 1_200));
+  expect(keptHead(data)).toBeNull();
+  readWorkLedger({ ...store(data, 1_200), readOnly: true }, new WorkLedgerRead());
+  expect(keptHead(data)).toBeNull();
 });
 
-it("ignores a kept fold another code made or that does not parse", () => {
+it("reads from no head another code kept, and keeps its own in its place", () => {
   const data = dataDirectory();
-  new WorkLedgerRead().of(store(data, 1_200, []));
-  const path = join(data, FOLD);
-  const kept = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-  writeFileSync(path, JSON.stringify({ ...kept, code: "sha256:another" }));
-  expect(readWorkLedgerFoldFile(data)).toBeNull();
+  new WorkLedgerRead().of(store(data, 1_200));
+  const database = folded(data);
+  database.exec("UPDATE fold_meta SET value = 'sha256:another' WHERE name = 'code'");
+  database.close();
   const listed: number[] = [];
   new WorkLedgerRead().of(store(data, 1_200, listed));
   expect(listed[0]).toBe(0);
-  writeFileSync(path, "{ not json");
   listed.length = 0;
   new WorkLedgerRead().of(store(data, 1_200, listed));
-  expect(listed[0]).toBe(0);
+  expect(listed).toEqual([1_200]);
 });
 
-it("ignores a kept ledger missing one of its fields", () => {
+it("makes the database again when the one beside the store is not one", () => {
   const data = dataDirectory();
-  new WorkLedgerRead().of(store(data, 1_200, []));
-  const path = join(data, FOLD);
-  const kept = JSON.parse(readFileSync(path, "utf8")) as { ledger: Record<string, unknown> };
-  delete kept.ledger.forOwner;
-  writeFileSync(path, JSON.stringify(kept));
-  expect(readWorkLedgerFoldFile(data)).toBeNull();
+  mkdirSync(join(data, "work-ledger"));
+  writeFileSync(join(data, FOLD), "not a database, and longer than a database header is".repeat(4));
+  expect(new WorkLedgerRead().of(store(data, 1_200)).nextNamed.size).toBe(1_200);
+  expect(keptHead(data)?.seq).toBe(1_200);
 });
 
-it("keeps every Map and Set of a ledger as it was", () => {
+it("keeps into the file at the fold's path, never one removed while this process held it open", () => {
+  // SQLite writes on to a removed file it holds open, so a keep there said kept while no process
+  // could read it, and `lervo upgrade` named the step applied.
   const data = dataDirectory();
-  const ledger: WorkLedger = {
-    ...EMPTY_WORK_LEDGER,
-    forOwner: new Set(["pli_a"]),
-    questions: new Set(["pli_b"]),
-    changedAt: new Map([["pli_a", "2026-12-17T00:00:00.000Z"]]),
-    changes: 7,
-  };
-  expect(
-    writeWorkLedgerFoldFile(data, { ledger, seq: 9, eventId: "evt_9", eventHash: "h_9" }),
-  ).toBe("kept");
-  expect(readWorkLedgerFoldFile(data)).toEqual({
-    ledger,
-    seq: 9,
-    eventId: "evt_9",
-    eventHash: "h_9",
-  });
+  const read = new WorkLedgerRead();
+  read.of(store(data, 1_200));
+  rmSync(join(data, "work-ledger"), { recursive: true });
+  expect(keepWorkLedgerFold(store(data, 1_230), read).fold).toBe("kept");
+  expect(keptHead(data)?.seq).toBe(1_230);
+  const listed: number[] = [];
+  expect(new WorkLedgerRead().of(store(data, 1_230, listed)).nextNamed.size).toBe(1_230);
+  expect(listed).toEqual([1_230]);
 });
 
-it("keeps no fold that holds a Map below the ledger's own fields, which the file would flatten", () => {
+it("removes the whole-ledger file the rows replaced", () => {
   const data = dataDirectory();
-  const ledger = {
-    ...EMPTY_WORK_LEDGER,
-    records: new Map([["pli_a", { nested: new Map([["k", 1]]) }]]),
-  } as unknown as WorkLedger;
-  expect(
-    writeWorkLedgerFoldFile(data, { ledger, seq: 9, eventId: "evt_9", eventHash: "h_9" }),
-  ).toEqual({ reason: "unencodable", bytes: null, code: null });
-  expect(readWorkLedgerFoldFile(data)).toBeNull();
-  expect(readWorkLedgerFoldNote(data)).toEqual({
-    reason: "unencodable",
-    bytes: null,
-    code: null,
-    seq: 9,
-  });
+  mkdirSync(join(data, "work-ledger"));
+  writeFileSync(join(data, "work-ledger", "fold.json"), "{}");
+  new WorkLedgerRead().of(store(data, 1_200));
+  expect(readdirSync(join(data, "work-ledger")).filter((name) => name.endsWith(".json"))).toEqual(
+    [],
+  );
 });
 
 it.each([
   ["a file stands where its folder goes", "EEXIST"],
-  ["its folder may not be written", "EACCES"],
-])("reads to the end and notes why when %s (pli_690d21d3)", (_situation, code) => {
-  // The cleanup of a failed write threw ENOTDIR or EACCES out of the read itself.
+  ["its folder may not be written", "SQLITE_CANTOPEN"],
+  ["its folder is a symbolic link", "ENOTDIR"],
+])("reads to the end and notes why when %s (pli_690d21d3)", (situation, code) => {
   const data = dataDirectory();
   if (code === "EEXIST") writeFileSync(join(data, "work-ledger"), "not a folder");
+  else if (code === "ENOTDIR") symlinkSync(dataDirectory(), join(data, "work-ledger"));
   else mkdirSync(join(data, "work-ledger"), { mode: 0o000 });
-  const ledger = new WorkLedgerRead().of(store(data, 1_200, []));
-  expect(ledger.nextNamed.size).toBe(1_200);
+  const ledger = new WorkLedgerRead().of(store(data, 1_200));
+  expect(ledger.nextNamed.size, situation).toBe(1_200);
   expect(readWorkLedgerFoldNote(data)).toEqual({
     reason: "unwritable",
     bytes: null,
     code,
     seq: 1_200,
   });
-  // Once the folder takes it, the fold is kept and the note goes.
-  if (code === "EACCES") chmodSync(join(data, "work-ledger"), 0o700);
+  // Once the folder takes it, the head is kept and the note goes.
+  if (code === "SQLITE_CANTOPEN") chmodSync(join(data, "work-ledger"), 0o700);
   rmSync(join(data, "work-ledger"), { recursive: true, force: true });
-  new WorkLedgerRead().of(store(data, 1_200, []));
-  expect(readWorkLedgerFoldFile(data)?.seq).toBe(1_200);
+  new WorkLedgerRead().of(store(data, 1_200));
+  expect(keptHead(data)?.seq).toBe(1_200);
   expect(readWorkLedgerFoldNote(data)).toBeNull();
-  expect(readdirSync(data).filter((name) => name.endsWith(".tmp"))).toEqual([]);
 });
 
-it("keeps no fold past its bound, and notes how large it was", () => {
-  const data = dataDirectory();
-  const ledger = {
-    ...EMPTY_WORK_LEDGER,
-    changedAt: new Map([["pli_a", "x".repeat(MAXIMUM_BYTES)]]),
-  } as WorkLedger;
-  const write = writeWorkLedgerFoldFile(data, {
-    ledger,
-    seq: 9,
-    eventId: "evt_9",
-    eventHash: "h_9",
-  });
-  expect(write).toMatchObject({ reason: "over_bound", code: null });
-  const { bytes } = write as { bytes: number };
-  expect(bytes).toBeGreaterThan(MAXIMUM_BYTES);
-  expect(existsSync(join(data, FOLD))).toBe(false);
-  expect(readWorkLedgerFoldNote(data)).toEqual({ reason: "over_bound", bytes, code: null, seq: 9 });
-});
-
-it("reads no kept fold past its bound", () => {
-  const data = dataDirectory();
-  new WorkLedgerRead().of(store(data, 1_200, []));
-  const path = join(data, FOLD);
-  const kept = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-  writeFileSync(path, JSON.stringify({ ...kept, padding: "x".repeat(MAXIMUM_BYTES) }));
-  expect(readWorkLedgerFoldFile(data)).toBeNull();
-});
-
-it("reads no kept fold through a symbolic link", () => {
-  const kept = dataDirectory();
-  new WorkLedgerRead().of(store(kept, 1_200, []));
-  expect(readWorkLedgerFoldFile(kept)?.seq).toBe(1_200);
-  const data = dataDirectory();
-  mkdirSync(join(data, "work-ledger"));
-  symlinkSync(join(kept, FOLD), join(data, FOLD));
-  expect(readWorkLedgerFoldFile(data)).toBeNull();
-});
-
-it("keeps the fold of a read with a deadline once it has read to the end", async () => {
+it("keeps the head of a read with a deadline once it has read to the end", async () => {
   const data = dataDirectory();
   const ledger = await readWorkLedgerWithin(
-    store(data, 1_200, []),
+    store(data, 1_200),
     Number.POSITIVE_INFINITY,
     new WorkLedgerRead(),
   );
   expect(ledger?.nextNamed.size).toBe(1_200);
-  expect(readWorkLedgerFoldFile(data)?.seq).toBe(1_200);
+  expect(keptHead(data)?.seq).toBe(1_200);
 });
