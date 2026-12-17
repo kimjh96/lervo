@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2af55f110e66fad6d2254fb4"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Count whole terminal hook times per day in the context server and report each kind's p50 and p95 with lervo terminal hook-times, judging the tool hook p95 against its 200 ms target."

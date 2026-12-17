@@ -99,7 +99,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     expect(await runAgentCommand(["memory", "report", ...range], text.value)).toBe(0);
     const lines = text.stdout.join("");
     expect(lines).toContain(
-      "Not measured, as no event records how long a whole hook ran: whole hook p95 against its baseline.",
+      "Not measured, as no event records how long a whole hook ran: whole hook p95 against its baseline. Its target is on the performance page; lervo terminal hook-times reports each day.",
     );
     expect(lines).toContain(
       "Memory characters per delivery: session_start none (0), tool_call none (0), prompt none (0); target every delivery within its budget; fewer than 30 deliveries with memory, so not judged.",
