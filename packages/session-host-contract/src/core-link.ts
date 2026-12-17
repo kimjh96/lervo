@@ -17,12 +17,12 @@ import {
   decoderAnswerRequestSchema,
   decoderSendRequestSchema,
   messageReadRequestSchema,
-  textSchema,
 } from "./core-link-owner-words.js";
 import {
   backgroundCountsSchema,
   decoderDecodedResponseSchema,
 } from "./core-link-decoder-answer.js";
+import { coreLaunchSchema } from "./core-link-launch.js";
 import { request, requestIdSchema } from "./core-link-request.js";
 import {
   coreNoticesMessageSchema,
@@ -268,53 +268,6 @@ export const coreLinkRequestSchema = {
   oneOf: coreLinkRequestSchemas,
 } as const;
 
-/** The process a hosted session runs, as the provider's adapter prepared it. */
-export const coreLaunchSchema = {
-  title: "CoreLaunch",
-  type: "object",
-  additionalProperties: false,
-  required: [
-    "sessionId",
-    "workspaceId",
-    "conversationMode",
-    "provider",
-    "program",
-    "arguments",
-    "environment",
-    "workingDirectory",
-    "initialInput",
-  ],
-  properties: {
-    sessionId: identifierSchema,
-    workspaceId: identifierSchema,
-    conversationMode: conversationModeSchema,
-    provider: providerIdSchema,
-    program: { type: "string", minLength: 1, maxLength: 4096 },
-    arguments: { type: "array", maxItems: 256, items: { type: "string", maxLength: 262144 } },
-    environment: {
-      type: "object",
-      maxProperties: 64,
-      additionalProperties: { type: "string", maxLength: 32768 },
-    },
-    workingDirectory: { type: "string", minLength: 1, maxLength: 4096 },
-    initialInput: { oneOf: [textSchema, { type: "null" }] },
-    /** Variables the session host must not pass on from its own environment. */
-    environmentRemove: {
-      type: "array",
-      maxItems: 64,
-      items: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
-    },
-    /** Whether `transcript.read` can read this session's provider transcript. */
-    transcript: { type: "boolean" },
-    /**
-     * The lane's earlier session that this new session continues, because the earlier one's
-     * provider record reached its bound (ADR-0821). The session host carries that session's
-     * conversation index to this one.
-     */
-    continues: identifierSchema,
-  },
-} as const;
-
 export const coreResultResponseSchema = {
   title: "CoreResultResponse",
   type: "object",
@@ -404,4 +357,3 @@ export const coreLinkResponseSchema = {
 
 export type CoreLinkRequest = FromSchema<typeof coreLinkRequestSchema>;
 export type CoreLinkResponse = FromSchema<typeof coreLinkResponseSchema>;
-export type CoreLaunch = FromSchema<typeof coreLaunchSchema>;
