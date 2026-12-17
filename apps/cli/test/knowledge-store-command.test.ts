@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -268,6 +268,51 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
       await runKnowledgeAck(["--version", "1", "--agent", agentId], sessionless.value, {}),
     ).toBe(1);
     expect(sessionless.stderr.join("")).toContain("pass --session");
+  });
+
+  // pli_5e6ad4d4: while the repository holds its rules, the checkout's rule files are the set.
+  it("acknowledges the checkout's rules, unreadable ones too, and names every absent id", async () => {
+    const root = await repository();
+    // A rule file without a title is unreadable, yet the checkout still delivers it by its id.
+    const unreadableId = `rule_${"b".repeat(24)}`;
+    await writeFile(
+      resolve(root, `docs/instructions/generated/${unreadableId}.md`),
+      "No title here.\n",
+    );
+    const session = { CLAUDE_CODE_SESSION_ID: "5b1e7d2a-3c4f-4a6b-8e9d-1f2a3b4c5d6e" };
+    const acknowledgements = async () => {
+      const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+      try {
+        return storage.events
+          .list({ afterSeq: 0, limit: 500 })
+          .filter((event) => event.type === "knowledge.delivery.acknowledged").length;
+      } finally {
+        await storage.close();
+      }
+    };
+    const ack = (applied: string[]) => [
+      "--version",
+      "0",
+      ...applied.flatMap((id) => ["--applied", id]),
+      "--agent",
+      agentId,
+      "--json",
+    ];
+    const first = `rule_${"0".repeat(24)}`;
+    const second = `rule_${"1".repeat(24)}`;
+    const refused = io(root);
+    expect(await runKnowledgeAck(ack([ruleId, second, first]), refused.value, session)).toBe(1);
+    expect(refused.stdout.join("")).toContain(
+      `${first}, ${second} are not in the rules this checkout delivers; nothing was recorded.`,
+    );
+    expect(await acknowledgements()).toBe(0);
+    const acknowledged = io(root);
+    expect(
+      await runKnowledgeAck(ack([ruleId, unreadableId]), acknowledged.value, session),
+      acknowledged.stdout.join("") + acknowledged.stderr.join(""),
+    ).toBe(0);
+    expect(JSON.parse(acknowledged.stdout.join(""))).toMatchObject({ version: 0 });
+    expect(await acknowledgements()).toBe(1);
   });
 
   it("refuses an acknowledgement before the repository activates writer 20", async () => {
