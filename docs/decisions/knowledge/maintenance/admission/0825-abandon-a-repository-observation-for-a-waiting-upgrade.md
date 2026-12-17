@@ -66,7 +66,8 @@ A source-unit extraction pass between two checks is synchronous and is not inter
 
 ## Verification
 
-- `scan-reuse.test.ts`: a scan whose signal aborts after it starts rejects with the abort reason. An aborted reuse check rejects with the abort reason and keeps the other kept scan of the same repository reused. With the rethrow removed, the second test fails; with the scan checks removed, the first fails.
+- `scan-reuse.test.ts`: a scan whose signal aborts after it starts rejects with the abort reason. An aborted reuse check rejects with the abort reason and keeps the other kept scan of the same repository reused. With the rethrow removed, the second test fails; the first fails only with every scan check removed, since one check after the read pass is enough for it.
+- `scan-abandon.test.ts`: the scan's own directory listings and file opens are counted, and its signal aborts inside one of them. Abandoned during the walk, the scan lists no further directory and opens no file; abandoned during the read pass, it opens no further file. With the listing check removed, the first test fails; with the read check removed, the second fails; with both removed, both fail.
 - `baseline-discovery.test.ts`: a discovery whose scan runs until it is abandoned rejects with the upgrade preemption error once an upgrade waits, and the next discovery observes the repository again. The real resident worker, with an upgrade that starts waiting while convergence discovery scans, returns `busy` with `knowledge_cycle_yielded_to_upgrade`. With the worker's preemption branch removed, the cycle rejects instead.
 
 Installed verification: after the release that carries this change, the next upgrade on the Mac records an admission wait under the 15-minute bound while a resident cycle runs discovery, as tracked in the [release-to-fleet roadmap](../../../../roadmap/operations/release-to-fleet.md).
