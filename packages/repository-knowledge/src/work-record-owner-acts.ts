@@ -5,6 +5,7 @@ import {
   sameParty,
   type WorkAgent,
   type WorkLedger,
+  type WorkRecord,
 } from "./work-record.js";
 import { childrenOf, partyGone } from "./work-record-links.js";
 import { FRESH, WorkDraft, type WorkMove } from "./work-record-draft.js";
@@ -148,12 +149,43 @@ export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
  * core before this one did when it found the message unsure, gets no second mark (pli_9f7f2dc2).
  */
 export function ownerMessageUnsure(ledger: WorkLedger, messageId: string): WorkMove {
+  const made = ledger.messages.get(messageId);
+  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+  return markUnknown(ledger, messageId, record?.revision === made?.revision ? record : undefined);
+}
+
+/**
+ * The agent's transcript shows it never read the owner's message before its process ended. A change
+ * since by that agent is no sign it had it: the end of the turn the message joined gives its record
+ * again (pli_bd37dd56). Its record is called by nothing while it stays with that agent and nobody
+ * else changed it after the message. One handed to another party is that party's to work, and a
+ * change another party made since, such as a result, calls the agent apart from the message: its
+ * call stays (pli_2bfc883a).
+ */
+export function ownerMessageUnread(
+  ledger: WorkLedger,
+  messageId: string,
+  agent: WorkAgent,
+): WorkMove {
+  const made = ledger.messages.get(messageId);
+  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+  const onlyItsOwn =
+    record !== undefined &&
+    sameParty(record.with, agent) &&
+    ledger.notByWorker.get(record.itemId) === made?.revision;
+  return markUnknown(ledger, messageId, onlyItsOwn ? record : undefined);
+}
+
+/** Marks the open record's current revision called by nothing, once. */
+function markUnknown(
+  ledger: WorkLedger,
+  messageId: string,
+  record: WorkRecord | undefined,
+): WorkMove {
   // Lervo found it unsure. Its only event, `plan.work.undelivered`, carries no party; the draft's
   // party would reach only a change this move does not make (pli_28645ebe).
   const draft = new WorkDraft(ledger, LERVO);
-  const made = ledger.messages.get(messageId);
-  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
-  if (record?.state !== "open" || record.revision !== made!.revision) return draft.move(messageId);
+  if (record?.state !== "open") return draft.move(messageId);
   const { itemId, revision } = record;
   const missed = ledger.undelivered.get(itemId);
   if (missed?.revision !== revision || !missed.final)

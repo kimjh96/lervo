@@ -253,7 +253,7 @@ export class WorkLink {
     if (sessionId === null || context === null) return false;
     const itemId = itemOfMessage(deliveryId);
     if (outcome === "returned") await this.room.messageReturned(context, sessionId, itemId);
-    if (outcome === "unknown") await this.room.messageNotGiven(context, itemId);
+    if (outcome === "unknown") await this.room.messageNotGiven(context, itemId, "unknown");
     await this.messages.reported(sessionId, itemId, outcome);
     return true;
   }
