@@ -231,8 +231,10 @@ function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain
   if (waited) return;
   if (!record.again && (byWorker || !normal))
     draft.change(record.itemId, "again", { again: !brought }, true);
-  // A second end that brought nothing goes up. One nobody could read goes up too, so the work never
-  // rests with a worker nothing calls, but its requester reads why (pli_16a8adf0).
+  // An end that brought nothing, on work its worker was already called to again, goes up. One nobody
+  // could read goes up too, so the work never rests with a worker nothing calls, but its requester
+  // reads why: that this end could not be read, never more, since the earlier end may have been read
+  // or the call again may have come from a wait that ran out (pli_16a8adf0, Orin pli_b3d62b3b).
   else moveUp(draft, record, end.agent, unread ? "unread" : "up");
 }
 

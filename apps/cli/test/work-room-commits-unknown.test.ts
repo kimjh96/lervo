@@ -122,7 +122,7 @@ describe("a turn end whose commits nobody could read (pli_16a8adf0)", () => {
     const calls = await host.room.due();
     expect(calls.map(({ agentId }) => agentId)).toEqual(["agt_yuna"]);
     expect(calls[0]!.text).toContain(
-      "Lervo could not read what haru committed in its last two turns, so this work came up to you.",
+      "Lervo could not read what haru committed in its last turn, so this work came up to you.",
     );
     const unread = {
       itemId: work,
@@ -131,6 +131,23 @@ describe("a turn end whose commits nobody could read (pli_16a8adf0)", () => {
       reason: "no_worktree",
     };
     expect(host.unread).toEqual([unread, unread]);
+  });
+
+  it("says only that the last turn could not be read when the one before was read", async () => {
+    const host = new Host();
+    const work = host.given();
+    await host.turn(work);
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("haru"), again: true });
+    host.commits = { unknown: "no_worktree" };
+    await host.turn(work);
+    expect(host.ledger.records.get(work)?.with).toEqual(agent("yuna"));
+    expect(host.ledger.causes.get(work)).toBe("unread");
+    expect(host.unread).toHaveLength(1);
+    const [call] = await host.room.due();
+    expect(call!.text).toContain(
+      "Lervo could not read what haru committed in its last turn, so this work came up to you.",
+    );
+    expect(call!.text).not.toContain("two turns");
   });
 
   it("sends work up the same way when Git could not say", async () => {

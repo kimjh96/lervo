@@ -94,7 +94,7 @@ function why(
   const minutes = `${MAXIMUM_WAIT_MINUTES} minutes`;
   // pli_16a8adf0: what the worker committed could not be read twice, so it may have brought the work.
   if (ledger.causes.get(record.itemId) === "unread" && record.worker.kind === "agent")
-    return `Lervo could not read what ${nameOf(record.worker)} committed in its last two turns, so this work came up to you. Look at its branch: take what it brought with \`lervo work done\`, send it back with what is missing, hand it to another agent, or drop it.`;
+    return `Lervo could not read what ${nameOf(record.worker)} committed in its last turn, so this work came up to you. Look at its branch: take what it brought with \`lervo work done\`, send it back with what is missing, hand it to another agent, or drop it.`;
   if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
     return `${nameOf(record.worker)} stopped without a result${wait?.ended === "timeout" ? `, after what its turn left running went past ${minutes}` : ""}. Send it back with what is missing, hand it to another agent, or drop it.`;
   if (wait?.ended === "watch")
