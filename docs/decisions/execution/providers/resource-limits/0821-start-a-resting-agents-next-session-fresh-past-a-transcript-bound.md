@@ -59,5 +59,6 @@ The file still matters in two ways:
 - Adapter tests for `sessionRecordBytes` and `removeSessionRecord` against Claude Code's transcript path.
 - Tests that `continueSession` and `openWorkspace` start under a new ID with `continues` only when the launcher carries the conversation, that the next resume removes the old transcript and its session directory and drops `continues`, and that two launches rotating at once open one session.
 - A core-link test that `core.open` puts `continues` in the launch only with `carriesContinues`.
+- A session-host core-link test that `core.open` and `room.join` say `carriesContinues` to a core that lists `session.continues`, and never to one that does not (`apps/ade/core-link/tests/continues.rs`).
 - Tests in `hosted-session-rotation.ts` that a failed removal holds the debt and resumes, and that a later removal releases it.
 - On the installed build, the size of every agent transcript under `~/.claude/projects` before the release and again after each agent has rested twice.

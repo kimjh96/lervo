@@ -1,6 +1,8 @@
-// The owner's messages on their way to an agent (ADR-0700): each is recorded once, and kept until a
-// turn of its session ended after it. One that a stopped core or an ended session left, and that no
-// transcript shows its agent got, calls nobody and is shown to the owner with its words.
+// The owner's messages on their way to an agent (ADR-0700): each is recorded once, and kept until
+// its session's transcript shows its agent read it. Its words written to the agent's input are not
+// that: a process may end before it reads them (pli_dc4b6f0c). One that a stopped core or an ended
+// session left, and that no transcript shows its agent got, calls nobody and is shown to the owner
+// with its words.
 import type { RoomContext } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
 import type { OwnerMessage } from "./work-room.js";
@@ -20,8 +22,8 @@ export interface OwnerMessagePorts {
   ): Promise<void>;
   /** The message's record calls nobody by itself. */
   notGiven(context: RoomContext, messageId: string): Promise<void>;
-  /** Whether the session's transcript shows the message. */
-  given(arrival: WorkArrival): Promise<boolean>;
+  /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
+  given(arrival: WorkArrival): Promise<boolean | null>;
   /** Nobody knows whether its agent got it. */
   unsure(arrival: WorkArrival): void;
   unrecorded(arrival: WorkArrival): void;
@@ -52,7 +54,7 @@ export class OwnerMessages {
   private readonly open = new Map<string, string>();
   /** The ones whose record could not be written. */
   private readonly failed = new Set<string>();
-  /** The recorded messages of each session, until a turn of it ended after them. */
+  /** The recorded messages of each session, until its transcript shows them. */
   private readonly written = new Map<string, WorkArrival[]>();
   private looked = false;
   /** What the owner did after a message, as this process saw it: newer than what was read at start. */
@@ -150,25 +152,39 @@ export class OwnerMessages {
     const mine = written.find((item) => item.itemId === itemId);
     const left = (await this.ports.arrivals?.left)?.find((item) => item.itemId === itemId);
     // A core before this one may not have written its record, though it marked the message unsure:
-    // its agent has it, so it is recorded now, by its number and so once, or kept for a later start.
+    // its words are on their way, so it is recorded now, by its number and so once, or kept for a
+    // later start.
     if (outcome === "written" && mine === undefined && left !== undefined)
-      return this.recordGiven(left);
+      return this.recordWritten(left);
+    // Written to the agent's input is not read by it: the transcript says that, at a turn's end.
+    if (outcome === "written") return;
     const arrival = mine ?? left;
     this.written.set(
       sessionId,
       written.filter((item) => item.itemId !== itemId),
     );
-    // Its agent has it, and its record is still to be written.
-    if (outcome === "written" && this.failed.has(itemId)) return;
-    if (outcome !== "unknown") return this.settled([itemId]);
+    if (outcome === "returned") return this.settled([itemId]);
     await this.ports.arrivals?.unsure(itemId);
     if (arrival !== undefined) this.ports.unsure(arrival);
   }
 
-  /** A turn of the session ended: what was recorded for it before is with its agent. */
+  /**
+   * A turn of the session ended: what its transcript shows is with its agent. The rest waits for a
+   * later turn's end, or for its process to end, when nobody is given it. Without a transcript Lervo
+   * can read, as of a provider that keeps none, the turn's end is all there is to go by, and it
+   * stands for the message, as it did before transcripts were read.
+   */
   async turnEnded(sessionId: string): Promise<void> {
-    const written = this.take(sessionId);
-    if (written.length > 0) await this.settled(written.map((item) => item.itemId));
+    const read: string[] = [];
+    for (const arrival of this.written.get(sessionId) ?? [])
+      if ((await this.ports.given(arrival).catch(() => null)) !== false) read.push(arrival.itemId);
+    if (read.length === 0) return;
+    const unread = (this.written.get(sessionId) ?? []).filter(
+      (item) => !read.includes(item.itemId),
+    );
+    if (unread.length === 0) this.written.delete(sessionId);
+    else this.written.set(sessionId, unread);
+    await this.settled(read);
   }
 
   /** The session's process ended, maybe before it read them. */
@@ -209,11 +225,14 @@ export class OwnerMessages {
     this.ports.unrecorded(arrival);
   }
 
-  /** The app says the agent has a message a core before this one left: recorded, then struck. */
-  private async recordGiven(arrival: WorkArrival): Promise<void> {
+  /**
+   * The app says it wrote a message a core before this one left to its agent's input: recorded, then
+   * kept until the transcript shows it, as one this process recorded.
+   */
+  private async recordWritten(arrival: WorkArrival): Promise<void> {
     try {
       if ((await this.recordLeft(arrival)) === null) return;
-      await this.settled([arrival.itemId]);
+      this.recorded(arrival);
     } catch (error) {
       await this.notRecorded(arrival, error);
     }
@@ -252,7 +271,7 @@ export class OwnerMessages {
       return this.answered.has(sessionId) ? undefined : this.ports.unsure(arrival);
     }
     if (runs) return this.recorded(arrival);
-    if (await this.ports.given(arrival).catch(() => false)) return this.dropped(arrival);
+    if ((await this.ports.given(arrival).catch(() => null)) === true) return this.dropped(arrival);
     await this.ports.notGiven(context, itemId);
     await this.ports.arrivals?.unsure(itemId);
     this.ports.unsure(arrival);
