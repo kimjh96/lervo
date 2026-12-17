@@ -90,9 +90,10 @@ export interface WorkRoomPorts {
   pushed?(sessionId: string): Promise<ClaimedPushes | null>;
   /**
    * The last message of the session's agent, from its transcript: the words of the turn that ran at
-   * `since`, with the earlier messages `named` accepts, or of its last turn when `since` is null.
+   * `since`, with the earlier messages `named` accepts. The read starts at `since`, so it costs what
+   * the session wrote after the change and never the whole transcript (pli_03e6289a).
    */
-  lastMessage(sessionId: string, since: string | null, named: Addressed): Promise<string | null>;
+  lastMessage(sessionId: string, since: string, named: Addressed): Promise<string | null>;
   /**
    * The words kept with a record, among them each `done --problem` reason (pli_58e7f215); absent
    * where nothing keeps words, so a call carries no reason.

@@ -177,8 +177,7 @@ class Host {
       joinFailure: (workspaceId, agentId, code) =>
         this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
-      lastMessage: async (sessionId, since) =>
-        `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
+      lastMessage: async (sessionId, since) => `(read back) ${sessionId}, the turn at ${since}`,
       // The CLI's own port: the reasons and the room's turn words share this host's words.
       reasons: readProblemReasons,
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
@@ -763,6 +762,21 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
       expect(call!.text).toContain(
         `(read back) ${session("yuna")}, the turn at ${host.ledger.changedAt.get(work)}`,
+      );
+    });
+
+    it("reads back from the record's creation when the ledger notes no change time for it", async () => {
+      const host = new Host();
+      const work = await answered(host);
+      host.restart();
+      // The fold notes a change time with every record; a ledger without one still reads from a start.
+      const changedAt = new Map(host.ledger.changedAt);
+      changedAt.delete(work);
+      host.ledger = { ...host.ledger, changedAt };
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call!.text).toContain(
+        `(read back) ${session("yuna")}, the turn at ${host.ledger.records.get(work)!.createdAt}`,
       );
     });
   });
