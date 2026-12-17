@@ -168,10 +168,26 @@ export class ClaudeTranscriptDecoder {
         workingDirectory: text(line.cwd),
         structured: line.toolUseResult,
       });
+    if (line.type === "attachment") return this.queued(asRecord(line.attachment), createdAtMs);
     if (line.type === "assistant") return this.assistant(content, createdAtMs);
     if (line.type === "system" && line.subtype === "compact_boundary")
       return [item(compacted(asRecord(line.compactMetadata)?.trigger), createdAtMs)];
     return [];
+  }
+
+  /**
+   * A message the person sent while a turn was running: Claude Code adds it to that turn as a
+   * queued command and writes no user line for it, so this is the only record that it was read.
+   * A queued command Claude Code itself sends, such as a background task's notification, names
+   * what sent it in its `origin`, as a user line does.
+   */
+  private queued(attachment: Line | undefined, createdAtMs: number): HostedTranscriptItem[] {
+    if (attachment?.type !== "queued_command" || attachment.commandMode !== "prompt") return [];
+    if (asRecord(attachment.origin)?.kind !== undefined) return [];
+    return this.user(attachment.prompt, createdAtMs, {
+      workingDirectory: undefined,
+      structured: undefined,
+    });
   }
 
   private user(

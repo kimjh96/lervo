@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f674f82a1b8e1164618de38f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An owner's message is taken as given to its agent only when the agent's transcript shows it, so one whose process ended unread calls nobody and is shown to the owner, and a message sent while a Claude Code turn ran reads back as the owner's message."

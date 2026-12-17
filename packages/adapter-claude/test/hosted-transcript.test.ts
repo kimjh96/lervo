@@ -321,6 +321,47 @@ describe("Claude Code transcripts", () => {
     }
   });
 
+  it("reads a message sent while a turn ran, which Claude Code keeps only as a queued command", async () => {
+    const queued = (second: number, attachment: Record<string, unknown>) => ({
+      type: "attachment",
+      timestamp: at(second),
+      attachment: { type: "queued_command", ...attachment },
+    });
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
+    try {
+      const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
+      await mkdir(join(path, ".."), { recursive: true });
+      const written = [
+        queued(1, { commandMode: "prompt", prompt: "@Bora pli_32c5a706 닫아" }),
+        queued(2, { commandMode: "prompt", prompt: [{ type: "text", text: "이것도 봐 주세요" }] }),
+        // Claude Code's own: a background task's notification, by mode or by origin.
+        queued(3, { commandMode: "task-notification", prompt: "<task-notification>" }),
+        queued(4, {
+          commandMode: "prompt",
+          origin: { kind: "task-notification", producer: "session-task" },
+          prompt: "<task-notification>",
+        }),
+        { type: "attachment", timestamp: at(5), attachment: { type: "hook_success" } },
+      ];
+      await writeFile(path, written.map((line) => JSON.stringify(line)).join("\n"));
+      const items = [];
+      for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: configuration }))
+        items.push(item);
+      expect(items).toEqual([
+        {
+          content: { kind: "user_message", text: "@Bora pli_32c5a706 닫아" },
+          createdAtMs: Date.parse(at(1)),
+        },
+        {
+          content: { kind: "user_message", text: "이것도 봐 주세요" },
+          createdAtMs: Date.parse(at(2)),
+        },
+      ]);
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
   it("reads nothing when Claude Code kept no transcript", async () => {
     const items = [];
     for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: "/nonexistent" }))
