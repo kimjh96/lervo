@@ -372,10 +372,11 @@ describe("lervo workspace start and open", () => {
     },
   );
 
-  it("refuses a missing --repository as text without the usage, as before", async () => {
+  it("refuses a missing --repository as text with its code and without the usage", async () => {
     const session = io(tmpdir(), instruction);
     expect(await runCli(["workspace", "start"], session.io)).toBe(1);
-    expect(session.stderr.join("")).toBe("--repository is required.\n");
+    // pli_d5ca9411: plain text leads with the fixed code, as JSON output carries it.
+    expect(session.stderr.join("")).toBe("launch_intent_invalid: --repository is required.\n");
   });
 
   it("removes the worktree and branch when the workstream stage fails", async () => {
