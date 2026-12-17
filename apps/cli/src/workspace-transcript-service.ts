@@ -1,25 +1,54 @@
 // The provider transcript of a workspace's hosted session, in pages, for the session host that
-// rebuilds the native conversation's index from it (core-link protocol, `transcript.read`).
-import { hasTranscriptReader, type HostedTranscriptItem } from "@lervo/adapter-contract";
+// rebuilds the native conversation's index from it (core-link protocol, `transcript.read`). A read
+// may start after a mark an earlier read's last page gave, so a host that keeps the mark reads only
+// what came after it (ADR-0824).
+import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 
-import { locateWorkspaceSession } from "./workspace-launch-service.js";
+import { openWorkspaceTranscript, type TranscriptOpening } from "./workspace-transcript-open.js";
 
 /** Bytes of item text and tool detail in one page at most, far below a core-link line's bound. */
 export const MAX_PAGE_TEXT_BYTES = 4 * 1024 * 1024;
 /** Readers kept between pages; a session host reads one transcript at a time. */
 const MAX_CURSORS = 4;
 
+/** Where a later read may start: a mark, and how many of this read's items lie before it. */
+export interface TranscriptResume {
+  readonly after: string;
+  readonly settled: number;
+}
+
+export interface TranscriptRead {
+  /** Items of the read to skip. */
+  readonly offset: number;
+  readonly limit: number;
+  /** A mark a last page gave: the read starts right after it, and `offset` counts from there. */
+  readonly after?: string;
+}
+
 interface Cursor {
   readonly workspaceId: string;
+  readonly after: string | undefined;
   readonly items: AsyncIterator<HostedTranscriptItem>;
   /** An item read past the previous page's bound. */
   held: HostedTranscriptItem | undefined;
+  /** Items the pages gave so far. */
   offset: number;
+  /** Items taken from the reader so far, the held one among them. */
+  taken: number;
+  /** The latest mark the items gave. */
+  resume: TranscriptResume | undefined;
 }
 
 export interface TranscriptPage {
   items: HostedTranscriptItem[];
   complete: boolean;
+  /**
+   * On the last page: the read's latest mark, or the read's own `after` with no item settled when
+   * it gave none. None when the reader marks nothing.
+   */
+  resume?: TranscriptResume;
+  /** The read's `after` no longer names a point of the transcript; nothing was read. */
+  afterLost?: true;
 }
 
 /** The bytes an item holds in a page: its text, or its tool detail and shell output. */
@@ -36,17 +65,43 @@ function textBytes(item: HostedTranscriptItem): number {
 /**
  * The session host's `turn_ended` mark, which it records live where the agent stopped: the
  * transcript places it after the item its turn ended with, so a rebuilt conversation keeps where
- * each turn ended and a reply sent mid-turn stays inside its turn (pli_f6518b82).
+ * each turn ended and a reply sent mid-turn stays inside its turn (pli_f6518b82). The item's mark
+ * moves to the notice, so a read that resumes there does not add it twice.
  */
 async function* withTurnEnds(
   items: AsyncIterator<HostedTranscriptItem>,
 ): AsyncGenerator<HostedTranscriptItem, void, undefined> {
   for (let next = await items.next(); next.done !== true; next = await items.next()) {
     const { content, createdAtMs, endsTurn } = next.value;
-    yield next.value;
-    if (endsTurn === true && content.kind !== "lervo_notice")
-      yield { content: { kind: "lervo_notice", code: "turn_ended", parameters: {} }, createdAtMs };
+    if (endsTurn !== true || content.kind === "lervo_notice") {
+      yield next.value;
+      continue;
+    }
+    const { resumeAfter, ...item } = next.value;
+    yield item;
+    yield {
+      content: { kind: "lervo_notice", code: "turn_ended", parameters: {} },
+      createdAtMs,
+      ...(resumeAfter === undefined ? {} : { resumeAfter }),
+    };
   }
+}
+
+/** The next item of `cursor`'s reader, keeping the latest mark it gives. */
+async function take(cursor: Cursor): Promise<HostedTranscriptItem | undefined> {
+  const next = await cursor.items.next();
+  if (next.done === true) return undefined;
+  cursor.taken += 1;
+  const after = next.value.resumeAfter;
+  if (after !== undefined) cursor.resume = { after, settled: cursor.taken };
+  return next.value;
+}
+
+/** The mark a complete read gives. */
+function resumeOf(cursor: Cursor): TranscriptResume | undefined {
+  return (
+    cursor.resume ?? (cursor.after === undefined ? undefined : { after: cursor.after, settled: 0 })
+  );
 }
 
 /**
@@ -59,23 +114,26 @@ export class WorkspaceTranscripts {
   constructor(
     private readonly open: (
       workspaceId: string,
-    ) => Promise<AsyncIterator<HostedTranscriptItem> | null> = openTranscript,
+      after: string | undefined,
+    ) => Promise<TranscriptOpening> = openWorkspaceTranscript,
   ) {}
 
-  async read(workspaceId: string, offset: number, limit: number): Promise<TranscriptPage> {
-    const cursor = await this.cursor(workspaceId, offset);
-    if (cursor === null) return { items: [], complete: true };
+  async read(workspaceId: string, read: TranscriptRead): Promise<TranscriptPage> {
+    const cursor = await this.cursor(workspaceId, read);
+    if (cursor === "none") return { items: [], complete: true };
+    if (cursor === "lost") return { items: [], complete: true, afterLost: true };
     const items: HostedTranscriptItem[] = [];
     let bytes = 0;
     for (;;) {
-      const next = cursor.held ?? (await cursor.items.next()).value;
+      const next = cursor.held ?? (await take(cursor));
       cursor.held = undefined;
       if (next === undefined) {
         this.forget(cursor);
-        return { items, complete: true };
+        const resume = resumeOf(cursor);
+        return { items, complete: true, ...(resume === undefined ? {} : { resume }) };
       }
       const size = textBytes(next);
-      if (items.length >= limit || (items.length > 0 && bytes + size > MAX_PAGE_TEXT_BYTES)) {
+      if (items.length >= read.limit || (items.length > 0 && bytes + size > MAX_PAGE_TEXT_BYTES)) {
         cursor.held = next;
         cursor.offset += items.length;
         return { items, complete: false };
@@ -85,17 +143,29 @@ export class WorkspaceTranscripts {
     }
   }
 
-  private async cursor(workspaceId: string, offset: number): Promise<Cursor | null> {
+  private async cursor(
+    workspaceId: string,
+    { offset, after }: TranscriptRead,
+  ): Promise<Cursor | "none" | "lost"> {
     const kept = this.cursors.find(
-      (cursor) => cursor.workspaceId === workspaceId && cursor.offset === offset,
+      (cursor) =>
+        cursor.workspaceId === workspaceId && cursor.after === after && cursor.offset === offset,
     );
     if (kept !== undefined) return kept;
-    const read = await this.open(workspaceId);
-    if (read === null) return null;
-    const items = withTurnEnds(read);
-    const cursor: Cursor = { workspaceId, items, held: undefined, offset: 0 };
+    const opening = await this.open(workspaceId, after);
+    if (opening.kind !== "open") return opening.kind;
+    const items = withTurnEnds(opening.items);
+    const cursor: Cursor = {
+      workspaceId,
+      after,
+      items,
+      held: undefined,
+      offset: 0,
+      taken: 0,
+      resume: undefined,
+    };
     for (let skipped = 0; skipped < offset; skipped += 1)
-      if ((await items.next()).done === true) return { ...cursor, offset };
+      if ((await take(cursor)) === undefined) return { ...cursor, offset };
     cursor.offset = offset;
     this.cursors.push(cursor);
     while (this.cursors.length > MAX_CURSORS) this.forget(this.cursors[0] as Cursor);
@@ -107,15 +177,4 @@ export class WorkspaceTranscripts {
     if (index !== -1) this.cursors.splice(index, 1);
     void cursor.items.return?.();
   }
-}
-
-/** The workspace session's transcript reader, or `null` when its provider keeps none. */
-async function openTranscript(
-  workspaceId: string,
-): Promise<AsyncIterator<HostedTranscriptItem> | null> {
-  const { previous, workingDirectory, adapter } = await locateWorkspaceSession(workspaceId);
-  if (!hasTranscriptReader(adapter)) return null;
-  return adapter
-    .readTranscript({ sessionId: previous.sessionId, workingDirectory })
-    [Symbol.asyncIterator]();
 }

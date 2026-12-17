@@ -84,7 +84,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   readWork,
   openWorkspace: (workspaceId, mode) => openWorkspace(workspaceId, mode),
   createDecoder: createHostedStreamDecoder,
-  readTranscript: (workspaceId, offset, limit) => transcripts.read(workspaceId, offset, limit),
+  readTranscript: (workspaceId, read) => transcripts.read(workspaceId, read),
   retireWorkspace: (workspaceId, options) =>
     retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), options),
   restoreWorkspace: (workspaceId) =>

@@ -1,7 +1,6 @@
 import type {
   HostedDecodedContent,
   HostedStreamDecoder,
-  HostedTranscriptItem,
   HostedTurnUsage,
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
@@ -15,6 +14,7 @@ import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-servi
 import type { WorkspaceStartResult } from "./workspace-start.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-open-service.js";
+import type { TranscriptPage, TranscriptRead } from "./workspace-transcript-service.js";
 import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { RelationOf } from "./room-crossed-relation.js";
@@ -31,11 +31,7 @@ export interface CoreLinkHandlers {
   listProviders(): Promise<{ providers: HostedProviderSummary[]; defaultProvider: string }>;
   openWorkspace(workspaceId: string, mode?: "native" | "cli"): Promise<WorkspaceOpenResult>;
   createDecoder(provider: string): HostedStreamDecoder;
-  readTranscript(
-    workspaceId: string,
-    offset: number,
-    limit: number,
-  ): Promise<{ items: HostedTranscriptItem[]; complete: boolean }>;
+  readTranscript(workspaceId: string, read: TranscriptRead): Promise<TranscriptPage>;
   /** Retires a hosted workspace without discarding work. */
   retireWorkspace(
     workspaceId: string,

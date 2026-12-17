@@ -2021,6 +2021,14 @@
         },
         "peerSender": {
           "type": "boolean"
+        },
+        "resume": {
+          "type": "boolean"
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
         }
       }
     },
@@ -2793,6 +2801,31 @@
         },
         "complete": {
           "type": "boolean"
+        },
+        "resume": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "after",
+            "settled"
+          ],
+          "properties": {
+            "after": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192
+            },
+            "settled": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "afterLost": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
         }
       }
     },
