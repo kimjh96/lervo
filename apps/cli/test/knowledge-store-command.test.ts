@@ -579,6 +579,65 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
     expect(await acknowledged()).toBe(2);
   });
 
+  it("names absent rules before rules out of force, and takes a rule whose state cannot be read", async () => {
+    const [superseded, successor, absent] = ["d", "f", "9"].map(
+      (letter) => `rule_${letter.repeat(24)}`,
+    ) as [string, string, string];
+    const title = (name: string) => `# ${name}\n\nText.\n`;
+    const root = await repository();
+    await migrate(
+      root,
+      new Map([
+        [ruleId, title("Active")],
+        [superseded, title("Superseded")],
+        [successor, title("Successor")],
+      ]),
+    );
+    await withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId: superseded,
+        request: {
+          kind: "state",
+          toState: "superseded",
+          reason: "conflict_check",
+          by: "lervo",
+          supersededBy: successor,
+          evidenceRefs: [sha256("the matched sentences")],
+        },
+      }),
+    );
+    const { version, items } = await ledger(root);
+    const session = { CLAUDE_CODE_SESSION_ID: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e" };
+    const ack = (applied: readonly string[]) => [
+      "--version",
+      String(version),
+      ...applied.flatMap((id) => ["--applied", id]),
+      "--agent",
+      agentId,
+    ];
+    const acknowledged = async () =>
+      (await events(root)).filter((event) => event.type === "knowledge.delivery.acknowledged")
+        .length;
+    // The rules are given out of force first, so the order of the sentence is the refusal's own.
+    const refused = io(root);
+    expect(await runKnowledgeAck(ack([superseded, absent]), refused.value, session)).toBe(1);
+    expect(refused.stderr.join("")).toBe(
+      `knowledge_acknowledgement_invalid: ${absent} is not in version ${version}; ${superseded} is superseded at version ${version}; nothing was recorded.\n`,
+    );
+    expect(await acknowledged()).toBe(0);
+    // With the rule's text gone from the store, its state at the version is unknown, and an
+    // unknown state is not a reason to refuse: the rule is in the set, so it is taken.
+    const text = items.get(superseded)?.contentHash.slice("sha256:".length) ?? "";
+    const directory = await withStore(root, async (storage) => storage.directory ?? "");
+    await rm(resolve(directory, "cas", "sha256", text.slice(0, 2), text.slice(2)));
+    const unknown = io(root);
+    expect(
+      await runKnowledgeAck(ack([ruleId, superseded]), unknown.value, session),
+      unknown.stdout.join("") + unknown.stderr.join(""),
+    ).toBe(0);
+    expect(await acknowledged()).toBe(1);
+  });
+
   it("refuses to acknowledge a checkout rule whose frontmatter supersedes it", async () => {
     const root = await storeCommandRepository(
       roots,
