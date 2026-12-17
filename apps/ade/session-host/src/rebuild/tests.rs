@@ -8,6 +8,9 @@ use lervo_session_store::ConversationStore;
 use lervo_session_core::ports::TranscriptMark;
 
 use super::open_synced;
+use crate::diagnostics::Diagnostics;
+use crate::index::Index;
+use crate::index_damage;
 use crate::items::to_wire;
 use crate::transcript_mark::{self, Resume};
 use crate::transcript_read::Read;
@@ -340,4 +343,57 @@ fn drops_a_mark_the_index_no_longer_holds_and_one_a_read_did_not_give() {
     transcript_mark::write(&path, &resume).unwrap();
     drop(open_synced(&path, 1024, Some(whole(vec![said("a", 1)]))).unwrap());
     assert_eq!(transcript_mark::read(&path).unwrap(), None);
+}
+
+#[tokio::test]
+async fn heals_damage_before_the_mark_once_a_range_read_finds_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("ses_1");
+    let count = super::ITEMS_PER_SEGMENT + 44;
+    let transcript: Vec<Input> = (0..count)
+        .map(|at| agent(&format!("said {at}"), at))
+        .collect();
+    let read = Read {
+        items: transcript.clone(),
+        from: None,
+        mark: marked("m1", count),
+    };
+    drop(open_synced(&path, 1024, Some(read)).unwrap().store);
+    let segment = path.join("0000000000000000.seg");
+    let length = std::fs::metadata(&segment).unwrap().len();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&segment)
+        .unwrap()
+        .set_len(length - 3)
+        .unwrap();
+
+    // An open after the mark reads none of the segments before it, so it keeps the mark.
+    let read = Read {
+        items: vec![agent("new", count)],
+        from: Some(count),
+        mark: marked("m2", 1),
+    };
+    let opened = open_synced(&path, 1024, Some(read)).unwrap();
+    assert_eq!(opened.mark_dropped, None);
+
+    // A range read that reaches the damaged segment drops the mark.
+    let found = path.clone();
+    let index = Index::spawn(
+        opened.store,
+        Box::new(move || index_damage::found(&found, "ses_1", &Diagnostics::disabled())),
+    )
+    .unwrap();
+    assert_eq!(index.read(0, 10).await.unwrap(), None);
+    drop(index);
+    assert_eq!(transcript_mark::read(&path).unwrap(), None);
+
+    // With no mark, the next open reads whole and rebuilds the damaged index.
+    let mut whole_read = transcript;
+    whole_read.push(agent("new", count));
+    let mut store = open_synced(&path, 1024, Some(whole(whole_read)))
+        .unwrap()
+        .store;
+    assert_eq!(store.len(), count + 1);
+    assert_eq!(store.read(0, 10).unwrap().len(), 10);
 }

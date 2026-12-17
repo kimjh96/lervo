@@ -62,11 +62,13 @@ pub(crate) fn write(directory: &Path, resume: &Resume) -> io::Result<()> {
     fs::rename(staged, directory.join(name))
 }
 
-/// Drops the mark of the index in `directory`, so its next open reads the transcript whole.
-pub(crate) fn remove(directory: &Path) -> io::Result<()> {
+/// Drops the mark of the index in `directory`, so its next open reads the transcript whole, and
+/// tells whether it had one.
+pub(crate) fn remove(directory: &Path) -> io::Result<bool> {
     match fs::remove_file(directory.join(name(directory))) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -100,13 +102,13 @@ mod tests {
         std::fs::rename(&directory, &moved).unwrap();
         assert_eq!(read(&moved).unwrap(), None);
 
-        remove(&moved).unwrap();
+        assert!(!remove(&moved).unwrap());
         std::fs::write(moved.join("resume.ses_next"), "{\"after\":\"\"}").unwrap();
         assert_eq!(
             read(&moved).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
-        remove(&moved).unwrap();
+        assert!(remove(&moved).unwrap());
         assert_eq!(read(&moved).unwrap(), None);
     }
 }

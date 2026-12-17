@@ -19,6 +19,12 @@ use crate::items::to_wire;
 use crate::transcript_mark::{self, Resume};
 use crate::transcript_read::Read;
 
+/// Why an index's mark is dropped: the index no longer holds the items the mark counts.
+const INDEX_MOVED: &str = "index_moved";
+/// Why an index's mark is dropped: a segment the mark counts is damaged, and only a whole read
+/// rebuilds it.
+pub(crate) const INDEX_DAMAGED: &str = "index_damaged";
+
 /// The items `transcript` places, as the live transcript would: long text splits the same way.
 fn projected(transcript: Vec<Input>) -> Vec<Item> {
     let mut projection = Transcript::new(0);
@@ -114,7 +120,8 @@ pub(crate) struct Opened {
 ///
 /// A read after the index's mark covers the index after the items its mark keeps, the same way,
 /// so an open costs what the transcript gained since (ADR-0824). The read's own mark is kept with
-/// the index's items before it for the next open, or dropped when the read gave none.
+/// the index's items before it for the next open, or dropped when the read gave none. Damage
+/// before the mark is not read here; a range read finds it and drops the mark (`index_damage`).
 pub(crate) fn open_synced(
     directory: &Path,
     cache_bytes: usize,
@@ -132,7 +139,7 @@ pub(crate) fn open_synced(
     let mut prefix = from.unwrap_or(carried);
     if prefix < carried || prefix > store.len() {
         // The index no longer holds what lay before the mark.
-        return dropped(directory, store, "index_moved");
+        return dropped(directory, store, INDEX_MOVED);
     }
     if items.is_empty() {
         // Only a read after the mark is anchored with nothing in it.
@@ -152,7 +159,7 @@ pub(crate) fn open_synced(
         match store.truncate(prefix) {
             Ok(()) => {}
             // What lies before the mark is damaged too, and only a whole read rebuilds it.
-            Err(StoreError::Corrupt { .. }) => return dropped(directory, store, "index_damaged"),
+            Err(StoreError::Corrupt { .. }) => return dropped(directory, store, INDEX_DAMAGED),
             Err(error) => return Err(error),
         }
     } else {
@@ -248,7 +255,7 @@ fn keep_mark(
                 kept,
             },
         ),
-        _ => transcript_mark::remove(directory),
+        _ => transcript_mark::remove(directory).map(drop),
     }
 }
 

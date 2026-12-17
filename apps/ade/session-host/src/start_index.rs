@@ -244,14 +244,18 @@ impl<C: Core> Host<C> {
         named: Option<&str>,
     ) -> Result<Read, &'static str> {
         let directory = self.indexes.join(index);
-        let resume =
-            match tokio::task::spawn_blocking(move || transcript_mark::read(&directory)).await {
-                Ok(Ok(resume)) => resume,
-                Ok(Err(_)) | Err(_) => {
-                    self.mark_dropped(index, "mark_unreadable");
-                    None
-                }
-            };
+        // A mark that cannot be read is removed, so only this open passes over it.
+        let readable = move || {
+            transcript_mark::read(&directory)
+                .or_else(|unreadable| transcript_mark::remove(&directory).and(Err(unreadable)))
+        };
+        let resume = match tokio::task::spawn_blocking(readable).await {
+            Ok(Ok(resume)) => resume,
+            Ok(Err(_)) | Err(_) => {
+                self.mark_dropped(index, "mark_unreadable");
+                None
+            }
+        };
         transcript_read::read(&*self.core, workspace, named, resume.as_ref()).await
     }
 

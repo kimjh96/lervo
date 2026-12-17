@@ -14,6 +14,7 @@ use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 use super::{Brake, ExitReport, FirstInput, FirstTurn, Known, Native, Outage};
 use crate::diagnostics::{Diagnostics, Field};
 use crate::index::Index;
+use crate::index_damage;
 use crate::rooms::Room;
 use crate::session::{Fanout, SessionHandle, StatusSink};
 use crate::transcript_read::Read;
@@ -93,7 +94,15 @@ pub(crate) fn prepare<D: StreamDecoder>(
     }
     let store = opened.store;
     let stored = store.len();
-    let index = Index::spawn(store)?;
+    let (damaged, found_in, diagnostics) = (
+        directory.clone(),
+        session.as_str().to_owned(),
+        indexes.diagnostics.clone(),
+    );
+    let index = Index::spawn(
+        store,
+        Box::new(move || index_damage::found(&damaged, &found_in, &diagnostics)),
+    )?;
     let process = StreamProcess::spawn(&StreamCommand {
         program: launch.program.clone(),
         arguments: launch.arguments.clone(),
