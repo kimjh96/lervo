@@ -507,6 +507,17 @@ describe("attention authority at consequential effects", () => {
       reason: "inactive",
       code: "work_inactive",
     },
+    work_ledger_fold_unkept: {
+      ...base,
+      kind: "work_ledger_fold_unkept",
+      state: "action_required",
+      itemId: "work_ledger_fold_unkept_0123456789abcdef",
+      path: "/home/owner/lervo/app",
+      reason: "unwritable",
+      bytes: null,
+      code: "EACCES",
+      seq: 40,
+    },
     cli_resident_stale: {
       ...base,
       kind: "cli_resident_stale",
@@ -698,6 +709,8 @@ describe("attention authority at consequential effects", () => {
     ["work_for_owner", "owner", true],
     // Lervo upgrades a repository itself.
     ["work_records_unavailable", "room resident", false],
+    // The owner's file system refused the fold, so only the owner lets Lervo write there.
+    ["work_ledger_fold_unkept", "owner", true],
   ] as const)("classifies %s through structured effects", (kind, actor, requiresUserAction) => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,

@@ -74,9 +74,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:2d406ea4e8ccf10c8e52157f45a1c2f77bf4bfa7d6d0d373245cdb9e4357e076",
+      "contentHash": "sha256:230b186401536b439ff758a3d5eb373d8f04aa4769a33231d37453f16da81478",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), and the agent memory items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), agent memory's, and the work items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:8ab8cf5df4fd9353ae786f3ce677ca03e4c8797bf583861c8f783d6f5f891275",
+      "contentHash": "sha256:adb06ced27b0822c56f3cf97026d628420cfdf46bac203d7b12c319153470758",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"

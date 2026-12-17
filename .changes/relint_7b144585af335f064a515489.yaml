@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7b144585af335f064a515489"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A work ledger fold that cannot be kept no longer fails the read, and the owner attention names the repository and why until one is kept"

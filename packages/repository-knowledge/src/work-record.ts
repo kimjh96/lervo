@@ -1,5 +1,5 @@
-import { PLAN_ITEM_ID } from "./plan-ledger.js";
-import { liftsOwnProblem } from "./work-record-closed-review.js";
+import { PLAN_ITEM_ID, PLAN_LEDGER_MODULE } from "./plan-ledger.js";
+import { liftsOwnProblem, WORK_RECORD_CLOSED_REVIEW_MODULE } from "./work-record-closed-review.js";
 
 /**
  * ADR-0700: one record for one piece of work. A change to a record calls an agent; text never does.
@@ -434,6 +434,17 @@ export interface WorkReach {
 
 /** A turn calls few agents; the oldest of more are dropped, which can only leave a name unbacked. */
 export const MAXIMUM_REACHED = 32;
+
+/**
+ * The module files whose code decides what a work ledger fold holds: this one and the rules it
+ * applies. A fold kept beside a store is reused only by the code that made it, so a change to any of
+ * them, or an install of another bundle, which holds them all, folds the store again.
+ */
+export const WORK_LEDGER_FOLD_MODULES: readonly string[] = [
+  import.meta.url,
+  WORK_RECORD_CLOSED_REVIEW_MODULE,
+  PLAN_LEDGER_MODULE,
+];
 
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   records: new Map(),

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 import type {
   WorkForOwnerAttentionItemV1,
+  WorkLedgerFoldUnkeptAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
   WorkRecordsUnmovedAttentionItemV1,
 } from "@lervo/application-contract";
@@ -15,10 +16,17 @@ export interface UnavailableWorkRecords {
   readonly code: string;
 }
 
+/** A repository whose work ledger fold was not kept, and why (see the attention item). */
+export type UnkeptWorkLedgerFold = Pick<
+  WorkLedgerFoldUnkeptAttentionItemV1,
+  "path" | "reason" | "bytes" | "code" | "seq"
+>;
+
 /** What the work records give the attention report. */
 export interface WorkAttention {
   readonly work?: readonly OwnerWork[] | null;
   readonly unavailableWorkRecords?: readonly UnavailableWorkRecords[] | null;
+  readonly unkeptWorkLedgerFolds?: readonly UnkeptWorkLedgerFold[] | null;
   /** Old records that have not become work records. */
   readonly workRecordsUnmoved?: readonly WorkRecordsUnmovedAttentionItemV1[] | null;
 }
@@ -75,13 +83,44 @@ function instructionFor(reason: OwnerWork["reason"], code: string | null): strin
     : INSTRUCTION[reason];
 }
 
-export function workAttentionItems(
-  input: WorkAttention,
-): (
+type WorkAttentionItem =
   | WorkForOwnerAttentionItemV1
   | WorkRecordsUnavailableAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
-)[] {
+  | WorkLedgerFoldUnkeptAttentionItemV1;
+
+/** Why the fold was not kept, in plain words. */
+function unkeptBecause({ reason, bytes, code }: UnkeptWorkLedgerFold): string {
+  switch (reason) {
+    case "over_bound":
+      return `it is ${bytes === null ? "larger" : `${Math.ceil(bytes / 1024 / 1024)} MiB, larger`} than a fold is kept at`;
+    case "unwritable":
+      return `the folder refused it${code === null ? "" : ` (${code})`}`;
+    case "unencodable":
+      return "it holds a value the fold file cannot keep";
+    case "no_code_identity":
+      return "the installed code that folds it could not be identified";
+    case "unknown":
+      return "the note of why could not be read";
+  }
+}
+
+function unkeptFoldItem(fold: UnkeptWorkLedgerFold): WorkLedgerFoldUnkeptAttentionItemV1 {
+  const owners = fold.reason === "unwritable";
+  return {
+    schemaVersion: 1,
+    kind: "work_ledger_fold_unkept",
+    itemId: `work_ledger_fold_unkept_${createHash("sha256").update(fold.path).digest("hex").slice(0, 16)}`,
+    state: owners ? "action_required" : "lervo_debt",
+    ...fold,
+    actionOwner: owners ? "user" : "agent",
+    requiresUserAction: owners,
+    blocking: false,
+    instruction: `Lervo could not keep the work ledger fold of ${fold.path}: ${unkeptBecause(fold)}. Every work command there reads all its work events again, which takes longer as they grow. ${owners ? "Let Lervo write the work-ledger folder in its data folder; the next work command keeps the fold." : "Lervo keeps one again once a fold fits; an agent should look at it."}`,
+  };
+}
+
+export function workAttentionItems(input: WorkAttention): WorkAttentionItem[] {
   const work = (input.work ?? []).map(({ record, reason, code, since }) => {
     const waits = reason === "waiting";
     const { agentId, workspaceId } = record.worker;
@@ -117,16 +156,28 @@ export function workAttentionItems(
     blocking: false,
     instruction: instructionOf(path, reason, code),
   }));
-  return [...work, ...repositories, ...(input.workRecordsUnmoved ?? [])];
+  return [
+    ...work,
+    ...repositories,
+    ...(input.workRecordsUnmoved ?? []),
+    ...(input.unkeptWorkLedgerFolds ?? []).map(unkeptFoldItem),
+  ];
 }
 
 /** The owner's step, or the resident's for work that only waits for the app. */
-export function workStep(
-  item:
-    | WorkForOwnerAttentionItemV1
-    | WorkRecordsUnavailableAttentionItemV1
-    | WorkRecordsUnmovedAttentionItemV1,
-) {
+export function workStep(item: WorkAttentionItem) {
+  if (item.kind === "work_ledger_fold_unkept") {
+    const owners = item.reason === "unwritable";
+    return {
+      actor: owners ? "owner" : "agent",
+      consequence: owners ? "owner_host_file" : null,
+      waitingSince: null,
+      recommendation: owners
+        ? `Let Lervo write the work-ledger folder of ${item.path}`
+        : "Keep a fold that fits",
+      inspectCommand: "lervo application attention --json",
+    };
+  }
   if (item.kind === "work_records_unmoved")
     return {
       actor: "room resident",

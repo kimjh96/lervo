@@ -72,3 +72,27 @@ export interface WorkRecordsUnmovedAttentionItemV1 extends OperatingAttentionIte
   waiting: number | null;
   since: string;
 }
+
+/**
+ * A registered repository whose work ledger fold could not be kept beside its store (pli_c7df2503):
+ * every process there reads its work events from the first again, which takes longer the more
+ * there are. One item per repository, in every project's report, until a fold is kept.
+ */
+export interface WorkLedgerFoldUnkeptAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "work_ledger_fold_unkept";
+  /**
+   * `action_required` for `unwritable`: the owner's file system refused it. `lervo_debt` otherwise:
+   * Lervo's own fold is too large or holds what the file cannot keep.
+   */
+  state: "action_required" | "lervo_debt";
+  /** The repository: an absolute path on this host. */
+  path: string;
+  /** Why, or `unknown` when the note of it does not read. */
+  reason: "over_bound" | "unencodable" | "no_code_identity" | "unwritable" | "unknown";
+  /** The fold's size in bytes, for `over_bound`. */
+  bytes: number | null;
+  /** The file system's code, for `unwritable`. */
+  code: string | null;
+  /** The work event the refused fold had read to; null when unknown. */
+  seq: number | null;
+}

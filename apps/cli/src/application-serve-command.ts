@@ -6,7 +6,6 @@ import { dropWritesToClosedPipes } from "./core-link-pipes.js";
 import { type CoreLinkHandlers, CoreLinkServer } from "./core-link-server.js";
 import { createHostedStreamDecoder, listHostedProviders } from "./hosted-session-adapters.js";
 import { runCoreLinkAgentCommand } from "./core-link-agent-commands.js";
-import { watchListChanges } from "./core-link-list-changes.js";
 import { runCoreLinkProjectCommand } from "./core-link-project-commands.js";
 import { runCoreLinkWorkspaceCommand } from "./core-link-workspace-commands.js";
 import { listRepositories, listWorkspaces } from "./workspace-list-service.js";
@@ -18,25 +17,19 @@ import { openWorkspace } from "./workspace-open-service.js";
 import { WorkspaceTranscripts } from "./workspace-transcript-service.js";
 import { recordHostedTurnUsage } from "./hosted-turn-usage-events.js";
 import { reconcileExitedSession } from "./conversation-turn-reconciliation.js";
-import { residentTurnChecks } from "./turn-check-resident.js";
-import { turnCheckWaitsPath } from "./turn-check-waits.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
 import { hostLeftWorktreeRetry, retryLeftWorktrees } from "./left-worktree-retry.js";
 import { pruneHostMergedBranches } from "./merged-branch-prune.js";
-import { withLervoCall } from "./lervo-command-detail.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
+import { residentCoreLinkHandlers } from "./core-link-resident-handlers.js";
 import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
 import { readCrossedRelations } from "./room-crossed-relation.js";
 import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
-import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
-import { residentWorkLink } from "./work-link-resident.js";
-import { KeptNotices, keptNoticesPath } from "./work-notices-kept.js";
-import { notingJoinFailures, RoomJoinFailures } from "./room-join-failures.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -118,24 +111,10 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const commands = new Set(
     cliCommandCatalog(cliUsage).map((command) => command.slice("lervo ".length)),
   );
-  // A refused join keeps its stage and cause for the call's delivery report (pli_4754061d).
-  const joinFailures = new RoomJoinFailures();
   const report = (message: string) => {
     process.stderr.write(`${message}\n`);
   };
-  const handlers: CoreLinkHandlers = {
-    ...coreLinkHandlers,
-    joinRoom: notingJoinFailures(joinWorkspaceRoom, joinFailures),
-    annotate: (content) => withLervoCall(content, commands),
-    keepOwnerWords,
-    settleOwnerWords,
-    turnChecks: residentTurnChecks(turnCheckWaitsPath()),
-    keptNotices: new KeptNotices(keptNoticesPath(), report),
-    report,
-    workLink: (notice) => residentWorkLink(report, notice, joinFailures),
-    // Only the resident process watches: it lives as long as its session host listens.
-    watchListChanges: (report) => watchListChanges(report),
-  };
+  const handlers = residentCoreLinkHandlers(coreLinkHandlers, commands, report);
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);
   });
