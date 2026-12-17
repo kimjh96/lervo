@@ -12,6 +12,7 @@ import {
   repositoryRuleTooLongLine,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
+import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime";
 
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
@@ -38,7 +39,7 @@ export function rulePartOf(value: string | undefined, event: string): number | n
 
 const answerOf = (text: string | null) =>
   text === null
-    ? "{}\n"
+    ? HOOK_NO_ANSWER
     : `${JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } })}\n`;
 
 function notDelivered(reason: string): string {
@@ -139,7 +140,7 @@ export async function answerRulePart(
 ): Promise<void> {
   const reading = knowledgeReading(provider);
   if (reading === null) {
-    io.stdout("{}\n");
+    io.stdout(HOOK_NO_ANSWER);
     return;
   }
   // Read first, as the base block's handler reads it: the transcript size names the start. Without

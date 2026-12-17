@@ -37,12 +37,13 @@ describe("a Stop (ADR-0700)", () => {
         session.value,
       );
       expect(code, session.stderr.join("")).toBe(0);
-      return JSON.parse(session.stdout.join("")) as unknown;
+      const text = session.stdout.join("");
+      return text === "" ? null : (JSON.parse(text) as unknown);
     };
     for (const again of [false, true, false]) {
       await hook({ hook_event_name: "UserPromptSubmit", prompt: "Go on." });
       const stop = { hook_event_name: "Stop", stop_hook_active: again };
-      expect(await hook({ ...stop, last_assistant_message: "I will go on." })).toEqual({});
+      expect(await hook({ ...stop, last_assistant_message: "I will go on." })).toBeNull();
     }
     expect(await memory(root, juno)).toEqual(before);
   });
@@ -61,7 +62,8 @@ describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
         session.value,
       );
       expect(code, session.stderr.join("")).toBe(0);
-      return JSON.parse(session.stdout.join("")) as { decision?: string; reason?: string };
+      const text = session.stdout.join("");
+      return text === "" ? null : (JSON.parse(text) as { decision?: string; reason?: string });
     };
     const words = `@${name} README progress: the install steps are written.`;
     const stop = (again: boolean) =>
@@ -69,14 +71,14 @@ describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
 
     await hook({ hook_event_name: "UserPromptSubmit", prompt: "Tell Orin." });
     const first = await stop(false);
-    expect(first.decision).toBe("block");
-    expect(first.reason).toContain(`name \`@${name}\` (${orin})`);
+    expect(first?.decision).toBe("block");
+    expect(first?.reason).toContain(`name \`@${name}\` (${orin})`);
     // pli_f04ac257: the name and the missing next step hold the turn together. The message is shown
     // already, so the hold says that once and asks for no repeat.
-    expect(first.reason).toContain("named no next step");
-    expect(first.reason!.split(HELD_MESSAGE_SHOWN)).toHaveLength(2);
-    expect(first.reason).not.toContain("same message");
-    expect(await stop(true)).toEqual({});
+    expect(first?.reason).toContain("named no next step");
+    expect(first!.reason!.split(HELD_MESSAGE_SHOWN)).toHaveLength(2);
+    expect(first?.reason).not.toContain("same message");
+    expect(await stop(true)).toBeNull();
 
     await hook({ hook_event_name: "UserPromptSubmit", prompt: "Give it to Orin." });
     const storage = await openProjectStorage(root);
@@ -113,7 +115,7 @@ describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
     } finally {
       await storage.close();
     }
-    expect(await stop(false)).toEqual({});
+    expect(await stop(false)).toBeNull();
   });
 });
 
@@ -137,7 +139,8 @@ describe("a Stop after a name in an earlier message of the turn (pli_b1b8f789)",
         session.value,
       );
       expect(code, session.stderr.join("")).toBe(0);
-      return JSON.parse(session.stdout.join("")) as { decision?: string; reason?: string };
+      const text = session.stdout.join("");
+      return text === "" ? null : (JSON.parse(text) as { decision?: string; reason?: string });
     };
     // The session's first prompt comes before its transcript exists.
     await hook({ hook_event_name: "UserPromptSubmit", prompt: "Tell Orin." });
@@ -152,7 +155,7 @@ describe("a Stop after a name in an earlier message of the turn (pli_b1b8f789)",
       stop_hook_active: false,
       last_assistant_message: "Done.",
     });
-    expect(first.decision).toBe("block");
-    expect(first.reason).toContain(`name \`@${name}\` (${orin})`);
+    expect(first?.decision).toBe("block");
+    expect(first?.reason).toContain(`name \`@${name}\` (${orin})`);
   }, 60_000);
 });

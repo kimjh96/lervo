@@ -1,5 +1,6 @@
 // The provider hooks that answer outside any turn: a tool call's claim or rules (ADR-0687), a
 // session start's base block (ADR-0562 section 4), and a compaction's checkpoint (ADR-0726).
+import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { answerPreCompact } from "./terminal-checkpoint-hook.js";
@@ -84,8 +85,8 @@ function answerToolHook(
 ): Promise<number> {
   if (handler !== "observe" && input.event === "PreToolUse")
     return answerPreToolUse(handler, input, provider, io, observation, startedAt);
-  if (io.answer === undefined) io.stdout("{}\n");
-  else io.answer("{}\n");
+  if (io.answer === undefined) io.stdout(HOOK_NO_ANSWER);
+  else io.answer(HOOK_NO_ANSWER);
   return Promise.resolve(0);
 }
 

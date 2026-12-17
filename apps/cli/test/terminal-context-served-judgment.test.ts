@@ -119,7 +119,7 @@ const stopRequest = {
 
 it.each([
   ["a first Stop", false, { decision: "block", reason: expect.stringContaining("broke a rule") }],
-  ["a Stop after a block in the same turn", true, {}],
+  ["a Stop after a block in the same turn", true, null],
 ] as const)(
   "frees %s's slot while its judgment calls the provider, and answers once it is in",
   async (_name, again, expected) => {
@@ -136,7 +136,8 @@ it.each([
     expect(parkedTerminalWork()).toEqual(["turn_judgment"]);
     expect(await within(answer.later!, 50)).toBe("pending");
     call.resolve();
-    expect(JSON.parse(await answer.later!)).toEqual(expected);
+    const later = await answer.later!;
+    expect(later === "" ? null : JSON.parse(later)).toEqual(expected);
     expect(steps).toEqual(["read", "opened", "judged"]);
     await Promise.resolve();
     expect(parkedTerminalWork()).toEqual([]);

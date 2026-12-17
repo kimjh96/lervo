@@ -2,6 +2,7 @@ import { formatDegradedTerminalContext } from "./terminal-compact-format.js";
 import { withTerminalSnapshotDeadline } from "./terminal-repository-snapshot.js";
 import { parseArgs } from "node:util";
 
+import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import { type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
@@ -47,7 +48,7 @@ function failedHookAnswer(args: readonly string[], failureReason: string): strin
   const provider = at === -1 ? undefined : args[at + 1];
   return args.includes("--claim") && provider !== undefined
     ? unverifiedClaimAnswer(provider, failureReason)
-    : "{}\n";
+    : HOOK_NO_ANSWER;
 }
 
 /** The hook's provider, contract, and parsed input, or an ingress failure. */
@@ -288,7 +289,7 @@ async function executeTerminalHookCommand(
         io.stdout(
           `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: formatDegradedTerminalContext(lines, failureReason, workspaceBinding) } })}\n`,
         );
-      } else io.stdout("{}\n");
+      } else io.stdout(HOOK_NO_ANSWER);
       return 0;
     }
   } catch (error) {

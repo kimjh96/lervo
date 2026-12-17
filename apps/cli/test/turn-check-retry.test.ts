@@ -257,7 +257,7 @@ describe("a resident check against the real claim log (Orin, #823)", () => {
   beforeEach(async () => {
     app = await claimFixture();
     // Arin's lease holds `src/a.ts`; Ciel changes it without a claim, and its turn ends unchecked.
-    expect(await writeAt(app.first.sessionId, app.first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await writeAt(app.first.sessionId, app.first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(app.second.worktree, "src/a.ts"), "export const a = 2;\n");
   }, 60_000);
   afterEach(async () => {

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_80af4e0ea17af14c9bde0837"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Print nothing from a provider hook that has no answer, so Claude Code stops storing an empty hook result on every tool call."

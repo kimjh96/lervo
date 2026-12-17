@@ -98,7 +98,7 @@ async function claim(conversation: ClaimFixture["first"], path: string): Promise
     }),
   );
   if (parsed.event !== "PreToolUse") throw new Error("not a pre-tool input");
-  expect(await answerClaimHook(parsed, "claude", conversation.worktree)).toBe("{}\n");
+  expect(await answerClaimHook(parsed, "claude", conversation.worktree)).toBe("");
 }
 
 describe("a convergence stage a conversation holds", () => {

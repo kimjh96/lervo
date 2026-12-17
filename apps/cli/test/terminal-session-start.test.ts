@@ -66,13 +66,14 @@ async function sessionStart(source: unknown) {
       createTerminalStageObservation: () => new DisabledTerminalStageObservation(),
     },
   );
-  return { code, output: JSON.parse(output.join("")) as Record<string, unknown> };
+  const answer = output.join("");
+  return { code, output: answer === "" ? null : (JSON.parse(answer) as Record<string, unknown>) };
 }
 
 it("answers a compaction with the base block and starts a new epoch (ADR-0562)", async () => {
   const { code, output } = await sessionStart("compact");
   expect(code).toBe(0);
-  const hook = output.hookSpecificOutput as { hookEventName: string; additionalContext: string };
+  const hook = output?.hookSpecificOutput as { hookEventName: string; additionalContext: string };
   expect(hook.hookEventName).toBe("SessionStart");
   expect(hook.additionalContext).toContain(
     "Lervo base context for this context compaction (epoch tepoch_",
@@ -102,7 +103,7 @@ it("still answers with the base block when the epoch cannot be written safely", 
   const elsewhere = await mkdtemp(join(tmpdir(), "lervo-session-elsewhere-"));
   await symlink(elsewhere, join(root, ".lervo/state"));
   const { output } = await sessionStart("startup");
-  expect((output.hookSpecificOutput as { additionalContext: string }).additionalContext).toContain(
+  expect((output?.hookSpecificOutput as { additionalContext: string }).additionalContext).toContain(
     "Lervo base context for this session start (epoch tepoch_",
   );
   expect(await readdir(elsewhere)).toEqual([]);
@@ -114,14 +115,14 @@ it("removes the previous epoch before a start that then fails", async () => {
   const directory = join(root, ".lervo/state/terminal-integration/epochs");
   expect(await readdir(directory)).toHaveLength(1);
   ports.base.mockRejectedValue(new Error("base unavailable"));
-  expect(await sessionStart("compact")).toEqual({ code: 0, output: {} });
+  expect(await sessionStart("compact")).toEqual({ code: 0, output: null });
   // No epoch from before the compaction survives, so the next prompt delivers everything.
   expect(await readdir(directory)).toEqual([]);
 });
 
 it("answers nothing, never a blocking failure, when the repository cannot be read", async () => {
   ports.root.mockRejectedValue(new Error("not a repository"));
-  expect(await sessionStart("startup")).toEqual({ code: 0, output: {} });
+  expect(await sessionStart("startup")).toEqual({ code: 0, output: null });
 });
 
 it("reads the session start source and keeps prompt parsing strict", () => {
@@ -189,7 +190,7 @@ it("restores what the agent was doing before compaction, first in its compacted 
       { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
     ),
   ).toBe(0);
-  expect(output.join("")).toBe("{}\n");
+  expect(output.join("")).toBe("");
   // The hook read no transcript; it started the full CLI to complete the checkpoint (ADR-0542).
   expect(launches).toEqual([
     expect.objectContaining({
@@ -199,7 +200,7 @@ it("restores what the agent was doing before compaction, first in its compacted 
   ]);
   await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });
   const { output: started } = await sessionStart("compact");
-  const context = (started.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  const context = (started?.hookSpecificOutput as { additionalContext: string }).additionalContext;
   expect(context.startsWith("Your working state, restored after your context was compacted:")).toBe(
     true,
   );
@@ -257,7 +258,7 @@ it("restores the state in the conversation language the repository policy sets (
   );
   await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });
   const { output } = await sessionStart("compact");
-  const context = (output.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  const context = (output?.hookSpecificOutput as { additionalContext: string }).additionalContext;
   console.log(
     "CP>>",
     JSON.stringify(await (await import("../src/session-checkpoint.js")).readSessionCheckpoints()),

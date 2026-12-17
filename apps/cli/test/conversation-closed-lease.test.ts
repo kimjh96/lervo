@@ -72,7 +72,7 @@ async function stop({ sessionId, worktree }: StartedConversation): Promise<void>
 
 /** The conversation claims and commits `src/a.ts`, and leaves an ignored file of its own. */
 async function commitWork(conversation: StartedConversation): Promise<void> {
-  expect(await write(conversation, "src/a.ts")).toBe("{}\n");
+  expect(await write(conversation, "src/a.ts")).toBe("");
   await mkdir(resolve(conversation.worktree, "src"), { recursive: true });
   await writeFile(resolve(conversation.worktree, "src/a.ts"), "export const a = 'arin';\n");
   await git(conversation.worktree, "commit", "-q", "-am", "arin");
@@ -133,7 +133,7 @@ describe("a closed conversation whose folder was left", () => {
       if (how === "ended") await stop(first);
       else expect(await write(second, "src/a.ts")).toContain("is claimed by Arin");
       expect(await close(first)).toMatchObject(LEFT);
-      expect(await write(second, "src/a.ts")).toBe("{}\n");
+      expect(await write(second, "src/a.ts")).toBe("");
       expect(await readFile(resolve(first.worktree, "only-copy.log"), "utf8")).toBe("kept\n");
       // Its records stay until the folder is gone.
       const live = await listConversationWorkspaceGenerations(repository, first.workspaceId);
@@ -146,9 +146,9 @@ describe("a closed conversation whose folder was left", () => {
     const { first, second } = app!;
     const branch = await pushedBranch(app!);
     await close(first);
-    expect(await write(second, "src/b.ts")).toBe("{}\n");
+    expect(await write(second, "src/b.ts")).toBe("");
     await openAgain(first);
-    expect(await write(first, "src/a.ts")).toBe("{}\n");
+    expect(await write(first, "src/a.ts")).toBe("");
     expect(await write(second, "src/a.ts")).toContain("is claimed by Arin");
     expect(await write(first, "src/b.ts")).toContain("is claimed by Ciel");
     expect(await push(second, branch)).toContain("belongs to the conversation");
@@ -166,8 +166,8 @@ describe("a closed conversation whose folder was left", () => {
     const branch = await pushedBranch(app!);
     await close(first);
     await openAgain(first);
-    expect(await write(first, "src/a.ts")).toBe("{}\n");
-    expect(await commitAndPush(first, branch, "more")).toBe("{}\n");
+    expect(await write(first, "src/a.ts")).toBe("");
+    expect(await commitAndPush(first, branch, "more")).toBe("");
     await git(first.worktree, "push", "-q", "origin", `HEAD:${branch}`);
   }, 60_000);
 
@@ -175,18 +175,18 @@ describe("a closed conversation whose folder was left", () => {
     const { first, second } = app!;
     const branch = await pushedBranch(app!);
     await close(first);
-    expect(await write(second, "src/a.ts")).toBe("{}\n");
-    expect(await commitAndPush(second, branch, "ciel")).toBe("{}\n");
+    expect(await write(second, "src/a.ts")).toBe("");
+    expect(await commitAndPush(second, branch, "ciel")).toBe("");
     await git(second.worktree, "push", "-q", "origin", `HEAD:${branch}`);
     await stop(second);
     await openAgain(first);
-    expect(await write(first, "src/a.ts")).toBe("{}\n");
+    expect(await write(first, "src/a.ts")).toBe("");
     const refused = await commitAndPush(first, branch, "arin again");
     expect(refused).toContain("would drop a commit");
     expect(refused).toContain("Ciel");
     // It goes on from there.
     await git(first.worktree, "reset", "-q", "--hard", `origin/${branch}`);
-    expect(await commitAndPush(first, branch, "on top")).toBe("{}\n");
+    expect(await commitAndPush(first, branch, "on top")).toBe("");
   }, 60_000);
 
   it("closes again after a close that died, and goes on working until then", async () => {
@@ -198,11 +198,11 @@ describe("a closed conversation whose folder was left", () => {
     };
     await expect(close(first, dying)).rejects.toThrow("killed");
     expect(await push(second, branch)).toContain("belongs to the conversation");
-    expect(await write(first, "src/a.ts")).toBe("{}\n");
+    expect(await write(first, "src/a.ts")).toBe("");
     expect(await write(second, "src/a.ts")).toContain("is claimed by Arin");
     expect(await close(first)).toMatchObject(LEFT);
-    expect(await write(second, "src/a.ts")).toBe("{}\n");
-    expect(await push(second, branch)).toBe("{}\n");
+    expect(await write(second, "src/a.ts")).toBe("");
+    expect(await push(second, branch)).toBe("");
   }, 60_000);
 
   it("stays open, its files held, when it claims one while it is being closed", async () => {
@@ -213,7 +213,7 @@ describe("a closed conversation whose folder was left", () => {
     let looks = 0;
     effects.closing.state = async (worktree) => {
       const found = await state(worktree);
-      if (++looks === 2) expect(await write(first, "src/b.ts")).toBe("{}\n");
+      if (++looks === 2) expect(await write(first, "src/b.ts")).toBe("");
       return found;
     };
     await expect(close(first, effects)).rejects.toMatchObject({ code: "workspace_in_use" });
@@ -228,23 +228,23 @@ describe("a closed conversation whose folder was left", () => {
     await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 'hidden';\n");
     expect(await close(first)).toMatchObject(LEFT);
     expect(await write(second, "src/a.ts")).toContain("is claimed by Arin");
-    expect(await push(second, branch)).toBe("{}\n");
+    expect(await push(second, branch)).toBe("");
   }, 60_000);
 
   it("ends all its holds and nobody else's when one of its folders is left", async () => {
     const { first, second } = app!;
     const member = await app!.startConversation("Member", "Dara");
     await commitWork(first);
-    expect(await write(member, "src/b.ts")).toBe("{}\n");
-    expect(await write(second, "src/c.ts")).toBe("{}\n");
+    expect(await write(member, "src/b.ts")).toBe("");
+    expect(await write(second, "src/c.ts")).toBe("");
     const other = await app!.startConversation("Other", "Eun");
     // The member's folder holds only what Git holds, so it goes.
     await git(member.worktree, "clean", "-qfdx");
     const effects = closingEffects([member.workspaceId]);
     expect(await close(first, effects)).toMatchObject(LEFT);
     await expect(access(member.worktree)).rejects.toThrow();
-    expect(await write(other, "src/a.ts")).toBe("{}\n");
-    expect(await write(other, "src/b.ts")).toBe("{}\n");
+    expect(await write(other, "src/a.ts")).toBe("");
+    expect(await write(other, "src/b.ts")).toBe("");
     expect(await write(other, "src/c.ts")).toContain("is claimed by Ciel");
   }, 60_000);
 
@@ -259,10 +259,10 @@ describe("a closed conversation whose folder was left", () => {
       const before = await git(first.worktree, "rev-parse", "HEAD");
       if (known === "the cleanup report")
         await writeFile(hostedLaunchRecordsPath(), await withoutLaunchesOf(first), { mode: 0o600 });
-      expect(await write(second, "src/a.ts")).toBe("{}\n");
+      expect(await write(second, "src/a.ts")).toBe("");
       await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 'ciel';\n");
       await git(second.worktree, "commit", "-q", "-am", "ciel");
-      expect(await push(second, branch)).toBe("{}\n");
+      expect(await push(second, branch)).toBe("");
       await git(second.worktree, "push", "-q", "origin", `HEAD:${branch}`);
       expect(await git(first.worktree, "rev-parse", "HEAD")).toBe(before);
       expect(await git(first.worktree, "status", "--porcelain")).toBe("");

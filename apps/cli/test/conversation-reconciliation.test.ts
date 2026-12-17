@@ -93,7 +93,9 @@ async function stop(sessionId: string, worktree: string, stopHookActive = false)
     { createTerminalStageObservation },
   );
   expect(exitCode).toBe(0);
-  return JSON.parse(stdout.join("")) as { decision?: string; reason?: string };
+  // ADR-0827: a Stop that does not block prints nothing.
+  const answer = stdout.join("");
+  return answer === "" ? null : (JSON.parse(answer) as { decision?: string; reason?: string });
 }
 
 async function conversationAssignment(agentId: string): Promise<WorkforceAssignment> {
@@ -148,7 +150,7 @@ async function changedPathsOf(workspaceId: string): Promise<string[] | undefined
 describe("reconciliation at the turn's end", () => {
   it("records the changed paths, claims the conflict-free part, and blocks the Stop once", async () => {
     const { first, second } = app;
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
     // The second conversation writes without a claim, as a formatter or `node -e` would.
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
     await writeFile(resolve(second.worktree, "src/b.ts"), "export const b = 1;\n");
@@ -157,8 +159,8 @@ describe("reconciliation at the turn's end", () => {
     await writeFile(resolve(second.worktree, ".lervo/state/notes.json"), "{}\n");
 
     const answer = await stop(second.sessionId, second.worktree);
-    expect(answer.decision).toBe("block");
-    expect(answer.reason).toBe(
+    expect(answer?.decision).toBe("block");
+    expect(answer?.reason).toBe(
       `Lervo found changes in this turn that conflict with other work. \`src/a.ts\` is claimed by Arin (Developer) in "Log format". Two agents changing one path in parallel conflict when their work integrates. Do not write these paths another way. Mention @Arin with the change you need, or end your turn saying what waits on it. Lervo checks again when this turn ends: what still conflicts then stays unresolved, and sealing waits until it resolves.\n\n${HELD_MESSAGE_SHOWN}`,
     );
     expect(await changedPathsOf(second.workspaceId)).toEqual(["src/a.ts", "src/b.ts"]);
@@ -188,30 +190,30 @@ describe("reconciliation at the turn's end", () => {
     ]);
 
     // The second run lets the turn end, and what still conflicts becomes unresolved once.
-    expect(await stop(second.sessionId, second.worktree, true)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree, true)).toBeNull();
     expect(claimLogStates(second.sessionId)).toMatchObject([{ state: "unresolved" }]);
     expect(await eventsOf(app.repository, "assignment.claim.refused")).toHaveLength(1);
 
     // The first conversation's own changes never conflict with its claims.
     await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 3;\n");
-    expect(await stop(first.sessionId, first.worktree)).toEqual({});
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
   });
 
   it("lets a turn end that conflicts with nothing, and claims nothing while the gate is closed", async () => {
     const { first, second } = app;
     vi.stubEnv("LERVO_COORDINATION", "0");
     await writeFile(resolve(second.worktree, "src/b.ts"), "export const b = 1;\n");
-    expect(await stop(second.sessionId, second.worktree)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect(await changedPathsOf(second.workspaceId)).toBeUndefined();
     expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual([]);
 
     vi.stubEnv("LERVO_COORDINATION", "1");
-    expect(await stop(second.sessionId, second.worktree)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual(["src/b.ts"]);
     // A committed change still counts against the generation's base.
     await git(second.worktree, "add", "-A");
     await git(second.worktree, "commit", "-m", "b");
-    expect(await stop(second.sessionId, second.worktree)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect(await changedPathsOf(second.workspaceId)).toEqual(["src/b.ts"]);
     expect(await changedPathsOf(first.workspaceId)).toBeUndefined();
   });
@@ -220,13 +222,13 @@ describe("reconciliation at the turn's end", () => {
     const { first, second } = app;
     await mkdir(resolve(second.worktree, "notes"));
     await writeFile(resolve(second.worktree, "notes/canary.md"), "canary\n");
-    expect(await stop(second.sessionId, second.worktree)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect(await changedPathsOf(second.workspaceId)).toEqual(["notes/canary.md"]);
     expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual([
       "notes/canary.md",
     ]);
     // Another conversation still writes beside it.
-    expect(await write(first.sessionId, first.worktree, "notes/other.md")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "notes/other.md")).toBe("");
   });
 
   it("refuses an undecided claim as unverified, and the turn's end still claims what changed", async () => {
@@ -240,7 +242,7 @@ describe("reconciliation at the turn's end", () => {
     expect(claimLogStates(first.sessionId)).toMatchObject([
       { decision: "deny", code: "claim_unverified", paths: ["src/e.ts"], state: "refused" },
     ]);
-    expect(await stop(first.sessionId, first.worktree)).toEqual({});
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
     expect((await conversationAssignment(first.leadAgentId)).expectedPaths).toEqual(["src/e.ts"]);
   });
 });
@@ -249,7 +251,7 @@ describe("a conversation's lease over time", () => {
   it("keeps changed bytes holding after the lease expires, and the lead comes back to its lease", async () => {
     const { first, second } = app;
     await writeFile(resolve(first.worktree, "src/c.ts"), "export const c = 1;\n");
-    expect(await stop(first.sessionId, first.worktree)).toEqual({});
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
     expect((await conversationAssignment(first.leadAgentId)).expectedPaths).toEqual(["src/c.ts"]);
     await setLeaseExpiry(first.leadAgentId, new Date(Date.now() - 60_000));
 
@@ -262,7 +264,7 @@ describe("a conversation's lease over time", () => {
     );
 
     // The lead's next claim reacquires its lease under the next generation and keeps its paths.
-    expect(await write(first.sessionId, first.worktree, "src/d.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/d.ts")).toBe("");
     const regenerated = await conversationAssignment(first.leadAgentId);
     expect(regenerated.expectedPaths).toEqual(["src/c.ts", "src/d.ts"]);
     expect(regenerated.lease).toMatchObject({ generation: 2 });
@@ -275,7 +277,7 @@ describe("a conversation's lease over time", () => {
   it("renews the lease at the turn's end once less than 5 minutes remain", async () => {
     const { first } = app;
     await setLeaseExpiry(first.leadAgentId, new Date(Date.now() + 2 * 60_000));
-    expect(await stop(first.sessionId, first.worktree)).toEqual({});
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
     const renewed = await conversationAssignment(first.leadAgentId);
     expect(Date.parse(renewed.lease!.expiresAt)).toBeGreaterThan(Date.now() + 9 * 60_000);
     expect(renewed.lease!.generation).toBe(1);
@@ -284,7 +286,7 @@ describe("a conversation's lease over time", () => {
 
   it("reconciles a lead's exit, leaving what still conflicts unresolved", async () => {
     const { first, second } = app;
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
     const exited = await reconcileExitedSession(second.sessionId);
     expect(exited.blockReason).toBeNull();
@@ -307,19 +309,19 @@ describe("a conversation's lease over time", () => {
 describe("conflicts that persist, and changes that are not the conversation's", () => {
   it("blocks a persisting conflict once, and resolves it when the path returns to its base", async () => {
     const { first, second } = app;
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
-    expect((await stop(second.sessionId, second.worktree)).decision).toBe("block");
-    expect(await stop(second.sessionId, second.worktree, true)).toEqual({});
+    expect((await stop(second.sessionId, second.worktree))?.decision).toBe("block");
+    expect(await stop(second.sessionId, second.worktree, true)).toBeNull();
     expect(claimLogStates(second.sessionId)).toMatchObject([{ state: "unresolved" }]);
 
     // The next turn's end finds the same conflict: no second entry, event, or block.
-    expect(await stop(second.sessionId, second.worktree)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect(claimLogStates(second.sessionId)).toHaveLength(1);
     expect(await eventsOf(app.repository, "assignment.claim.refused")).toHaveLength(1);
 
     await git(second.worktree, "checkout", "--", "src/a.ts");
-    expect(await stop(second.sessionId, second.worktree)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect(claimLogStates(second.sessionId)).toMatchObject([{ state: "resolved" }]);
   });
 
@@ -332,7 +334,7 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     await git(app.repository, "add", "src/up.ts");
     await git(app.repository, "commit", "-m", "upstream");
     await git(second.worktree, "merge", "--no-edit", "main");
-    expect(await stop(second.sessionId, second.worktree)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect(await changedPathsOf(second.workspaceId)).toEqual(["src/b.ts"]);
   });
 
@@ -348,7 +350,7 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     await git(app.repository, "add", "src/up.ts");
     await git(app.repository, "commit", "-m", "upstream");
     await git(second.worktree, "merge", "--no-edit", "main");
-    expect(await stop(second.sessionId, second.worktree)).toEqual({});
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect(await changedPathsOf(second.workspaceId)).toEqual(["src/b.ts"]);
   });
 
@@ -383,7 +385,7 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     const path = turnCheckWaitsPath();
     // The listing finished and the claim failed: the wait names what is uncommitted.
     widening.failure = new AgentWorkforceError("workforce_busy", "busy");
-    expect(await stop(first.sessionId, first.worktree, true)).toEqual({});
+    expect(await stop(first.sessionId, first.worktree, true)).toBeNull();
     expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
       workspaceId: first.workspaceId,
       code: "workforce_busy",
@@ -393,19 +395,19 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     // A first Stop that blocks records nothing: the turn goes on, and its next Stop checks.
     await clearTurnCheckWait(path, first.sessionId);
     widening.failure = new AgentWorkforceError("workforce_busy", "busy");
-    expect((await stop(first.sessionId, first.worktree)).decision).toBe("block");
+    expect((await stop(first.sessionId, first.worktree))?.decision).toBe("block");
     expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
     // A turn that ends checked drops an earlier wait.
     widening.failure = new AgentWorkforceError("workforce_busy", "busy");
-    expect(await stop(first.sessionId, first.worktree, true)).toEqual({});
+    expect(await stop(first.sessionId, first.worktree, true)).toBeNull();
     expect(await turnCheckWaitOf(path, first.sessionId)).not.toBeNull();
-    expect(await stop(first.sessionId, first.worktree, true)).toEqual({});
+    expect(await stop(first.sessionId, first.worktree, true)).toBeNull();
     expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
   });
 
   it("checks a waiting session for the resident and records no conflict its agent has not seen", async () => {
     const { first, second } = app;
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
     const checked = await reconcileWaitingSession(second.sessionId);
     expect(checked.reconciliation).toMatchObject({
@@ -418,16 +420,16 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     expect(checked.blockReason).toContain("`src/a.ts` is claimed by Arin (Developer)");
     expect(claimLogStates(second.sessionId)).toEqual([]);
     const next = await stop(second.sessionId, second.worktree);
-    expect(next.decision).toBe("block");
-    expect(next.reason).toContain("`src/a.ts` is claimed by Arin (Developer)");
+    expect(next?.decision).toBe("block");
+    expect(next?.reason).toContain("`src/a.ts` is claimed by Arin (Developer)");
   });
 
   it("names a conflict the turn's first Stop already blocked on when the resident checks", async () => {
     const { first, second } = app;
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
     // The first Stop blocks on the conflict and records it; the final one could not check.
-    expect((await stop(second.sessionId, second.worktree)).decision).toBe("block");
+    expect((await stop(second.sessionId, second.worktree))?.decision).toBe("block");
     expect(claimLogStates(second.sessionId)).toMatchObject([{ state: "refused" }]);
     const checked = await reconcileWaitingSession(second.sessionId);
     // Never "nothing conflicts" while a known conflict remains.
