@@ -3,8 +3,6 @@
 // the session's state and records what was selected, loaded, and omitted.
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  knowledgeRuleRepositoryWide,
-  selectKnowledgeDelivery,
   sha256,
   withProcessCostScope as step,
   type KnowledgeDeliveryTrigger,
@@ -45,6 +43,7 @@ import {
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
+import { callSelection, type TerminalCallRoom } from "./terminal-call-selection.js";
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
@@ -75,26 +74,12 @@ export interface TerminalKnowledgeEnforcementInput {
 }
 
 /** What one knowledge delivery reads: the session, its calls, and the room each answer has. */
-export interface TerminalKnowledgeDeliveryInput {
+export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
   evidenceRoot: string;
   executionRoot: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   calls: readonly TerminalKnowledgeCall[];
-  characterLimit: number;
-  /**
-   * Room for the rules that apply to every action, which are never left out for space: what does
-   * not fit comes with the next delivery (ADR-0719). Defaults to `characterLimit`.
-   */
-  repositoryWideCharacterLimit?: number;
-  /**
-   * At a session start whose part handlers carry the rules that apply to every action: the start
-   * leaves those rules to them. They count as delivered only by the evidence each part leaves,
-   * which the session's next delivery takes (ADR-0719).
-   */
-  partHandlersCarry?: boolean;
-  /** The largest answer the provider takes whole; a longer rule for every action is named. */
-  answerCharacterLimit?: number;
   /** Names the turn or tool call in the record; only its digest is kept. */
   occasion: string;
   agentId: string | null;
@@ -226,22 +211,11 @@ export async function deliverTerminalKnowledge(
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     for (const [index, call] of (denied ? [] : input.calls).entries()) {
+      // ADR-0823: a denial that fills the answer leaves later calls no room; the repeated call
+      // selects for them, so nothing the provider cuts is counted as delivered.
+      if (denied && input.wholeCharacterLimit !== undefined) break;
       const callTrigger = triggers[index]!;
-      const selection = selectKnowledgeDelivery({
-        header: versionLine,
-        rules:
-          input.partHandlersCarry === true && callTrigger.kind === "session_start"
-            ? rules.rules.filter((rule) => !knowledgeRuleRepositoryWide(rule))
-            : rules.rules,
-        trigger: callTrigger,
-        actor: { role: null, phase: null },
-        session,
-        characterLimit: input.characterLimit,
-        repositoryWideCharacterLimit: input.repositoryWideCharacterLimit ?? input.characterLimit,
-        ...(input.answerCharacterLimit === undefined
-          ? {}
-          : { answerCharacterLimit: input.answerCharacterLimit }),
-      });
+      const selection = callSelection(input, rules, callTrigger, versionLine, session, texts);
       session = { ...session, ...selection.session };
       // A deny reason carries rules only; memory rides on the next allowed call.
       const remembered =

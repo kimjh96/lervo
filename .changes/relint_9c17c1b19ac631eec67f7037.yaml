@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9c17c1b19ac631eec67f7037"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A write or action denied for its owner rules carries as many as the provider's answer holds, so it is repeated fewer times (ADR-0823)."

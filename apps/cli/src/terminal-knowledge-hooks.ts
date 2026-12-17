@@ -183,6 +183,9 @@ async function knowledgeHookAnswer(
       repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
         reading.contextCharacterLimit - ((await ending)?.length ?? 0),
       ),
+      // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
+      wholeCharacterLimit:
+        reading.contextCharacterLimit - ((await ending)?.length ?? 0) - "\n\n".length,
       answerCharacterLimit: reading.contextCharacterLimit,
       occasion: input.toolUseId ?? now.toISOString(),
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
