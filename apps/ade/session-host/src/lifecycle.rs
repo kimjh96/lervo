@@ -181,7 +181,7 @@ impl<C: Core> Host<C> {
             }
             ConversationMode::Native => {
                 let transcript = if launch.transcript {
-                    self.read_transcript(&launch.workspace_id, session.as_str(), None)
+                    self.read_transcript(&launch.workspace_id, session.as_str())
                         .await
                         .ok()
                 } else {

@@ -44,11 +44,8 @@ pub(crate) fn answer(
         } = range;
         let found_in = session.as_str().to_owned();
         let read = tokio::task::spawn_blocking(move || {
-            let read = read(&directory, anchor.as_deref(), direction, limit);
-            if matches!(read, Err(Unanswered::Damaged)) {
-                index_damage::found(&directory, &found_in, &diagnostics);
-            }
-            read.ok()
+            let range = (anchor.as_deref(), direction, limit);
+            answered(&directory, &found_in, range, &diagnostics)
         })
         .await
         .ok()
@@ -60,6 +57,21 @@ pub(crate) fn answer(
             None => messages::failed(&request, RequestFailedMessageCode::SessionNotFound),
         });
     });
+}
+
+/// The page `range` reads from the index in `directory`, or `None` when it cannot answer; a
+/// damaged segment the read finds drops the transcript mark of `session`'s index.
+fn answered(
+    directory: &Path,
+    session: &str,
+    (anchor, direction, limit): (Option<&str>, Direction, u64),
+    diagnostics: &Diagnostics,
+) -> Option<(Vec<ConversationItem>, bool, bool)> {
+    let read = read(directory, anchor, direction, limit);
+    if matches!(read, Err(Unanswered::Damaged)) {
+        index_damage::found(directory, session, diagnostics);
+    }
+    read.ok()
 }
 
 /// Why the index of a session that does not run cannot answer a range.
@@ -103,12 +115,20 @@ mod tests {
     use lervo_session_core::paging::{Direction, ITEMS_PER_SEGMENT};
     use lervo_session_store::ConversationStore;
 
-    use super::{Unanswered, read};
+    use super::{Unanswered, answered, read};
+    use crate::diagnostics::Diagnostics;
+    use crate::transcript_mark::{self, Resume};
 
     #[test]
     fn tells_a_damaged_segment_from_an_index_that_cannot_answer_otherwise() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("ses_1");
+        let range = (None, Direction::After, 10);
+        let resume = Resume {
+            after: "m1".to_owned(),
+            kept: ITEMS_PER_SEGMENT,
+        };
+        assert!(answered(&path, "ses_1", range, &Diagnostics::disabled()).is_none());
         assert_eq!(
             read(&path, None, Direction::After, 10).unwrap_err(),
             Unanswered::Otherwise
@@ -119,10 +139,14 @@ mod tests {
             store.append(b"not an item").unwrap();
         }
         drop(store);
+        transcript_mark::write(&path, &resume).unwrap();
         assert_eq!(
             read(&path, None, Direction::After, 10).unwrap_err(),
             Unanswered::Otherwise
         );
+        // An index that cannot answer otherwise keeps its mark.
+        assert!(answered(&path, "ses_1", range, &Diagnostics::disabled()).is_none());
+        assert_eq!(transcript_mark::read(&path).unwrap(), Some(resume));
 
         let segment = path.join("0000000000000000.seg");
         let length = std::fs::metadata(&segment).unwrap().len();
@@ -136,5 +160,8 @@ mod tests {
             read(&path, None, Direction::After, 10).unwrap_err(),
             Unanswered::Damaged
         );
+        // A damaged one drops it, so the session's next open reads whole and rebuilds.
+        assert!(answered(&path, "ses_1", range, &Diagnostics::disabled()).is_none());
+        assert_eq!(transcript_mark::read(&path).unwrap(), None);
     }
 }

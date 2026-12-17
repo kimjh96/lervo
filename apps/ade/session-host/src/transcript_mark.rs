@@ -51,6 +51,12 @@ pub(crate) fn read(directory: &Path) -> io::Result<Option<Resume>> {
     }))
 }
 
+/// The mark of the index in `directory`, as `read` gives it. A file that does not hold one is
+/// removed before its error returns, so only the open that found it passes over it.
+pub(crate) fn read_or_remove(directory: &Path) -> io::Result<Option<Resume>> {
+    read(directory).or_else(|unreadable| remove(directory).and(Err(unreadable)))
+}
+
 /// Records the mark of the index in `directory`, whole, so a reader never sees part.
 pub(crate) fn write(directory: &Path, resume: &Resume) -> io::Result<()> {
     let name = name(directory);
@@ -81,7 +87,7 @@ fn name(directory: &Path) -> OsString {
 
 #[cfg(test)]
 mod tests {
-    use super::{Resume, read, remove, write};
+    use super::{Resume, read, read_or_remove, remove, write};
 
     #[test]
     fn keeps_one_mark_per_session_and_reads_none_for_another() {
@@ -110,5 +116,29 @@ mod tests {
         );
         assert!(remove(&moved).unwrap());
         assert_eq!(read(&moved).unwrap(), None);
+    }
+
+    #[test]
+    fn removes_a_mark_it_cannot_read_and_keeps_one_it_can() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("ses_1");
+        std::fs::create_dir(&directory).unwrap();
+        assert_eq!(read_or_remove(&directory).unwrap(), None);
+
+        let resume = Resume {
+            after: "mark".to_owned(),
+            kept: 2,
+        };
+        write(&directory, &resume).unwrap();
+        assert_eq!(read_or_remove(&directory).unwrap(), Some(resume.clone()));
+        assert_eq!(read(&directory).unwrap(), Some(resume));
+
+        std::fs::write(directory.join("resume.ses_1"), "not a mark").unwrap();
+        assert_eq!(
+            read_or_remove(&directory).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert!(!directory.join("resume.ses_1").exists());
+        assert_eq!(read_or_remove(&directory).unwrap(), None);
     }
 }

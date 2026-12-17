@@ -199,18 +199,18 @@ impl<C: Core> Host<C> {
         Some(continues)
     }
 
-    /// The transcript of the earlier session, after its index's mark when it has one, or `None`,
-    /// recorded, when it cannot be read; the earlier index is then carried as it is.
+    /// The whole transcript of the earlier session, or `None`, recorded, when it cannot be read;
+    /// the earlier index is then carried as it is. The carry makes the earlier index this
+    /// session's carried items, which no open of this session reads again, so it is read whole
+    /// here and never after its mark: a segment damaged before the mark is rebuilt before it
+    /// moves. That costs one whole read of the earlier session's transcript per carry.
     async fn earlier_transcript(
         &self,
         session: &Identifier,
         workspace: &str,
         continues: &str,
     ) -> Option<Read> {
-        match self
-            .read_transcript(workspace, continues, Some(continues))
-            .await
-        {
+        match transcript_read::read(&*self.core, workspace, Some(continues), None).await {
             Ok(transcript) => Some(transcript),
             Err(reason) => {
                 let fields = [
@@ -233,30 +233,25 @@ impl<C: Core> Host<C> {
         self.diagnostics.record("session.carry_failed", &fields);
     }
 
-    /// The provider transcript of the workspace's session, or of `named`, a session it ran
-    /// before, for the index of `index`: after the index's mark when it has one (ADR-0824). It
-    /// fails with `transcript_unreadable` when the core does not answer a page and
-    /// `transcript_too_large` past its bounds; the index then stays as it is.
+    /// The provider transcript of the workspace's session for the index of `session`: after the
+    /// index's mark when it has one (ADR-0824). It fails with `transcript_unreadable` when the
+    /// core does not answer a page and `transcript_too_large` past its bounds; the index then
+    /// stays as it is.
     pub(crate) async fn read_transcript(
         &self,
         workspace: &str,
-        index: &str,
-        named: Option<&str>,
+        session: &str,
     ) -> Result<Read, &'static str> {
-        let directory = self.indexes.join(index);
-        // A mark that cannot be read is removed, so only this open passes over it.
-        let readable = move || {
-            transcript_mark::read(&directory)
-                .or_else(|unreadable| transcript_mark::remove(&directory).and(Err(unreadable)))
-        };
+        let directory = self.indexes.join(session);
+        let readable = move || transcript_mark::read_or_remove(&directory);
         let resume = match tokio::task::spawn_blocking(readable).await {
             Ok(Ok(resume)) => resume,
             Ok(Err(_)) | Err(_) => {
-                self.mark_dropped(index, "mark_unreadable");
+                self.mark_dropped(session, "mark_unreadable");
                 None
             }
         };
-        transcript_read::read(&*self.core, workspace, named, resume.as_ref()).await
+        transcript_read::read(&*self.core, workspace, None, resume.as_ref()).await
     }
 
     /// Records that the index of `index` dropped its transcript mark, so its next open reads the

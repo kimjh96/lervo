@@ -85,6 +85,43 @@ fn resumed_transcript(after: Option<&str>) -> TranscriptPage {
     }
 }
 
+/// The marks the carry's reads of `ses_carry_earlier` started after, in order; `None` reads whole.
+static CARRY_READS: std::sync::Mutex<Vec<Option<String>>> = std::sync::Mutex::new(Vec::new());
+
+/// How many turns the transcript of `ses_carry_earlier` holds: more than its index's first
+/// segment, so that segment is sealed.
+const CARRIED_TURNS: u64 = 300;
+
+/// The transcript of `wks_carry`: read whole, the turns of `ses_carry_earlier` and mark
+/// `m_carry`; read after that mark, nothing more. The later session's own transcript is empty.
+fn carry_transcript(session: Option<&str>, after: Option<&str>) -> TranscriptPage {
+    let empty = TranscriptPage {
+        complete: true,
+        ..TranscriptPage::empty()
+    };
+    if session != Some("ses_carry_earlier") {
+        return empty;
+    }
+    CARRY_READS.lock().unwrap().push(after.map(str::to_owned));
+    let items: Vec<Input> = match after {
+        None => (0..CARRIED_TURNS)
+            .map(|at| Input::Item {
+                content: Content::AgentMessage(format!("turn {at}")),
+                created_at_ms: at,
+            })
+            .collect(),
+        Some(_) => Vec::new(),
+    };
+    TranscriptPage {
+        resume: Some(TranscriptMark {
+            after: "m_carry".to_owned(),
+            settled: u64::try_from(items.len()).unwrap(),
+        }),
+        items,
+        ..empty
+    }
+}
+
 /// The messages of the owner's the fake cores heard, by number, with their words.
 static NUMBERED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
@@ -616,6 +653,24 @@ impl Core for FakeCore {
                 continues: None,
             });
         }
+        if workspace_id == "wks_carry" {
+            // A native session that continues `ses_carry_earlier` (ADR-0821).
+            return Ok(Launch {
+                session_id: "ses_carry_later".to_owned(),
+                workspace_id: workspace_id.to_owned(),
+                mode: ConversationMode::Native,
+                program: "/bin/sh".to_owned(),
+                arguments: vec!["-c".to_owned(), "while read line; do :; done".to_owned()],
+                environment: Vec::new(),
+                working_directory: std::env::temp_dir(),
+                provider: "fake".to_owned(),
+                initial_input: None,
+                initial_images: Vec::new(),
+                environment_remove: Vec::new(),
+                transcript: true,
+                continues: Some("ses_carry_earlier".to_owned()),
+            });
+        }
         let transcribed = match workspace_id {
             "wks_sync" => Some("ses_sync"),
             "wks_resume" => Some("ses_resume"),
@@ -1032,13 +1087,16 @@ impl Core for FakeCore {
     async fn transcript(
         &self,
         workspace_id: &str,
-        _session_id: Option<&str>,
+        session_id: Option<&str>,
         after: Option<&str>,
         offset: u64,
         _limit: u64,
     ) -> Result<TranscriptPage, Failure> {
         if workspace_id == "wks_resume" {
             return Ok(resumed_transcript(after));
+        }
+        if workspace_id == "wks_carry" {
+            return Ok(carry_transcript(session_id, after));
         }
         if workspace_id != "wks_sync" {
             return Ok(TranscriptPage::empty());
@@ -1736,6 +1794,59 @@ async fn reads_a_native_transcript_after_its_mark_and_whole_once_the_mark_is_los
         stop.send(()).unwrap();
         serving.await.unwrap().unwrap();
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn carries_an_earlier_index_read_whole_so_damage_before_its_mark_heals() {
+    // A carry makes the earlier index the later session's carried items, which no open of the
+    // later session reads again, so the carry reads the earlier transcript whole even when the
+    // earlier index has a mark, and a segment damaged before that mark is rebuilt first.
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let earlier = layout.indexes.join("ses_carry_earlier");
+    let mut store = ConversationStore::open(&earlier, 0).unwrap();
+    for at in 0..CARRIED_TURNS {
+        let item: ConversationItem = serde_json::from_value(json!({
+            "kind": "agent_message",
+            "itemId": format!("i{at}"),
+            "createdAtMs": at,
+            "state": "complete",
+            "text": format!("turn {at}"),
+        }))
+        .unwrap();
+        store.append(&encode(&item).unwrap()).unwrap();
+    }
+    drop(store);
+    let mark = json!({"after": "m_carry", "kept": CARRIED_TURNS}).to_string();
+    std::fs::write(earlier.join("resume.ses_carry_earlier"), mark).unwrap();
+    let segment = earlier.join("0000000000000000.seg");
+    let length = std::fs::metadata(&segment).unwrap().len();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&segment)
+        .unwrap()
+        .set_len(length - 3)
+        .unwrap();
+
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_carry"}))
+        .await;
+    assert!(matches!(
+        client.next_message().await,
+        HostMessage::SessionOpenedMessage(_)
+    ));
+    client
+        .send(json!({"kind": "conversation.range", "requestId": "req_2", "sessionId": "ses_carry_later", "direction": "after", "limit": 2}))
+        .await;
+    let HostMessage::ConversationPageMessage(page) = client.next_message().await else {
+        panic!("expected conversation.page")
+    };
+    assert_eq!(texts(&page.items), ["agent:turn 0", "agent:turn 1"]);
+    assert_eq!(*CARRY_READS.lock().unwrap(), [None]);
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
