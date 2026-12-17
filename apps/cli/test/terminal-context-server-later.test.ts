@@ -34,6 +34,7 @@ async function serverWith(
   const directory = await mkdtemp(resolve(tmpdir(), "lvlater-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
+    now: Date.now,
     socketPath,
     runtimeHash,
     environment,
@@ -136,7 +137,7 @@ it("lets a lane finish only once its parked work ended", async () => {
   });
   const lane = serveTerminalContextLane({
     channel,
-    runner: { run: async () => ({ stdout: "{}\n", stderr: "", exitCode: 0 }) },
+    runner: { run: async () => ({ stdout: "{}\n", stderr: "", exitCode: 0 }), now: Date.now },
     onFinish: () => undefined,
   });
   const judgment = deferred<void>();
