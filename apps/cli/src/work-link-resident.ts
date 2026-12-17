@@ -18,6 +18,7 @@ import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise
 import { WorkRoom, type WorkRoomPorts } from "./work-room.js";
 import { readFailureLine, saveFailureLine } from "./work-save-failures.js";
 import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
+import { turnCommitsUnknownLine } from "./work-turn-commits.js";
 import type { RoomJoinFailures } from "./room-join-failures.js";
 
 /** The longest delay a timer takes; a later reset is armed again when this one fires. */
@@ -118,6 +119,7 @@ export function residentRoomPorts(
     ...ports,
     callTraced: (trace) => report(workCallTraceLine(trace)),
     lookFailed: (error) => report(readFailureLine("work_look_failed", error)),
+    commitsUnknown: (unread) => report(turnCommitsUnknownLine(unread)),
   };
 }
 

@@ -329,7 +329,9 @@ export class WorkRoom {
   async waitingForOwner(context: RoomContext): Promise<string[]> {
     if (context.repositoryRoot === undefined) return [];
     const ledger = await this.ports.ledger(context.repositoryRoot);
-    return workOf(ledger, partyOf(context)).waitingForOwner.map(ownerLine);
+    return workOf(ledger, partyOf(context)).waitingForOwner.map((record) =>
+      ownerLine(record, ledger.causes.get(record.itemId)),
+    );
   }
 
   /** The app came back and says which sessions run ({@link CutOffTurns}). */
