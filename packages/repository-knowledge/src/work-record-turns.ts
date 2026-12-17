@@ -43,7 +43,8 @@ export interface WorkTurnEnd {
   readonly ending: WorkTurnEnding;
   /**
    * The agent made a commit of its own that changes files, not a merge; null when the CLI could
-   * not read its commits, so rule 2 does not send the work up on that end (pli_16a8adf0).
+   * not read its commits, so rule 2 says that, not "brought nothing", when it sends the work up
+   * (pli_16a8adf0).
    */
   readonly changedFiles: boolean | null;
   /** What the merge commits of the results it was shown landed, as Git says. */
@@ -230,8 +231,9 @@ function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain
   if (waited) return;
   if (!record.again && (byWorker || !normal))
     draft.change(record.itemId, "again", { again: !brought }, true);
-  // An unread end is no second turn that brought nothing: the record stays with its worker.
-  else if (!unread) moveUp(draft, record, end.agent);
+  // A second end that brought nothing goes up. One nobody could read goes up too, so the work never
+  // rests with a worker nothing calls, but its requester reads why (pli_16a8adf0).
+  else moveUp(draft, record, end.agent, unread ? "unread" : "up");
 }
 
 /**

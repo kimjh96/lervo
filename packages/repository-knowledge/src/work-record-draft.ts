@@ -142,9 +142,14 @@ export const FRESH = {
 } as const;
 
 /** Moves the record one step up, with its result or its question; at the top it calls nobody. */
-export function moveUp(draft: WorkDraft, record: WorkRecord, from: WorkParty): void {
+export function moveUp(
+  draft: WorkDraft,
+  record: WorkRecord,
+  from: WorkParty,
+  cause: Extract<WorkCause, "up" | "unread"> = "up",
+): void {
   const to = oneStepUp(draft.ledger, record, from);
-  draft.change(record.itemId, "up", { with: to, again: false }, to.kind === "agent");
+  draft.change(record.itemId, cause, { with: to, again: false }, to.kind === "agent");
 }
 
 /**

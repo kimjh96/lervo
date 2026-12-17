@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_03cdbd6d199effe0194c821a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When Lervo cannot read what a worker committed, the resident log says why with work_turn_commits_unknown, and work sent up after two such turns tells its requester that, not that the worker stopped without a result."

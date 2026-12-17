@@ -83,6 +83,17 @@ describe("a commit that changes files (ADR-0700)", () => {
     const { root } = await repository();
     expect(await committedFilesSince(resolve(root, "missing"), soon())).toBeNull();
   });
+
+  it("says nothing when Git cannot list what a commit of its own changed (Orin, pli_b3d62b3b)", async () => {
+    const { root, git, commit } = await repository();
+    await new Promise((settle) => setTimeout(settle, 1_100));
+    const since = soon();
+    await commit("second", "second");
+    // The reflog still names the commit; its tree is gone, so diff-tree fails on it.
+    const tree = (await git("rev-parse", "HEAD^{tree}")).trim();
+    await rm(resolve(root, ".git", "objects", tree.slice(0, 2), tree.slice(2)));
+    expect(await committedFilesSince(root, since)).toBeNull();
+  });
 });
 
 describe("what a turn committed, by its session's worktree (pli_16a8adf0)", () => {

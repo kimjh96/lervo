@@ -97,6 +97,8 @@ export type WorkCause =
   | "returned"
   | "again"
   | "up"
+  /** Rule 2 sent the record up after its worker's second end whose commits nobody could read. */
+  | "unread"
   | "ready"
   | "problem"
   | "stopped"

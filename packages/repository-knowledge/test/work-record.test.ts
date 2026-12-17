@@ -170,7 +170,7 @@ describe("no work disappears (ADR-0700)", () => {
     expect(room.record(root).with).toEqual(OWNER);
   });
 
-  it("keeps work with its worker while nobody could read what it committed (pli_16a8adf0)", () => {
+  it("sends work up after a second end nobody could read, and says why (pli_16a8adf0)", () => {
     const room = new Room();
     const root = room.owner(yuna);
     const work = room.given(yuna, juno, root);
@@ -179,12 +179,24 @@ describe("no work disappears (ADR-0700)", () => {
     room.end(juno, work, { changedFiles: null });
     expect(room.record(work)).toMatchObject({ with: juno, again: true });
     expect(room.calls()).toEqual([`juno:${work}`]);
+    // Kept with its worker, it would rest where nothing calls it (Orin, pli_b3d62b3b).
     room.end(juno, work, { changedFiles: null });
-    expect(room.record(work)).toMatchObject({ with: juno, again: true });
-    expect(room.calls()).toEqual([]);
-    // A failed end goes up by what it is, whatever was read.
+    expect(room.record(work)).toMatchObject({ with: yuna, again: false });
+    expect(room.ledger.causes.get(work)).toBe("unread");
+    expect(room.calls()).toEqual([`yuna:${work}`]);
+  });
+
+  it("sends a failed end up by what it is, whatever was read", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    room.end(yuna, root);
+    room.calls();
+    room.end(juno, work, { changedFiles: null });
+    room.calls();
     room.end(juno, work, { changedFiles: null, ending: { kind: "failed" } });
     expect(room.record(work).with).toEqual(yuna);
+    expect(room.ledger.causes.get(work)).toBe("up");
   });
 
   it("sends work up once a read says its worker brought nothing again", () => {
@@ -197,6 +209,7 @@ describe("no work disappears (ADR-0700)", () => {
     expect(room.calls()).toEqual([`juno:${work}`]);
     room.end(juno, work, { changedFiles: false });
     expect(room.record(work).with).toEqual(yuna);
+    expect(room.ledger.causes.get(work)).toBe("up");
   });
 
   it("waits while work under it is open and calls once with every result", () => {

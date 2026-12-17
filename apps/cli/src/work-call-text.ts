@@ -6,6 +6,7 @@ import {
   landedPushOf,
   leavingTakes,
   unapprovedWords,
+  type WorkCause,
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
@@ -75,7 +76,7 @@ function why(
 ): string {
   // ADR-0768: only the owner's delegate is called on what the owner holds.
   if (record.with.kind === "owner")
-    return `The owner holds this work (${ownerReason(record)}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back with \`lervo work return ${record.itemId}\` (an answer adds \`--answer <text>\`), or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
+    return `The owner holds this work (${ownerReason(record, ledger.causes.get(record.itemId))}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back with \`lervo work return ${record.itemId}\` (an answer adds \`--answer <text>\`), or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
   if (record.result !== null && !leavingTakes(record))
     return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return\`; leaving it sends it one step up.`;
   if (record.result !== null)
@@ -91,6 +92,9 @@ function why(
   const handed = wait?.on == null ? null : handedWaitWhy(wait, waitOutput);
   if (handed !== null) return handed;
   const minutes = `${MAXIMUM_WAIT_MINUTES} minutes`;
+  // pli_16a8adf0: what the worker committed could not be read twice, so it may have brought the work.
+  if (ledger.causes.get(record.itemId) === "unread" && record.worker.kind === "agent")
+    return `Lervo could not read what ${nameOf(record.worker)} committed in its last two turns, so this work came up to you. Look at its branch: take what it brought with \`lervo work done\`, send it back with what is missing, hand it to another agent, or drop it.`;
   if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
     return `${nameOf(record.worker)} stopped without a result${wait?.ended === "timeout" ? `, after what its turn left running went past ${minutes}` : ""}. Send it back with what is missing, hand it to another agent, or drop it.`;
   if (wait?.ended === "watch")
@@ -103,15 +107,16 @@ function why(
   return "This work is yours.";
 }
 
-/** Why a record waits for the owner. */
-function ownerReason(record: WorkRecord): string {
+/** Why a record waits for the owner, by the record and the cause of its last change. */
+function ownerReason(record: WorkRecord, cause: WorkCause | undefined): string {
   if (record.stopped) return "the owner stopped it";
-  return record.question ? "it asks the owner" : "it stopped";
+  if (record.question) return "it asks the owner";
+  return cause === "unread" ? "Lervo could not read what its worker committed" : "it stopped";
 }
 
 /** One line for a record that waits for the owner. */
-export function ownerLine(record: WorkRecord): string {
-  return `- ${record.itemId} "${record.title}" (${ownerReason(record)})`;
+export function ownerLine(record: WorkRecord, cause: WorkCause | undefined): string {
+  return `- ${record.itemId} "${record.title}" (${ownerReason(record, cause)})`;
 }
 
 export function workCallText(input: {

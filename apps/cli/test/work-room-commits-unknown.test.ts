@@ -8,13 +8,16 @@ import {
 import { describe, expect, it } from "vitest";
 
 import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
+import { ownerLine } from "../src/work-call-text.js";
 import type { TurnCommits, TurnCommitsUnread } from "../src/work-room-port-contract.js";
 import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 /**
- * pli_16a8adf0: a turn end whose commits nobody could read never sends its work up. Before, the
- * port answered "nothing committed" when it found no worktree or its lookup failed, so work the
- * agent had committed for went back to its requester a turn early.
+ * pli_16a8adf0: a turn end whose commits nobody could read says so. Before, the port answered
+ * "nothing committed" when it found no worktree or its lookup failed, so the requester read that its
+ * worker stopped without a result. The work still goes up after a second such end: a session with
+ * no worktree Lervo can name never has one, and work kept with it would rest where nothing calls it
+ * (Orin, pli_b3d62b3b).
  */
 const at = "2026-12-18T18:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -107,27 +110,37 @@ class Host {
 }
 
 describe("a turn end whose commits nobody could read (pli_16a8adf0)", () => {
-  it("keeps the work with its worker and says why", async () => {
+  it("calls its worker once more, then sends the work up and says why", async () => {
     const host = new Host();
     host.commits = { unknown: "no_worktree" };
     const work = host.given();
     await host.turn(work);
-    await host.turn(work);
     expect(host.ledger.records.get(work)).toMatchObject({ with: agent("haru"), again: true });
-    expect(host.unread).toEqual([
-      {
-        itemId: work,
-        agentId: "agt_haru",
-        session: digest(session("haru")),
-        reason: "no_worktree",
-      },
-      {
-        itemId: work,
-        agentId: "agt_haru",
-        session: digest(session("haru")),
-        reason: "no_worktree",
-      },
-    ]);
+    await host.turn(work);
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("yuna"), again: false });
+    expect(host.ledger.causes.get(work)).toBe("unread");
+    const calls = await host.room.due();
+    expect(calls.map(({ agentId }) => agentId)).toEqual(["agt_yuna"]);
+    expect(calls[0]!.text).toContain(
+      "Lervo could not read what haru committed in its last two turns, so this work came up to you.",
+    );
+    const unread = {
+      itemId: work,
+      agentId: "agt_haru",
+      session: digest(session("haru")),
+      reason: "no_worktree",
+    };
+    expect(host.unread).toEqual([unread, unread]);
+  });
+
+  it("sends work up the same way when Git could not say", async () => {
+    const host = new Host();
+    host.commits = { unknown: "git_unreadable" };
+    const work = host.given();
+    await host.turn(work);
+    await host.turn(work);
+    expect(host.ledger.records.get(work)?.with).toEqual(agent("yuna"));
+    expect(host.ledger.causes.get(work)).toBe("unread");
   });
 
   it("still sends work up after two ends that read nothing committed", async () => {
@@ -136,6 +149,22 @@ describe("a turn end whose commits nobody could read (pli_16a8adf0)", () => {
     await host.turn(work);
     await host.turn(work);
     expect(host.ledger.records.get(work)?.with).toEqual(agent("yuna"));
+    expect(host.ledger.causes.get(work)).toBe("up");
+    const calls = await host.room.due();
+    expect(calls[0]!.text).toContain("haru stopped without a result");
     expect(host.unread).toEqual([]);
+  });
+
+  it("tells the owner why when such work reaches the owner's list", async () => {
+    const host = new Host();
+    host.commits = { unknown: "no_worktree" };
+    const work = host.given();
+    await host.turn(work);
+    await host.turn(work);
+    const record = host.ledger.records.get(work)!;
+    expect(ownerLine(record, host.ledger.causes.get(work))).toBe(
+      `- ${work} "work" (Lervo could not read what its worker committed)`,
+    );
+    expect(ownerLine(record, "up")).toBe(`- ${work} "work" (it stopped)`);
   });
 });
