@@ -1,4 +1,13 @@
-import { appendFile, mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -269,6 +278,31 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     await writeFile(path, written([answer(1, "Many.", calls), said(2, "Go on.")]));
     const whole = await all(readClaudeTranscript(session, environment));
     expect(whole.map((item) => item.resumeAfter !== undefined)).toEqual([false, false]);
+  });
+
+  it("holds no file for a read never asked for an item, or left after one", async () => {
+    await writeFile(path, written(transcript));
+    const whole = await all(readClaudeTranscript(session, environment));
+    // The process's open files; Node fails the process when it collects a file handle still open.
+    const open = async () => (await readdir("/dev/fd")).length;
+    const before = await open();
+    for (const { resumeAfter } of whole.filter(({ resumeAfter }) => resumeAfter !== undefined))
+      expect(
+        await resumeClaudeTranscript({ ...session, after: resumeAfter! }, environment),
+      ).not.toBeNull();
+    readClaudeTranscript(session, environment);
+    expect(await open()).toBe(before);
+    const left = readClaudeTranscript(session, environment);
+    await left.next();
+    await left.return(undefined);
+    const resumed = await resumeClaudeTranscript(
+      { ...session, after: whole[0]!.resumeAfter! },
+      environment,
+    );
+    const leftResumed = resumed![Symbol.asyncIterator]();
+    await leftResumed.next();
+    await leftResumed.return?.();
+    expect(await open()).toBe(before);
   });
 
   it("is the adapter's transcript resumer", async () => {

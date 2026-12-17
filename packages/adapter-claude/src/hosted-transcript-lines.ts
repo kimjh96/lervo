@@ -25,21 +25,24 @@ export interface TranscriptLine extends TranscriptLineSpan {
 }
 
 /**
- * The transcript's lines from byte `start`, oldest first, or null when the file cannot be opened. A
- * line longer than `maxLineBytes` is passed over without being held whole.
+ * The transcript's lines from byte `start`, oldest first; none when the file cannot be opened. A
+ * line longer than `maxLineBytes` is passed over without being held whole. The file opens when the
+ * first line is asked for and closes when the lines end or are left, so lines never asked for hold
+ * no file: Node fails the process when it collects a file handle still open.
  */
-export async function transcriptLines(
+export async function* transcriptLines(
   path: string,
   start: number,
   maxLineBytes: number,
-): Promise<AsyncGenerator<TranscriptLine> | null> {
+): AsyncGenerator<TranscriptLine> {
   const handle = await open(path, "r").catch(() => null);
-  if (handle === null) return null;
-  return linesOf(
-    handle.createReadStream({ start, highWaterMark: CHUNK_BYTES }),
-    start,
-    maxLineBytes,
-  );
+  if (handle === null) return;
+  try {
+    const chunks = handle.createReadStream({ start, highWaterMark: CHUNK_BYTES, autoClose: false });
+    yield* linesOf(chunks, start, maxLineBytes);
+  } finally {
+    await handle.close();
+  }
 }
 
 async function* linesOf(
