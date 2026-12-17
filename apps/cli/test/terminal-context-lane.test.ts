@@ -300,7 +300,7 @@ it("runs a handed request once its client commits, and tells the server when it 
   expect(received.slice(0, 1)).toBe("A");
   expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
   expect(served.busy()).toBe(false);
-  expect(types(lane.sent)).toEqual(["ready", "received", "served", "answered", "idle"]);
+  expect(types(lane.sent)).toEqual(["ready", "received", "served", "timed", "idle"]);
   // Every send carried a callback: without one, a closed channel would end the lane's process.
   expect(lane.withoutCallback()).toBe(0);
   lane.deliver({ type: "finish" });
@@ -350,7 +350,7 @@ it("does not report a lane idle that left work running, since it exits next", as
     const wait = () => (overruns.length > 0 ? done() : setTimeout(wait, 5));
     wait();
   });
-  expect(types(lane.sent)).toEqual(["ready", "received", "served", "answered"]);
+  expect(types(lane.sent)).toEqual(["ready", "received", "served", "timed"]);
 });
 
 /** A real IPC channel to a stand-in server process, which the test ends as an overrun ends one. */

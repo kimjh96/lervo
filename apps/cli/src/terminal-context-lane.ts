@@ -40,7 +40,7 @@ export interface TerminalContextLane {
  */
 export function serveTerminalContextLane(input: {
   channel: TerminalContextLaneChannel;
-  runner: Omit<TerminalContextRunner, "onAnswered" | "onOutcome">;
+  runner: Omit<TerminalContextRunner, "onTimed" | "onOutcome">;
   /** The server asked the lane to finish. */
   onFinish: () => void;
 }): TerminalContextLane {
@@ -70,7 +70,7 @@ export function serveTerminalContextLane(input: {
       late.length === 0 ? rest : Buffer.concat([rest, late]),
       {
         ...input.runner,
-        onAnswered: (kind, milliseconds) => send({ type: "answered", kind, milliseconds }),
+        onTimed: (kind, milliseconds) => send({ type: "timed", kind, milliseconds }),
         onOutcome: (outcome, served) => {
           if (outcome !== "served" || served === undefined) return;
           send(

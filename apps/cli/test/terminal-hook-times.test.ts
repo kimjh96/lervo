@@ -42,10 +42,10 @@ function buckets(...answers: readonly [milliseconds: number, count: number][]): 
   return counts;
 }
 
-const read = (answered: Record<string, number[]>, declined = 0) => ({
+const read = (answered: Record<string, number[]>, untimed = 0) => ({
   files: 1,
   answered,
-  declined,
+  untimed,
   unreadable: [],
 });
 
@@ -67,14 +67,14 @@ describe("the bucket a time falls in", () => {
 });
 
 describe("a server's hook times", () => {
-  it("counts each answer in its UTC day and bucket, and each decline, in its own file", async () => {
+  it("counts each answer in its UTC day and bucket, and each untimed request, in its own file", async () => {
     const times = await directory();
     let now = NOON;
     const writer = terminalHookTimes(times, () => now, 4242);
     writer.answered("tool", 120);
     writer.answered("tool", 120);
     writer.answered("prompt", 900);
-    writer.declined();
+    writer.untimed();
     now = NOON + DAY;
     writer.answered("tool", 250);
     await writer.flush();
@@ -83,7 +83,7 @@ describe("a server's hook times", () => {
     expect(first).toEqual({
       files: 1,
       answered: { tool: buckets([120, 2]), prompt: buckets([900, 1]) },
-      declined: 1,
+      untimed: 1,
       unreadable: [],
     });
     expect((await readTerminalHookTimes(times, "2026-12-18")).answered).toEqual({
@@ -97,12 +97,12 @@ describe("a server's hook times", () => {
     const two = terminalHookTimes(times, () => NOON, 2);
     one.answered("tool", 50);
     two.answered("tool", 50);
-    two.declined();
+    two.untimed();
     await Promise.all([one.flush(), two.flush()]);
     expect(await readTerminalHookTimes(times, "2026-12-17")).toEqual({
       files: 2,
       answered: { tool: buckets([50, 2]) },
-      declined: 1,
+      untimed: 1,
       unreadable: [],
     });
   });
@@ -164,7 +164,7 @@ describe("a server's hook times", () => {
     expect(await readTerminalHookTimes(times, "2026-12-17")).toEqual({
       files: 0,
       answered: {},
-      declined: 0,
+      untimed: 0,
       unreadable: [],
     });
   });
@@ -217,20 +217,50 @@ describe("a day's report", () => {
     ).toContain("tool: none answered; its p95 is unknown.");
   });
 
-  it("names what it did not time and what it could not read", () => {
-    const text = formatHookTimesReport(
-      hookTimesReport("2026-12-17", {
-        ...read({ tool: buckets([100, 30]) }, 4),
-        unreadable: ["server-6-6.json"],
-      }),
-    );
+  it("names what it did not time", () => {
+    const report = hookTimesReport("2026-12-17", read({ tool: buckets([100, 30]) }, 4));
+    expect(report).toMatchObject({ complete: true, untimed: 4 });
+    const text = formatHookTimesReport(report);
     expect(text).toContain(
       "tool: 30 answered; p50 90 to 100 ms; p95 90 to 100 ms; target p95 at most 200 ms: met",
     );
-    expect(text).toContain("Not timed: 4 requests the server declined");
     expect(text).toContain(
-      "Lervo could not read 1 files, so these counts may be short: server-6-6.json",
+      "Not timed: 4 requests the server took or declined without a client start or an answer",
     );
+  });
+
+  it("reports counts as lower bounds and judges nothing while a file could not be read", () => {
+    const report = hookTimesReport("2026-12-17", {
+      ...read({ tool: buckets([100, 30]) }, 4),
+      unreadable: ["server-6-6.json"],
+    });
+    expect(report).toMatchObject({
+      complete: false,
+      untimed: null,
+      kinds: [{ kind: "tool", answered: 30, target: { judgment: "unknown" } }],
+    });
+    const text = formatHookTimesReport(report);
+    expect(text).toContain(
+      "tool: at least 30 answered; p50 90 to 100 ms; p95 90 to 100 ms; target p95 at most 200 ms: unknown, a file could not be read",
+    );
+    expect(text).toContain("Not timed: an unknown number of requests the server took or declined");
+    expect(text).toContain(
+      "Lervo could not read 1 files, so every count above is a lower bound and no p95 is judged: server-6-6.json",
+    );
+  });
+
+  it("says no readable file held the day, not that no server recorded it, when only unreadable files did", () => {
+    const report = hookTimesReport("2026-12-17", {
+      files: 0,
+      answered: {},
+      untimed: 0,
+      unreadable: ["server-6-6.json"],
+    });
+    expect(report.untimed).toBeNull();
+    const text = formatHookTimesReport(report);
+    expect(text).toContain("No readable server file held this day: every time is unknown.");
+    expect(text).not.toContain("No server recorded");
+    expect(text).not.toContain("Not timed: 0");
   });
 });
 

@@ -161,7 +161,8 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT + 1, store);
   // The outside timer of whole hooks: no event records a hook's time (pli_75c638ec).
   const times = terminalHookTimes(resolve(store, TERMINAL_HOOK_TIMES_DIRECTORY), Date.now);
-  const answered = (kind: TerminalContextKind, milliseconds: number) => {
+  const timed = (kind: TerminalContextKind, milliseconds: number | null) => {
+    if (milliseconds === null) return times.untimed();
     stats.answered(kind, milliseconds);
     times.answered(kind, milliseconds);
   };
@@ -178,7 +179,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       }),
     onMessage: (lane, message) => {
       if (message.type === "served") stats.outcome("served", { ...message, lane });
-      else if (message.type === "answered") answered(message.kind, message.milliseconds);
+      else if (message.type === "timed") timed(message.kind, message.milliseconds);
     },
     onStart: (lane) => stats.started(lane),
     onExit: (lane, exit) => stats.ended(lane, exit),
@@ -190,9 +191,9 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     lanes,
     onOutcome: (outcome, request) => {
       stats.outcome(outcome, request === undefined ? undefined : { ...request, lane: 1 });
-      if (outcome !== "served") times.declined();
+      if (outcome !== "served") times.untimed();
     },
-    onAnswered: answered,
+    onTimed: timed,
     run: servedTerminalContextRun(store, warmth),
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the

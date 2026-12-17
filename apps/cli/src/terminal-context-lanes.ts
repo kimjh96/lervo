@@ -35,7 +35,8 @@ export type TerminalContextLaneMessage =
   /** The lane holds no request any more: the last one drained, or its client left. */
   | { type: "idle" }
   | { type: "served"; kind: TerminalContextKind; launcher?: string }
-  | { type: "answered"; kind: TerminalContextKind; milliseconds: number };
+  /** How long the provider waited for a request the lane took; null when unknown (`onTimed`). */
+  | { type: "timed"; kind: TerminalContextKind; milliseconds: number | null };
 
 /**
  * What the server sends a lane. The request's connection travels with `request`, under an `id`
@@ -63,8 +64,11 @@ function laneMessage(value: unknown): TerminalContextLaneMessage | null {
     return typeof message.launcher === "string"
       ? { type: "served", kind, launcher: message.launcher }
       : { type: "served", kind };
-  if (message.type === "answered" && typeof message.milliseconds === "number")
-    return { type: "answered", kind, milliseconds: message.milliseconds };
+  if (
+    message.type === "timed" &&
+    (typeof message.milliseconds === "number" || message.milliseconds === null)
+  )
+    return { type: "timed", kind, milliseconds: message.milliseconds };
   return null;
 }
 

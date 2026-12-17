@@ -71,6 +71,12 @@ export interface TerminalContextRequest {
   environment: Record<(typeof TERMINAL_CONTEXT_ENVIRONMENT)[number], string | null>;
   /** Milliseconds the client spent before sending. */
   elapsed: number;
+  /**
+   * When the client process started, in milliseconds since the epoch on this host's clock
+   * (`performance.timeOrigin`). The server times the whole hook from it, so the time before the
+   * server took the request counts too. Older clients omit it, and their hooks are not timed.
+   */
+  startedAt?: number;
   /** The provider's hook input, exactly as read from standard input. */
   input: string;
   /** Which launcher sent it: the host's, or a repository's committed copy. Older clients omit it. */
@@ -143,6 +149,10 @@ export function parseTerminalContextRequest(line: string): TerminalContextReques
     typeof item.elapsed !== "number" ||
     !Number.isFinite(item.elapsed) ||
     item.elapsed < 0 ||
+    (item.startedAt !== undefined &&
+      (typeof item.startedAt !== "number" ||
+        !Number.isFinite(item.startedAt) ||
+        item.startedAt <= 0)) ||
     typeof item.input !== "string" ||
     (item.launcher !== undefined && item.launcher !== "host" && item.launcher !== "committed") ||
     environment === null ||

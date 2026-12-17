@@ -1,6 +1,6 @@
 // The outside timer of whole terminal hooks (resident-context-socket.md#hook-times): each UTC day,
 // how many hooks of each kind the context server answered within each fixed time bucket, and how
-// many requests it declined, so they ran in their own process untimed. No event records a hook's
+// many requests it took or declined but could not time. No event records a hook's
 // time: an event per tool hook would add about 65,000 events a day to an append-only store that
 // gets about 7,500, so the counts live in small files beside the socket instead.
 //
@@ -37,10 +37,10 @@ function bucketBounds(): readonly number[] {
 /** The bucket bounds every file names; a reader skips a file with others. */
 export const TERMINAL_HOOK_TIME_BOUNDS = bucketBounds();
 
-/** One UTC day of one server: per hook kind, the count in each bucket; and its declines. */
+/** One UTC day of one server: per hook kind, the count in each bucket; and its untimed requests. */
 export interface TerminalHookTimesDay {
   readonly answered: Readonly<Record<string, readonly number[]>>;
-  readonly declined: number;
+  readonly untimed: number;
 }
 
 interface TerminalHookTimesFile {
@@ -74,8 +74,11 @@ async function removeUntouched(directory: string, now: number, own: string): Pro
 export interface TerminalHookTimes {
   /** Counts one served hook's answer time, from the client's start to the answer leaving. */
   answered(kind: string, milliseconds: number): void;
-  /** Counts one request the server declined; its hook ran in its own process, untimed. */
-  declined(): void;
+  /**
+   * Counts one request the server took or declined but could not time: a decline, whose hook ran
+   * in its own process; a client that left before any answer; or a client that sent no start.
+   */
+  untimed(): void;
   /** Resolves once the latest write landed. */
   flush(): Promise<void>;
 }
@@ -87,7 +90,7 @@ export function terminalHookTimes(
   pid: number = process.pid,
 ): TerminalHookTimes {
   const name = `server-${pid}-${now()}.json`;
-  const days = new Map<string, { answered: Record<string, number[]>; declined: number }>();
+  const days = new Map<string, { answered: Record<string, number[]>; untimed: number }>();
   const ready = mkdir(directory, { recursive: true, mode: 0o700 }).then(() =>
     removeUntouched(directory, now(), name),
   );
@@ -97,7 +100,7 @@ export function terminalHookTimes(
     const day = utcDayOf(at);
     let counts = days.get(day);
     if (counts === undefined) {
-      counts = { answered: {}, declined: 0 };
+      counts = { answered: {}, untimed: 0 };
       days.set(day, counts);
       const oldest = utcDayOf(at - (TERMINAL_HOOK_TIMES_DAYS - 1) * DAY_MILLISECONDS);
       for (const kept of days.keys()) if (kept < oldest) days.delete(kept);
@@ -129,8 +132,8 @@ export function terminalHookTimes(
       buckets[bucketOf(milliseconds)]! += 1;
       write();
     },
-    declined() {
-      today().declined += 1;
+    untimed() {
+      today().untimed += 1;
       write();
     },
     flush: () => writing,
@@ -141,15 +144,15 @@ export function terminalHookTimes(
 export interface TerminalHookTimesRead {
   readonly files: number;
   readonly answered: Readonly<Record<string, readonly number[]>>;
-  readonly declined: number;
+  readonly untimed: number;
   readonly unreadable: readonly string[];
 }
 
 function isDay(value: unknown): value is TerminalHookTimesDay {
   if (typeof value !== "object" || value === null) return false;
-  const { answered, declined } = value as Record<string, unknown>;
+  const { answered, untimed } = value as Record<string, unknown>;
   return (
-    Number.isInteger(declined) &&
+    Number.isInteger(untimed) &&
     typeof answered === "object" &&
     answered !== null &&
     Object.values(answered).every(
@@ -179,7 +182,7 @@ export async function readTerminalHookTimes(
     throw error;
   });
   const answered: Record<string, number[]> = {};
-  let declined = 0;
+  let untimed = 0;
   let files = 0;
   const unreadable: string[] = [];
   for (const name of names.filter((found) => FILE.test(found)).sort()) {
@@ -201,11 +204,11 @@ export async function readTerminalHookTimes(
       continue;
     }
     files += 1;
-    declined += counts.declined;
+    untimed += counts.untimed;
     for (const [kind, buckets] of Object.entries(counts.answered)) {
       const sum = (answered[kind] ??= TERMINAL_HOOK_TIME_BOUNDS.map(() => 0));
       buckets.forEach((count, index) => (sum[index]! += count));
     }
   }
-  return { files, answered, declined, unreadable };
+  return { files, answered, untimed, unreadable };
 }
