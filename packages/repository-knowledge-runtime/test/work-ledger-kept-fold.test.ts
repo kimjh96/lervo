@@ -272,6 +272,51 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
     expect(counted.removed).toBe(0);
   });
 
+  it("removes a key's removal once a head at or after it is the oldest still readable", () => {
+    const data = dataDirectory();
+    // Twenty agents each name work a turn left unbacked, and the next round of turns clears it.
+    const events: WorkLedgerEvent[] = Array.from({ length: 300 }, (_, n) => ({
+      type: "plan.work.unbacked",
+      payload: {
+        agentId: `agt_${n % 20}`,
+        workspaceId: "wsp_room",
+        named: Math.floor(n / 20) % 2 === 0 ? ["pli_named"] : [],
+        itemId: null,
+        providerSessionDigest: null,
+      },
+    }));
+    let now = 0;
+    // Heads kept a second apart stay readable together, so keys kept at one and removed at a later
+    // one leave their removals as rows.
+    for (let at = 15; at <= 240; at += 15) {
+      now += 1_000;
+      new WorkLedgerRead(() => now).keep(store(data, events.slice(0, at)));
+    }
+    const removals = (database: DatabaseSync, to: number) =>
+      (
+        database
+          .prepare("SELECT count(*) AS n FROM fold_entries WHERE value IS NULL AND seq <= ?")
+          .get(to) as { n: number }
+      ).n;
+    const before = folded(data);
+    expect(removals(before, 240)).toBeGreaterThan(0);
+    before.close();
+    for (const at of [270, events.length]) {
+      now += KEPT_HEAD_READABLE_MS + 1;
+      new WorkLedgerRead(() => now).keep(store(data, events.slice(0, at)));
+    }
+    const database = folded(data);
+    const [oldest] = database.prepare("SELECT seq FROM fold_heads ORDER BY seq").all() as {
+      seq: number;
+    }[];
+    expect(oldest!.seq).toBe(270);
+    expect(removals(database, oldest!.seq)).toBe(0);
+    database.close();
+    expect(contents(new WorkLedgerRead(() => now).of(store(data, events)))).toEqual(
+      contents(foldWorkLedger(events, EMPTY_WORK_LEDGER)),
+    );
+  });
+
   it("looks up no row past the time its head is readable", () => {
     const data = dataDirectory();
     const events = history(12, 200);
@@ -288,6 +333,19 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
     expect(
       new WorkLedgerRead(() => now).of(store(data, events)).records.get(itemId!),
     ).toBeDefined();
+  });
+
+  it("reads from the newest head again once its own has been read from for half that time", () => {
+    const data = dataDirectory();
+    const events = history(12, 200);
+    new WorkLedgerRead().keep(store(data, events));
+    let now = 0;
+    const read = new WorkLedgerRead(() => now);
+    const [first, second] = [...foldWorkLedger(events, EMPTY_WORK_LEDGER).records.keys()];
+    expect(read.of(store(data, events)).records.get(first!)).toBeDefined();
+    now = KEPT_HEAD_READABLE_MS + 1;
+    // The same read, asked again, reads from the head anew instead of past its readable time.
+    expect(read.of(store(data, events)).records.get(second!)).toBeDefined();
   });
 
   it("reads from the head another process kept since, and keeps only what is past it", () => {
@@ -326,6 +384,41 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
       bytes: null,
       code: null,
       seq: 60,
+    });
+  });
+
+  it("notes a keep as busy when another process keeps a head again while it reads past the last", () => {
+    const data = dataDirectory();
+    const events = history(14, 300);
+    new WorkLedgerRead().keep(store(data, events.slice(0, 100)));
+    const read = new WorkLedgerRead();
+    read.of(store(data, events.slice(0, 100)));
+    new WorkLedgerRead().keep(store(data, events.slice(0, 150)));
+    const all = store(data, events.slice(0, 200));
+    const listed = all.events as unknown as { list: (query: unknown) => unknown };
+    let keptAgain = false;
+    const moving = {
+      ...all,
+      events: {
+        ...listed,
+        list: (query: { afterSeq: number; limit: number }) => {
+          // The keep read from 150 after the head moved there; it moves once more while it reads.
+          if (query.afterSeq === 150 && !keptAgain) {
+            keptAgain = true;
+            new WorkLedgerRead().keep(store(data, events.slice(0, 180)));
+          }
+          return listed.list(query);
+        },
+      } as never,
+    };
+    expect(read.keep(moving).fold).toEqual({ reason: "busy", bytes: null, code: null });
+    expect(keptAgain).toBe(true);
+    expect(keptHead(data)?.seq).toBe(180);
+    expect(readWorkLedgerFoldNote(data)).toEqual({
+      reason: "busy",
+      bytes: null,
+      code: null,
+      seq: 200,
     });
   });
 
