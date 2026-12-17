@@ -1,6 +1,7 @@
 //! Applies the cap on all conversation indexes in one directory.
 
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -25,34 +26,53 @@ pub fn enforce(
     let mut entries = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;
-        if !entry.file_type()?.is_dir() {
+        if !present(entry.file_type())?.is_some_and(|kind| kind.is_dir()) {
             continue;
         }
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
+        let Some(bytes) = directory_bytes(&entry.path())? else {
+            continue;
+        };
         entries.push(IndexEntry {
-            bytes: directory_bytes(&entry.path())?,
+            bytes,
             opened_at: opened_at(&entry.path()),
             name,
         });
     }
     let removed = evictions(entries, cap, keep, held);
     for name in &removed {
-        fs::remove_dir_all(root.join(name))?;
+        present(fs::remove_dir_all(root.join(name)))?;
     }
     Ok(removed)
 }
 
-fn directory_bytes(directory: &Path) -> std::io::Result<u64> {
+/// The bytes of the files in `directory`, or `None` when the directory is gone.
+fn directory_bytes(directory: &Path) -> io::Result<Option<u64>> {
+    let Some(files) = present(fs::read_dir(directory))? else {
+        return Ok(None);
+    };
     let mut bytes = 0;
-    for entry in fs::read_dir(directory)? {
-        let metadata = entry?.metadata()?;
+    for entry in files {
+        let Some(metadata) = present(entry.and_then(|entry| entry.metadata()))? else {
+            continue;
+        };
         if metadata.is_file() {
             bytes += metadata.len();
         }
     }
-    Ok(bytes)
+    Ok(Some(bytes))
+}
+
+/// What `read` found, or `None` when it was gone. Starts that run at once share the directory
+/// of all indexes, so another start may remove what a listing named before it is read.
+fn present<T>(read: io::Result<T>) -> io::Result<Option<T>> {
+    match read {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Milliseconds since the epoch of the last open, or 0 when the marker is missing.
@@ -64,4 +84,19 @@ fn opened_at(directory: &Path) -> u64 {
         .map_or(0, |since| {
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::directory_bytes;
+
+    #[test]
+    fn an_index_removed_after_the_listing_counts_as_gone() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(
+            directory_bytes(&root.path().join("ses_gone")).unwrap(),
+            None
+        );
+        assert_eq!(directory_bytes(root.path()).unwrap(), Some(0));
+    }
 }

@@ -81,6 +81,11 @@ pub(crate) fn waiting(root: &Path) -> io::Result<Vec<Waiting>> {
         if session.ends_with(STAGED_SUFFIX) {
             continue;
         }
+        // Starts that run at once share this directory, so another start may have dropped the
+        // record since the listing named it: that carry no longer waits.
+        let Some(recorded) = recorded(&entry.path())? else {
+            continue;
+        };
         let mut indexes = Vec::with_capacity(3);
         if let Some(continues) = recall(root, session)? {
             indexes.push(continues);
@@ -90,7 +95,7 @@ pub(crate) fn waiting(root: &Path) -> io::Result<Vec<Waiting>> {
         carries.push(Waiting {
             session: session.to_owned(),
             indexes,
-            recorded: entry.metadata()?.modified()?,
+            recorded,
         });
     }
     carries.sort_by(|a, b| {
@@ -99,6 +104,15 @@ pub(crate) fn waiting(root: &Path) -> io::Result<Vec<Waiting>> {
             .then_with(|| a.session.cmp(&b.session))
     });
     Ok(carries)
+}
+
+/// When the record at `path` was written, or `None` when it is gone.
+fn recorded(path: &Path) -> io::Result<Option<SystemTime>> {
+    match fs::metadata(path).and_then(|metadata| metadata.modified()) {
+        Ok(recorded) => Ok(Some(recorded)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 fn keep(root: &Path, session: &str, continues: &str) -> io::Result<()> {
@@ -118,5 +132,20 @@ fn recall(root: &Path, session: &str) -> io::Result<Option<String>> {
         Ok(_) => Ok(None),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recorded;
+
+    #[test]
+    fn a_record_dropped_after_the_listing_no_longer_waits() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(
+            recorded(&root.path().join("continues.ses_gone")).unwrap(),
+            None
+        );
+        assert!(recorded(root.path()).unwrap().is_some());
     }
 }
