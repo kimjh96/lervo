@@ -13,7 +13,7 @@
 mod awaiting;
 mod merge;
 
-pub(crate) use awaiting::{awaited, resolve};
+pub(crate) use awaiting::{awaited, chain, forget, resolve};
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -124,21 +124,23 @@ pub(crate) fn pending(root: &Path, session: &str, continues: &str) -> Result<boo
 /// Carries the index of `continues` under `root` to `session`'s, so the lane shows the earlier
 /// session's items before its own. The marker names the session it carried, so a launch that
 /// names the same `continues` again changes nothing. Once carried, what a stopped carry left of
-/// the earlier index goes, and so does the record that the session has it to carry. Without an
-/// earlier index, nothing is carried and the record stays for the next start.
-pub(crate) fn carry(root: &Path, session: &str, continues: &str) -> Result<(), StoreError> {
+/// the earlier index goes, and so does the record that the session has it to carry, and it returns
+/// `true`. Without an earlier index, nothing is carried, the record stays, and it returns `false`.
+pub(crate) fn carry(root: &Path, session: &str, continues: &str) -> Result<bool, StoreError> {
     if continues == session {
-        return Ok(awaiting::forget(root, session)?);
+        awaiting::forget(root, session)?;
+        return Ok(true);
     }
     let earlier = root.join(continues);
     if pending(root, session, continues)? {
         if !earlier.is_dir() {
-            return Ok(());
+            return Ok(false);
         }
         carry_index(&earlier, root, session, continues)?;
     }
     lervo_session_store::remove(&earlier)?;
-    Ok(awaiting::forget(root, session)?)
+    awaiting::forget(root, session)?;
+    Ok(true)
 }
 
 fn carry_index(

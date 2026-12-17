@@ -2,6 +2,7 @@
 //! launch that starts the new session, so the session host keeps it beside the indexes until the
 //! carry is done: every later start of that session carries it, whatever its launch names.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -25,6 +26,30 @@ pub(crate) fn resolve(
         }
         _ => recall(root, session),
     }
+}
+
+/// The carries a start of `session` makes, oldest first, so the lane keeps its order: its own,
+/// from `continues`, after the carries the sessions before it never finished. A session that
+/// rotated to a later one never starts again, so the latest session takes them on.
+pub(crate) fn chain(
+    root: &Path,
+    session: &str,
+    continues: &str,
+) -> io::Result<Vec<(String, String)>> {
+    let mut links = vec![(session.to_owned(), continues.to_owned())];
+    let mut seen = HashSet::from([session.to_owned()]);
+    let mut later = continues.to_owned();
+    loop {
+        seen.insert(later.clone());
+        // A record that names a session already in the chain would carry the lane into itself.
+        let Some(earlier) = recall(root, &later)?.filter(|earlier| !seen.contains(earlier)) else {
+            break;
+        };
+        links.push((later, earlier.clone()));
+        later = earlier;
+    }
+    links.reverse();
+    Ok(links)
 }
 
 /// Drops the record once `session` carried what it continues.

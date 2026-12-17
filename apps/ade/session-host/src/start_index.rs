@@ -26,10 +26,81 @@ impl<C: Core> Host<C> {
     /// own transcript, which holds the turns of its CLI conversation the index never did. Nothing
     /// is carried while the earlier session still runs here; a failure is recorded and does not
     /// stop the start. Either way, the next start of the session carries it.
+    ///
+    /// A carry the session before never finished comes first, since that session rotated to this
+    /// one and never starts again. When its earlier session left no index to carry, nothing can
+    /// carry it later, so it is recorded as `earlier_index_missing` and dropped.
     pub(crate) async fn carry(&self, session: &Identifier, workspace: &str, named: Option<String>) {
         let Some(continues) = self.continues(session, named).await else {
             return;
         };
+        let Some(links) = self.chain(session, continues).await else {
+            return;
+        };
+        let last = links.len().saturating_sub(1);
+        for (at, (later, earlier)) in links.into_iter().enumerate() {
+            match self.carry_link(&later, workspace, earlier).await {
+                Some(true) => {}
+                Some(false) if at < last => {
+                    self.carry_failed(&later, "earlier_index_missing");
+                    if !self.forget(&later).await {
+                        return;
+                    }
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// The carries this start makes, oldest first, or `None`, recorded, when one cannot be made
+    /// now: a record that names no session, or an earlier session that still runs here.
+    async fn chain(
+        &self,
+        session: &Identifier,
+        continues: String,
+    ) -> Option<Vec<(Identifier, String)>> {
+        let (root, own) = (self.indexes.clone(), session.as_str().to_owned());
+        let links = match tokio::task::spawn_blocking(move || {
+            carried::chain(&root, &own, &continues)
+        })
+        .await
+        {
+            Ok(Ok(links)) => links,
+            Ok(Err(error)) => {
+                self.carry_failed(session, &error.to_string());
+                return None;
+            }
+            Err(_) => {
+                self.carry_failed(session, "task_failed");
+                return None;
+            }
+        };
+        let mut chain = Vec::with_capacity(links.len());
+        for (later, earlier) in links {
+            let (Some(later), Some(running)) =
+                (messages::identifier(&later), messages::identifier(&earlier))
+            else {
+                self.carry_failed(session, "continues_invalid");
+                return None;
+            };
+            if self.runs(&running) {
+                let fields = [("session", Field::Code(later.as_str()))];
+                self.diagnostics.record("session.carry_deferred", &fields);
+                return None;
+            }
+            chain.push((later, earlier));
+        }
+        Some(chain)
+    }
+
+    /// Carries the index of `continues` to `session`'s: `Some(true)` once it is carried,
+    /// `Some(false)` when there is no earlier index to carry, and `None`, recorded, when it failed.
+    async fn carry_link(
+        &self,
+        session: &Identifier,
+        workspace: &str,
+        continues: String,
+    ) -> Option<bool> {
         let (root, own) = (self.indexes.clone(), session.as_str().to_owned());
         let (pending_root, pending_own, pending_from) =
             (root.clone(), own.clone(), continues.clone());
@@ -39,8 +110,14 @@ impl<C: Core> Host<C> {
         .await;
         let pending = match pending {
             Ok(Ok(pending)) => pending,
-            Ok(Err(error)) => return self.carry_failed(session, &error.to_string()),
-            Err(_) => return self.carry_failed(session, "task_failed"),
+            Ok(Err(error)) => {
+                self.carry_failed(session, &error.to_string());
+                return None;
+            }
+            Err(_) => {
+                self.carry_failed(session, "task_failed");
+                return None;
+            }
         };
         let transcript = if pending {
             self.earlier_transcript(session, workspace, &continues)
@@ -59,14 +136,42 @@ impl<C: Core> Host<C> {
         })
         .await;
         match carrying {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => self.carry_failed(session, &error.to_string()),
-            Err(_) => self.carry_failed(session, "task_failed"),
+            Ok(Ok(carried)) => Some(carried),
+            Ok(Err(error)) => {
+                self.carry_failed(session, &error.to_string());
+                None
+            }
+            Err(_) => {
+                self.carry_failed(session, "task_failed");
+                None
+            }
         }
     }
 
-    /// The session `session` has yet to carry, kept from the launch that named it, unless that
-    /// session still runs here.
+    /// Drops the record that `session` has a carry to make, or records why it could not.
+    async fn forget(&self, session: &Identifier) -> bool {
+        let (root, own) = (self.indexes.clone(), session.as_str().to_owned());
+        match tokio::task::spawn_blocking(move || carried::forget(&root, &own)).await {
+            Ok(Ok(())) => true,
+            Ok(Err(error)) => {
+                self.carry_failed(session, &error.to_string());
+                false
+            }
+            Err(_) => {
+                self.carry_failed(session, "task_failed");
+                false
+            }
+        }
+    }
+
+    fn runs(&self, session: &Identifier) -> bool {
+        self.registry()
+            .sessions
+            .get(session)
+            .is_some_and(|handle| handle.is_running())
+    }
+
+    /// The session `session` has yet to carry, kept from the launch that named it.
     async fn continues(&self, session: &Identifier, named: Option<String>) -> Option<String> {
         if named
             .as_deref()
@@ -90,20 +195,6 @@ impl<C: Core> Host<C> {
                 return None;
             }
         };
-        let Some(earlier) = messages::identifier(&continues) else {
-            self.carry_failed(session, "continues_invalid");
-            return None;
-        };
-        let still_runs = self
-            .registry()
-            .sessions
-            .get(&earlier)
-            .is_some_and(|handle| handle.is_running());
-        if still_runs {
-            let fields = [("session", Field::Code(session.as_str()))];
-            self.diagnostics.record("session.carry_deferred", &fields);
-            return None;
-        }
         Some(continues)
     }
 
