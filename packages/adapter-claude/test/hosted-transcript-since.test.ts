@@ -79,6 +79,47 @@ describe("reading a Claude transcript since a time", () => {
     expect(items).toEqual(everything.slice(-1));
   });
 
+  it("keeps what was written after the time and before a line written with an earlier time", async () => {
+    const compacted = { ...session, sessionId: "9a3e6b1d-4c2f-4f7a-8e05-6d1b2c3a4f5e" };
+    const sinceMs = START_MS + 2_900 * STEP_MS;
+    const tenHoursEarlier = new Date(sinceMs - 10 * 3_600_000).toISOString();
+    const summary = JSON.stringify({
+      type: "user",
+      isCompactSummary: true,
+      timestamp: tenHoursEarlier,
+      message: { role: "user", content: `This session is being continued ${PADDING}` },
+    });
+    // Claude Code writes some attachments with an earlier time too, up to 12 in a row.
+    const attachments = Array.from({ length: 12 }, (_, index) =>
+      JSON.stringify({
+        type: "attachment",
+        timestamp: new Date(sinceMs - 10 * 3_600_000 + index * 1_000).toISOString(),
+        attachment: { type: "queued_command", prompt: PADDING },
+      }),
+    );
+    const body = Array.from({ length: TURNS }, (_, index) => line(index));
+    body.splice(2_950, 0, summary, ...attachments);
+    const path = claudeTranscriptPath(compacted, environment);
+    await mkdir(join(path, ".."), { recursive: true });
+    await writeFile(path, `${body.join("\n")}\n`);
+
+    const readCompacted = async (from: typeof compacted & { sinceMs?: number }) => {
+      const items: HostedTranscriptItem[] = [];
+      for await (const item of readClaudeTranscript(from, environment)) items.push(item);
+      return items;
+    };
+    const after = (list: HostedTranscriptItem[]) =>
+      list.filter(({ createdAtMs }) => createdAtMs >= sinceMs);
+    const items = await readCompacted({ ...compacted, sinceMs });
+    const written = after(await readCompacted(compacted));
+    // The agent's messages between the time and the summary are among them.
+    expect(
+      written.filter(({ createdAtMs }) => createdAtMs < START_MS + 2_950 * STEP_MS),
+    ).toHaveLength(50);
+    expect(after(items)).toEqual(written);
+    expect(items.length).toBeLessThan(TURNS / 5);
+  });
+
   it("reads nothing when Claude Code kept no transcript", async () => {
     const items: HostedTranscriptItem[] = [];
     for await (const item of readClaudeTranscript(
