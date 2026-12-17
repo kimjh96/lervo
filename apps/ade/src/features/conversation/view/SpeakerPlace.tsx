@@ -13,9 +13,8 @@ import { SpeakerLine } from "./SpeakerLine";
  * when its line changes with an earlier page (`history`), so only a change while the conversation
  * runs moves (2026-11-28). A page that leaves a row's line as it was leaves the place as it was:
  * starting every row's place again with each page drew every speaker line in view anew as the page
- * landed, which showed as a flicker (pli_a6c47ffe). The room a change of speaker keeps above the
- * line is the line's own (`.speakerRoom`), so it comes and goes with the line. The layout harness
- * lays out a room with it.
+ * landed (pli_a6c47ffe). The room a change of speaker keeps above the line is the line's own
+ * (`.speakerRoom`), so it comes and goes with the line. The layout harness lays out a room with it.
  */
 export function SpeakerPlace(props: {
   history: string | undefined;
