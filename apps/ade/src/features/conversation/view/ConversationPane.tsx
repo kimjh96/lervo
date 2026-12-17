@@ -7,6 +7,7 @@ import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
 import { sentImages } from "../model/images";
 import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
+import { NO_SESSION, shownSession } from "../model/shown-session";
 import type { ConversationSource } from "../model/source";
 import { useConversationStore } from "../model/store";
 import { Composer } from "./Composer";
@@ -79,6 +80,8 @@ export function ConversationPane(props: {
   const opening = useConversationStore(
     (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
   );
+  // The view keeps state by item id, so it shows each session's items from nothing.
+  const conversation = useShownSession();
   // Opening before paint replaces the previous conversation's window before it can show.
   useLayoutEffect(() => {
     void source.open();
@@ -131,12 +134,17 @@ export function ConversationPane(props: {
           <ConversationImagesProvider read={readImage}>
             <WholeMessages read={readMessage}>
               <Conversation
+                // What the view keeps by item id names a session's items, so another session's
+                // items start a view of their own. They replace the rows in one frame, as before
+                // this key: reopened content shows without motion (ADE motion).
+                // eslint-disable-next-line lervo-ade-motion/declared-motion
+                key={conversation}
                 onLoadEarlier={() => void source.loadEarlier()}
                 onRetryEarlier={() => void source.retryEarlier()}
                 onLoadLater={() => void source.loadLater()}
                 onLiveEnd={(live) => source.readerAtLiveEnd(live)}
                 onJumpToLatest={() => source.showLatest()}
-                continues={props.continues}
+                continues={props.continues === true || conversation !== NO_SESSION.key}
                 lead={props.notice}
                 queuedSince={props.queuedSince ?? null}
                 sends={sends}
@@ -204,4 +212,13 @@ function WorkingRow(props: {
       />
     </div>
   );
+}
+
+/** The key of the conversation the window shows (`shownSession`), as each window lands. */
+function useShownSession(): number {
+  const sessionId = useConversationStore((store) => store.sessionId);
+  const [shown, setShown] = useState(NO_SESSION);
+  const next = shownSession(shown, sessionId);
+  if (next !== shown) setShown(next);
+  return next.key;
 }

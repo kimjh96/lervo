@@ -696,6 +696,8 @@ describe("the conversation controller", () => {
       process: null,
       step: "reconnect",
     });
+    // The rows are the stopped session's, so the view keys what it keeps by item on that session.
+    expect(useConversationStore.getState().sessionId).toBe("ses_old");
     controller.close();
   });
 
@@ -718,6 +720,7 @@ describe("the conversation controller", () => {
     });
     const shown = useConversationStore.getState().window.items.map((entry) => entry.itemId);
     expect(shown).toHaveLength(1);
+    expect(useConversationStore.getState().sessionId).toBe("ses_old");
     controller.close();
   });
 

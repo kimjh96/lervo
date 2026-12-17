@@ -1,4 +1,5 @@
 import { motion } from "@lervo/design-tokens";
+import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type Dispatch,
   type RefObject,
@@ -35,30 +36,73 @@ export function holdsRow(holding: boolean, start: number, offset: number, view: 
   return holding && start < offset + view / 2;
 }
 
+/** What the list shows while it holds for the reader, and what it owes them below its end. */
+export interface Held {
+  readonly window: ConversationWindow;
+  /**
+   * The items the list showed below its end that the window dropped for an earlier page
+   * (`applyPage`), in order, and that a later page has not brought back: the list keeps their room
+   * (`laterRoom`), so they take it again as they land.
+   */
+  readonly owed: readonly ConversationItem[];
+}
+
+/** No item owed. */
+const NONE: readonly ConversationItem[] = [];
+
 /**
  * What the list shows of `current` while it holds `shown` for the reader: the items an earlier page
- * adds before the first item it shows, then every item it shows, each as `current` has it, with
- * the flags of `current`, so a reconnect's gap after them still asks for and waits on the later
- * pages. The items the agent adds at the live end and the later pages that land wait; an item that
- * changes in place shows its change, and a reply that streams below the reader waits by its row
- * (`ReaderHolds`). The window drops none of the rows read while the reader is away (`readBack`),
- * so a `current` that shares no item with `shown` is another place in the conversation, as after a
- * jump, and shows as it is.
+ * adds before the first item it shows, then every item it shows that `current` still holds at its
+ * end, each as `current` has it, with the flags of `current`, so a reconnect's gap after them still
+ * asks for and waits on the later pages. The items the agent adds at the live end and the later
+ * pages that land wait, but for the rows the window dropped below the reader for an earlier page,
+ * which land back into the room they left (`owed`). An item that changes in place shows its change,
+ * and a reply that streams below the reader waits by its row (`ReaderHolds`). The window drops none
+ * of the rows read while the reader is away (`readBack`), so a `current` that shares no item with
+ * `shown` is another place in the conversation, as after a jump, and shows as it is.
  */
-export function heldWindow(
-  shown: ConversationWindow,
-  current: ConversationWindow,
-): ConversationWindow {
-  const ids = new Set(shown.items.map((item) => item.itemId));
+export function heldWindow(shown: Held, current: ConversationWindow): Held {
+  const ids = new Set(shown.window.items.map((item) => item.itemId));
   const at = current.items.findIndex((item) => ids.has(item.itemId));
-  if (at === -1) return current;
+  if (at === -1) return { window: current, owed: NONE };
+  const last = current.items.at(-1)?.itemId;
+  const end = shown.window.items.findIndex((item) => item.itemId === last);
+  const kept = end === -1 ? shown.window.items : shown.window.items.slice(0, end + 1);
   const now = new Map(current.items.slice(at).map((item) => [item.itemId, item]));
-  const held = shown.items.map((item) => now.get(item.itemId) ?? item);
+  const held = kept.map((item) => now.get(item.itemId) ?? item);
+  const owing =
+    kept.length === shown.window.items.length
+      ? shown.owed
+      : [...shown.window.items.slice(kept.length), ...shown.owed];
+  const back = landedBack(current.items, kept.at(-1)?.itemId, owing);
   // Unchanged, it stays the array it was, so the list holds it without rendering again.
-  const same = held.every((item, index) => item === shown.items[index]);
-  const kept = same ? shown.items : held;
-  const items = at === 0 ? kept : [...current.items.slice(0, at), ...kept];
-  return { ...current, items };
+  const same =
+    back.length === 0 &&
+    held.length === shown.window.items.length &&
+    held.every((item, index) => item === shown.window.items[index]);
+  const rows = same ? shown.window.items : [...held, ...back];
+  const items = at === 0 ? rows : [...current.items.slice(0, at), ...rows];
+  return {
+    window: { ...current, items },
+    owed: back.length === 0 ? owing : owing.slice(back.length),
+  };
+}
+
+/**
+ * The items of `items` after the one `after` names that are the first of `owed`, in its order: the
+ * rows a later page brings back, each as the page has it.
+ */
+function landedBack(
+  items: readonly ConversationItem[],
+  after: string | undefined,
+  owed: readonly ConversationItem[],
+): readonly ConversationItem[] {
+  if (owed.length === 0) return NONE;
+  const from = items.findIndex((item) => item.itemId === after) + 1;
+  if (from === 0) return NONE;
+  let count = 0;
+  while (count < owed.length && items[from + count]?.itemId === owed[count]?.itemId) count += 1;
+  return items.slice(from, from + count);
 }
 
 /** The reader's own inputs that start their scroll before the scroll event a frame later. */
@@ -84,22 +128,28 @@ export function useHeldWindow(
 ): {
   readonly window: ConversationWindow;
   readonly holding: boolean;
+  /** The rows the list owes the reader below its end (`Held.owed`). */
+  readonly owed: readonly ConversationItem[];
 } {
   // What the list showed last, which the reader's input holds.
   const shown = useRef(current);
-  const [hold, setHold] = useState<ConversationWindow | null>(null);
+  const [hold, setHold] = useState<Held | null>(null);
   useReaderAway(scroller, shown, setHold);
-  const next = useMemo(
-    () => (hold === null ? current : heldWindow(hold, current)),
-    [hold, current],
-  );
+  const next = useMemo(() => (hold === null ? null : heldWindow(hold, current)), [hold, current]);
   // Holds what it shows now, so the next window is measured against it.
-  if (hold !== null && (next.items !== hold.items || next.hasLater !== hold.hasLater))
+  if (
+    hold !== null &&
+    next !== null &&
+    (next.window.items !== hold.window.items ||
+      next.window.hasLater !== hold.window.hasLater ||
+      next.owed !== hold.owed)
+  )
     setHold(next);
+  const window = next?.window ?? current;
   useLayoutEffect(() => {
-    shown.current = next;
+    shown.current = window;
   });
-  return { window: next, holding: hold !== null };
+  return { window, holding: hold !== null, owed: next?.owed ?? NONE };
 }
 
 /**
@@ -112,7 +162,7 @@ export function useHeldWindow(
 function useReaderAway(
   scroller: RefObject<HTMLDivElement | null>,
   shown: RefObject<ConversationWindow>,
-  setHold: Dispatch<SetStateAction<ConversationWindow | null>>,
+  setHold: Dispatch<SetStateAction<Held | null>>,
 ): void {
   useEffect(() => {
     const element = scroller.current;
@@ -125,7 +175,7 @@ function useReaderAway(
     const away = () => {
       const what = shown.current;
       // Committed within the input's own task, so nothing that arrives after it renders unheld.
-      flushSync(() => setHold((hold) => hold ?? what));
+      flushSync(() => setHold((hold) => hold ?? { window: what, owed: NONE }));
       clearTimeout(rest);
       rest = setTimeout(rested, motion.scrollRestMs);
     };

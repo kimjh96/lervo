@@ -192,7 +192,9 @@ function work(from: number): Work {
  * `earlierAsked`, and `failEarlier` do the same for earlier pages, failing the read that waits.
  * `holdLatest`, `latestAsked`, `landLatest`, and `failLatest` do the same for the newest page a jump
  * asks for. The window opens with `opened` items, a page by default; `measure-list-mount.mjs`
- * opens it with as many as a reconnect's window holds (`MAX_WINDOW_ITEMS`).
+ * opens it with as many as a reconnect's window holds (`MAX_WINDOW_ITEMS`). `mostItems` is the most
+ * items the window has held since it opened, which the bound keeps at `MAX_WINDOW_ITEMS` however
+ * many pages the reader reads (pli_3245e595).
  */
 export function earlier(
   root: Root,
@@ -202,6 +204,7 @@ export function earlier(
   delta: () => void;
   reconnect: () => void;
   holdsStart: () => boolean;
+  mostItems: () => number;
   windowEnd: () => string | undefined;
   laterLanded: () => number;
   holdsLiveEnd: () => boolean;
@@ -233,6 +236,10 @@ export function earlier(
   const later = answers();
   const latest = answers();
   const reads = earlierReads(at);
+  let most = opened;
+  useConversationStore.subscribe((state) => {
+    most = Math.max(most, state.window.items.length);
+  });
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
@@ -255,6 +262,7 @@ export function earlier(
     delta,
     reconnect: () => flushSync(reconnect),
     holdsStart: () => !useConversationStore.getState().window.hasEarlier,
+    mostItems: () => most,
     windowEnd: () => useConversationStore.getState().window.items.at(-1)?.itemId,
     laterLanded: later.landed,
     holdsLiveEnd: () => !useConversationStore.getState().window.hasLater,

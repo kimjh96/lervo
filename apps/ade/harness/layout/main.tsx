@@ -272,6 +272,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       earlierDelta: () => void;
       earlierReconnect: () => void;
       earlierHoldsStart: () => boolean;
+      earlierMostItems: () => number;
       earlierEnd: () => string | undefined;
       earlierLaterLanded: () => number;
       earlierHoldsLiveEnd: () => boolean;
@@ -313,6 +314,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   earlierDelta: () => earlierScene?.delta(),
   earlierReconnect: () => earlierScene?.reconnect(),
   earlierHoldsStart: () => earlierScene?.holdsStart() ?? false,
+  earlierMostItems: () => earlierScene?.mostItems() ?? 0,
   earlierEnd: () => earlierScene?.windowEnd(),
   earlierLaterLanded: () => earlierScene?.laterLanded() ?? 0,
   earlierHoldsLiveEnd: () => earlierScene?.holdsLiveEnd() ?? true,

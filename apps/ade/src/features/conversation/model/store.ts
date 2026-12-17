@@ -6,7 +6,11 @@ import type { OpenFailed } from "./open-failure";
 import { type ConversationWindow, emptyWindow } from "./window";
 
 interface ConversationStore {
-  /** The session the open conversation shows, or null before it opens. */
+  /**
+   * The session whose items the window holds, or null while it holds none of a session's, as the
+   * stand-in of work just sent or a conversation still opening. Item ids are positions in a
+   * session, so the view keys what it keeps by item on this too (`shownSession`).
+   */
   readonly sessionId: string | null;
   readonly window: ConversationWindow;
   readonly loadingEarlier: boolean;

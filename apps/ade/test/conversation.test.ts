@@ -261,6 +261,70 @@ describe("the conversation window", () => {
     expect(window.hasLater).toBe(false);
   });
 
+  it("holds the bound through every earlier page read while away, and reads back down", () => {
+    const newest = 3 * MAX_WINDOW_ITEMS;
+    let window = applyPage(
+      emptyWindow,
+      { items: range(newest - PAGE_ITEMS, newest), hasEarlier: true, hasLater: false },
+      "latest",
+    );
+    window = applyReaderAtLiveEnd(window, false);
+    // The reader reads up to the conversation's first item, a page at a time.
+    for (let to = newest - PAGE_ITEMS; window.hasEarlier; to -= PAGE_ITEMS) {
+      const first = window.items[0] as ConversationItem;
+      window = applyPage(
+        window,
+        {
+          items: range(Math.max(0, to - PAGE_ITEMS), to),
+          hasEarlier: to > PAGE_ITEMS,
+          hasLater: true,
+        },
+        "before",
+        first.itemId,
+      );
+      const from = Math.max(0, to - PAGE_ITEMS);
+      const kept = Math.min(newest - from, MAX_WINDOW_ITEMS);
+      // The earlier items it read stay; the newest past the bound wait in later pages.
+      expect(window.items).toEqual(range(from, from + kept));
+      expect(window.hasLater).toBe(from + kept < newest);
+      expect(window.readBack).toBe(true);
+    }
+    // Reading down again, each later page drops the oldest past the bound.
+    while (window.hasLater) {
+      const last = window.items.at(-1) as ConversationItem;
+      const from = last.createdAtMs + 1;
+      const to = Math.min(from + PAGE_ITEMS, newest);
+      window = applyPage(
+        window,
+        { items: range(from, to), hasEarlier: true, hasLater: to < newest },
+        "after",
+        last.itemId,
+      );
+      expect(window.items).toEqual(range(to - MAX_WINDOW_ITEMS, to));
+    }
+    expect(applyReaderAtLiveEnd(window, true).readBack).toBe(false);
+  });
+
+  it("takes an earlier page whole from the live end, where the reader has nothing below", () => {
+    let window = applyPage(
+      emptyWindow,
+      {
+        items: range(PAGE_ITEMS, PAGE_ITEMS + MAX_WINDOW_ITEMS),
+        hasEarlier: true,
+        hasLater: false,
+      },
+      "latest",
+    );
+    window = applyPage(
+      window,
+      { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: true },
+      "before",
+      agent(PAGE_ITEMS).itemId,
+    );
+    expect(window.items).toEqual(range(0, PAGE_ITEMS + MAX_WINDOW_ITEMS));
+    expect(window.hasLater).toBe(false);
+  });
+
   it("takes the newest page's items by the same rule as items that arrive live", () => {
     let window = applyPage(
       emptyWindow,
