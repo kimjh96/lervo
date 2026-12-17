@@ -237,6 +237,32 @@ export interface DeliverableKnowledgeRules {
   unreadable: string[];
 }
 
+function ruleProfileOf(ruleId: string, bytes: Uint8Array): KnowledgeRuleProfile | null {
+  return knowledgeRuleProfile(ruleId, new TextDecoder().decode(bytes), sha256(bytes));
+}
+
+/**
+ * One owner rule in the store as delivery reads it, from the content hashes of its text and its
+ * lifecycle profile at some version: its frontmatter under that profile. Null when it cannot be
+ * read. A stored profile that cannot be read makes the rule unreadable too, since its frontmatter
+ * could deliver a dormant or superseded rule.
+ */
+export async function readStoredKnowledgeRule(
+  storage: KnowledgeStoreStorage,
+  ruleId: string,
+  contentHash: string,
+  profileHash: string | null,
+): Promise<KnowledgeRuleProfile | null> {
+  const bytes = await readKnowledgeContent(storage, contentHash).catch(() => null);
+  const rule = bytes === null ? null : ruleProfileOf(ruleId, bytes);
+  if (rule === null || profileHash === null) return rule;
+  const stored = await readKnowledgeContent(storage, profileHash).then(
+    parseKnowledgeRuleProfile,
+    () => null,
+  );
+  return stored === null ? null : withStoredKnowledgeRuleProfile(rule, stored);
+}
+
 /**
  * Every owner rule of the current authority with its full text, for delivery (ADR-0687, delivery).
  * While the repository holds its rules, delivery reads its rule files through the same selection.
@@ -249,53 +275,41 @@ export async function readDeliverableKnowledgeRules(
 ): Promise<DeliverableKnowledgeRules> {
   const ledger = readKnowledgeStore(storage);
   const authority = knowledgeAuthority(ledger, storage.manifest.projectId);
-  const sources: { ruleId: string; read: () => Promise<Uint8Array | null> }[] =
+  const sources: { ruleId: string; read: () => Promise<KnowledgeRuleProfile | null> }[] =
     authority === "repository"
-      ? (await repositoryRuleNames(executionRoot)).map((name) => ({
-          ruleId: name.slice(0, -".md".length),
-          read: () =>
-            boundedRead(resolve(executionRoot, GENERATED_DURABLE_INSTRUCTION_DIRECTORY, name)),
-        }))
+      ? (await repositoryRuleNames(executionRoot)).map((name) => {
+          const ruleId = name.slice(0, -".md".length);
+          return {
+            ruleId,
+            read: async () => {
+              const bytes = await boundedRead(
+                resolve(executionRoot, GENERATED_DURABLE_INSTRUCTION_DIRECTORY, name),
+              );
+              return bytes === null ? null : ruleProfileOf(ruleId, bytes);
+            },
+          };
+        })
       : [...ledger.items.values()]
           .filter((item) => item.kind === "owner_rule")
           .sort((left, right) => (left.itemId < right.itemId ? -1 : 1))
           .map((item) => ({
             ruleId: item.itemId,
-            read: () => readKnowledgeContent(storage, item.contentHash).catch(() => null),
+            read: () =>
+              readStoredKnowledgeRule(
+                storage,
+                item.itemId,
+                item.contentHash,
+                ledger.items.get(knowledgeRuleProfileItemId(item.itemId))?.contentHash ?? null,
+              ),
           }));
   const rules: KnowledgeRuleProfile[] = [];
   const unreadable: string[] = [];
-  for (const [index, bytes] of (
+  for (const [index, rule] of (
     await Promise.all(sources.map((source) => source.read()))
   ).entries()) {
-    const { ruleId } = sources[index]!;
-    const profile =
-      bytes === null
-        ? null
-        : knowledgeRuleProfile(ruleId, new TextDecoder().decode(bytes), sha256(bytes));
-    if (profile === null) unreadable.push(ruleId);
-    else rules.push(profile);
+    if (rule === null) unreadable.push(sources[index]!.ruleId);
+    else rules.push(rule);
   }
-  // In the store, a rule's lifecycle profile overrides what its frontmatter says. A stored profile
-  // that cannot be read makes the rule unreadable: its frontmatter could deliver a dormant rule.
-  const profiled =
-    authority === "store"
-      ? (
-          await Promise.all(
-            rules.map(async (rule) => {
-              const item = ledger.items.get(knowledgeRuleProfileItemId(rule.ruleId));
-              if (item === undefined) return rule;
-              const stored = await readKnowledgeContent(storage, item.contentHash).then(
-                parseKnowledgeRuleProfile,
-                () => null,
-              );
-              if (stored !== null) return withStoredKnowledgeRuleProfile(rule, stored);
-              unreadable.push(rule.ruleId);
-              return null;
-            }),
-          )
-        ).filter((rule): rule is KnowledgeRuleProfile => rule !== null)
-      : rules;
   const ruleSetDigest =
     authority === "store"
       ? ledger.ruleSetDigest
@@ -320,7 +334,7 @@ export async function readDeliverableKnowledgeRules(
       digests === null || acknowledged === undefined
         ? null
         : { version: acknowledged.version, digests },
-    rules: profiled,
+    rules,
     unreadable,
   };
 }

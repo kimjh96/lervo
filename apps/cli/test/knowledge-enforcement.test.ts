@@ -688,13 +688,13 @@ describe("digests, not version numbers, once the store holds the rules", () => {
           occurredAt: "2026-12-01T08:00:00.000Z",
         },
       });
-      acknowledgeKnowledge(storage, {
+      await acknowledgeKnowledge(storage, {
         sessionDigest: sha256(session),
         agentId,
         version: 1,
         appliedRuleIds: [],
         checkoutRuleSetDigest: sha256("unused in store authority"),
-        checkoutRuleIds: [],
+        checkoutRules: [],
       });
       await write(
         storage,
