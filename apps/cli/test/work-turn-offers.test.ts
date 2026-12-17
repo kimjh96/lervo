@@ -222,4 +222,20 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect(await kept.told(SESSION)).toEqual([]);
     expect(await kept.offer(SESSION, offerOf("a"))).toBe(true);
   });
+
+  // A turn for no record counts its commits from its earliest told call (pli_8d06640b).
+  it("keeps no call as told whose time is not one", async () => {
+    const { offers: kept, directory } = await offers();
+    await kept.offer(SESSION, offerOf("a"));
+    const [file] = await readdir(directory);
+    const told = (itemId: string, toldAt: string) => ({ ...offerOf(itemId), taken: true, toldAt });
+    const offered = [told("a", "not a time"), told("b", now)];
+    await writeFile(
+      resolve(directory, file!),
+      JSON.stringify({ schemaVersion: 1, offers: offered }),
+    );
+    expect(await kept.told(SESSION)).toEqual([
+      { itemId: "b", revision: 1, shown: offerOf("b").shown, toldAt: now },
+    ]);
+  });
 });

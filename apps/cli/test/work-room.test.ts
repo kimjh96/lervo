@@ -76,6 +76,8 @@ class Host {
   /** When each running turn began, as the link saw it; absent for a turn it did not see begin. */
   readonly began = new Map<string, string>();
   readonly committed = new Set<string>();
+  /** Each read of a session's commits, with the time it counted them from. */
+  readonly commitsRead: [string, number][] = [];
   readonly background = new Set<string>();
   now = at;
   /** Each merge commit, with the commits it merged in. */
@@ -194,7 +196,10 @@ class Host {
         this.unsavedStops.has(agentId) || (sessionId !== null && this.unsavedStops.has(sessionId)),
       joinFailure: (workspaceId, agentId, code) =>
         this.joinFailures.take(workspaceId, agentId, code),
-      changedFiles: async (sessionId) => this.committed.delete(sessionId),
+      changedFiles: async (sessionId, sinceMs) => {
+        this.commitsRead.push([sessionId, sinceMs]);
+        return this.committed.delete(sessionId);
+      },
       lastMessage: async (sessionId, since) => `(read back) ${sessionId}, the turn at ${since}`,
       // The CLI's own port: the reasons and the room's turn words share this host's words.
       reasons: readProblemReasons,
@@ -2360,7 +2365,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
   }
 
   /** Work Yuna gives out on its own, not as a step of the record her turn is for. */
-  function standalone(host: Host, to: Name): string {
+  function standalone(host: Host, to: Name, title = "Measure the hook"): string {
     const itemId = id(900 + host.ledger.records.size);
     const move = host.apply(
       assignWork(host.ledger, {
@@ -2368,7 +2373,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
         by: agent("yuna"),
         to: agent(to),
         parentId: null,
-        title: "Measure the hook",
+        title,
         doneWhen: "it is measured",
         after: [],
         now: at,
@@ -2478,6 +2483,40 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(turns.map(({ text }) => text)).not.toContain(texts[0]);
     expect(await store.told(offered[0]!)).toEqual([]);
   });
+
+  // Orin on 054859fbb (pli_8d06640b): that turn's commits were never read, so work it was told
+  // and committed for read as stopped work and went back to its requester a turn early.
+  it.each([
+    [true, false],
+    [false, true],
+  ])(
+    "counts what a turn for no record committed from the call it was told (committed %s)",
+    async (committed, again) => {
+      const { host, store, offered } = await offering();
+      host.running.add(session("juno"));
+      const later = standalone(host, "juno");
+      expect(await host.room.due()).toEqual([]);
+      const first = "2026-12-02T10:01:00.000Z";
+      await store.shown(offered[0]!, await store.take(offered[0]!, () => "take", left), first);
+      // Another call of Juno's, told at a later tool call with the earlier time it was taken at.
+      const earlier = standalone(host, "juno", "Measure the tool call");
+      const { revision } = host.ledger.records.get(earlier)!;
+      await store.offer(offered[0]!, {
+        itemId: earlier,
+        revision,
+        shown: [],
+        text: "",
+        offeredAt: at,
+      });
+      const toldAt = "2026-12-02T10:00:30.000Z";
+      await store.shown(offered[0]!, await store.take(offered[0]!, () => "take", left), toldAt);
+      if (committed) host.committed.add(session("juno"));
+      await host.end("juno");
+      expect(host.commitsRead).toEqual([[session("juno"), Date.parse(toldAt)]]);
+      for (const work of [later, earlier])
+        expect(host.ledger.records.get(work)).toMatchObject({ state: "open", again });
+    },
+  );
 
   it("is dropped at a tool call once the records left it behind, and called anew", async () => {
     const { host, store, offered, root, work } = await resultWhileYunaRuns();
