@@ -3,7 +3,7 @@ import { advertisedCoreRequestNames, applicationCommandNames } from "@lervo/sess
 
 import { CommandFailure } from "./command-error-output.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
-import type { RoomJoinKnowledge } from "./workspace-room.js";
+import type { RoomJoinKnowledge } from "./room-session-choice.js";
 import type { WorkspaceOpenResult } from "./workspace-open-service.js";
 import type { RoomJoinResult } from "./workspace-room.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";

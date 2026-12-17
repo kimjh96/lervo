@@ -15,11 +15,8 @@ import {
 } from "@lervo/repository-registry";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
-import {
-  hostedLaunchRecordsPath,
-  latestHostedLaunchOfSession,
-  roomSessionRecords,
-} from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath, latestHostedLaunchOfSession } from "./hosted-launch-records.js";
+import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { loadRoomContext } from "./room-context.js";
 import type { RoomContext } from "./room-delivery.js";

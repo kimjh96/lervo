@@ -1,10 +1,7 @@
 // What a room's block says about sub-conversations (ADR-0666): in a sub-conversation, where its
 // reports go and how it closes; in any conversation, when to open one and which are open.
-import {
-  hostedLaunchRecordsPath,
-  latestHostedLaunch,
-  subConversationsOf,
-} from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath, latestHostedLaunch } from "./hosted-launch-records.js";
+import { subConversationsOf } from "./hosted-launch-conversations.js";
 import { titleOf } from "./room-conversation-title.js";
 import type { RoomContext } from "./room-delivery.js";
 import { worktreesByBranch } from "./workspace-start-effects.js";

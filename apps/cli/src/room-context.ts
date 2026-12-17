@@ -9,9 +9,8 @@ import {
   hostedLaunchRecordsPath,
   latestHostedLaunch,
   latestHostedLaunchOfSession,
-  roomSessionRecords,
-  roomSessionsByAgent,
 } from "./hosted-launch-records.js";
+import { roomSessionRecords, roomSessionsByAgent } from "./hosted-launch-conversations.js";
 import { sessionInstructionsDigest } from "./hosted-session-block.js";
 import { hiringGuidanceFor } from "./room-hiring-guidance.js";
 import type { RoomContext } from "./room-delivery.js";

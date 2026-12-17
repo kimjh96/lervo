@@ -36,9 +36,9 @@ import { roomBlock } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
-  roomSessionRecords,
   markHostedWorkspaceRetired,
 } from "../src/hosted-launch-records.js";
+import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
 
 const execute = promisify(execFile);
 

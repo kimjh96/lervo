@@ -15,7 +15,8 @@ import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-servi
 import type { WorkspaceStartResult } from "./workspace-start.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-open-service.js";
-import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
+import type { RoomJoinKnowledge } from "./room-session-choice.js";
+import type { RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { RelationOf } from "./room-crossed-relation.js";
 import type { RoomAnswersResult, WorkReadResult } from "@lervo/session-host-contract";

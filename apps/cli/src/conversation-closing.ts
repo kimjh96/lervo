@@ -34,11 +34,8 @@ import {
   hostedConversationProfilesPath,
   ownerConversationTitle,
 } from "./hosted-conversation-profiles.js";
-import {
-  hostedLaunchRecordsPath,
-  roomSessionRecords,
-  type HostedLaunchRecord,
-} from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath, type HostedLaunchRecord } from "./hosted-launch-records.js";
+import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { runGit } from "./workspace-base-git.js";
 import { workstreamTitle } from "./workstream-title.js";
 
