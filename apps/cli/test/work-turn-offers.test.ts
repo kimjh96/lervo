@@ -4,12 +4,15 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { OFFER_FILE_RETENTION_MS, WorkOffers, type WorkOffer } from "../src/work-turn-offers.js";
 
 const now = "2026-12-17T01:00:00.000Z";
 const later = "2026-12-17T01:00:05.000Z";
 const SESSION = "sha256:session";
 const OTHER = "sha256:other";
+/** The hook's time left: enough for a lock nobody holds. */
+const LEFT = () => 2000;
 
 const offerOf = (itemId: string, revision = 1): WorkOffer => ({
   itemId,
@@ -52,14 +55,20 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect(await kept.offer(OTHER, offerOf("item-32"))).toBe(true);
   });
 
-  it("gives each call once at its take, and keeps when it was taken", async () => {
+  it("gives each call once at its take, and keeps it as told only once it was shown", async () => {
     const { offers: kept } = await offers();
     await kept.offer(SESSION, offerOf("a"));
     await kept.offer(SESSION, offerOf("b"));
-    expect(await kept.take(SESSION, now, () => true)).toEqual([offerOf("a"), offerOf("b")]);
+    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("a"), offerOf("b")]);
+    // Taken, not told yet: no other hook takes them, and the turn's end would call them anew.
+    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([]);
+    expect(await kept.told(SESSION)).toEqual([]);
+    await kept.shown(SESSION, [offerOf("a"), offerOf("b")], now);
     await kept.offer(SESSION, offerOf("c"));
-    expect(await kept.take(SESSION, later, () => true)).toEqual([offerOf("c")]);
-    expect(await kept.take(SESSION, later, () => true)).toEqual([]);
+    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("c")]);
+    await kept.shown(SESSION, [offerOf("c")], later);
+    // A second showing keeps the first time.
+    await kept.shown(SESSION, [offerOf("a")], later);
     expect(await kept.told(SESSION)).toEqual([
       { itemId: "a", revision: 1, shown: offerOf("a").shown, toldAt: now },
       { itemId: "b", revision: 1, shown: offerOf("b").shown, toldAt: now },
@@ -67,12 +76,86 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     ]);
   });
 
+  it("keeps as told only a call some hook took", async () => {
+    const { offers: kept } = await offers();
+    await kept.offer(SESSION, offerOf("a"));
+    await kept.shown(SESSION, [offerOf("a")], now);
+    expect(await kept.told(SESSION)).toEqual([]);
+    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("a")]);
+  });
+
+  // Orin on #1714: a take that waited for the file past the hook's deadline wrote the call as told
+  // after the hook had answered without it.
+  it("waits for the file no longer than it is given, and then takes nothing", async () => {
+    const { offers: kept, directory } = await offers();
+    await kept.offer(SESSION, offerOf("a"));
+    const [file] = await readdir(directory);
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((done) => (locked = done));
+    const holder = withPrivateFileLock(resolve(directory, file!), async () => {
+      locked();
+      await held;
+    });
+    await isLocked;
+    const started = performance.now();
+    await expect(
+      kept.take(
+        SESSION,
+        () => true,
+        () => 50,
+      ),
+    ).rejects.toThrow();
+    expect(performance.now() - started).toBeLessThan(1000);
+    release();
+    await holder;
+    expect(await kept.told(SESSION)).toEqual([]);
+    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("a")]);
+  });
+
+  // The lock's wait and the hook's deadline run on different clocks: a take that got the file just
+  // after its hook answered took the call from the turn's later tool calls.
+  it("takes nothing once the time left ran out, even with the file in hand", async () => {
+    const { offers: kept, directory } = await offers();
+    await kept.offer(SESSION, offerOf("a"));
+    expect(
+      await kept.take(
+        SESSION,
+        () => true,
+        () => 0,
+      ),
+    ).toEqual([]);
+    const [file] = await readdir(directory);
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((done) => (locked = done));
+    const holder = withPrivateFileLock(resolve(directory, file!), async () => {
+      locked();
+      await held;
+    });
+    await isLocked;
+    let left = 2000;
+    const late = kept.take(
+      SESSION,
+      () => true,
+      () => left,
+    );
+    left = 0;
+    release();
+    await holder;
+    expect(await late).toEqual([]);
+    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([offerOf("a")]);
+  });
+
   it("drops a call the records no longer call for, and never tells it", async () => {
     const { offers: kept } = await offers();
     await kept.offer(SESSION, offerOf("a"));
     await kept.offer(SESSION, offerOf("b"));
-    expect(await kept.take(SESSION, now, ({ itemId }) => itemId === "b")).toEqual([offerOf("b")]);
+    expect(await kept.take(SESSION, ({ itemId }) => itemId === "b", LEFT)).toEqual([offerOf("b")]);
     expect(await kept.has(SESSION, offerOf("a"))).toBe(false);
+    await kept.shown(SESSION, [offerOf("b")], now);
     expect(await kept.told(SESSION)).toEqual([
       { itemId: "b", revision: 1, shown: offerOf("b").shown, toldAt: now },
     ]);
@@ -80,20 +163,23 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
 
   it("says nothing was taken, and writes nothing, for a session with no calls", async () => {
     const { offers: kept, directory } = await offers();
-    expect(await kept.take(SESSION, now, () => true)).toEqual([]);
+    expect(await kept.take(SESSION, () => true, LEFT)).toEqual([]);
+    await kept.shown(SESSION, [offerOf("a")], now);
     expect(await kept.told(SESSION)).toEqual([]);
     expect(await readdir(directory)).toEqual([]);
   });
 
-  it("forgets a session's calls at its turn's end", async () => {
-    const { offers: kept } = await offers();
+  it("forgets a session's calls at its turn's end, and a later showing writes none back", async () => {
+    const { offers: kept, directory } = await offers();
     await kept.offer(SESSION, offerOf("a"));
-    await kept.take(SESSION, now, () => true);
+    await kept.take(SESSION, () => true, LEFT);
     await kept.offer(OTHER, offerOf("a"));
     await kept.clear(SESSION);
+    await kept.shown(SESSION, [offerOf("a")], now);
     expect(await kept.told(SESSION)).toEqual([]);
     expect(await kept.has(SESSION, offerOf("a"))).toBe(false);
     expect(await kept.has(OTHER, offerOf("a"))).toBe(true);
+    expect((await readdir(directory)).filter((name) => name.endsWith(".json"))).toHaveLength(1);
   });
 
   it("removes a session's file older than a day at the next offer", async () => {

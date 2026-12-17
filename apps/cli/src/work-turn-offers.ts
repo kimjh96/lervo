@@ -1,7 +1,8 @@
 // ADR-0700: the calls the core offers a running turn, kept in one private file per session beside
 // the launch records until the turn ends. The core writes an offer; the session's pre-tool hook
-// takes each once and keeps when; the turn's end reads what was taken and removes the file. Only
-// this module reads or writes these files; it stores and decides nothing about the records.
+// takes each once, and keeps it as told only after its answer is out; the turn's end reads what
+// was told and removes the file. Only this module reads or writes these files; it stores and
+// decides nothing about the records.
 import { lstat, readdir, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
@@ -17,7 +18,13 @@ export interface WorkOffer extends Omit<WorkToldCall, "toldAt"> {
   readonly offeredAt: string;
 }
 
+/**
+ * An offer as kept: `taken` once a hook took it, so no other hook of the turn tells it again;
+ * `toldAt` once that hook's answer was out. One taken and never told, such as by a hook whose
+ * answer came too late, is called after the turn.
+ */
 interface Kept extends WorkOffer {
+  readonly taken: boolean;
   readonly toldAt: string | null;
 }
 
@@ -48,6 +55,7 @@ function isKept(value: unknown): value is Kept {
     Number.isSafeInteger(value.revision) &&
     typeof value.text === "string" &&
     typeof value.offeredAt === "string" &&
+    typeof value.taken === "boolean" &&
     (value.toldAt === null || typeof value.toldAt === "string") &&
     Array.isArray(value.shown)
   );
@@ -100,39 +108,71 @@ export class WorkOffers {
       const kept = await readKept(path);
       if (kept.length >= MAXIMUM_OFFERS || kept.some((one) => keyOf(one) === keyOf(offer)))
         return false;
-      await writeKept(path, [...kept, { ...offer, toldAt: null }]);
+      await writeKept(path, [...kept, { ...offer, taken: false, toldAt: null }]);
       return true;
     });
   }
 
   /**
-   * The hook's take: each offer not taken yet that `current` still finds due, kept as told at
-   * `now`. An offer the records left behind is dropped; its record calls anew. With no file, it
-   * reads nothing else and takes no lock.
+   * The hook's take: each offer no hook took yet that `current` still finds due, kept as taken.
+   * An offer the records left behind is dropped; its record calls anew. `left` says the hook's
+   * time left: it waits for the file no longer than that, and takes nothing once that ran out, even
+   * with the file in hand, so a hook that answered without the calls leaves them for the next one.
+   * A taken offer is told only once its answer is out (`shown`); one never shown is called after
+   * the turn. With no file, it reads nothing else and takes no lock.
    */
   async take(
     digest: string,
-    now: string,
     current: (offer: WorkOffer) => boolean,
+    left: () => number,
   ): Promise<WorkOffer[]> {
     const path = fileOf(this.directory, digest);
-    if (!(await exists(path))) return [];
-    return withPrivateFileLock(path, async () => {
+    const waitMs = left();
+    if (waitMs <= 0 || !(await exists(path))) return [];
+    return withPrivateFileLock(
+      path,
+      async () => {
+        if (left() <= 0) return [];
+        const kept = await readKept(path);
+        const taken: WorkOffer[] = [];
+        const next = kept.flatMap((one): Kept[] => {
+          if (one.taken) return [one];
+          const { taken: _untaken, toldAt: _untold, ...offer } = one;
+          if (!current(offer)) return [];
+          taken.push(offer);
+          return [{ ...one, taken: true }];
+        });
+        if (next.length !== kept.length || taken.length > 0) await writeKept(path, next);
+        return taken;
+      },
+      { waitMs },
+    );
+  }
+
+  /**
+   * After the hook's answer is out: the taken calls it showed, kept as told at `now`. A file the
+   * turn's end removed already stays removed; its calls were called after the turn.
+   */
+  async shown(
+    digest: string,
+    calls: readonly Pick<WorkOffer, "itemId" | "revision">[],
+    now: string,
+  ): Promise<void> {
+    const path = fileOf(this.directory, digest);
+    if (calls.length === 0 || !(await exists(path))) return;
+    const keys = new Set(calls.map(keyOf));
+    await withPrivateFileLock(path, async () => {
       const kept = await readKept(path);
-      const taken: WorkOffer[] = [];
-      const next = kept.flatMap((one): Kept[] => {
-        if (one.toldAt !== null) return [one];
-        const { toldAt: _untold, ...offer } = one;
-        if (!current(offer)) return [];
-        taken.push(offer);
-        return [{ ...one, toldAt: now }];
-      });
-      if (next.length !== kept.length || taken.length > 0) await writeKept(path, next);
-      return taken;
+      const told = (one: Kept) => one.taken && one.toldAt === null && keys.has(keyOf(one));
+      if (kept.some(told))
+        await writeKept(
+          path,
+          kept.map((one) => (told(one) ? { ...one, toldAt: now } : one)),
+        );
     });
   }
 
-  /** The turn's end: the calls the session took while it ran. */
+  /** The turn's end: the calls the session was told while it ran. */
   async told(digest: string): Promise<WorkToldCall[]> {
     const path = fileOf(this.directory, digest);
     if (!(await exists(path))) return [];
@@ -141,7 +181,7 @@ export class WorkOffers {
     );
   }
 
-  /** After the turn's end is written: what was not taken is called after the turn instead. */
+  /** After the turn's end is written: what was not told is called after the turn instead. */
   async clear(digest: string): Promise<void> {
     await rm(fileOf(this.directory, digest), { force: true });
   }

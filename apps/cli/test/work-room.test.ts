@@ -2099,6 +2099,9 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
 });
 
 describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)", () => {
+  /** The hook's time left: enough for a lock nobody holds. */
+  const left = () => 2_000;
+
   /** A host whose running turns are offered their calls, kept in a file each, as the hook reads. */
   async function offering(fail = false) {
     const host = new Host();
@@ -2162,15 +2165,15 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(turns).toEqual([]);
     expect(failures).toEqual([]);
     expect(offered).toHaveLength(1);
-    const [taken] = await store.take(offered[0]!, "2026-12-02T10:01:00.000Z", () => true);
+    const [taken] = await store.take(offered[0]!, () => true, left);
     expect(taken).toMatchObject({ itemId: work });
     expect(taken!.text).toContain(work);
   });
 
-  it("is recorded as called when the turn that took it ends, and is not called again", async () => {
+  it("is recorded as called when the turn that was shown it ends, and is not called again", async () => {
     const { host, store, offered, root, work } = await resultWhileYunaRuns();
     const toldAt = "2026-12-02T10:01:00.000Z";
-    await store.take(offered[0]!, toldAt, () => true);
+    await store.shown(offered[0]!, await store.take(offered[0]!, () => true, left), toldAt);
     host.done("yuna", root);
     const turns = await host.end("yuna");
     expect(of(turns)).not.toContain("yuna");
@@ -2191,9 +2194,23 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(await store.told(offered[0]!)).toEqual([]);
   });
 
+  // Orin on #1714: a hook whose answer never went out took the call; it is late, never lost.
+  it("is called after the turn with the same text when a hook took it but never showed it", async () => {
+    const { host, store, offered, texts, root, work } = await resultWhileYunaRuns();
+    expect(await store.take(offered[0]!, () => true, left)).toHaveLength(1);
+    host.done("yuna", root);
+    const turns = await host.end("yuna");
+    expect(turns.filter(({ agentId }) => agentId === "agt_yuna").map(({ text }) => text)).toEqual(
+      texts,
+    );
+    await host.deliver(turns);
+    expect(host.ledger.called.get(work)).toBe(host.ledger.records.get(work)?.revision);
+    expect(await store.told(offered[0]!)).toEqual([]);
+  });
+
   it("is dropped at a tool call once the records left it behind, and called anew", async () => {
     const { host, store, offered, root, work } = await resultWhileYunaRuns();
-    expect(await store.take(offered[0]!, at, () => false)).toEqual([]);
+    expect(await store.take(offered[0]!, () => false, left)).toEqual([]);
     host.done("yuna", root);
     const turns = await host.end("yuna");
     expect(host.called).not.toContainEqual(expect.objectContaining({ itemId: work, toldAt: at }));

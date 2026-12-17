@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -25,9 +25,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
+import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
-import { WorkOffers } from "../src/work-turn-offers.js";
+import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
 
 const now = "2026-12-03T04:00:00.000Z";
@@ -346,8 +347,57 @@ describe("the pre-tool hook's line of changed work", () => {
       deadlineMs: performance.now() - 1,
       now: new Date(now),
     });
-    expect(late ?? "").not.toContain(CALL);
+    expect(late?.text ?? "").not.toContain(CALL);
     expect(await offers.told(session)).toEqual([]);
     expect(await toolCall()).toContain(CALL);
+  });
+
+  // Orin on #1714: a take that waited for the offers' lock past the hook's deadline kept the call
+  // as told after the hook had answered without it, and nothing told it again.
+  it("takes no call while the offers' lock outlasts the hook's budget; the next tool call does", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    const file = (await readdir(workOffersDirectory())).find((name) => name.endsWith(".json"));
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((done) => (locked = done));
+    const holder = withPrivateFileLock(resolve(workOffersDirectory(), file!), async () => {
+      locked();
+      await held;
+    });
+    await isLocked;
+    expect(await toolCall()).not.toContain(CALL);
+    // Freed within the lock's own two seconds, so a take still waiting for it would take the call.
+    release();
+    await holder;
+    await new Promise((done) => setTimeout(done, 300));
+    expect(await offers.told(session)).toEqual([]);
+    expect(await toolCall()).toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  }, 15_000);
+
+  it("keeps a taken call as told only once the answer that tells it is out", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    const lines = await workChangeBeforeTool({
+      evidenceRoot: checkout,
+      provider: "claude",
+      providerSessionId: SESSION,
+      agent: { agentId: haru.agentId, conversationId: room },
+      now: new Date(now),
+    });
+    expect(lines?.text).toContain(CALL);
+    // Its answer never went out: no later tool call tells it, and the turn's end calls it anew.
+    expect(await offers.told(session)).toEqual([]);
+    expect(await toolCall()).not.toContain(CALL);
+    await lines!.shown();
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
   });
 });

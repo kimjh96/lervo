@@ -35,7 +35,7 @@ import {
   type AnswerWords,
 } from "./terminal-work-elsewhere.js";
 import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
-import { WorkOffers } from "./work-turn-offers.js";
+import { WorkOffers, type WorkOffer } from "./work-turn-offers.js";
 
 /** What heads the calls that came for the agent while its turn runs (ADR-0700). */
 const CALLS_HEAD =
@@ -115,21 +115,31 @@ interface Told {
   readonly deadlineMs: number;
 }
 
+/** The lines a pre-tool hook adds, and what to keep once its answer is out. */
+export interface WorkChangeLines {
+  readonly text: string;
+  /** Keeps the calls the text tells as told; called only after the answer is out (ADR-0700). */
+  shown(): Promise<void>;
+}
+
 /**
  * The calls offered to the session that the records still call for, each taken once, under one
- * head (ADR-0700). Taken last, so a read that ran out of time takes none and none is lost.
+ * head (ADR-0700). Taken last, waiting no longer than the time left and taking nothing once it ran
+ * out, so a hook that answered without them leaves them to the next. A call taken is told only by
+ * `shown`, so an answer that comes too late loses none.
  */
 async function callsTaken(
   ledger: WorkLedger,
   told: Told,
-): Promise<{ readonly text: string | null; readonly itemIds: ReadonlySet<string> }> {
-  if (performance.now() > told.deadlineMs) return { text: null, itemIds: new Set() };
-  const taken = await told.offers.take(told.digest, told.now, (offer) =>
-    stillToTell(ledger, offer),
+): Promise<{ readonly text: string | null; readonly taken: readonly WorkOffer[] }> {
+  const taken = await told.offers.take(
+    told.digest,
+    (offer) => stillToTell(ledger, offer),
+    () => told.deadlineMs - performance.now(),
   );
   return {
     text: taken.length === 0 ? null : [CALLS_HEAD, ...taken.map(({ text }) => text)].join("\n\n"),
-    itemIds: new Set(taken.map(({ itemId }) => itemId)),
+    taken,
   };
 }
 
@@ -137,7 +147,11 @@ async function callsTaken(
  * The lines for the calls that came for the agent, for the turn's own record, and for the agent's
  * other records, each told once; a record a call told is not said again beside it.
  */
-async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise<string | null> {
+async function linesOf(
+  ledger: WorkLedger,
+  self: WorkAgent,
+  told: Told,
+): Promise<WorkChangeLines | null> {
   const { digest, path } = told;
   const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
   // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
@@ -156,11 +170,16 @@ async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise
       ? change.text
       : null;
   const calls = await callsTaken(ledger, told);
-  const elsewhere = read.filter(({ record }) => !calls.itemIds.has(record.itemId));
+  const called = new Set(calls.taken.map(({ itemId }) => itemId));
+  const elsewhere = read.filter(({ record }) => !called.has(record.itemId));
   const lines = [calls.text, own, workElsewhereText(elsewhere, self, words)].filter(
     (text) => text !== null,
   );
-  return lines.length === 0 ? null : lines.join("\n\n");
+  if (lines.length === 0) return null;
+  return {
+    text: lines.join("\n\n"),
+    shown: () => told.offers.shown(digest, calls.taken, told.now),
+  };
 }
 
 /**
@@ -195,11 +214,11 @@ export async function workChangeBeforeTool(input: {
    * and the next one goes on from where this read stopped. None reads to the end.
    */
   deadlineMs?: number;
-  /** When this tool call is: a call taken now is kept as told then. */
+  /** When this tool call is: a call it tells is kept as told then, once its answer is out. */
   now: Date;
   /** The calls offered to running turns; the host's own when none is given. */
   offers?: WorkOffers;
-}): Promise<string | null> {
+}): Promise<WorkChangeLines | null> {
   const { agent } = input;
   if (agent === null || agent.conversationId === null) return null;
   const self: WorkAgent = {

@@ -39,7 +39,7 @@ import {
 import { memorySessionLookup } from "./memory-session-agent.js";
 import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
-import { workChangeBeforeTool } from "./terminal-work-change.js";
+import { workChangeBeforeTool, type WorkChangeLines } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 import { settingsText } from "./hosted-terminal-hooks.js";
 import {
@@ -232,13 +232,19 @@ async function knowledgeHookAnswer(
   const context = [
     answer?.decision === "context" ? answer.text : null,
     proposals.text,
-    work,
+    work?.text ?? null,
     freshness,
   ].filter((text): text is string => text !== null && text !== "");
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, await ending);
   return context.length === 0
     ? only(answerText)
-    : { answer: answerText, shown: () => proposals.shown() };
+    : {
+        answer: answerText,
+        shown: async () => {
+          await proposals.shown();
+          await work?.shown();
+        },
+      };
 }
 
 /** ADR-0700: the line that tells the session's agent its work changed, within its own budget. */
@@ -247,7 +253,7 @@ function workChangeWithin(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
   now: Date,
-): Promise<string | null> {
+): Promise<WorkChangeLines | null> {
   if (session === null) return Promise.resolve(null);
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
   const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
