@@ -1,6 +1,6 @@
 // ADR-0728: the second Lervo `PreToolUse` group answers the tools the knowledge handler does not
 // send, such as `WebFetch`, `Agent`, or an MCP tool, so the rules for every reply end their answers
-// too. It prints only those rules: no delivery selection, claim, or record.
+// too. It prints only those rules, by title (ADR-0822): no delivery selection, claim, or record.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
