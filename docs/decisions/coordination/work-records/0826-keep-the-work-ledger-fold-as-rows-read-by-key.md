@@ -83,7 +83,7 @@ A process whose fold modules an install has since replaced keeps nothing (`super
 
 ### 7. Paths that still read whole maps
 
-After this change, `lervo work list`, `lervo work next`, every move, the hook before each tool call (`workChangedElsewhere`), and each turn's judgment (`workClosedSince`) read no whole map of records or waits. The last two read the `changedOrder` and `changedAt` ranged links (section 3); they were left to follow-up `pli_a242cd5b` at first, and this change takes them in because the measurements in "Measured results" showed `workClosedSince` slower at ten times the history than before.
+After this change, `lervo work list`, `lervo work next`, every move, the work each prompt is shown, the hook before each tool call (`workChangedElsewhere`), and each turn's judgment (`workClosedSince`) read no whole map of records or waits. Whether the owner holds work for its delegate (`ownerHoldsWork`) is read from the open-records index. The last two read the `changedOrder` and `changedAt` ranged links (section 3); they were left to follow-up `pli_a242cd5b` at first, and this change takes them in because the measurements in "Measured results" showed `workClosedSince` slower at ten times the history than before.
 
 These still read a whole map. The live counts are from a copy of the owner's store on 2026-12-18 and from the synthetic store with ten times its history:
 

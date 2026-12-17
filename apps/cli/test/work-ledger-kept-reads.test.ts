@@ -2,6 +2,7 @@
 // rows by key, through its kept indexes and links. Rows here hold a fold made in memory, and a
 // whole read of any map throws, so a command that reads every record ever made fails.
 import {
+  askWork,
   assignWork,
   CHANGED_AT_SHAPE,
   CHANGED_ORDER_SHAPE,
@@ -10,6 +11,8 @@ import {
   foldWorkLedger,
   handWait,
   nameNext,
+  OWNER,
+  ownerHoldsWork,
   ownerWrote,
   RECORD_SHAPE,
   returnWork,
@@ -271,6 +274,24 @@ describe("work commands over a ledger kept as rows (pli_2ca233a9)", () => {
     expect(workClosedSince(folded, () => true, since).length).toBeGreaterThan(0);
     // Each costs the records changed since, about 30 of them, not the 600 records ever made.
     expect(Math.max(...costs)).toBeLessThan(100);
+  });
+
+  it("tells whether the owner holds work from the open records, as each prompt asks", () => {
+    const looked = { count: 0 };
+    const asked = applied(
+      folded,
+      askWork(folded, { itemId: itemId(newest + 1), by: first, to: OWNER }),
+    );
+    for (const [ledger, holds] of [
+      [folded, false],
+      [asked, true],
+    ] as const) {
+      looked.count = 0;
+      expect(ownerHoldsWork(workLedgerOver(keptRows(ledger, looked)))).toBe(holds);
+      expect(ownerHoldsWork(ledger)).toBe(holds);
+      // It costs the open records, not the 600 records ever made.
+      expect(looked.count).toBeLessThan(20);
+    }
   });
 
   it("covers every map and set of the ledger", () => {

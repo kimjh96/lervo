@@ -5,6 +5,7 @@
 // work links to, the next turn says that name called nobody.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
+  ownerHoldsWork,
   partyKey,
   sameParty,
   type WorkAgent,
@@ -106,11 +107,7 @@ async function delegateFor(
 ): Promise<TerminalOwnerDelegate> {
   if (agent === null || ownerDelegate === undefined) return false;
   try {
-    const held = [...readWorkLedger(storage).records.values()].some(
-      (record) =>
-        record.state === "open" && record.with.kind === "owner" && record.stopped === null,
-    );
-    if (!held) return false;
+    if (!ownerHoldsWork(readWorkLedger(storage))) return false;
   } catch {
     // An unreadable ledger is said by the work itself.
     return false;
