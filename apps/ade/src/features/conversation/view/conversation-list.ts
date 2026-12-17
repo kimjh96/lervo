@@ -116,11 +116,11 @@ export function useConversationList<W extends ShownWindow>(input: {
   );
   // The rows of this window the list had not measured when it showed them (`rangeMeasuringAbove`).
   const unmeasured = useRef<{ shown: readonly ConversationItem[]; indices: number[] } | null>(null);
+  const estimate = (item: ConversationItem | undefined) =>
+    item === undefined || showsNothing(item, input.over) ? 0 : ESTIMATED_ROW_PX;
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
-  const estimate = (item: ConversationItem | undefined) =>
-    item === undefined || showsNothing(item, input.over) ? 0 : ESTIMATED_ROW_PX;
   const virtualizer: Virtualizer<HTMLDivElement, Element> = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
