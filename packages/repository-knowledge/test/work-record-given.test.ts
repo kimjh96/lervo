@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { foldWorkLedger, LERVO, OWNER } from "../src/work-record.js";
-import { ownerMessageUnsure, ownerTookBack, ownerWrote } from "../src/work-record-owner-acts.js";
+import {
+  ownerMessageUnread,
+  ownerMessageUnsure,
+  ownerTookBack,
+  ownerWrote,
+} from "../src/work-record-owner-acts.js";
+import { ownersWork } from "../src/work-record-owner.js";
 import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
@@ -109,6 +115,47 @@ describe("a message no agent is known to have got (pli_9f7f2dc2)", () => {
     const before = room.ledger;
     unsure(room, root);
     expect(room.ledger).toEqual(before);
+  });
+});
+
+describe("a message its agent never read before its process ended (pli_bd37dd56)", () => {
+  /** The owner writes into the running turn of the record's own agent, and that turn ends. */
+  function joinedRunningTurn() {
+    const room = new Room();
+    const root = room.owner(juno);
+    const message = room.newId();
+    wrote(room, message, { startsTurn: false });
+    const joined = room.record(root).revision;
+    room.end(juno, root);
+    return { room, root, message, joined };
+  }
+
+  it("marks the record its turn's end gave again, and calls nobody for it", () => {
+    const { room, root, message, joined } = joinedRunningTurn();
+    const { revision } = room.record(root);
+    expect(room.record(root)).toMatchObject({ state: "open", with: juno });
+    expect(revision).toBeGreaterThan(joined);
+    // Unsure alone takes the turn's end for work on the message, and marks nothing.
+    const before = room.ledger;
+    room.apply(ownerMessageUnsure(room.ledger, message));
+    expect(room.ledger).toEqual(before);
+    room.apply(ownerMessageUnread(room.ledger, message, juno));
+    expect(room.ledger.undelivered.get(root)).toEqual({ revision, code: "unknown", final: true });
+    expect(room.pending()).toEqual([]);
+    expect(
+      ownersWork(room.ledger, at).map(({ record, reason, code }) => [record.itemId, reason, code]),
+    ).toEqual([[root, "not_started", "unknown"]]);
+    // A core after this one finds the same: it writes no second mark.
+    expect(ownerMessageUnread(room.ledger, message, juno)).toMatchObject({ ok: true, events: [] });
+  });
+
+  it("leaves the call of a record its turn's end gave to another agent", () => {
+    const { room, root, message } = joinedRunningTurn();
+    room.hand(juno, root, orin);
+    const before = room.ledger;
+    room.apply(ownerMessageUnread(room.ledger, message, juno));
+    expect(room.ledger).toEqual(before);
+    expect(room.pending().map(({ itemId }) => itemId)).toEqual([root]);
   });
 });
 

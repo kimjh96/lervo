@@ -750,6 +750,33 @@ describe("the number of a message (ADR-0700)", () => {
     expect(await host.kept()).toEqual(["one (unsure)"]);
   });
 
+  it("calls nobody for a message that joined its record's running turn, whose end gave it again, and its process ended without reading", async () => {
+    for (const readable of [true, false]) {
+      const { host, link, watch } = await started();
+      await says(link, "one", "a");
+      await report(watch, "a", "written");
+      host.transcript.add("one");
+      // The owner writes again while the turn runs: the message joins the turn's own record.
+      await says(link, "two", "b");
+      await report(watch, "b", "written");
+      const { itemId, revision: joined } = host.records[0]!;
+      await turnEnds(link);
+      await link.settled();
+      const { revision } = host.records[0]!;
+      expect(revision).toBeGreaterThan(joined);
+      host.readable = readable;
+      link.exited("s1");
+      await link.settled();
+      await link.settled();
+      expect(host.shown).toEqual(["work_message_unsure: two"]);
+      // A transcript Lervo cannot read says nothing of the message, and the turn's end stands.
+      expect(host.undelivered).toEqual(readable ? [`${itemId}@${revision} unknown`] : []);
+      expect(pendingWorkCalls(host.ledger, "2027-01-01T00:00:00.000Z").length).toBe(
+        readable ? 0 : 1,
+      );
+    }
+  });
+
   it("finds the whole message, and when the owner pressed Send, while it is kept", async () => {
     const { host, link, watch } = await started();
     const long = "words ".repeat(1_000);

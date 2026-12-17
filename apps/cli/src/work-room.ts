@@ -3,12 +3,14 @@
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
 // only what a turn is for, what it was shown, and the words of the turns that made changes.
 import {
+  ownerMessageUnread,
   ownerMessageUnsure,
   ownerStopped,
   ownerTookBack,
   ownerWrote,
   shownResults,
   type WorkAgent,
+  type WorkLedger,
   workOf,
   type WorkTurnEnding,
 } from "@lervo/repository-knowledge";
@@ -56,6 +58,9 @@ interface Turn {
   readonly shown: readonly { readonly itemId: string; readonly revision: number }[];
   readonly startedMs: number;
 }
+
+/** Whether the agent read the owner's message: unknown, or never, as its transcript showed. */
+export type MessageRead = "unknown" | "unread";
 
 const partyOf = (context: RoomContext): WorkAgent => ({
   kind: "agent",
@@ -138,14 +143,17 @@ export class WorkRoom {
   }
 
   /** No agent is known to have got the owner's message: its record is not called by itself. */
-  messageNotGiven(context: RoomContext, messageId: string): Promise<void> {
+  messageNotGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void> {
+    const mark = (ledger: WorkLedger) =>
+      read === "unread"
+        ? ownerMessageUnread(ledger, messageId, partyOf(context))
+        : ownerMessageUnsure(ledger, messageId);
     return this.inOrder(async () => {
       const root = context.repositoryRoot;
       if (root === undefined) return;
       // Nothing to mark writes nothing, also while the records cannot be written.
-      const marks = ownerMessageUnsure(await this.ports.ledger(root), messageId);
-      if (marks.ok && marks.events.length > 0)
-        await this.ports.move(root, (ledger) => ownerMessageUnsure(ledger, messageId));
+      const marks = mark(await this.ports.ledger(root));
+      if (marks.ok && marks.events.length > 0) await this.ports.move(root, mark);
     });
   }
 
