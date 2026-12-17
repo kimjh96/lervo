@@ -79,6 +79,8 @@ export const PLAN_LEDGER_ITEM_EVENT_TYPES = [
 ] as const;
 
 export const PLAN_ITEM_ID = /^pli_[a-f0-9]{24}$/u;
+/** This module, whose item ID a work ledger fold checks; see `WORK_LEDGER_FOLD_MODULES`. */
+export const PLAN_LEDGER_MODULE: string = import.meta.url;
 export const MAXIMUM_PLAN_TITLE_LENGTH = 240;
 
 /** A stable item id: the same capture from the same source never makes a second item. */
