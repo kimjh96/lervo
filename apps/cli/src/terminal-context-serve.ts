@@ -183,6 +183,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     },
     onStart: (lane) => stats.started(lane),
     onExit: (lane, exit) => stats.ended(lane, exit),
+    onTimeLost: () => times.untimed(),
   });
   const server = startTerminalContextServer({
     socketPath: TERMINAL_CONTEXT_SOCKET_NAME,
@@ -200,6 +201,8 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     // supervisor that this exit followed served work, so it restarts the server without backing off.
     onOverrun: (reason, kind, running) => {
       release();
+      // A lane still answers the hook it holds, but its time would reach a closed channel.
+      for (let owed = lanes.owedTimes(); owed > 0; owed -= 1) times.untimed();
       // The exit waits for no write still in flight, the overrun hook's own count included.
       times.writeBeforeExit();
       exitAfterOverrun(1, reason, kind, running);

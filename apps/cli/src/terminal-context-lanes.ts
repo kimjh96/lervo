@@ -83,6 +83,12 @@ interface Lane {
   busy: boolean;
   /** A request reached this process, so its exit follows work, not a failure to start. */
   served: boolean;
+  /**
+   * The lane holds a hook since this process released its connection, and that hook's time has
+   * not arrived. The lane times every hook it took once, so its exit or this process's own loses
+   * that time unless it is counted as untimed.
+   */
+  owesTime: boolean;
   /** The server's copy of the connection it passed, until the lane says it holds its own. */
   passing: { socket: Socket; id: number; stopWatching: () => void } | null;
   /** An overflow started this process and it is still loading. */
@@ -104,12 +110,22 @@ function stoppedLane(number: number): Lane {
     ready: false,
     busy: false,
     served: false,
+    owesTime: false,
     passing: null,
     overflowStart: false,
     failureWait: FIRST_FAILURE_WAIT_MILLISECONDS,
     notBefore: 0,
     retire: null,
   };
+}
+
+/** The server's lanes, as the process that owns them sees them. */
+export interface TerminalContextLaneSet extends TerminalContextLanes {
+  /**
+   * How many hooks the lanes hold whose time has not reached this process. A process that exits
+   * now loses those times, so it counts them as untimed first.
+   */
+  owedTimes(): number;
 }
 
 /** Why a lane's process ended: the server retired it as unused, or it exited on its own. */
@@ -197,6 +213,7 @@ function releaseConnection(lane: Lane): number {
   const read = socket.read() as Buffer | null;
   socket.destroy();
   tell(lane, { type: "released", id, rest: read === null ? "" : read.toString("base64") });
+  lane.owesTime = true;
   return read === null ? 0 : read.length;
 }
 
@@ -245,8 +262,10 @@ export function startTerminalContextLanes(input: {
   /** Notes a released connection and how many bytes this process read from it after passing it. */
   onRelease?: (number: number, bytesRead: number) => void;
   onExit?: (number: number, exit: TerminalContextLaneExit) => void;
+  /** A lane exited holding a hook whose time never arrived: count it as untimed. */
+  onTimeLost?: (number: number) => void;
   now?: () => number;
-}): TerminalContextLanes {
+}): TerminalContextLaneSet {
   const now = input.now ?? (() => Date.now());
   const idleMilliseconds = input.idleMilliseconds ?? TERMINAL_CONTEXT_LANE_IDLE_MILLISECONDS;
   let finishing = false;
@@ -277,7 +296,14 @@ export function startTerminalContextLanes(input: {
 
   const launch = (lane: Lane, overflowStart: boolean) => {
     const child = input.start(lane.number);
-    Object.assign(lane, { child, ready: false, busy: false, served: false, overflowStart });
+    Object.assign(lane, {
+      child,
+      ready: false,
+      busy: false,
+      served: false,
+      owesTime: false,
+      overflowStart,
+    });
     input.onStart?.(lane.number);
     child.on("error", () => undefined);
     child.on("message", (value: unknown) => {
@@ -297,7 +323,7 @@ export function startTerminalContextLanes(input: {
         const bytesRead = releaseConnection(lane);
         input.onRelease?.(lane.number, bytesRead);
         return;
-      }
+      } else if (message.type === "timed") lane.owesTime = false;
       input.onMessage?.(lane.number, message);
     });
     // `close` also follows a spawn that failed, which emits no `exit`.
@@ -305,6 +331,9 @@ export function startTerminalContextLanes(input: {
       if (lane.child !== child) return;
       const byDesign = lane.served && code === TERMINAL_CONTEXT_OVERRUN_EXIT_CODE;
       const retired = !lane.wanted;
+      // Its channel is closed, so the time of the hook it held will not come.
+      if (lane.owesTime) input.onTimeLost?.(lane.number);
+      lane.owesTime = false;
       disarm(lane);
       abandonConnection(lane);
       Object.assign(lane, { child: null, ready: false, busy: false, overflowStart: false });
@@ -364,6 +393,7 @@ export function startTerminalContextLanes(input: {
       return false;
     },
     busy: () => lanes.some((lane) => lane.busy),
+    owedTimes: () => lanes.filter((lane) => lane.owesTime).length,
     finish() {
       finishing = true;
       for (const lane of lanes) {

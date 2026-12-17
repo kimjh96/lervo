@@ -48,6 +48,12 @@ export function serveTerminalContextLane(input: {
   onFinish: () => void;
 }): TerminalContextLane {
   let busy = false;
+  /**
+   * The lane gave a hook up at its run limit and exits once its messages are written. Until then
+   * a hook that settles late frees no slot: the lane says no `idle` and takes no request, so no
+   * client commits to a process about to exit.
+   */
+  let exiting = false;
   let idle: (() => void) | null = null;
   /** A connection the server passed, until the server says it closed its own copy. */
   let passed: { id: number; socket: Socket; request: TerminalContextRequest; rest: Buffer } | null =
@@ -93,8 +99,10 @@ export function serveTerminalContextLane(input: {
       late.length === 0 ? rest : Buffer.concat([rest, late]),
       {
         ...input.runner,
-        onOverrun: (reason, kind, running) =>
-          void allWritten().then(() => input.runner.onOverrun?.(reason, kind, running)),
+        onOverrun: (reason, kind, running) => {
+          exiting = true;
+          void allWritten().then(() => input.runner.onOverrun?.(reason, kind, running));
+        },
         onTimed: (kind, milliseconds) => send({ type: "timed", kind, milliseconds }),
         onOutcome: (outcome, served) => {
           if (outcome !== "served" || served === undefined) return;
@@ -108,7 +116,7 @@ export function serveTerminalContextLane(input: {
       (overran) => {
         busy = false;
         // A lane about to exit takes nothing more; the server frees it when it closes.
-        if (!overran) send({ type: "idle" });
+        if (!overran && !exiting) send({ type: "idle" });
         idle?.();
       },
     );
@@ -141,8 +149,9 @@ export function serveTerminalContextLane(input: {
     }
     if (command?.type !== "request" || socket === undefined) return;
     const connection = socket as Socket;
-    // The server hands a lane one request at a time; anything else is no request it can serve.
-    if (busy) return connection.destroy();
+    // The server hands a lane one request at a time; anything else is no request it can serve. A
+    // lane about to exit serves none: closing the connection before `A` lets its client fall back.
+    if (busy || exiting) return connection.destroy();
     busy = true;
     passed = {
       id: command.id,
