@@ -121,6 +121,14 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   work_records_unmoved: (item) =>
     `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
   work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
+  work_ledger_fold_unkept: (item) =>
+    [
+      item.path,
+      item.reason,
+      ...(item.code === null ? [] : [item.code]),
+      ...(item.bytes === null ? [] : [`${item.bytes} bytes`]),
+      ...(item.seq === null ? [] : [`at event ${item.seq}`]),
+    ].join(" · "),
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };
