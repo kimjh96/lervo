@@ -367,7 +367,10 @@ export async function runKnowledgeAck(
           applied.startsWith("memory_") ? applied : agentMemoryItemId(agentId, applied),
         ),
         checkoutRuleSetDigest: checkout.ruleSetDigest,
-        checkoutRuleIds: [...checkout.rules.map((rule) => rule.ruleId), ...checkout.unreadable],
+        checkoutRules: [
+          ...checkout.rules.map(({ ruleId, state }) => ({ ruleId, state })),
+          ...checkout.unreadable.map((ruleId) => ({ ruleId, state: null })),
+        ],
       });
     });
     io.stdout(

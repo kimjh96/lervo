@@ -88,7 +88,7 @@ const acknowledge = (storage: KnowledgeStoreStorage, session: number) =>
     version: 0,
     appliedRuleIds: [],
     checkoutRuleSetDigest: `sha256:${"c".repeat(64)}`,
-    checkoutRuleIds: [],
+    checkoutRules: [],
     now: new Date("2026-12-09T10:00:00.000Z"),
   });
 
@@ -113,7 +113,7 @@ async function foldedFromStart(storage: KnowledgeStoreStorage) {
 it("folds a new process on from the fold kept beside the store, to the ledger a fresh fold reads", async () => {
   const [writer, reader] = await store(2);
   const kept = { ...writer!, directory: await directory() };
-  for (let session = 1; session <= 300; session += 1) acknowledge(kept, session);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(kept, session);
   expect(existsSync(keptFoldPath(kept.directory))).toBe(true);
 
   const read = await readInNewProcess({ ...reader!, directory: kept.directory });
@@ -128,7 +128,7 @@ it("folds a new process on from the fold kept beside the store, to the ledger a 
 it("keeps no fold for a store with fewer ledger events than one replacement covers", async () => {
   const [writer] = await store(1);
   const kept = { ...writer!, directory: await directory() };
-  for (let session = 1; session <= 20; session += 1) acknowledge(kept, session);
+  for (let session = 1; session <= 20; session += 1) await acknowledge(kept, session);
   expect(existsSync(keptFoldPath(kept.directory))).toBe(false);
 });
 
@@ -137,7 +137,7 @@ async function keptStore(): Promise<{ storage: KnowledgeStoreStorage; directory:
   const [writer, reader] = await store(2);
   const storeDirectory = await directory();
   for (let session = 1; session <= 300; session += 1)
-    acknowledge({ ...writer!, directory: storeDirectory }, session);
+    await acknowledge({ ...writer!, directory: storeDirectory }, session);
   return { storage: reader!, directory: storeDirectory };
 }
 
@@ -157,7 +157,7 @@ it("folds from the start when the kept fold was made by other code", async () =>
 // The fold modules are pointed at a file of the test's own, which it rewrites as a rebuild would.
 it("folds from the start once a fold module the kept fold's code came from is rebuilt", async () => {
   const [writer, reader] = await store(2);
-  for (let session = 1; session <= 300; session += 1) acknowledge(writer!, session);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(writer!, session);
   const storeDirectory = await directory();
   const foldModule = resolve(await directory(), "fold-module.js");
   writeFileSync(foldModule, "export {};\n");
@@ -188,13 +188,13 @@ it("replaces the kept fold only after a process folds 256 ledger events past it"
   const kept = { ...writer!, directory: await directory() };
   const keptSeq = () =>
     (JSON.parse(readFileSync(keptFoldPath(kept.directory), "utf8")) as { seq: number }).seq;
-  for (let session = 1; session <= 300; session += 1) acknowledge(kept, session);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(kept, session);
   const first = keptSeq();
 
-  for (let session = 301; session <= 310; session += 1) acknowledge(kept, session);
+  for (let session = 301; session <= 310; session += 1) await acknowledge(kept, session);
   expect(keptSeq()).toBe(first);
 
-  for (let session = 311; session <= 600; session += 1) acknowledge(kept, session);
+  for (let session = 311; session <= 600; session += 1) await acknowledge(kept, session);
   expect(keptSeq()).toBeGreaterThan(first);
 });
 
@@ -213,13 +213,13 @@ it("folds from the start when the kept fold is not a whole fold file", async () 
 it("folds from the start when the directory's store holds another history than the kept fold", async () => {
   const { directory: storeDirectory } = await keptStore();
   const [other] = await store(1);
-  for (let session = 1001; session <= 1400; session += 1) acknowledge(other!, session);
+  for (let session = 1001; session <= 1400; session += 1) await acknowledge(other!, session);
   const read = await readInNewProcess({ ...other!, directory: storeDirectory });
   expect(read.ledger.acknowledgements.size).toBe(400);
   expect(read.ledger).toEqual(await foldedFromStart(other!));
 
   const [shorter] = await store(1);
-  acknowledge(shorter!, 7);
+  await acknowledge(shorter!, 7);
   const shorterRead = await readInNewProcess({ ...shorter!, directory: storeDirectory });
   expect(shorterRead.ledger.acknowledgements.size).toBe(1);
   expect(shorterRead.ledger).toEqual(await foldedFromStart(shorter!));

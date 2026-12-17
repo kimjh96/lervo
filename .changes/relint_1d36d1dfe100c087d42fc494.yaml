@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1d36d1dfe100c087d42fc494"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge ack now refuses an --applied rule that is superseded or retired at the acknowledged version, naming it with its state and recording nothing; active and dormant rules still acknowledge."

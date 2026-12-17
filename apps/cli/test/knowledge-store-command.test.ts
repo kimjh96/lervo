@@ -15,6 +15,7 @@ import {
   canonicalJson,
   decideKnowledgeRuleChange,
   knowledgeDeliverySetDigest,
+  type KnowledgeRuleChangeRequest,
   serializeKnowledgeRuleProfile,
   sha256,
 } from "@lervo/repository-knowledge";
@@ -496,6 +497,168 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
         evidenceRefs: ["evt_lastmatch01"],
       },
     });
+
+  it("refuses to acknowledge a rule superseded or retired at the version, and takes it before then", async () => {
+    // pli_6c439a8f: the rule item stays at every version, so only its profile tells it is out of
+    // force. A dormant rule is still offered by its title line, so it is acknowledged.
+    const [dormant, superseded, retired, successor] = ["b", "d", "e", "f"].map(
+      (letter) => `rule_${letter.repeat(24)}`,
+    ) as [string, string, string, string];
+    const title = (name: string) => `# ${name}\n\nText.\n`;
+    const root = await repository();
+    await migrate(
+      root,
+      new Map([
+        [ruleId, title("Active")],
+        [dormant, title("Dormant")],
+        [superseded, title("Superseded")],
+        [retired, title("Retired")],
+        [successor, title("Successor")],
+      ]),
+    );
+    await withStore(root, async (storage) => {
+      const change = (id: string, request: KnowledgeRuleChangeRequest) =>
+        changeKnowledgeRule(storage, { ruleId: id, request });
+      await change(dormant, {
+        kind: "state",
+        toState: "dormant",
+        reason: "scope_unmatched",
+        by: "lervo",
+        evidenceRefs: ["evt_lastmatch01"],
+      });
+      await change(superseded, {
+        kind: "state",
+        toState: "superseded",
+        reason: "conflict_check",
+        by: "lervo",
+        supersededBy: successor,
+        evidenceRefs: [sha256("the matched sentences")],
+      });
+      await change(retired, {
+        kind: "state",
+        toState: "retired",
+        reason: "owner_said",
+        by: "owner",
+        evidenceRefs: [],
+      });
+    });
+    const version = (await ledger(root)).version;
+    const session = { CLAUDE_CODE_SESSION_ID: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e" };
+    const ack = (at: number, applied: readonly string[]) => [
+      "--version",
+      String(at),
+      ...applied.flatMap((id) => ["--applied", id]),
+      "--agent",
+      agentId,
+      "--json",
+    ];
+    const acknowledged = async () =>
+      (await events(root)).filter((event) => event.type === "knowledge.delivery.acknowledged")
+        .length;
+    const refused = io(root);
+    expect(
+      await runKnowledgeAck(ack(version, [superseded, ruleId, retired]), refused.value, session),
+    ).toBe(1);
+    expect(refused.stdout.join("")).toContain("knowledge_acknowledgement_invalid");
+    expect(refused.stdout.join("")).toContain(
+      `${retired} is retired at version ${version}; ${superseded} is superseded at version ${version}; nothing was recorded.`,
+    );
+    expect(await acknowledged()).toBe(0);
+    const active = io(root);
+    expect(
+      await runKnowledgeAck(ack(version, [ruleId, dormant]), active.value, session),
+      active.stdout.join("") + active.stderr.join(""),
+    ).toBe(0);
+    expect(JSON.parse(active.stdout.join(""))).toMatchObject({ version });
+    // Version 1 delivered both before they left force, so a session that saw it applied them.
+    const earlier = io(root);
+    expect(
+      await runKnowledgeAck(ack(1, [superseded, retired]), earlier.value, session),
+      earlier.stdout.join("") + earlier.stderr.join(""),
+    ).toBe(0);
+    expect(await acknowledged()).toBe(2);
+  });
+
+  it("names absent rules before rules out of force, and takes a rule whose state cannot be read", async () => {
+    const [superseded, successor, absent] = ["d", "f", "9"].map(
+      (letter) => `rule_${letter.repeat(24)}`,
+    ) as [string, string, string];
+    const title = (name: string) => `# ${name}\n\nText.\n`;
+    const root = await repository();
+    await migrate(
+      root,
+      new Map([
+        [ruleId, title("Active")],
+        [superseded, title("Superseded")],
+        [successor, title("Successor")],
+      ]),
+    );
+    await withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId: superseded,
+        request: {
+          kind: "state",
+          toState: "superseded",
+          reason: "conflict_check",
+          by: "lervo",
+          supersededBy: successor,
+          evidenceRefs: [sha256("the matched sentences")],
+        },
+      }),
+    );
+    const { version, items } = await ledger(root);
+    const session = { CLAUDE_CODE_SESSION_ID: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e" };
+    const ack = (applied: readonly string[]) => [
+      "--version",
+      String(version),
+      ...applied.flatMap((id) => ["--applied", id]),
+      "--agent",
+      agentId,
+    ];
+    const acknowledged = async () =>
+      (await events(root)).filter((event) => event.type === "knowledge.delivery.acknowledged")
+        .length;
+    // The rules are given out of force first, so the order of the sentence is the refusal's own.
+    const refused = io(root);
+    expect(await runKnowledgeAck(ack([superseded, absent]), refused.value, session)).toBe(1);
+    expect(refused.stderr.join("")).toBe(
+      `knowledge_acknowledgement_invalid: ${absent} is not in version ${version}; ${superseded} is superseded at version ${version}; nothing was recorded.\n`,
+    );
+    expect(await acknowledged()).toBe(0);
+    // With the rule's text gone from the store, its state at the version is unknown, and an
+    // unknown state is not a reason to refuse: the rule is in the set, so it is taken.
+    const text = items.get(superseded)?.contentHash.slice("sha256:".length) ?? "";
+    const directory = await withStore(root, async (storage) => storage.directory ?? "");
+    await rm(resolve(directory, "cas", "sha256", text.slice(0, 2), text.slice(2)));
+    const unknown = io(root);
+    expect(
+      await runKnowledgeAck(ack([ruleId, superseded]), unknown.value, session),
+      unknown.stdout.join("") + unknown.stderr.join(""),
+    ).toBe(0);
+    expect(await acknowledged()).toBe(1);
+  });
+
+  it("refuses to acknowledge a checkout rule whose frontmatter supersedes it", async () => {
+    const root = await storeCommandRepository(
+      roots,
+      "---\nlervo:\n  durableInstruction:\n    ruleId: x\n    state: superseded\n---\n\n# Old rule\n\nText.\n",
+    );
+    const session = { CLAUDE_CODE_SESSION_ID: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e" };
+    const refused = io(root);
+    expect(
+      await runKnowledgeAck(
+        ["--version", "0", "--applied", ruleId, "--agent", agentId],
+        refused.value,
+        session,
+      ),
+    ).toBe(1);
+    expect(refused.stderr.join("")).toBe(
+      `knowledge_acknowledgement_invalid: ${ruleId} is superseded in this checkout; nothing was recorded.\n`,
+    );
+    expect(
+      (await events(root)).filter((event) => event.type === "knowledge.delivery.acknowledged"),
+    ).toEqual([]);
+  });
 
   it("records a restore as Lervo with evidence, and as the owner only on a confirmed terminal", async () => {
     const root = await repository();

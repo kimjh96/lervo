@@ -3,7 +3,11 @@
 // a character budget or a deadline. This module holds the provider-neutral parts: which rules
 // belong to the set, the text each one is delivered as, and how a set splits into whole-rule parts
 // that each fit one provider hook answer.
-import { knowledgeRuleDeliveredText, knowledgeRuleUnscoped } from "./knowledge-rule-profile.js";
+import {
+  knowledgeRuleDeliveredText,
+  knowledgeRuleInForce,
+  knowledgeRuleUnscoped,
+} from "./knowledge-rule-profile.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 /**
@@ -23,9 +27,7 @@ export function knowledgeRuleBlock(rule: KnowledgeRuleProfile, changed = false):
  * and never left out for space (ADR-0719).
  */
 export function knowledgeRuleRepositoryWide(rule: KnowledgeRuleProfile): boolean {
-  return (
-    rule.state !== "superseded" && rule.state !== "retired" && knowledgeRuleUnscoped(rule.scope)
-  );
+  return knowledgeRuleInForce(rule.state) && knowledgeRuleUnscoped(rule.scope);
 }
 
 /** One rule of a built set: what it is, by content hash, and the exact text delivered for it. */
