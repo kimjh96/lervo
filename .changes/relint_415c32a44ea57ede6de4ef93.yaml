@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_415c32a44ea57ede6de4ef93"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A tool answer ends with the owner rules for every reply by ID and title instead of in full; each prompt answer still carries them in full, which cuts the repeated rule text in agent transcripts."
