@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8eda94956862817580c3bd8c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep the speaker lines in view as they were when an earlier page lands, so they no longer flicker"
