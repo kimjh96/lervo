@@ -184,8 +184,19 @@ export const earlierChecks = {
         rest.moved !== null && Math.abs(rest.moved) < RESTED_PX,
         `the held row moved ${String(rest.moved)} px while the reader rested: ${JSON.stringify(rest)}`,
       );
-      // The window keeps every page the reader read back; only a reconnect that missed more than a
-      // page leaves later pages to read down through.
+      // Every earlier page the reader read past the bound dropped the window's newest items, which
+      // wait in later pages, and no row they read moved for it (pli_3245e595).
+      const bound = await page.evaluate(() => ({
+        most: globalThis.__layout.earlierMostItems(),
+        limit: globalThis.__layout.windowItems().most,
+        holdsLiveEnd: globalThis.__layout.earlierHoldsLiveEnd(),
+      }));
+      assert.ok(
+        bound.most > 0 && bound.most <= bound.limit && !bound.holdsLiveEnd,
+        `the window held more items than its bound while the reader read back: ${JSON.stringify(bound)}`,
+      );
+      // A reconnect that missed more than a page leaves later pages to read down through, past the
+      // ones the bound left.
       await page.evaluate(() => globalThis.__layout.earlierReconnect());
       assert.ok(
         !(await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd())),
