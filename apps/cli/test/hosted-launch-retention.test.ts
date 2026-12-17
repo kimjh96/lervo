@@ -9,8 +9,8 @@ import {
   type HostedLaunchRecord,
   markHostedWorkspaceRetired,
   recordHostedLaunch,
-  roomSessionRecords,
 } from "../src/hosted-launch-records.js";
+import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
 import { hostedLaunchEvictions } from "../src/hosted-launch-evictions.js";
 import { retainRecords } from "../src/hosted-launch-retention.js";
 

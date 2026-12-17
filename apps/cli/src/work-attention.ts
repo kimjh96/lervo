@@ -16,7 +16,8 @@ import {
 } from "@lervo/repository-registry";
 
 import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
-import { hostedLaunchRecordsPath, roomSessionRecords } from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import type { UnavailableWorkRecords, WorkAttention } from "./work-attention-items.js";
 import { type DefaultBranchReading, onDefaultBranch } from "./work-landed.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
