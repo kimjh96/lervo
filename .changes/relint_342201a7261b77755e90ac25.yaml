@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_342201a7261b77755e90ac25"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A transcript read after a wrong mark finds it lost after reading at most the checked end of each line the mark names, instead of reading its call lines whole."

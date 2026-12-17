@@ -8,11 +8,11 @@ import {
   MAX_LINE_BYTES,
   MAX_LINE_CHARACTERS,
   type TranscriptLine,
-  type TranscriptLineSpan,
   transcriptBytesAt,
   transcriptLines,
 } from "./hosted-transcript-lines.js";
 import {
+  type CheckedLine,
   checkedEnd,
   decodeMark,
   encodeMark,
@@ -60,16 +60,19 @@ export async function resumeClaudeTranscript(
   if (mark === null) return null;
   const path = claudeTranscriptPath(session, environment);
   // The calls a mark carries, by the line that made them, so each line is read once.
-  const byLine = new Map<number, { line: TranscriptLineSpan; ids: string[] }>();
+  const byLine = new Map<number, { line: CheckedLine; ids: string[] }>();
   for (const { id, line } of mark.calls) {
     const group = byLine.get(line.start) ?? { line, ids: [] };
     group.ids.push(id);
     byLine.set(line.start, group);
   }
   const groups = [...byLine.values()];
-  // The line's checked end first: a wrong mark is found lost before any call line is read whole.
-  const end = await transcriptBytesAt(path, [checkedEnd(mark.line)]);
-  if (end === null || !endHolds(mark, end[0] as Buffer)) return null;
+  // The checked end of every line it names first: a wrong mark is found lost before any line is read
+  // whole.
+  const named = [mark.line, ...groups.map(({ line }) => line)];
+  const ends = await transcriptBytesAt(path, named.map(checkedEnd));
+  if (ends === null || !named.every((line, index) => endHolds(line, ends[index] as Buffer)))
+    return null;
   const callLines = await transcriptBytesAt(
     path,
     groups.map(({ line }) => line),
@@ -97,9 +100,14 @@ async function* decoded(
 ): AsyncGenerator<HostedTranscriptItem> {
   for await (const line of lines) {
     if (line.bytes === undefined) continue;
-    const items = decoder.line(line.bytes.toString("utf8"), line);
+    // Only a line a mark may name is checked, so a read that marks nothing hashes nothing.
+    const place =
+      marking && line.whole
+        ? { start: line.start, length: line.length, check: lineCheck(line.bytes) }
+        : undefined;
+    const items = decoder.line(line.bytes.toString("utf8"), place);
     if (items.length === 0) continue;
-    const resumeAfter = marking && line.whole ? markAfter(decoder, line, line.bytes) : undefined;
+    const resumeAfter = place === undefined ? undefined : markAfter(decoder, place);
     if (resumeAfter === undefined) {
       yield* items;
       continue;
@@ -110,16 +118,8 @@ async function* decoded(
   yield* decoder.end();
 }
 
-function markAfter(
-  decoder: ClaudeTranscriptDecoder,
-  line: TranscriptLine,
-  bytes: Buffer,
-): string | undefined {
+function markAfter(decoder: ClaudeTranscriptDecoder, line: CheckedLine): string | undefined {
   const calls = decoder.pending();
   if (calls === null || calls.length > MAX_MARK_CALLS) return undefined;
-  return encodeMark({
-    line: { start: line.start, length: line.length },
-    check: lineCheck(bytes),
-    calls,
-  });
+  return encodeMark({ line, calls });
 }

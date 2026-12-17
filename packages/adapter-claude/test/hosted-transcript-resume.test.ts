@@ -21,7 +21,7 @@ import {
   resumeClaudeTranscript,
 } from "../src/index.js";
 import { MAX_LINE_BYTES } from "../src/hosted-transcript-lines.js";
-import { decodeMark } from "../src/hosted-transcript-mark.js";
+import { decodeMark, MAX_MARK_CALLS } from "../src/hosted-transcript-mark.js";
 
 /** Bytes the reader's file handles have read, so a test can bound what a resume reads. */
 const reads = vi.hoisted(() => ({ bytes: 0 }));
@@ -239,6 +239,19 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     await writeFile(path, written([transcript[0]!, moved, ...transcript.slice(2)]));
     expect(await resume(third)).toBeNull();
     expect(await resume(second)).toBeNull();
+    // The call's line holds where the mark says, but makes no call of the ID the mark names.
+    await writeFile(path, written(transcript));
+    const [version, start, length, check, calls] = fields(third);
+    const [[callStart, callLength, callCheck]] = calls as [[number, number, string, string]];
+    const renamed = markOf([
+      version,
+      start,
+      length,
+      check,
+      [[callStart, callLength, callCheck, "t9"]],
+    ]);
+    expect(await resume(markOf([version, start, length, check, calls]))).not.toBeNull();
+    expect(await resume(renamed)).toBeNull();
     await writeFile(path, written([said(1, "Another start."), ...transcript.slice(1)]));
     expect(await resume(whole[0]!.resumeAfter!)).toBeNull();
     // A line of the same length still ends where the mark says; only its check tells it apart.
@@ -246,9 +259,9 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     expect(await resume(whole[0]!.resumeAfter!)).toBeNull();
     // The line ends where the mark says and its check holds, but no newline ends it any more.
     await writeFile(path, written(transcript));
-    const [, start, length] = fields(whole[0]!.resumeAfter!);
+    const [, first, firstLength] = fields(whole[0]!.resumeAfter!);
     const bytes = await readFile(path);
-    bytes[start + length - 1] = 0x20;
+    bytes[first + firstLength - 1] = 0x20;
     await writeFile(path, bytes);
     expect(await resume(whole[0]!.resumeAfter!)).toBeNull();
     await writeFile(path, written(transcript));
@@ -263,8 +276,10 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     const whole = await all(readClaudeTranscript(session, environment));
     const [, ...rest] = fields(whole[0]!.resumeAfter!);
     const resume = (after: string) => resumeClaudeTranscript({ ...session, after }, environment);
-    expect(await resume(markOf([1, ...rest]))).not.toBeNull();
-    expect(await resume(markOf([2, ...rest]))).toBeNull();
+    expect(await resume(markOf([2, ...rest]))).not.toBeNull();
+    // Version 1 carried no check of its calls' lines.
+    expect(await resume(markOf([1, ...rest]))).toBeNull();
+    expect(await resume(markOf([3, ...rest]))).toBeNull();
   });
 
   it("takes no mark naming a line longer than the reader holds, without reading it", async () => {
@@ -272,8 +287,8 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     const whole = await all(readClaudeTranscript(session, environment));
     const [, start, , check] = fields(whole[0]!.resumeAfter!);
     const longest = MAX_LINE_BYTES + 1;
-    const line = (length: number) => markOf([1, start, length, check, []]);
-    const call = (length: number) => markOf([1, start, 10, check, [[0, length, "t1"]]]);
+    const line = (length: number) => markOf([2, start, length, check, []]);
+    const call = (length: number) => markOf([2, start, 10, check, [[0, length, check, "t1"]]]);
     for (const mark of [line, call]) {
       expect(decodeMark(mark(longest))).not.toBeNull();
       for (const length of [0, longest + 1, 2 ** 32, 2 ** 40])
@@ -290,39 +305,59 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     }
   });
 
-  it("finds a wrong mark lost after reading no more than its line's checked end", async () => {
-    // The check's 4,096 bytes and the newline after them (`CHECK_BYTES` in hosted-transcript-mark.ts).
-    const budget = 4096 + 1;
+  it("finds a wrong mark lost after reading no more than the checked ends of its lines", async () => {
+    // The check's 4,096 bytes and the newline after them (`CHECK_BYTES` in hosted-transcript-mark.ts)
+    // for the marked line and each of the 16 call lines a mark carries at most (`MAX_MARK_CALLS`).
+    const budget = (1 + MAX_MARK_CALLS) * (4096 + 1);
     const longest = MAX_LINE_BYTES + 1;
-    // A file holding a marked line and 16 call lines, each as long as a mark can name; sparse, so
-    // only what a read asks for is filled.
-    await writeFile(path, "");
-    await truncate(path, 17 * longest);
-    const calls = Array.from({ length: 16 }, (_, index) => [
-      (index + 1) * longest,
+    // A right mark, with the calls it carries named again on lines as long as a mark can name, past
+    // the transcript's end, so only what a read asks for is filled.
+    await writeFile(path, written(transcript));
+    const whole = await all(readClaudeTranscript(session, environment));
+    const [version, start, length, check, [[, , callCheck]]] = fields(whole[1]!.resumeAfter!) as [
+      number,
+      number,
+      number,
+      string,
+      [[number, number, string, string]],
+    ];
+    const end = (await readFile(path)).length;
+    await truncate(path, end + MAX_MARK_CALLS * longest);
+    const far = Array.from({ length: MAX_MARK_CALLS }, (_, index) => [
+      end + index * longest,
       longest,
+      callCheck,
       `t${index}`,
     ]);
-    const wrong = markOf([1, 0, longest, "not its check", calls]);
-    reads.bytes = 0;
-    expect(await resumeClaudeTranscript({ ...session, after: wrong }, environment)).toBeNull();
-    expect(reads.bytes).toBeGreaterThan(0);
-    expect(reads.bytes).toBeLessThanOrEqual(budget);
-    // A right mark on a line longer than the check still resumes, after the same bounded read.
+    // The marked line holds and only the call lines are wrong (Orin, #1756), or the marked line is
+    // wrong too.
+    for (const wrong of [
+      markOf([version, start, length, check, far]),
+      markOf([version, start, length, "not its check", far]),
+    ]) {
+      reads.bytes = 0;
+      expect(await resumeClaudeTranscript({ ...session, after: wrong }, environment)).toBeNull();
+      expect(reads.bytes).toBeGreaterThan(0);
+      expect(reads.bytes).toBeLessThanOrEqual(budget);
+    }
+    // A right mark on lines longer than the check still resumes, reading them whole only after.
     const long = [
-      said(1, "x".repeat(3 * budget)),
-      answer(2, "Done.", [], "end_turn"),
+      said(1, "x".repeat(3 * 4096)),
+      answer(2, "y".repeat(3 * 4096), ["t1"]),
       said(3, "Next."),
+      result(4, "t1"),
     ];
     await writeFile(path, written(long));
-    const whole = await all(readClaudeTranscript(session, environment));
+    const marked = await all(readClaudeTranscript(session, environment));
     reads.bytes = 0;
     const resumed = await resumeClaudeTranscript(
-      { ...session, after: whole[0]!.resumeAfter! },
+      { ...session, after: marked[1]!.resumeAfter! },
       environment,
     );
-    expect(reads.bytes).toBeLessThanOrEqual(budget);
-    expect(unmarked(await all(resumed!))).toEqual(unmarked(whole.slice(1)));
+    expect(reads.bytes).toBeLessThanOrEqual(
+      2 * (4096 + 1) + Buffer.byteLength(JSON.stringify(long[1])) + 1,
+    );
+    expect(unmarked(await all(resumed!))).toEqual(unmarked(marked.slice(2)));
   });
 
   it("sets no mark where more calls wait than a mark carries", async () => {
