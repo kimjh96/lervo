@@ -1,9 +1,9 @@
 // The turns the work records ask for now (ADR-0700): one for each agent's conversation that is free,
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
+  knownToCalledTurn,
   partyKey,
   pendingWorkCalls,
-  sameAgent,
   sameParty,
   shownResults,
   type WorkAgent,
@@ -186,8 +186,7 @@ export class WorkDeliveries {
     if (digest === null) return;
     // The turn knows its agent's own change, and is told of one to the record it is for beside its
     // rules (terminal-work-change.ts): their calls wait for the turn to end.
-    const by = at.ledger.causedBy.get(at.call.itemId);
-    if (by !== undefined && sameAgent(by, at.call.agent)) return;
+    if (knownToCalledTurn(at.ledger, at.call)) return;
     if (at.ledger.sessions.get(digest)?.itemId === at.call.itemId) return;
     try {
       if (await offers.has(digest, at.call)) return;

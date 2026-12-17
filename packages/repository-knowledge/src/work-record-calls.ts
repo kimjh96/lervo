@@ -1,5 +1,6 @@
 import {
   partyKey,
+  sameAgent,
   sameParty,
   type WorkAgent,
   type WorkHold,
@@ -52,6 +53,23 @@ function answeredByHandedWait(ledger: WorkLedger, record: WorkRecord): boolean {
 function handedWaitCall(ledger: WorkLedger, record: WorkRecord): boolean {
   const wait = ledger.waits.get(record.itemId);
   return wait !== undefined && wait.on !== null && wait.endedAt === record.callRevision;
+}
+
+/**
+ * Whether a running turn of the called agent already knows the change that made the call: a change
+ * of the agent's own, but not the end of a wait it handed Lervo. Lervo writes that end apart from
+ * any turn, though in the worker's name so that a new wait answers it (pli_92c3e805). On
+ * 2026-12-17 Noel's landed wait ended at 11:25Z while Noel's turns ran, was read as known, and
+ * reached Noel only at 14:02Z (pli_a023dbaf).
+ */
+export function knownToCalledTurn(
+  ledger: WorkLedger,
+  call: Pick<WorkCall, "itemId" | "agent">,
+): boolean {
+  const by = ledger.causedBy.get(call.itemId);
+  const record = ledger.records.get(call.itemId);
+  if (by === undefined || record === undefined || !sameAgent(by, call.agent)) return false;
+  return !handedWaitCall(ledger, record);
 }
 
 function callable(ledger: WorkLedger, record: WorkRecord): boolean {

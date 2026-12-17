@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { knownToCalledTurn } from "../src/work-record-calls.js";
 import {
   backgroundWorkEnded,
   handedWaitEnded,
@@ -447,5 +448,37 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(() =>
       handWait(room.ledger, { itemId: work, agent: haru, on: "run", now, until }),
     ).toThrow(/24 hours/u);
+  });
+});
+
+// pli_a023dbaf: on 2026-12-17 Noel's landed wait ended at 11:25Z while Noel's turns ran; the end,
+// written in Noel's name, was read as a change Noel's turn knew and reached Noel only at 14:02Z.
+describe("whether a running turn knows the change that calls its agent", () => {
+  it("knows the agent's own change, but not the end of a wait it handed Lervo", () => {
+    for (const on of ["run", "time"] as const) {
+      const { room, work, since, until } = handed(on);
+      const step = room.given(haru, haru, work, "a step of its own");
+      expect(knownToCalledTurn(room.ledger, { itemId: step, agent: haru })).toBe(true);
+      room.apply(
+        on === "run"
+          ? handedWaitEnded(room.ledger, {
+              itemId: work,
+              since,
+              ended: "met",
+              exit: { exitCode: 0, signal: null },
+            })
+          : waitsRunOut(room.ledger, until),
+      );
+      expect(room.ledger.causedBy.get(work)).toEqual(haru);
+      expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru })).toBe(false);
+    }
+  });
+
+  it("does not know another party's change", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru })).toBe(false);
+    expect(knownToCalledTurn(room.ledger, { itemId: work, agent: yuna })).toBe(true);
   });
 });
