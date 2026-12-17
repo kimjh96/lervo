@@ -40,6 +40,22 @@ vi.mock("node:fs/promises", async (original) => {
   return { ...actual, open };
 });
 
+/** What each hash took in, so a test can say which lines a read hashed. */
+const hashed = vi.hoisted(() => ({ inputs: [] as string[] }));
+vi.mock("node:crypto", async (original) => {
+  const actual = await original<typeof import("node:crypto")>();
+  const createHash = ((...creating: Parameters<typeof actual.createHash>) => {
+    const hash = actual.createHash(...creating);
+    const update = hash.update.bind(hash) as (data: Buffer) => typeof hash;
+    hash.update = ((data: Buffer) => {
+      hashed.inputs.push(Buffer.from(data).toString("utf8"));
+      return update(data);
+    }) as typeof hash.update;
+    return hash;
+  }) as typeof actual.createHash;
+  return { ...actual, createHash };
+});
+
 const session = { sessionId: "3f0c3c1e-5d0c-4d43-9a43-0f1d2e3c4b5a", workingDirectory: "/w/app" };
 const at = (second: number) => `2026-12-17T09:00:${String(second).padStart(2, "0")}.000Z`;
 
@@ -305,7 +321,9 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     }
   });
 
-  it("finds a wrong mark lost after reading no more than the checked ends of its lines", async () => {
+  it("finds a mark lost after reading no more than the checked ends of its lines when one no longer holds", async () => {
+    // A mark whose lines keep their ends but name an earlier start is not bounded so: only a whole
+    // read of those lines finds it lost, at the cost of the longest right mark (ADR-0824).
     // The check's 4,096 bytes and the newline after them (`CHECK_BYTES` in hosted-transcript-mark.ts)
     // for the marked line and each of the 16 call lines a mark carries at most (`MAX_MARK_CALLS`).
     const budget = (1 + MAX_MARK_CALLS) * (4096 + 1);
@@ -358,6 +376,32 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
       2 * (4096 + 1) + Buffer.byteLength(JSON.stringify(long[1])) + 1,
     );
     expect(unmarked(await all(resumed!))).toEqual(unmarked(marked.slice(2)));
+  });
+
+  it("hashes only lines a mark names, each once, in a whole read", async () => {
+    // Lines that give no item and make no call, as most of a long session's lines are.
+    const quiet = (second: number) => ({ type: "progress", timestamp: at(second), data: "q" });
+    const lines = [
+      quiet(1),
+      said(2, "Check the build."),
+      quiet(3),
+      answer(4, "Running it.", ["t1"]),
+      quiet(5),
+      result(6, "t1"),
+      quiet(7),
+    ];
+    await writeFile(path, written(lines));
+    hashed.inputs = [];
+    const items = await all(readClaudeTranscript(session, environment));
+    const times = (line: object) =>
+      hashed.inputs.filter((input) => input === JSON.stringify(line)).length;
+    expect(items.some((item) => item.resumeAfter !== undefined)).toBe(true);
+    for (const line of lines.filter(({ type }) => type === "progress")) expect(times(line)).toBe(0);
+    // The call's line is named by the mark of its own message and of each line after it.
+    expect(times(lines[3]!)).toBe(1);
+    hashed.inputs = [];
+    await all(readClaudeTranscript({ ...session, sinceMs: 0 }, environment));
+    expect(hashed.inputs).toEqual([]);
   });
 
   it("sets no mark where more calls wait than a mark carries", async () => {

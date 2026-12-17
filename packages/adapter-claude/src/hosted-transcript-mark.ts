@@ -27,6 +27,12 @@ export interface CheckedLine extends TranscriptLineSpan {
   readonly check: string;
 }
 
+/**
+ * Where a whole line lies, with its check taken only when first asked for. It is asked while the
+ * line is read, and only for a line a mark may name, so a read hashes no line a mark never names.
+ */
+export type LinePlace = () => CheckedLine;
+
 /** A tool call the decoder holds until its result: its ID and the line that made it. */
 export interface TranscriptCallPlace {
   readonly id: string;
@@ -48,8 +54,10 @@ export function lineCheck(bytes: Buffer): string {
 
 /**
  * The end of `line` its check covers, with the newline after it: all a resume reads of a line before
- * each line the mark names holds, so a wrong mark is found lost after at most `CHECK_BYTES` and a
- * newline for each, however long the lines it names (pli_899d0be8).
+ * each line the mark names holds, so a mark one of whose lines no longer ends so is found lost after
+ * at most `CHECK_BYTES` and a newline for each, however long its lines (pli_899d0be8). A line's start
+ * is not checked: a mark naming a line's real end from an earlier start is found lost only once that
+ * span is read whole.
  */
 export function checkedEnd(line: TranscriptLineSpan): TranscriptLineSpan {
   const length = Math.min(line.length, CHECK_BYTES + 1);

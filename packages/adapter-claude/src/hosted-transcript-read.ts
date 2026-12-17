@@ -17,6 +17,7 @@ import {
   decodeMark,
   encodeMark,
   endHolds,
+  type LinePlace,
   lineCheck,
   MAX_MARK_CALLS,
 } from "./hosted-transcript-mark.js";
@@ -67,8 +68,8 @@ export async function resumeClaudeTranscript(
     byLine.set(line.start, group);
   }
   const groups = [...byLine.values()];
-  // The checked end of every line it names first: a wrong mark is found lost before any line is read
-  // whole.
+  // The checked end of every line it names first: a mark whose lines no longer end so is found lost
+  // before any line is read whole.
   const named = [mark.line, ...groups.map(({ line }) => line)];
   const ends = await transcriptBytesAt(path, named.map(checkedEnd));
   if (ends === null || !named.every((line, index) => endHolds(line, ends[index] as Buffer)))
@@ -100,11 +101,8 @@ async function* decoded(
 ): AsyncGenerator<HostedTranscriptItem> {
   for await (const line of lines) {
     if (line.bytes === undefined) continue;
-    // Only a line a mark may name is checked, so a read that marks nothing hashes nothing.
-    const place =
-      marking && line.whole
-        ? { start: line.start, length: line.length, check: lineCheck(line.bytes) }
-        : undefined;
+    // Only a whole line may be named by a mark, and a read that marks nothing names none.
+    const place = marking && line.whole ? placeOf(line.start, line.length, line.bytes) : undefined;
     const items = decoder.line(line.bytes.toString("utf8"), place);
     if (items.length === 0) continue;
     const resumeAfter = place === undefined ? undefined : markAfter(decoder, place);
@@ -118,8 +116,17 @@ async function* decoded(
   yield* decoder.end();
 }
 
-function markAfter(decoder: ClaudeTranscriptDecoder, line: CheckedLine): string | undefined {
+function markAfter(decoder: ClaudeTranscriptDecoder, place: LinePlace): string | undefined {
   const calls = decoder.pending();
   if (calls === null || calls.length > MAX_MARK_CALLS) return undefined;
-  return encodeMark({ line, calls });
+  return encodeMark({ line: place(), calls });
+}
+
+/**
+ * The place of a whole line: its check is taken once, when the decoder records a call the line
+ * makes or a mark names the line, and a line neither asks for is never hashed.
+ */
+function placeOf(start: number, length: number, bytes: Buffer): LinePlace {
+  let checked: CheckedLine | undefined;
+  return () => (checked ??= { start, length, check: lineCheck(bytes) });
 }
