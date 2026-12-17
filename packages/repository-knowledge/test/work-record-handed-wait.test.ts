@@ -503,6 +503,27 @@ describe("whether a running turn knows the change that calls its agent", () => {
     }
   });
 
+  it("still knows the agent's own change that calls it after a wait on the record ended", () => {
+    // Orin's probe on #1757 (pli_3c77a36f): the wait's end is one revision, not every later one.
+    const { room, work, since } = handed("run");
+    room.apply(
+      handedWaitEnded(room.ledger, {
+        itemId: work,
+        since,
+        ended: "met",
+        exit: { exitCode: 0, signal: null },
+      }),
+    );
+    room.calls();
+    const step = room.given(haru, haru, work, "a step of its own");
+    room.calls();
+    room.done(haru, step, "d".repeat(40), null, step);
+    const record = room.record(work);
+    expect(room.ledger.waits.get(work)?.endedAt).toBeLessThan(record.callRevision);
+    expect(room.ledger.causedBy.get(work)).toEqual(haru);
+    expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru })).toBe(true);
+  });
+
   it("does not know another party's change", () => {
     const room = new Room();
     const root = room.owner(yuna);
