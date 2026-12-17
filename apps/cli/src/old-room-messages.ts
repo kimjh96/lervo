@@ -89,7 +89,10 @@ function keptHeld(message: OldRoom["held"][number]): OldRoomMessage {
 /** Its words from its sender's transcript, read once, as it moves; null when they cannot be read. */
 async function withWords(message: OldRoomMessage, read: ReadHeldMessage): Promise<OldRoomMessage> {
   const { found } = message;
-  const text = found === null ? null : await read(found.sessionId, found.digest).catch(() => null);
+  const text =
+    found === null
+      ? null
+      : await read(found.sessionId, found.digest, Date.parse(message.sentAt)).catch(() => null);
   // One character more than a turn shows, so that showing it can tell that it was cut.
   return {
     ...message,

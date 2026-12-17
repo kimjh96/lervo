@@ -124,6 +124,7 @@ it("serves one hook itself, and starts a lane process for the hooks that overflo
   let releaseOwn!: () => void;
   const ownRelease = new Promise<void>((done) => (releaseOwn = done));
   const server = startTerminalContextServer({
+    now: Date.now,
     socketPath,
     runtimeHash,
     environment,
@@ -262,6 +263,7 @@ it("runs a handed request once its client commits, and tells the server when it 
   const served = serveTerminalContextLane({
     channel: lane.channel,
     runner: {
+      now: Date.now,
       run: async (handed) => {
         ran.push(handed);
         return new Promise<TerminalContextAnswer>((done) => (finish = done));
@@ -313,6 +315,7 @@ it("frees the lane when a handed client leaves before committing, running nothin
   serveTerminalContextLane({
     channel: lane.channel,
     runner: {
+      now: Date.now,
       run: async (handed) => (ran.push(handed), { stdout: "", stderr: "", exitCode: 0 }),
     },
     onFinish: () => undefined,
@@ -336,6 +339,7 @@ it("does not report a lane idle that left work running, since it exits next", as
   serveTerminalContextLane({
     channel: lane.channel,
     runner: {
+      now: Date.now,
       run: async () => ({ stdout: "{}\n", stderr: "", exitCode: 0, drain: async () => false }),
       onOverrun: () => overruns.push(1),
     },
@@ -383,6 +387,7 @@ it("finishes the hook it holds, and its records, after its server exited", async
   const lane = serveTerminalContextLane({
     channel: server.channel,
     runner: {
+      now: Date.now,
       // Answered before its records, which continue while the lane stays busy (ADR-0636).
       run: async () => ({
         stdout: "{}\n",
@@ -421,6 +426,7 @@ it("serves a client that commits after the server exited, once it answered `A`",
   const lane = serveTerminalContextLane({
     channel: server.channel,
     runner: {
+      now: Date.now,
       run: async (handed) => (ran.push(handed), { stdout: "{}\n", stderr: "", exitCode: 0 }),
     },
     onFinish: () => undefined,
@@ -450,6 +456,7 @@ it("drops a connection it was still waiting to be released when its server exite
   const lane = serveTerminalContextLane({
     channel: server.channel,
     runner: {
+      now: Date.now,
       run: async (handed) => (ran.push(handed), { stdout: "{}\n", stderr: "", exitCode: 0 }),
     },
     onFinish: () => undefined,
@@ -476,6 +483,7 @@ it("drops a connection the server cancelled, without a word, and serves the next
   const served = serveTerminalContextLane({
     channel: lane.channel,
     runner: {
+      now: Date.now,
       run: async (handed) => (ran.push(handed), { stdout: "{}\n", stderr: "", exitCode: 0 }),
     },
     onFinish: () => undefined,
@@ -537,6 +545,7 @@ it("takes no hook between giving one up at its run limit and its exit, even if i
   const served = serveTerminalContextLane({
     channel: lane.channel,
     runner: {
+      now: Date.now,
       run: () => {
         runs += 1;
         return new Promise<TerminalContextAnswer>((done) => (settle = done));
@@ -576,6 +585,7 @@ it("exits at an overrun only once the given-up hook's time is written, or after 
     serveTerminalContextLane({
       channel: lane.channel,
       runner: {
+        now: Date.now,
         run: () => new Promise<TerminalContextAnswer>(() => undefined),
         runLimitMs: () => 50,
         onOverrun: () => (overrunAt = Date.now()),

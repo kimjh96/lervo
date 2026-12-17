@@ -9,6 +9,7 @@ import {
 import type { EventStore } from "@lervo/storage-contract";
 
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
+import { workCallTraceLine } from "./work-call-traces.js";
 import { readWorkContext } from "./work-context.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
 import { mentionsShown, nextShown } from "./work-notices.js";
@@ -89,16 +90,18 @@ async function watchRecords(
  * The work room's ports in the resident process, each failure said as its code with its error:
  * records that do not read, a held end that was not saved, and an owner's delegate that does not
  * read (ADR-0768). `link` is the work link once it is made, which knows whether a turn runs, and
- * since when: the time a record changed goes to it whole (pli_da69b098).
+ * since when: the time a record changed goes to it whole (pli_da69b098); and whose stop it could
+ * not save.
  */
 export function residentRoomPorts(
-  link: () => Pick<WorkLink, "runs"> | undefined,
+  link: () => Pick<WorkLink, "runs" | "stopUnsaved"> | undefined,
   report: (message: string) => void,
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
   joinFailures?: RoomJoinFailures,
 ): WorkRoomPorts {
-  return workRoomPorts(
+  const ports = workRoomPorts(
     (sessionId, at) => link()?.runs(sessionId, at) === true,
+    (agent, sessionId) => link()?.stopUnsaved(agent, sessionId) === true,
     (_root, error) => report(readFailureLine("work_records_unreadable", error)),
     (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
     (sessionId, error) => {
@@ -110,6 +113,12 @@ export function residentRoomPorts(
     (_root, error) => report(readFailureLine("owner_delegate_unreadable", error)),
     (error) => report(readFailureLine("work_offer_failed", error)),
   );
+  // Why each call did or did not go out, so a late or missed turn is traced from the log alone.
+  return {
+    ...ports,
+    callTraced: (trace) => report(workCallTraceLine(trace)),
+    lookFailed: (error) => report(readFailureLine("work_look_failed", error)),
+  };
 }
 
 export function residentWorkLink(

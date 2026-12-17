@@ -31,7 +31,7 @@ import { WholeMessages } from "../../src/features/conversation/view/whole-messag
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
 import { earlier } from "./earlier";
-import { following, followingAppend, followingGrow } from "./following";
+import { following, followingAppend, followingGrow, followingStream } from "./following";
 import {
   marks,
   marksActive,
@@ -267,6 +267,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       following: () => void;
       followingAppend: () => void;
       followingGrow: (itemId: string) => void;
+      followingStream: (itemId: string) => void;
       earlier: (opened?: number) => void;
       windowItems: () => { page: number; most: number };
       earlierDelta: () => void;
@@ -307,6 +308,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   following: () => following(root, intl),
   followingAppend,
   followingGrow,
+  followingStream,
   earlier: (opened?: number) => {
     earlierScene = earlier(root, intl, opened);
   },

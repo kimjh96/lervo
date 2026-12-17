@@ -15,10 +15,9 @@ import { runCli } from "../src/main.js";
 import {
   type HostedLaunchRecord,
   hostedLaunchRecordsPath,
-  memberWorkspacesOf,
   recordHostedLaunch,
-  roomSessionRecords,
 } from "../src/hosted-launch-records.js";
+import { memberWorkspacesOf, roomSessionRecords } from "../src/hosted-launch-conversations.js";
 import { listWorkspaces } from "../src/workspace-list-service.js";
 import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { openRanWorkspace, providerRan } from "./provider-ran-fixture.js";
