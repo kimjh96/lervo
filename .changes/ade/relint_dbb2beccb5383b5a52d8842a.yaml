@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dbb2beccb5383b5a52d8842a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation also stays bounded while the reader reads back through earlier pages"

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2dc37d472093c5256a8e6584"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation keeps a bounded window of rows while the reader is away from its end, and an arrival that lands while a later page loads is no longer dropped"

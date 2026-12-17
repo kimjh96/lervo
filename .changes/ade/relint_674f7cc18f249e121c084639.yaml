@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_674f7cc18f249e121c084639"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Opening another session's items starts a conversation view of its own, so rows of two sessions no longer mix; that view starts at the end and drops the reader's place and input focus, while the draft stays"
