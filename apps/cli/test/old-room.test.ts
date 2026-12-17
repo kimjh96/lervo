@@ -195,13 +195,17 @@ describe("messages that were held (ADR-0700)", () => {
   it("keeps the words as they were when it moved, so showing it reads no transcript", async () => {
     const path = resolve(await directory(), "old.json");
     let reads = 0;
-    await keep(path, [held("a", 100)], async (_session, digest) => {
+    const sentAt: number[] = [];
+    await keep(path, [held("a", 100)], async (_session, digest, sentAtMs) => {
       reads += 1;
+      sentAt.push(sentAtMs);
       return `words of ${digest}`;
     });
     const shown = (await oldRoomMessagesFor(path, reader))!;
     expect(shown.text).toContain("words of digest-a");
     expect(reads).toBe(1);
+    // The read starts from when the message was sent, not when it was held (pli_03e6289a).
+    expect(sentAt).toEqual([100]);
     // Kept again at the next start, it is not read again.
     await keep(path, [held("a", 100)], async () => {
       throw new Error("a transcript was read");

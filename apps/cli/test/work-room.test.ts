@@ -177,8 +177,7 @@ class Host {
       joinFailure: (workspaceId, agentId, code) =>
         this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
-      lastMessage: async (sessionId, since) =>
-        `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
+      lastMessage: async (sessionId, since) => `(read back) ${sessionId}, the turn at ${since}`,
       // The CLI's own port: the reasons and the room's turn words share this host's words.
       reasons: readProblemReasons,
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
