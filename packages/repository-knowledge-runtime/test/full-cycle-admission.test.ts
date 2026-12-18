@@ -382,7 +382,8 @@ it("names the admission database in a SQLite failure (ADR-0576)", async () => {
  * Until then it takes nothing, so a lease that lapses while this process starts the resident on
  * a busy host is not lost before the test blocks its renewal (pli_216b9548). `takeOver()` blocks
  * this process's event loop until the resident has committed its row, so the holder's renewal
- * timer cannot run first however late the resident is scheduled.
+ * timer cannot run first however late the resident is scheduled. It exits when its stdin closes,
+ * so it cannot outlive a test runner that dies before `stop()` runs.
  */
 async function residentTakingOverLapsedLeases(admission: string) {
   const path = resolve(admission, "full-cycle-admission.sqlite");
@@ -394,6 +395,7 @@ async function residentTakingOverLapsedLeases(admission: string) {
      const { DatabaseSync } = require("node:sqlite");
      const database = new DatabaseSync(${JSON.stringify(path)});
      database.exec("PRAGMA busy_timeout = 5000;");
+     process.stdin.on("end", () => process.exit(0)).resume();
      process.stdout.write("polling\\n");
      const poll = setInterval(() => {
        if (!existsSync(${JSON.stringify(allowed)})) return;
@@ -601,11 +603,11 @@ it(
         "-e",
         `const { acquireFullCycleAdmission } = await import("@lervo/repository-knowledge-runtime");
        await acquireFullCycleAdmission({ repositoryRoot: "/held", directory: process.argv[1], signal: new AbortController().signal });
-       process.stdout.write("held\\n");
-       setInterval(() => {}, 1 << 30);`,
+       process.stdin.on("end", () => process.exit(0)).resume();
+       process.stdout.write("held\\n");`,
         path,
       ],
-      { stdio: ["ignore", "pipe", "inherit"] },
+      { stdio: ["pipe", "pipe", "inherit"] },
     );
     try {
       await new Promise<void>((resolveHeld, reject) => {
