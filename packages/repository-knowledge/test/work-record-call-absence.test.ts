@@ -7,12 +7,16 @@ import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 const RESET = "2026-12-02T11:00:00.000Z";
 const delegate: WorkAgent = { ...yuna, workspaceId: "wsp_delegate" };
 
-/** The call each open record would make on its agent now, pending or not. */
-const asked = (room: Room, itemId: string, agent: WorkAgent): WorkCall => ({
-  itemId,
-  revision: room.record(itemId).revision,
-  agent,
-});
+/**
+ * The call each open record would make on its agent now, pending or not: a record an agent holds
+ * without a result calls at its call revision, and every other at each revision.
+ */
+const asked = (room: Room, itemId: string, agent: WorkAgent): WorkCall => {
+  const record = room.record(itemId);
+  const made =
+    record.with.kind === "agent" && record.result === null ? record.callRevision : record.revision;
+  return { itemId, revision: record.revision, made, agent };
+};
 
 describe("why a call a look found before is no longer pending (pli_85032d49)", () => {
   it("names nothing while the call is pending, and the delivery once it was delivered", () => {
@@ -27,6 +31,24 @@ describe("why a call a look found before is no longer pending (pli_85032d49)", (
     room.end(orin, work);
     expect(room.record(work).revision).toBeGreaterThan(call.revision);
     expect(whyNotCalled(room.ledger, call, at)).toBe("called");
+  });
+
+  it("keeps a call pending through a change that makes no call, and names one that makes a new call (Orin, #1839)", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    const work = room.given(juno, orin, root);
+    const call = asked(room, work, orin);
+    // Handing the parent on moves the record to its next revision and calls nobody on it.
+    room.hand(juno, root, haru);
+    const record = room.record(work);
+    expect(record.revision).toBeGreaterThan(call.revision);
+    expect(record.callRevision).toBe(call.made);
+    expect(room.pending()).toContainEqual({ ...call, revision: record.revision });
+    expect(whyNotCalled(room.ledger, call, at)).toBeNull();
+    // The worker's usage limit sends it back to the requester, a change that calls it anew.
+    room.end(orin, work, { ending: { kind: "limited", until: RESET } });
+    expect(room.record(work).callRevision).toBeGreaterThan(call.made);
+    expect(whyNotCalled(room.ledger, call, at)).toBe("changed");
   });
 
   it("names a record that changed, one that ended, and one that is not read", () => {

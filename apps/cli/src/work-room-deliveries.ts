@@ -6,6 +6,7 @@ import {
   pendingWorkCalls,
   sameParty,
   whyNotCalled,
+  callMadeAt,
   shownResults,
   type WorkAgent,
   type WorkCall,
@@ -171,7 +172,7 @@ export class WorkDeliveries {
     const now = this.ports.now();
     const pending = pendingWorkCalls(ledger, now, delegate);
     for (const call of pending) {
-      const at = { root, dueAt: dueAt(ledger, call) };
+      const at = { root, dueAt: callMadeAt(ledger, call) };
       const ahead = taken.get(partyKey(call.agent));
       if (ahead !== undefined) {
         const behind = { itemId: ahead.itemId, revision: ahead.revision };
@@ -198,7 +199,7 @@ export class WorkDeliveries {
     call: WorkCall,
     contexts: LookContexts,
   ): Promise<RoomDelivery | null> {
-    const traced = { root, dueAt: dueAt(ledger, call) };
+    const traced = { root, dueAt: callMadeAt(ledger, call) };
     const context = await contexts.of(call.agent.workspaceId);
     if (context === null) {
       await this.traces.note({ call, outcome: "no_conversation", sessionId: null, ...traced });
@@ -384,11 +385,6 @@ export class WorkDeliveries {
   senderOf(deliveryId: string): DeliverySender | null {
     return this.senders.of(deliveryId);
   }
-}
-
-/** When the change of the call's record that made the call was written. */
-function dueAt(ledger: WorkLedger, { itemId }: Pick<WorkCall, "itemId">): string {
-  return ledger.changedAt.get(itemId) ?? ledger.records.get(itemId)?.createdAt ?? "";
 }
 
 /** The session the agent works in, in its conversation as the look loaded it. */

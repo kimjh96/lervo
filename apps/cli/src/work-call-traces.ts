@@ -2,7 +2,8 @@
 // or why it did not. A call held back is otherwise silent, so a late or missed turn could be traced
 // only from the core's memory, which ends with it. Each change of a call's outcome is said, with how
 // long the call has waited and what it did before (pli_85032d49): on 2026-12-18 pli_90a64ee6@4 was
-// said queued once and given 55 minutes later, and nothing said why it waited between.
+// said queued once and given 55 minutes later, and nothing said why it waited between. A call is
+// followed by the revision that made it, so a later change that makes no call keeps its wait.
 import type { WorkCall, WorkCallAbsence } from "@lervo/repository-knowledge";
 
 import { readFailureLine } from "./work-save-failures.js";
@@ -53,7 +54,7 @@ export type WorkCallLeft = WorkCallAbsence | "unknown";
 type CallKey = Pick<WorkCall, "itemId" | "revision">;
 
 export interface WorkCallTrace {
-  readonly call: Pick<WorkCall, "itemId" | "revision" | "agent">;
+  readonly call: WorkCall;
   /** `left`: the call is no longer pending, for the reason `left` names. */
   readonly outcome: "given" | WorkCallHold | "left";
   /**
@@ -68,7 +69,10 @@ export interface WorkCallTrace {
   readonly behind?: CallKey;
   /** For `left`: why the call is no longer pending. */
   readonly left?: WorkCallLeft;
-  /** Whole seconds since the change of its record that made the call; null when unknown. */
+  /**
+   * Whole seconds since the change of its record that made the call; null when unknown, as when the
+   * records no longer say when that change was written.
+   */
   readonly waitedS: number | null;
   /** The outcome said before this one for the call, and for how many whole seconds it held. */
   readonly after?: { readonly outcome: string; readonly forS: number };
@@ -121,7 +125,10 @@ export interface WorkCallNote extends Omit<
   readonly sessionId: string | null;
   /** The repository whose records ask for the call. */
   readonly root: string;
-  /** When the change of its record that made the call was written. */
+  /**
+   * When the change of its record that made the call was written; a time that does not parse when
+   * the records no longer say. A call followed already keeps the time it was first found with.
+   */
   readonly dueAt: string;
 }
 
@@ -136,8 +143,9 @@ interface Followed {
   readonly sinceMs: number;
 }
 
-const followKey = ({ itemId, revision, agent }: WorkCallTrace["call"]): string =>
-  `${itemId}@${revision} ${agent.agentId} ${agent.workspaceId}`;
+/** A call by the revision that made it: a change that makes no call keeps it the same call. */
+const followKey = ({ itemId, made, agent }: WorkCall): string =>
+  `${itemId}@${made} ${agent.agentId} ${agent.workspaceId}`;
 
 export class WorkCallTraces {
   private readonly followed = new Map<string, Followed>();
@@ -209,11 +217,15 @@ export class WorkCallTraces {
     const before = this.followed.get(id);
     if (before?.key === next.key) return null;
     const nowMs = Date.parse(this.now());
+    // The time of the change that made the call never changes; the one found first is kept, as a
+    // later change that makes no call leaves the records without it.
+    const kept = before?.dueAt;
+    const dueAt = kept !== undefined && !Number.isNaN(Date.parse(kept)) ? kept : next.dueAt;
     this.followed.delete(id);
-    this.followed.set(id, { ...next, sinceMs: nowMs });
+    this.followed.set(id, { ...next, dueAt, sinceMs: nowMs });
     if (this.followed.size > CALLS_FOLLOWED)
       this.followed.delete(this.followed.keys().next().value!);
-    const dueMs = Date.parse(next.dueAt);
+    const dueMs = Date.parse(dueAt);
     return {
       waitedS: Number.isNaN(dueMs) || Number.isNaN(nowMs) ? null : seconds(nowMs - dueMs),
       ...(before === undefined

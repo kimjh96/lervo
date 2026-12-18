@@ -9,7 +9,13 @@ import {
 } from "../src/work-call-traces.js";
 
 const agent = { kind: "agent", agentId: "agt_eren", workspaceId: "wsp_room" } as const;
-const call = (revision: number) => ({ itemId: "pli_70ca9a7c", revision, agent });
+/** The call at `revision`, made by the change to `made` (the same revision unless said). */
+const call = (revision: number, made = revision) => ({
+  itemId: "pli_70ca9a7c",
+  revision,
+  made,
+  agent,
+});
 
 const DUE = "2026-12-18T13:57:43.000Z";
 const ROOT = "/repo";
@@ -253,6 +259,34 @@ describe("a call a look leaves out (pli_85032d49)", () => {
         after: { outcome: "end_unjudged", forS: 0 },
       },
     ]);
+    // A delivered call is over and forgotten: found again, it has nothing before it.
+    await kept.note(noted({ call: other, outcome: "given", sessionId: "eren" }));
+    expect(said.at(-1)).toMatchObject({ call: other, outcome: "given" });
+    expect(said.at(-1)?.after).toBeUndefined();
+  });
+
+  it("follows a call through a change that makes no call, timed from when it was first found (Orin, #1839)", async () => {
+    const { kept, said, clock } = traces();
+    await kept.note(noted({ call: call(1), outcome: "queued", sessionId: null }));
+    clock.now = at(600);
+    // Its record moved to revision 2 and made no call: the look lists the same call, and the
+    // records no longer say when it was made.
+    kept.looked(ROOT, [call(2, 1)], () => "changed");
+    await kept.note({
+      ...noted({ call: call(2, 1), outcome: "given", sessionId: "eren" }),
+      dueAt: "",
+    });
+    // A later change made a new call, timed from its own change.
+    clock.now = at(900);
+    await kept.note({
+      ...noted({ call: call(3), outcome: "queued", sessionId: null }),
+      dueAt: at(800),
+    });
+    expect(said.map(workCallTraceLine)).toEqual([
+      "work_call_held reason=queued item=pli_70ca9a7c revision=1 agent=agt_eren session=none waited=0s",
+      "work_call_given item=pli_70ca9a7c revision=2 agent=agt_eren session=d:eren waited=600s after=queued/600s",
+      "work_call_held reason=queued item=pli_70ca9a7c revision=3 agent=agt_eren session=none waited=100s",
+    ]);
   });
 
   it("leaves a call the look still lists, and a call of another repository, unsaid", async () => {
@@ -270,7 +304,7 @@ describe("a call a look leaves out (pli_85032d49)", () => {
     // 13:57:43Z the call went out to a turn the host did not take; the next looks found the agent
     // given another call first, then a limit held the agent, and at 14:52:56Z it went out again.
     const { kept, said, clock } = traces();
-    const late = { itemId: "pli_90a64ee6", revision: 4, agent };
+    const late = { itemId: "pli_90a64ee6", revision: 4, made: 4, agent };
     const ahead = { itemId: "pli_5c895968", revision: 2 };
     await kept.note(noted({ call: late, outcome: "given", sessionId: "eren" }));
     clock.now = at(600);

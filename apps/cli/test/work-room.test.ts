@@ -39,6 +39,17 @@ import { WorkOffers } from "../src/work-turn-offers.js";
 import { type WorkCallTrace, workCallTraceLine } from "../src/work-call-traces.js";
 
 const at = "2026-12-02T10:00:00.000Z";
+
+/** A move whose record changes carry `occurredAt`, as the store stamps each change it writes. */
+function stamped(move: WorkMove, occurredAt: string): WorkMove {
+  if (!move.ok) return move;
+  const events = move.events.map((event) =>
+    event.type === "plan.work.changed"
+      ? { ...event, payload: { ...event.payload, occurredAt } }
+      : event,
+  );
+  return { ...move, events } as WorkMove;
+}
 /** The commit a landed wait waits for the default branch to hold. */
 const LANDING = "c".repeat(40);
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -646,6 +657,99 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       `work_call_held reason=queued item=${two} revision=1 agent=agt_juno session=none behind=${one}@1 waited=10s`,
       `work_call_left reason=hold_limited item=${two} revision=1 agent=agt_juno waited=600s after=queued/590s`,
       `work_call_given item=${two} revision=1 agent=agt_juno session=${digestOf("juno")} waited=3312s after=left_hold_limited/2712s`,
+    ]);
+  });
+
+  it("counts a late call's wait from the change that made it, through a change that made none (Orin, #1839)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const one = host.assign("yuna", "juno", root, "one");
+    const two = host.assign("yuna", "juno", root, "two");
+    host.running.delete(session("yuna"));
+    const later = (s: number) => new Date(Date.parse(at) + s * 1_000).toISOString();
+    host.now = later(10);
+    await host.deliver(await host.room.due());
+    host.now = later(600);
+    const until = later(3_312);
+    host.running.delete(session("juno"));
+    await host.room.ended(context("juno"), session("juno"), {
+      end: { kind: "limited", until },
+      text: null,
+      said: [],
+      shown: [],
+      background: false,
+    });
+    // While the limit holds, Yuna hands the parent to Noel: the second call's record moves to its
+    // next revision, stamped with that time as the store stamps it, and calls nobody anew.
+    host.now = later(1_000);
+    host.apply(
+      stamped(
+        handWork(host.ledger, { itemId: root, by: agent("yuna"), to: agent("noel") }),
+        host.now,
+      ),
+    );
+    expect(host.ledger.records.get(two)).toMatchObject({ revision: 2, callRevision: 1 });
+    await host.room.due();
+    host.now = until;
+    await host.room.due();
+    expect(host.traces.filter(({ call }) => call.itemId === two).map(workCallTraceLine)).toEqual([
+      `work_call_held reason=queued item=${two} revision=1 agent=agt_juno session=none behind=${one}@1 waited=10s`,
+      `work_call_left reason=hold_limited item=${two} revision=1 agent=agt_juno waited=600s after=queued/590s`,
+      // At the reset the call of the first record goes out ahead of it.
+      `work_call_held reason=queued item=${two} revision=2 agent=agt_juno session=none behind=${one}@3 waited=3312s after=left_hold_limited/2712s`,
+    ]);
+  });
+
+  it("counts the wait of a call a later change made from that change, not from the record's start (Orin, #1839)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root, "work");
+    host.running.delete(session("yuna"));
+    const later = (s: number) => new Date(Date.parse(at) + s * 1_000).toISOString();
+    host.now = later(1_000);
+    host.apply(
+      stamped(
+        handWork(host.ledger, { itemId: work, by: agent("yuna"), to: agent("orin") }),
+        host.now,
+      ),
+    );
+    expect(host.ledger.records.get(work)).toMatchObject({ revision: 2, callRevision: 2 });
+    host.now = later(1_300);
+    await host.room.due();
+    // A call this core first finds after a later change that made none: the records keep only
+    // that change's time, so how long it waited is unknown, never counted from that change.
+    const late = host.assign("yuna", "noel", root, "late");
+    // One its first revision made is timed from the record's start, whatever changed it since;
+    // this host starts every record at `at`.
+    const first = host.assign("yuna", "orin", root, "first");
+    host.now = later(1_400);
+    host.apply(
+      stamped(
+        handWork(host.ledger, { itemId: late, by: agent("yuna"), to: agent("juno") }),
+        host.now,
+      ),
+    );
+    host.now = later(1_500);
+    host.apply(
+      stamped(
+        handWork(host.ledger, { itemId: root, by: agent("yuna"), to: agent("noel") }),
+        host.now,
+      ),
+    );
+    expect(host.ledger.records.get(late)).toMatchObject({ revision: 3, callRevision: 2 });
+    expect(host.ledger.records.get(first)).toMatchObject({ revision: 2, callRevision: 1 });
+    host.now = later(1_600);
+    await host.room.due();
+    expect(host.traces.filter(({ call }) => call.itemId === work).map(workCallTraceLine)).toEqual([
+      `work_call_given item=${work} revision=2 agent=agt_orin session=${digestOf("orin")} waited=300s`,
+    ]);
+    expect(host.traces.filter(({ call }) => call.itemId === late).map(workCallTraceLine)).toEqual([
+      `work_call_given item=${late} revision=3 agent=agt_juno session=${digestOf("juno")} waited=unknown`,
+    ]);
+    expect(host.traces.filter(({ call }) => call.itemId === first).map(workCallTraceLine)).toEqual([
+      `work_call_held reason=queued item=${first} revision=2 agent=agt_orin session=none behind=${work}@3 waited=1600s`,
     ]);
   });
 

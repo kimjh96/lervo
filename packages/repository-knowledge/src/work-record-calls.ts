@@ -22,7 +22,37 @@ export interface WorkCall {
   readonly itemId: string;
   /** The delivery's identity with the item: a revision is delivered once. */
   readonly revision: number;
+  /**
+   * The revision whose change made the call (pli_85032d49). A later change that makes no call, such
+   * as a hand of its parent, moves `revision` on and keeps this, so the call is the same one.
+   */
+  readonly made: number;
   readonly agent: WorkAgent;
+}
+
+/**
+ * The revision whose change made the record's call: an open record an agent holds without a result
+ * calls at its `callRevision`; a result, and a record the owner holds, call at every revision.
+ */
+function callMade(record: WorkRecord): number {
+  return record.with.kind === "agent" && record.result === null
+    ? record.callRevision
+    : record.revision;
+}
+
+/**
+ * When the change of the call's record that made the call was written (Orin, #1839): the record's
+ * last change when that change made it, its start when its first revision made it, and else an
+ * empty string, as the records keep only the last change's time and a later change made no call.
+ */
+export function callMadeAt(
+  ledger: WorkLedger,
+  { itemId, made }: Pick<WorkCall, "itemId" | "made">,
+): string {
+  const record = ledger.records.get(itemId);
+  if (record === undefined) return "";
+  if (record.revision === made) return ledger.changedAt.get(itemId) ?? record.createdAt;
+  return made === 1 ? record.createdAt : "";
 }
 
 export function holdInForce(hold: WorkHold | undefined, now: string): boolean {
@@ -157,8 +187,8 @@ function callBlock(ledger: WorkLedger, record: WorkRecord, agent: WorkAgent): Wo
 /**
  * Why a call a look found before is not among the calls pending now (pli_85032d49), by the same
  * decisions that list them, so a log can say why a call left the list. `gone`: its record is not
- * read. `called`: this revision was delivered. `changed`: its record changed before it was
- * delivered, and a later revision calls. `moved`: the record calls
+ * read. `called`: this revision was delivered. `changed`: a later change of its record made a new
+ * call before this one was delivered; a change that makes no call keeps it. `moved`: the record calls
  * another agent or conversation, or nobody. `hold_<reason>`: a hold of the agent is in force. Else
  * the {@link WorkCallBlock} of its record. Null when the call is still pending.
  */
@@ -175,7 +205,7 @@ export function whyNotCalled(
   if (record === undefined) return "gone";
   // A call delivered before its record changed again was delivered, whatever came after.
   if ((ledger.called.get(call.itemId) ?? 0) >= call.revision) return "called";
-  if (record.revision !== call.revision) return "changed";
+  if (callMade(record) !== call.made) return "changed";
   if (record.state !== "open") return "not_open";
   const agent = calledAgent(record, delegate);
   if (agent === null || !sameParty(agent, call.agent)) return "moved";
@@ -218,7 +248,12 @@ export function pendingWorkCalls(
         left.createdAt.localeCompare(right.createdAt) ||
         left.itemId.localeCompare(right.itemId),
     )
-    .map(({ record, agent }) => ({ itemId: record.itemId, revision: record.revision, agent }));
+    .map(({ record, agent }) => ({
+      itemId: record.itemId,
+      revision: record.revision,
+      made: callMade(record),
+      agent,
+    }));
 }
 
 /**
