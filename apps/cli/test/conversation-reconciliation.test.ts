@@ -407,7 +407,7 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
   });
 
-  it("holds no clean worktree of a suspended agent as unchecked, and still holds its uncommitted work (pli_da176abc)", async () => {
+  it("holds no Stop of a suspended agent, and records its unchecked work as waiting for its resume (pli_d1aae995)", async () => {
     const { first } = app;
     // Committed work holds nothing (ADR-0679), so the worktree has nothing uncommitted.
     await writeFile(resolve(first.worktree, "src/g.ts"), "export const g = 1;\n");
@@ -430,25 +430,23 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     );
     expect(suspended, errors.join("")).toBe(0);
     const path = turnCheckWaitsPath();
-    // The claim after the listing fails for the suspended agent every time.
+    // The claim after the listing refuses the suspended agent until it is resumed.
     expect(await reconcileWaitingSession(first.sessionId)).toEqual({
       blockReason: null,
-      reconciliation: { status: "deferred", code: "agent_state_conflict", uncommittedPaths: [] },
+      reconciliation: { status: "deferred", code: "agent_inactive", uncommittedPaths: [] },
     });
     // Nothing blocks, so no second Stop follows; the wait stays for the check that narrows the lease.
     expect(await stop(first.sessionId, first.worktree)).toBeNull();
     expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
-      code: "agent_state_conflict",
+      code: "agent_inactive",
       uncommittedPaths: [],
     });
-    // Uncommitted work is still unchecked: the first Stop holds it and the last one records it.
+    // Uncommitted work stays unchecked until the resume, so its first Stop blocks nothing either:
+    // the agent can do nothing about it. The wait names the work.
     await writeFile(resolve(first.worktree, "src/h.ts"), "export const h = 1;\n");
-    expect((await stop(first.sessionId, first.worktree))?.reason).toContain(
-      "Lervo could not finish checking this turn's changes against other conversations' work (agent_state_conflict)",
-    );
-    expect(await stop(first.sessionId, first.worktree, true)).toBeNull();
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
     expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
-      code: "agent_state_conflict",
+      code: "agent_inactive",
       uncommittedPaths: ["src/h.ts"],
     });
   });

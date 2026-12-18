@@ -115,11 +115,11 @@ describe("checking again after a turn that ended unchecked", () => {
   });
 
   it("ends the wait quietly when a deferred check lists nothing uncommitted (pli_da176abc)", async () => {
-    // A suspended agent's claim always fails after the listing. Each check still tries to narrow
-    // the lease; when the last one is deferred too, the wait ends and no turn reaches the agent.
+    // Each check still tries to narrow the lease; when the last one is deferred too, the wait ends
+    // and no turn reaches the agent.
     const clean: TurnReconciliation = {
       blockReason: null,
-      reconciliation: { status: "deferred", code: "agent_state_conflict", uncommittedPaths: [] },
+      reconciliation: { status: "deferred", code: "workforce_busy", uncommittedPaths: [] },
     };
     const { retries, timers, delivered, fire, waiting } = harness(
       TURN_CHECK_DELAYS_MS.map(() => clean),
@@ -129,6 +129,24 @@ describe("checking again after a turn that ended unchecked", () => {
     expect(timers.map((timer) => timer.delayMs)).toEqual([...TURN_CHECK_DELAYS_MS]);
     expect(delivered).toEqual([]);
     expect(waiting()).toBeNull();
+  });
+
+  it("stops checking a suspended agent's turn and gives it no turn, keeping the wait (pli_d1aae995)", async () => {
+    // The claim refuses an agent that is not active until it is resumed, so no later check differs.
+    const inactive: TurnReconciliation = {
+      blockReason: null,
+      reconciliation: {
+        status: "deferred",
+        code: "agent_inactive",
+        uncommittedPaths: ["src/a.ts"],
+      },
+    };
+    const { retries, timers, delivered, fire, waiting } = harness([inactive]);
+    await retries.ended("s-ciel");
+    await fire();
+    expect(timers.map((timer) => timer.delayMs)).toEqual([TURN_CHECK_DELAYS_MS[0]]);
+    expect(delivered).toEqual([]);
+    expect(waiting()).toEqual(wait);
   });
 
   it("says the work waits on Lervo and names its files when the check still cannot run", async () => {

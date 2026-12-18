@@ -4,7 +4,11 @@
 // or that nothing is in the way of its uncommitted work. When the check still cannot run, Lervo's
 // last turn says the work waits on Lervo and names its uncommitted files, so finished work never
 // sits silently.
-import { leftTurnUnchecked, type TurnReconciliation } from "./conversation-turn-reconciliation.js";
+import {
+  deferredUntilResumed,
+  leftTurnUnchecked,
+  type TurnReconciliation,
+} from "./conversation-turn-reconciliation.js";
 import { listedPaths } from "./claim-message.js";
 import { WAIT_PATHS, type TurnCheckWait } from "./turn-check-waits.js";
 
@@ -94,6 +98,12 @@ export class TurnCheckRetries {
     const reconciliation = checked?.reconciliation ?? null;
     const deferred = reconciliation?.status === "deferred" ? reconciliation : null;
     if (checked === null || deferred !== null) {
+      // An agent that is not active cannot be checked until it is resumed, and a turn would only
+      // wake it to end deferred again: the checks stop and the wait stays for its next `Stop`.
+      if (deferredUntilResumed(deferred)) {
+        this.pending.delete(sessionId);
+        return;
+      }
       if (attempt + 1 < TURN_CHECK_DELAYS_MS.length) {
         this.next(sessionId, attempt + 1);
         return;

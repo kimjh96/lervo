@@ -8,6 +8,7 @@ import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  changeAgentStatus,
   claimAssignment,
   conversationChangedPathHolders,
   conversationLeaseCovers,
@@ -368,6 +369,45 @@ describe("widening a conversation lease", () => {
       status: "refused",
       refusals: [{ code: "outside_responsibility", path: "src/lib/x.ts" }],
     });
+  });
+
+  it("refuses a suspended lead as inactive, apart from a stale revision, until it is resumed (pli_d1aae995)", async () => {
+    const root = await repository();
+    const { lead, assignment } = await conversation(root);
+    const suspended = await changeAgentStatus({
+      repositoryRoot: root,
+      agentId: lead.agentId,
+      expectedRevision: lead.revision,
+      status: "suspended",
+    });
+    await expect(widen(root, lead, assignment, [])).rejects.toMatchObject({
+      code: "agent_inactive",
+    });
+    const created = await createAssignment({
+      repositoryRoot: root,
+      taskType: "implementation",
+      roleId: "developer",
+      acceptanceCriteria: ["The change passes."],
+      verificationSuiteIds: ["project.quick"],
+      expectedPaths: ["src/b.ts"],
+      now: NOW,
+    });
+    await expect(
+      claimAssignment({
+        repositoryRoot: root,
+        assignmentId: created.assignmentId,
+        agentId: lead.agentId,
+        sessionId: LEAD_SESSION,
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "agent_inactive" });
+    await changeAgentStatus({
+      repositoryRoot: root,
+      agentId: lead.agentId,
+      expectedRevision: suspended.revision,
+      status: "active",
+    });
+    expect(await widen(root, lead, assignment, [])).toMatchObject({ status: "widened" });
   });
 
   it("never conflicts with a read-only lease", async () => {

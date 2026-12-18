@@ -281,6 +281,7 @@ export class AgentWorkforceError extends Error {
   constructor(
     readonly code:
       | "agent_invalid"
+      | "agent_inactive"
       | "agent_instruction_budget"
       | "agent_not_found"
       | "agent_role_unresolved"
