@@ -16,6 +16,8 @@ import {
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
+import { residentLogStamper, type ResidentLogStamp } from "./resident-log-stamp.js";
+import { readCliPackageVersion } from "./version-command.js";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import type {
@@ -92,7 +94,11 @@ export async function runKnowledgeWorkerCommand(
    * The full CLI refreshes the core health projection each watch cycle. One-shot cycles
    * leave that projection to their resident. No worker implementation enters the hook bundle.
    */
-  options: { refreshHealth?: (root: string) => Promise<void> } = {},
+  options: {
+    refreshHealth?: (root: string) => Promise<void>;
+    /** Who and when each watch line names; the process's own time, pid and CLI version by default. */
+    stamp?: () => ResidentLogStamp;
+  } = {},
 ): Promise<number> {
   const provider = args.includes("--provider") ? args[args.indexOf("--provider") + 1] : undefined;
   if (
@@ -106,6 +112,13 @@ export async function runKnowledgeWorkerCommand(
   }
   try {
     if (args.includes("--watch")) {
+      const stamp =
+        options.stamp ??
+        residentLogStamper({
+          now: () => new Date(),
+          pid: process.pid,
+          readVersion: readCliPackageVersion,
+        });
       const storage = await openProjectStorage(io.cwd);
       const stop = startAutonomousKnowledgeWorker({
         storage,
@@ -122,9 +135,9 @@ export async function runKnowledgeWorkerCommand(
         ...(options.refreshHealth === undefined
           ? {}
           : { refreshHealth: () => options.refreshHealth!(storage.paths.repositoryRoot) }),
-        onCycle: (result) => io.stdout(`${JSON.stringify(result)}\n`),
+        onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
         onFailure: (error) =>
-          io.stderr(knowledgeWorkerFailureLine(error, storage.paths.repositoryRoot)),
+          io.stderr(knowledgeWorkerFailureLine(error, storage.paths.repositoryRoot, stamp())),
       });
       try {
         await asCliResident("knowledge_worker", untilTerminated);

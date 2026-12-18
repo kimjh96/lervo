@@ -8,7 +8,9 @@ import {
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { knowledgeHostLogPath } from "./knowledge-host-service.js";
+import { residentLogStamper, type ResidentLogStamp } from "./resident-log-stamp.js";
 import { keepServiceLogBounded } from "./service-log-bound.js";
+import { readCliPackageVersion } from "./version-command.js";
 import { homedir } from "node:os";
 
 const hostUsage =
@@ -24,6 +26,8 @@ const hostUsage =
 export async function runHostKnowledgeResidentsCommand(
   args: readonly string[],
   io: { stdout(message: string): void; stderr(message: string): void },
+  /** Who and when each log line names; the process's own time, pid and CLI version by default. */
+  options: { stamp?: () => ResidentLogStamp } = {},
 ): Promise<number> {
   const provider = args.includes("--provider") ? args[args.indexOf("--provider") + 1] : undefined;
   if (
@@ -51,19 +55,27 @@ export async function runHostKnowledgeResidentsCommand(
     launch === "service" && process.platform === "darwin"
       ? keepServiceLogBounded(knowledgeHostLogPath(homedir()))
       : () => undefined;
+  const stamp =
+    options.stamp ??
+    residentLogStamper({
+      now: () => new Date(),
+      pid: process.pid,
+      readVersion: readCliPackageVersion,
+    });
   const stop = startHostKnowledgeResidents({
     provider: fallback,
     launch,
     onCycle: (root, result, cost) =>
       io.stdout(
         knowledgeHostCycleLine({
+          stamp: stamp(),
           repositoryRoot: root,
           result,
           cost,
           readMemory: () => process.memoryUsage(),
         }),
       ),
-    onFailure: (root, error) => io.stderr(knowledgeWorkerFailureLine(error, root)),
+    onFailure: (root, error) => io.stderr(knowledgeWorkerFailureLine(error, root, stamp())),
   });
   try {
     await asCliResident("knowledge_host_worker", untilTerminated);
