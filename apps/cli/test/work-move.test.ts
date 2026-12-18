@@ -288,7 +288,10 @@ describe("moving a host's old records at start (ADR-0700)", () => {
   it("gives nothing out before the move ended, and then in the order it came", async () => {
     const order: string[] = [];
     let end = () => {};
-    const room = new WorkRoom({ roots: async () => (order.push("due"), []) } as never);
+    const room = new WorkRoom({
+      roots: async () => (order.push("due"), []),
+      now: () => new Date(0).toISOString(),
+    } as never);
     const moved = room.first(
       () =>
         new Promise<void>((settle) => {
