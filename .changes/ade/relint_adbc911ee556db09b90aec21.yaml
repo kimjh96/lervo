@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_adbc911ee556db09b90aec21"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Opening a native conversation again reads only what its transcript gained since the last open, when the core can resume a read, instead of the whole transcript"
