@@ -1,4 +1,5 @@
 import type { HostedStreamDecoder } from "@lervo/adapter-contract";
+import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CoreLinkHandlers } from "../src/core-link-handlers.js";
@@ -21,7 +22,10 @@ describe("the resident process's handlers", () => {
       (line) => void reported.push(line),
     );
     // Records that never settle; the notices are kept in memory only, as the late test keeps them.
-    const link = { output: () => new Promise(() => undefined) } as unknown as WorkLink;
+    const link = {
+      placeOf: () => ({ given: [], ahead: 0 }),
+      output: () => new Promise(() => undefined),
+    } as unknown as WorkLink;
     const work = new CoreLinkWork(
       { workLink: () => link, ...(report === undefined ? {} : { report }) },
       () => undefined,
@@ -31,6 +35,8 @@ describe("the resident process's handlers", () => {
     expect(due).not.toBeNull();
     work.answerEnd(due!, () => undefined);
     await vi.advanceTimersByTimeAsync(TURN_END_WAIT_MS);
-    expect(reported).toEqual([`work_turn_late waited_ms=${TURN_END_WAIT_MS}`]);
+    expect(reported).toEqual([
+      `work_turn_late session=${sha256("s1")} given=none ahead=0 waited_ms=${TURN_END_WAIT_MS}`,
+    ]);
   });
 });

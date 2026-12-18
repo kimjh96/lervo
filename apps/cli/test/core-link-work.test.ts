@@ -72,6 +72,7 @@ async function serve(
       did.push(`sent ${sessionId} ${deliveryId ?? "-"} ${owner ? "owner" : "agent"}`);
       return owner ? kept : null;
     },
+    placeOf: () => ({ given: [], ahead: 0 }),
     output: async (
       sessionId: string,
       _events: unknown,

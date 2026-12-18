@@ -8,6 +8,7 @@ import {
   type HostedDecodedEvent,
   type HostedStreamDecoder,
 } from "@lervo/adapter-contract";
+import { sha256 } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
 import { answerWithin, KEEP_WAIT_MS, TURN_END_WAIT_MS, within } from "./core-link-wait.js";
@@ -16,7 +17,7 @@ import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
 import type { DeliverySenders, LastWorked } from "./room-link.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
-import type { WorkLink } from "./work-link.js";
+import type { TurnPlace, WorkLink } from "./work-link.js";
 import { WorkNotices } from "./work-notices.js";
 
 /** What a `decoder.send` names. */
@@ -31,6 +32,8 @@ export interface SentIds {
 export type WorkDue = {
   readonly sessionId: string;
   readonly turns: Promise<readonly RoomDelivery[]>;
+  /** Where the output stood when it arrived, so that a late end can be traced from its log line. */
+  readonly place: TurnPlace;
 } | null;
 
 export class CoreLinkWork {
@@ -201,8 +204,10 @@ export class CoreLinkWork {
     // A watch may run for ever, so it never keeps a turn from having ended.
     const tasks = said?.filter(({ kind }) => kind !== "monitor").length ?? null;
     const answers = reportsAnswerEnds(decoder) ? decoder.takeAnswerEnds() : [];
+    // Read before the output is passed on, which ends the turn and queues its own steps.
+    const place = this.link.placeOf(sessionId);
     const turns = this.link.output(sessionId, events, ends, tasks, answers);
-    if (ends.length > 0 || tasks === 0) return { sessionId, turns };
+    if (ends.length > 0 || tasks === 0) return { sessionId, turns, place };
     this.track(
       turns.then(
         () => undefined,
@@ -217,16 +222,18 @@ export class CoreLinkWork {
    * (pli_809926fe). A miss is never silent (rule_71ba2fb3): its conversation is told
    * `work_turn_late` on the answer at the bound, once until an end is held within it again, and
    * every miss logs `work_turn_late` at the bound and `work_turn_late_settled` with how long the
-   * records took. The end is still written in order however late, and its names and the turns it starts
-   * follow then; one that cannot be written is shown as `work_turn_unrecorded`.
+   * records took. Both lines name the session's digest, the messages and calls its turn was of, and
+   * the steps queued before the end, so a late end is traced from the log alone (pli_17bfc1cb). The
+   * end is still written in order however late, and its names and the turns it starts follow then;
+   * one that cannot be written is shown as `work_turn_unrecorded`.
    */
   answerEnd(
-    { sessionId, turns }: NonNullable<WorkDue>,
+    { sessionId, turns, place }: NonNullable<WorkDue>,
     answer: (turns: readonly RoomDelivery[]) => void,
   ): void {
     const started = Date.now();
     const tasks = answerWithin(turns, TURN_END_WAIT_MS, (given, late) => {
-      if (late) this.missed(sessionId, turns, started);
+      if (late) this.missed(sessionId, turns, place, started);
       else this.late.delete(sessionId);
       answer(given);
     });
@@ -236,16 +243,18 @@ export class CoreLinkWork {
   private missed(
     sessionId: string,
     turns: Promise<readonly RoomDelivery[]>,
+    { given, ahead }: TurnPlace,
     started: number,
   ): void {
-    this.handlers.report?.(`work_turn_late waited_ms=${TURN_END_WAIT_MS}`);
+    const of = `session=${sha256(sessionId)} given=${given.join(",") || "none"} ahead=${ahead}`;
+    this.handlers.report?.(`work_turn_late ${of} waited_ms=${TURN_END_WAIT_MS}`);
     if (!this.late.has(sessionId)) {
       this.late.add(sessionId);
       this.notices.add(sessionId, "work_turn_late", undefined);
     }
     const settled = (outcome: "given" | "rejected") =>
       this.handlers.report?.(
-        `work_turn_late_settled took_ms=${Date.now() - started} outcome=${outcome}`,
+        `work_turn_late_settled ${of} took_ms=${Date.now() - started} outcome=${outcome}`,
       );
     this.track(
       turns.then(
