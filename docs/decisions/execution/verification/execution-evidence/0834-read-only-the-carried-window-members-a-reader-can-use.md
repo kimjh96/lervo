@@ -27,12 +27,12 @@ The reader with the largest bounds still reads the whole window, so the window i
 
 ### What a write does
 
-The `totals` table holds one row: the `seq` and hash of the event the window runs through, the member count, and the content bytes.
+The `window_totals` table holds one row: the positions of the oldest and the newest member, the member count, and the content bytes. Member positions come from `AUTOINCREMENT`, so no position is used twice, and every build deletes only the oldest members. The members are therefore one unbroken run of positions, and any write that changes them moves the oldest position, the newest position, or both. The two positions name the member set the totals count. The head does not: a build before this decision replaces every member under the same head when its daily audit walks the whole history again.
 
-- An **append** adds the appended members after the carried ones. It reads the totals when their `seq` and hash match the header's, and otherwise counts the members once. It adds the appended members, then deletes the oldest members until the window is within its kept bounds. It walks only the members it deletes, oldest first.
+- An **append** adds the appended members after the carried ones. It reads the totals when their positions match the members' minimum and maximum position, two primary-key lookups, and otherwise counts the members once. It adds the appended members, then deletes the oldest members until the window is within its kept bounds. It walks only the members it deletes, oldest first.
 - A **replace** deletes every member and inserts the new window. A full walk, a newest-first read, or appended events that do not fit the kept bounds replace the window.
 
-The header and the totals move to the head in the same `BEGIN IMMEDIATE` transaction as the members. The race rule of ADR-0813 is unchanged: the change applies only while the header names the event the window was read through.
+The header moves to the head, and the totals to the members, in the same `BEGIN IMMEDIATE` transaction as the members. The race rule of ADR-0813 is unchanged: the change applies only while the header names the event the window was read through.
 
 The reader returns the longest suffix within its own bounds of its carried sources and the appended events. Its carried sources hold that suffix's carried part, because they are the newest members within the same bounds.
 
@@ -42,20 +42,22 @@ A reader's cost is linear in the members within its own bounds and the events ap
 
 ## Events, states, privacy, and failure meaning
 
-- The window database gains the `totals` table. It holds counts and the head's `seq` and hash, no content. A build before this decision ignores the table. When that build moves the window, the totals no longer name the header's event, and the next append counts the members again.
+- The window database gains the `window_totals` table. It holds counts and two member positions, no content. A build before this decision ignores the table. When that build changes the members, also under the same head, the positions no longer match, and the next append counts the members again.
 - No event or state changes. A window that does not hold is still not a failure and costs one newest-first read.
 - Unsafe evidence or a broken link after the header's event still fails the collection with `knowledge_evidence_source_invalid`.
 
 ## Alternatives
 
 - **Keep one window per reader's bounds.** Rejected: it doubles the private state and the writes. Each extra window would also have to stay current on every collection.
-- **Store the totals in the header row.** Rejected: a build before this decision rewrites the header row and would leave totals it did not update. A separate row that names its own head is ignored by that build and detected afterwards.
+- **Store the totals in the header row.** Rejected: a build before this decision rewrites the header row and would leave totals it did not update. A separate row that names the members it counts is ignored by that build and detected afterwards.
+- **Name the counted members by the head.** Rejected: a build before this decision replaces the members under the same head after its audit expires. An append then trusted stale totals and silently returned a wrong window, 4 sources where the full walk has 20, or kept 350 members within a bound of 200 (Bora's review of #1804).
 - **Shrink the window to the query's bounds.** Rejected: the paged worker needs the larger window, and ADR-0794 keeps it for that reason.
 
 ## Verification
 
-- `packages/repository-knowledge/test/verified-execution-window.test.ts`, each with a count bound and a byte bound: a window kept within 200 events is carried, and a reader with smaller bounds reads one more member than it can use, nothing newest first, and returns the full walk's sources. The database still holds the full walk's large window. The next large collection carries it, again with nothing newest first. A window with no totals row, or with totals through another event, is counted again and returns and holds the full walk's window.
+- `packages/repository-knowledge/test/verified-execution-window.test.ts`, each with a count bound and a byte bound: a window kept within 200 events is carried, and a reader with smaller bounds reads one more member than it can use, nothing newest first, and returns the full walk's sources. The database still holds the full walk's large window. The next large collection carries it, again with nothing newest first. A window with no totals row, with totals that name other members, or that lost its oldest member is counted again and returns and holds the full walk's window. After a build before this decision replaces the members under the same head with a smaller window (20) or a larger one (200), ten appends each return and hold the full walk's window. Three appends after this decision's own writes count no members again.
 - Five changes to the source each fail at least one of the tests: reading every member (2), trusting totals through another event (1), stopping one member early (7), never trimming on append (7), and keeping no byte total (1).
+- After the review, five more each fail at least one test: trusting any totals row (4), always counting the members again (1), recording no totals (1), and leaving out the oldest (1) or the newest (1) position.
 - [`execution-window-tail-read.json`](../../../../evidence/quality/execution-window-tail-read.json): copies of this Mac's window, 12 alternating runs per build and size, built packages at e9233ab6c and this change, `collectRecentExecutionEventSources` with the query's bounds against the live event store. The window collection's CPU time:
 
   | Window members | Base p50 / p95 | This change p50 / p95 |

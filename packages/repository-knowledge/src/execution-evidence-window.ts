@@ -67,8 +67,8 @@ interface MemberRow {
 }
 
 interface TotalsRow {
-  through_seq: number;
-  through_hash: string;
+  oldest_position: number;
+  newest_position: number;
   member_count: number;
   member_bytes: number;
 }
@@ -102,9 +102,10 @@ function openWindow(root: string): DatabaseSync {
       CREATE TABLE IF NOT EXISTS members (
         position INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, type TEXT NOT NULL,
         content TEXT NOT NULL, content_hash TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS totals (
-        id INTEGER PRIMARY KEY CHECK (id = 1), through_seq INTEGER NOT NULL,
-        through_hash TEXT NOT NULL, member_count INTEGER NOT NULL, member_bytes INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS window_totals (
+        id INTEGER PRIMARY KEY CHECK (id = 1), oldest_position INTEGER NOT NULL,
+        newest_position INTEGER NOT NULL, member_count INTEGER NOT NULL,
+        member_bytes INTEGER NOT NULL);`);
     return db;
   } catch (error) {
     db.close();
@@ -311,7 +312,7 @@ function applyChange(
   }
   const appending = change.kind === "append" && carried !== null;
   if (!appending) db.exec("DELETE FROM members");
-  const totals = appending ? heldTotals(db, carried.through) : { count: 0, bytes: 0 };
+  const totals = appending ? heldTotals(db) : { count: 0, bytes: 0 };
   const insert = db.prepare(
     "INSERT INTO members (event_id, type, content, content_hash) VALUES (?, ?, ?, ?)",
   );
@@ -342,26 +343,36 @@ function applyChange(
     input.bounds.maximumEvents,
     input.bounds.maximumBytes,
   );
-  db.prepare(
-    `INSERT INTO totals (id, through_seq, through_hash, member_count, member_bytes)
-     VALUES (1, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET through_seq = excluded.through_seq,
-       through_hash = excluded.through_hash, member_count = excluded.member_count,
-       member_bytes = excluded.member_bytes`,
-  ).run(head.seq, head.eventHash, totals.count, totals.bytes);
+  recordTotals(db, totals);
   return true;
 }
 
+/** The positions of the oldest and the newest member; null for an empty window. */
+function memberSpan(db: DatabaseSync): { oldest: number; newest: number } | null {
+  const span = db
+    .prepare("SELECT min(position) AS oldest, max(position) AS newest FROM members")
+    .get() as { oldest: number | null; newest: number | null };
+  return span.oldest === null || span.newest === null
+    ? null
+    : { oldest: Number(span.oldest), newest: Number(span.newest) };
+}
+
 /**
- * The window's count and bytes through `through`. A build from before ADR-0834 writes members
- * without the totals, so totals recorded through another head are counted again from the members.
+ * The window's count and bytes. Totals hold only for the members they were recorded with, named by
+ * the oldest and the newest position: positions are never used again and every build drops only
+ * the oldest members, so the members are one unbroken run, and any write that changes them moves
+ * one end. A build from before ADR-0834 writes members without the totals, also under the same head
+ * when its audit walks the whole history again, so totals that name other members are counted
+ * again from the members (Bora's review of #1804).
  */
-function heldTotals(db: DatabaseSync, through: CarriedWindowHead): WindowTotals {
-  const row = db.prepare("SELECT * FROM totals WHERE id = 1").get() as TotalsRow | undefined;
+function heldTotals(db: DatabaseSync): WindowTotals {
+  const row = db.prepare("SELECT * FROM window_totals WHERE id = 1").get() as TotalsRow | undefined;
+  const span = memberSpan(db);
   if (
     row !== undefined &&
-    Number(row.through_seq) === through.seq &&
-    row.through_hash === through.eventHash
+    span !== null &&
+    Number(row.oldest_position) === span.oldest &&
+    Number(row.newest_position) === span.newest
   )
     return { count: Number(row.member_count), bytes: Number(row.member_bytes) };
   const counted = db
@@ -370,6 +381,22 @@ function heldTotals(db: DatabaseSync, through: CarriedWindowHead): WindowTotals 
     )
     .get() as { count: number; bytes: number };
   return { count: Number(counted.count), bytes: Number(counted.bytes) };
+}
+
+/** Records the totals with the members they count; an empty window records none. */
+function recordTotals(db: DatabaseSync, totals: WindowTotals): void {
+  const span = memberSpan(db);
+  if (span === null) {
+    db.exec("DELETE FROM window_totals");
+    return;
+  }
+  db.prepare(
+    `INSERT INTO window_totals (id, oldest_position, newest_position, member_count, member_bytes)
+     VALUES (1, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET oldest_position = excluded.oldest_position,
+       newest_position = excluded.newest_position, member_count = excluded.member_count,
+       member_bytes = excluded.member_bytes`,
+  ).run(span.oldest, span.newest, totals.count, totals.bytes);
 }
 
 /**
