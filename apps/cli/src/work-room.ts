@@ -27,13 +27,14 @@ import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
 import { persistWorkWords } from "./work-words-store.js";
 import { lastWorked, nextRecordTime, readable, recordedSenders } from "./work-room-records.js";
-import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
+import { callOf, WorkDeliveries } from "./work-room-deliveries.js";
+import type { DeliverySender } from "./work-call-senders.js";
 import { LookTimer } from "./work-look-cost.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
 export { deliveryIdOf } from "./work-room-deliveries.js";
 export type { WorkRoomPorts } from "./work-room-port-contract.js";
-export type { DeliverySender } from "./work-room-deliveries.js";
+export type { DeliverySender } from "./work-call-senders.js";
 
 /**
  * A turn's end, with every message of the turn that may name an agent (pli_6e2c6336) or ended an

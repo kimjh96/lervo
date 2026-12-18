@@ -18,33 +18,16 @@ import { lastWorked, readable, resultCommits } from "./work-room-records.js";
 
 import { crossedRelation, type CrossedRelation } from "./room-crossed-relation.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { deliveredTextDigest } from "./room-envelope.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
 import { WorkCallTraces, type WorkOfferOutcome } from "./work-call-traces.js";
+import { WorkCallSenders, type DeliverySender } from "./work-call-senders.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
 import { closeLanded, endLandedWaits } from "./work-room-landing.js";
 import { handedWaitDirectory, outputPath } from "./work-wait-files.js";
 import type { TurnWords } from "./work-room-words.js";
 import { keptWordsFor } from "./work-move-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
-
-/**
- * The agent whose words a delivered turn carries, as this core named it when it made the turn, and
- * the digest of the turn's text (pli_79b5ffe8). Never read from the text: a session names itself.
- */
-export interface DeliverySender {
-  readonly fromAgentId: string;
-  readonly textDigest: string;
-  /**
-   * For words from another conversation, how that conversation relates to the receiving one, from
-   * their sub-conversation links when this core made the turn (ADR-0763). Not recorded with the call.
-   */
-  readonly relation?: CrossedRelation;
-}
-
-/** Turns whose sender this process keeps; the oldest drop past it. */
-const SENDERS_KEPT = 256;
 
 const DELIVERY = /^wrk_([a-f0-9]{24})_([1-9][0-9]{0,8})$/u;
 
@@ -119,8 +102,8 @@ export async function ownerDelegateOf(
 }
 
 export class WorkDeliveries {
-  /** By delivery: the sender of each turn this process made, the latest {@link SENDERS_KEPT}. */
-  private readonly senders = new Map<string, DeliverySender>();
+  /** Who sent the words of each turn this process made (pli_79b5ffe8). */
+  private readonly senders = new WorkCallSenders();
   /** What became of each call at a look, said once per outcome of its revision (pli_14bd4574). */
   private readonly traces: WorkCallTraces;
 
@@ -236,7 +219,7 @@ export class WorkDeliveries {
       return null;
     }
     const deliveryId = deliveryIdOf(call);
-    this.keepSender(deliveryId, made.sender, made.text, made.relation);
+    this.senders.keep(deliveryId, made.sender, made.text, made.relation);
     await this.traces.note({ call, outcome: "given", sessionId });
     return { deliveryId, workspaceId, agentId, sessionId, text: made.text };
   }
@@ -375,23 +358,7 @@ export class WorkDeliveries {
 
   /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
   senderOf(deliveryId: string): DeliverySender | null {
-    return this.senders.get(deliveryId) ?? null;
-  }
-
-  private keepSender(
-    deliveryId: string,
-    fromAgentId: string | null,
-    text: string,
-    relation: CrossedRelation | undefined,
-  ): void {
-    this.senders.delete(deliveryId);
-    if (fromAgentId === null) return;
-    const textDigest = deliveredTextDigest(text);
-    this.senders.set(
-      deliveryId,
-      relation === undefined ? { fromAgentId, textDigest } : { fromAgentId, textDigest, relation },
-    );
-    if (this.senders.size > SENDERS_KEPT) this.senders.delete(this.senders.keys().next().value!);
+    return this.senders.of(deliveryId);
   }
 
   private async sessionOf(party: WorkParty): Promise<string | null> {
