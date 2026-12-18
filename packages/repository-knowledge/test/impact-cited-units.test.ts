@@ -71,3 +71,45 @@ it("judges each cited unit against the scan it reads once", async () => {
   });
   expect(reads.units).toBe(1);
 });
+
+// A claim may cite versions with fewer unit ids, or none: a version the scan still holds counts
+// as current on its own, whether or not a unit id was cited beside it.
+it.each([
+  {
+    case: "no unit ids",
+    evidenceUnitIds: undefined,
+    evidence: { current: 1, stale: 0, unknown: 1 },
+    freshness: "unknown",
+    reasons: ["lineage_unavailable"],
+  },
+  {
+    case: "fewer unit ids than versions",
+    evidenceUnitIds: ["unit_gone"],
+    evidence: { current: 1, stale: 1, unknown: 0 },
+    freshness: "stale",
+    reasons: ["source_unit_missing"],
+  },
+])("counts a cited current version with $case as current", async (row) => {
+  stored.claims = [
+    {
+      file: "claim.yaml",
+      value: {
+        claimId: "claim_versions",
+        conceptId: "concept_one",
+        evidenceUnitVersionIds: ["uver_gone", "uver_a"],
+        ...(row.evidenceUnitIds === undefined ? {} : { evidenceUnitIds: row.evidenceUnitIds }),
+      },
+    },
+  ];
+  const { scan } = countedScan([{ unitId: "unit_a", unitVersionId: "uver_a" }]);
+
+  const report = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: "/work/repo", scan });
+
+  expect(report.items.find((item) => item.subjectId === "claim_versions")).toEqual({
+    subjectKind: "claim",
+    subjectId: "claim_versions",
+    freshness: row.freshness,
+    evidence: row.evidence,
+    reasons: row.reasons,
+  });
+});
