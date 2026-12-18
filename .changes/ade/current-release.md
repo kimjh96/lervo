@@ -1,7 +1,7 @@
-<!-- lervo-release package="@lervo/ade" version="0.27.7" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.27.8" schema="1" -->
 
 Needs the Lervo CLI 0.72.0 or later.
 
 ## What's changed
 
-- The conversation names an agent's run of lervo terminal hook-times with the quiet line Read a day's hook times (#1717, which shipped without an ADE note)
+- The session host keeps more than a day of the core's error log, at most 8 MiB on disk, instead of 2 to 5 hours (pli_c17495ab)
