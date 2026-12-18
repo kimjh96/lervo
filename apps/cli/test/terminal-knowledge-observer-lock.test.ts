@@ -1,17 +1,22 @@
 // The checkout's one knowledge observer slot (pli_7619f36d, pli_b85104f2).
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { withKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.js";
 import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 
-const checkout = () => mkdtemp(resolve(tmpdir(), "lervo-observer-lock-"));
+/** A checkout the test removes when it finishes, whatever its assertions do. */
+async function checkout(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-observer-lock-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
 const stateDirectory = async (root: string) => (await knowledgeDeliveryStateDirectory(root, true))!;
 
 /** The slot's lock file, found as the one file a first observer leaves in the state directory. */
@@ -58,7 +63,8 @@ describe("the knowledge observer slot", () => {
   it("frees the slot when its holder process is killed, with nothing left to take over", async () => {
     const root = await checkout();
     const path = await slotLockPath(root);
-    // Another process holds the slot's lock the way an observer does, until it is killed.
+    // Another process holds the slot's lock the way an observer does, until it is killed. It also exits when its
+    // stdin closes, so it cannot outlive a test runner that dies before the kill below or the cleanup runs.
     const holder = spawn(
       process.execPath,
       [
@@ -66,12 +72,19 @@ describe("the knowledge observer slot", () => {
         `const { DatabaseSync } = require("node:sqlite");
          const database = new DatabaseSync(process.argv[1]);
          database.exec("BEGIN IMMEDIATE;");
-         process.stdout.write("held\\n");
-         setInterval(() => {}, 1000);`,
+         process.stdin.on("end", () => process.exit(0)).resume();
+         process.stdout.write("held\\n");`,
         path,
       ],
-      { stdio: ["ignore", "pipe", "inherit"] },
+      { stdio: ["pipe", "pipe", "inherit"] },
     );
+    // A failing assertion before the kill below must not leave the holder running.
+    onTestFinished(async () => {
+      if (holder.exitCode !== null || holder.signalCode !== null) return;
+      const exited = once(holder, "exit");
+      holder.kill("SIGKILL");
+      await exited;
+    });
     await once(holder.stdout!, "data");
     expect(await withKnowledgeObserver(root, async () => "ran while held")).toBeNull();
     holder.kill("SIGKILL");
