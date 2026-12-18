@@ -49,7 +49,7 @@ describe("a preparation cache that is not stored", () => {
     await expect(writePreparationCache(path, "source-units", { stored: true })).resolves.toBeNull();
     // A reported size the payload does not have cannot be written, so the bound is checked by code.
     reported.byteLength = BOUND - HEADER;
-    expect((await writePreparationCache(path, "concept-sidecars", {}))?.code).not.toBe(
+    expect((await writePreparationCache(path, "corpus-witness", {}))?.code).not.toBe(
       "preparation_cache_oversize",
     );
 
@@ -77,8 +77,8 @@ describe("a preparation cache that is not stored", () => {
     await rm(resolve(path, ".lervo"), { recursive: true });
     await mkdir(resolve(path, ".lervo"));
     await writeFile(resolve(path, ".lervo/state"), "not a directory");
-    await expect(writePreparationCache(path, "concept-sidecars", {})).resolves.toEqual({
-      cache: "concept-sidecars",
+    await expect(writePreparationCache(path, "corpus-witness", {})).resolves.toEqual({
+      cache: "corpus-witness",
       code: "preparation_cache_directory_unsafe",
     });
   });
@@ -91,7 +91,7 @@ describe("a preparation cache that is not stored", () => {
     expect(
       await store.write([
         ["source-units", first],
-        ["concept-sidecars", undefined],
+        ["corpus", undefined],
         ["ranker", { header: { last: true }, entries: [] }],
       ]),
     ).toEqual([

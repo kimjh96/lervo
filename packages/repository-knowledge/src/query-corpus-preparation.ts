@@ -1,17 +1,23 @@
-import { MAX_CONTEXT_SOURCE_BYTES } from "@lervo/context";
+import { resolve } from "node:path";
 
+import { MAX_CONTEXT_SOURCE_BYTES } from "@lervo/context";
 import { loadDecisionTaxonomy } from "@lervo/project";
 import { citedFreshness } from "./concept-freshness.js";
-import { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 import { RepositoryFileReadCache } from "./file-read-cache.js";
-import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
+import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
-import type { PreparedCorpus } from "./prepared-corpus.js";
+import { PreparedConceptReads, type ConceptReadStamps } from "./prepared-concept-reads.js";
+import type { PreparedCorpus, PreparedCorpusKey } from "./prepared-corpus.js";
+import {
+  preparedEntryJudgment,
+  preparedKnowledgeEntry,
+  type PreparedEntryJudgment,
+} from "./prepared-entry.js";
 import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
-import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
 import { QueryReadRecorder, type KnowledgeReadObservation } from "./query-read-observation.js";
+import { safePublicationPath } from "./repository-publication-files.js";
 import type { RepositoryScanFingerprint } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { observedOnlySource } from "./scan-retention.js";
@@ -26,7 +32,6 @@ import {
 } from "./store-reader.js";
 import type {
   KeyedPreparationProjection,
-  KnowledgeQueryResult,
   PreparationCacheName,
   RepositoryKnowledgeScan,
   UnstoredPreparationCache,
@@ -35,6 +40,11 @@ import type {
 /** A corpus prepared from the repository, with what it was read from and the caches it used. */
 export interface FreshPreparedCorpus {
   corpus: PreparedCorpus;
+  /**
+   * Each entry's kept concept read, or undefined when it was not kept, and its judgments; in entry
+   * order. Empty when no store keeps the corpus.
+   */
+  witnessed: [read: string | undefined, judgment: PreparedEntryJudgment][];
   /** The per-concept caches this preparation read and extended, in storing order. */
   caches: [PreparationCacheName, KeyedPreparationProjection | null | undefined][];
   /** Why a per-file cache, stored as soon as the scan ended, was not stored. */
@@ -47,16 +57,20 @@ export interface FreshPreparedCorpus {
 
 /**
  * Prepares the corpus from the repository and stored knowledge (ADR-0837). Each read beyond the
- * walk is observed before it is read, so a write during preparation is seen by the next check.
+ * walk is observed before it is read, so a write during preparation is seen by the next check. A
+ * concept file or walked publication whose stamp still vouches for the bytes an earlier query read
+ * is not read again (pli_6dcbd9c3).
  */
 export async function prepareKnowledgeQueryCorpus(input: {
   scan: RepositoryKnowledgeScanInput;
-  store: PreparationCacheStore | undefined;
+  /** Where the corpus is kept, and the code and inputs it is kept under; undefined keeps nothing. */
+  store: { cache: PreparationCacheStore; key: PreparedCorpusKey } | undefined;
   /** What a missed reuse check observed; the fingerprinted scan reads it instead of observing. */
   observations: RepositoryScanObservations;
   signal?: AbortSignal;
 }): Promise<FreshPreparedCorpus> {
-  const { store, signal } = input;
+  const { signal } = input;
+  const store = input.store?.cache;
   const root = input.scan.repositoryRoot;
   // Without a store nothing is kept for another process, so nothing is observed for one.
   const recorder = store === undefined ? undefined : new QueryReadRecorder(root, Date.now);
@@ -69,6 +83,14 @@ export async function prepareKnowledgeQueryCorpus(input: {
           unstoredScanCaches: [],
         }
       : await scanKeepingFileCaches(input.scan, store, input.observations);
+  const kept =
+    input.store === undefined || recorder === undefined
+      ? undefined
+      : new PreparedConceptReads(
+          await input.store.cache.read("corpus"),
+          input.store.key,
+          conceptReadStamps(root, recorder, fingerprint),
+        );
   const currentUnits = new Set(scan.units.map((unit) => unit.unitVersionId));
   const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
   const bundleSnapshots = await loadStoredBundleSnapshots(root);
@@ -87,9 +109,12 @@ export async function prepareKnowledgeQueryCorpus(input: {
     claimsByConcept.set(stored.value.conceptId, values);
   }
   const archiveScopePaths = archiveScopes(await loadDecisionTaxonomy(root).catch(() => null));
-  const conceptCache =
-    store === undefined ? undefined : new ConceptSidecarCache(await store.read("concept-sidecars"));
-  const storedConcepts = await loadStoredConcepts(root, conceptCache, signal);
+  const storedConcepts = await loadStoredConcepts(
+    root,
+    undefined,
+    signal,
+    kept === undefined ? undefined : (file) => kept.concept(file),
+  );
   signal?.throwIfAborted();
   // A publication whose source text was not retained is not reread for the query either.
   const skippedPaths = new Set(scan.sources.filter(observedOnlySource).map((s) => s.path));
@@ -110,10 +135,13 @@ export async function prepareKnowledgeQueryCorpus(input: {
     read,
     Math.min(input.scan.policy.limits.maxFileBytes, MAX_CONTEXT_SOURCE_BYTES),
     signal,
+    kept === undefined ? undefined : (file, concept) => kept.publication(file, concept),
   );
   signal?.throwIfAborted();
-  const entries = publications.map((publication) =>
-    preparedKnowledgeEntry(publication, {
+  kept?.keep(storedConcepts, publications);
+  const judged = publications.map((publication) => ({
+    publication,
+    judgment: preparedEntryJudgment(publication, {
       linkedClaims: claimsByConcept.get(publication.concept.conceptId) ?? [],
       freshness:
         conceptImpact.get(publication.concept.conceptId) ??
@@ -125,7 +153,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
         }),
       archiveScopes: archiveScopePaths,
     }),
-  );
+  }));
   return {
     corpus: {
       coverage: scan.coverage,
@@ -133,9 +161,19 @@ export async function prepareKnowledgeQueryCorpus(input: {
       retention: scan.retention,
       sourceSnapshotId: scan.snapshotId,
       impactReportId: impact.reportId,
-      entries,
+      entries: judged.map(({ publication, judgment }) =>
+        preparedKnowledgeEntry(publication, judgment),
+      ),
     },
-    caches: [["concept-sidecars", conceptCache?.snapshot()]],
+    witnessed:
+      kept === undefined
+        ? []
+        : judged.map(({ publication, judgment }) => [
+            kept.keyOfPublication(publication.file),
+            judgment,
+          ]),
+    // The concept reads are stored before any witness names them.
+    caches: [["corpus", kept?.snapshot()]],
     unstoredScanCaches,
     fingerprint,
     reads: recorder?.finish() ?? null,
@@ -180,41 +218,26 @@ async function scanKeepingFileCaches(
   return { ...scanned, unstoredScanCaches };
 }
 
-/** One publication as the index holds it: its hit, its search text, and its history. */
-function preparedKnowledgeEntry(
-  {
-    concept,
-    content,
-    contentHash,
-  }: Awaited<ReturnType<typeof readKnowledgeQueryPublications>>[number],
-  context: {
-    linkedClaims: readonly StoredClaim[];
-    freshness: KnowledgeQueryResult["hits"][number]["freshness"];
-    archiveScopes: ReturnType<typeof archiveScopes>;
-  },
-): PreparedKnowledgeEntry {
-  const assurance =
-    context.linkedClaims.length > 0 || concept.assurance === "human_reviewed"
-      ? "human_reviewed"
-      : "unreviewed";
-  const searchText = `${content}\n${context.linkedClaims.map((claim) => claim.statement).join("\n")}`;
+/**
+ * The stamps this preparation took before it read: stored knowledge from the recorder, a walked
+ * publication from the scan's fingerprint, and any other publication from the recorder once it
+ * observed the publications. A racy stamp vouches for nothing.
+ */
+function conceptReadStamps(
+  root: string,
+  recorder: QueryReadRecorder,
+  walked: RepositoryScanFingerprint | null,
+): ConceptReadStamps {
   return {
-    hit: {
-      conceptId: concept.conceptId,
-      title: concept.title,
-      path: concept.path,
-      ownership: concept.ownership,
-      assurance,
-      freshness: context.freshness,
-      contentHash,
+    concept: (file) => recorder.vouchedStamp(resolve(root, file)),
+    publication: (path) => {
+      const target = safePublicationPath(root, path);
+      if (target === null) return undefined;
+      // The walk keys a file by the path it joined onto the root, so this is the file at target.
+      const file = walked?.files.get(path);
+      if (file !== undefined) return file.racy ? undefined : { stamp: file.stamp, walked: true };
+      const stamp = recorder.vouchedStamp(target);
+      return stamp === undefined ? undefined : { stamp, walked: false };
     },
-    searchText,
-    historical:
-      concept.ownership === "user" &&
-      historicalDocumentMarker({
-        path: concept.path,
-        content,
-        archiveScopes: context.archiveScopes,
-      }) !== null,
   };
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -226,6 +226,35 @@ describe("a keyed preparation projection", () => {
       maximumBytes: MAXIMUM_PREPARATION_CACHE_BYTES,
     });
     expect((unstored as { bytes: number }).bytes).toBeGreaterThan(63 * large);
+  });
+
+  it("removes what earlier builds kept of a retired projection on its next write", async () => {
+    const path = await root();
+    const directory = resolve(path, preparationCachePath("source-units"), "..");
+    await new PreparationCacheStore(path, Date.now).write([["source-units", projection(1)]]);
+    await writeFile(resolve(directory, "concept-sidecars.cache"), "old");
+    await mkdir(resolve(directory, "concept-sidecars.shards"));
+    await writeFile(
+      resolve(directory, "concept-sidecars.shards", `${"a".repeat(64)}.cache`),
+      "old",
+    );
+    await new PreparationCacheStore(path, Date.now).write([["source-units", projection(2)]]);
+    expect(
+      (await readdir(directory)).filter((name) => name.startsWith("concept-sidecars")),
+    ).toEqual([]);
+  });
+
+  it("removes a link left at a retired projection's shards, not what it points to", async () => {
+    const path = await root();
+    const directory = resolve(path, preparationCachePath("source-units"), "..");
+    const outside = resolve(path, "outside");
+    await mkdir(outside);
+    await writeFile(resolve(outside, "kept.txt"), "kept");
+    await new PreparationCacheStore(path, Date.now).write([["source-units", projection(1)]]);
+    await symlink(outside, resolve(directory, "concept-sidecars.shards"));
+    await new PreparationCacheStore(path, Date.now).write([["source-units", projection(2)]]);
+    expect(await readdir(directory)).not.toContain("concept-sidecars.shards");
+    expect(await readdir(outside)).toEqual(["kept.txt"]);
   });
 
   it("treats a manifest of another shape as a miss", async () => {

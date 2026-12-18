@@ -99,7 +99,7 @@ describe("the knowledge query's text output", () => {
           bytes: 134217801,
           maximumBytes: 134217728,
         },
-        { cache: "concept-sidecars", code: "preparation_cache_directory_unsafe" },
+        { cache: "corpus-witness", code: "preparation_cache_directory_unsafe" },
         { cache: "ranker", code: "preparation_cache_write_failed", reason: "ENOSPC" },
       ],
       sourceSnapshotId: "snapshot",
@@ -115,7 +115,7 @@ describe("the knowledge query's text output", () => {
       knowledgeQueryHeadline(1),
       "Scan coverage: complete; skipped for budget: 0 sources, 0 bytes.",
       "preparation_cache_oversize: Lervo could not store the source-units preparation cache: it is 134217801 bytes, over the 134217728-byte bound. The next query prepares it again.",
-      "preparation_cache_directory_unsafe: Lervo could not store the concept-sidecars preparation cache: its directory under .lervo/state is missing, not a directory, or a link. The next query prepares it again.",
+      "preparation_cache_directory_unsafe: Lervo could not store the corpus-witness preparation cache: its directory under .lervo/state is missing, not a directory, or a link. The next query prepares it again.",
       "preparation_cache_write_failed: Lervo could not store the ranker preparation cache: the write failed with ENOSPC. The next query prepares it again.",
       knowledgeQueryHitLine(hit),
     ]);

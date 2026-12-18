@@ -79,7 +79,7 @@ describe("persistent query preparation", () => {
     expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
     await rm(publication);
     expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
-    for (const name of ["file-reads", "source-units", "concept-sidecars", "ranker"]) {
+    for (const name of ["file-reads", "source-units", "corpus", "corpus-witness", "ranker"]) {
       await writeFile(resolve(root, cacheDirectory, `${name}.cache`), "corrupt cache");
       expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
     }
