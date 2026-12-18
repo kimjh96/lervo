@@ -2,11 +2,12 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
+  WORK_LEDGER_FOLD_MODULES,
   type WorkLedger,
   type WorkLedgerEvent,
 } from "@lervo/repository-knowledge";
 
-import { refused, type KeptFoldWrite } from "./kept-fold-file.js";
+import { keptFoldCode, refused, type KeptFoldCode, type KeptFoldWrite } from "./kept-fold-file.js";
 import { noteWorkLedgerFold } from "./work-ledger-fold-file.js";
 import {
   KEPT_HEAD_READABLE_MS,
@@ -79,7 +80,11 @@ export class WorkLedgerRead {
   /** The fold's rows beside the store, or why there are none; opened by the first read. */
   private rows: WorkLedgerFoldRows | KeptFoldWrite | null = null;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    /** The code that folds, which names the file its rows are kept in. */
+    private readonly code: () => KeptFoldCode | null = () => keptFoldCode(WORK_LEDGER_FOLD_MODULES),
+  ) {}
 
   /**
    * Reads what is new, or all of it when the store is not the one that was read before: its head
@@ -167,6 +172,7 @@ export class WorkLedgerRead {
     this.rows ??= WorkLedgerFoldRows.open(storage.paths.data, {
       readOnly: storage.readOnly === true,
       now: this.now,
+      code: this.code(),
     });
     return this.rows;
   }

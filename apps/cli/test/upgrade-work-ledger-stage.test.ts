@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -78,7 +78,11 @@ it("keeps the work ledger fold with the upgrading code, once per change (pli_d5b
   const storage = await openProjectStorage(root);
   try {
     const last = storage.events.list({ afterSeq: 0, types: WORK_LEDGER_EVENT_TYPES }).at(-1)!;
-    const fold = new DatabaseSync(join(data, "work-ledger", "fold.sqlite"), { readOnly: true });
+    // Each code keeps its own fold file, named by its identity (pli_e601212c).
+    const [file] = readdirSync(join(data, "work-ledger")).filter((name) =>
+      /^fold-[0-9a-f]{64}\.sqlite$/u.test(name),
+    );
+    const fold = new DatabaseSync(join(data, "work-ledger", file!), { readOnly: true });
     try {
       expect(
         fold.prepare("SELECT seq, event_id AS eventId FROM fold_heads ORDER BY seq DESC").get(),
