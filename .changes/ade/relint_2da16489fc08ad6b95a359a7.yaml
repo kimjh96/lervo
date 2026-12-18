@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2da16489fc08ad6b95a359a7"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The session host keeps more than a day of the core's error log, at most 8 MiB on disk, instead of 2 to 5 hours (pli_c17495ab)"

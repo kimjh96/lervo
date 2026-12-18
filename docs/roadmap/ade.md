@@ -161,7 +161,7 @@ The convention check found that the session host kept no log: its standard error
   - a unit test fills the log past its bound and finds the oldest entries gone;
   - a test against a served host finds a broken handshake and a failed request recorded by code only.
 
-On 2026-11-30 two resident core processes ended, one between 10:34 and 10:36 KST and one near 03:05Z, with no crash report and no trace: the session host discarded their standard error and recorded nothing about their end. It now keeps each resident process's standard error in `core-stderr.log`, owner-only and bounded at 512 KiB, and records `core.exited` with the process ID, the generation, the exit code or signal, the uptime, the requests in flight, and whether the process ended on its own.
+On 2026-11-30 two resident core processes ended, one between 10:34 and 10:36 KST and one near 03:05Z, with no crash report and no trace: the session host discarded their standard error and recorded nothing about their end. It now keeps each resident process's standard error in `core-stderr.log`, owner-only and bounded at 8 MiB, which keeps more than a day at the core's measured peak of 164 KB an hour (pli_c17495ab; 512 KiB until 2026-12-18), and records `core.exited` with the process ID, the generation, the exit code or signal, the uptime, the requests in flight, and whether the process ended on its own.
 
 - **Its tests:**
   - core-link tests end the stand-in resident process by a failing command, by a signal, and by an upgrade, and find the exit code, the signal, the requests in flight, and the cause reported, with what the process wrote to standard error;
