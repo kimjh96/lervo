@@ -16,6 +16,7 @@ type Site = {
   pending: () => { path: string; state: string }[];
   connections: (since: number) => Link[];
   close: () => void;
+  isolated: boolean;
 };
 
 // Larger than a loopback socket's buffers, so a reader that stops reading holds the answer open.
@@ -157,6 +158,37 @@ describe("openServed", () => {
     expect(failure.message).toMatch(
       /\nConnections open during the load:\n {2}opened at \d+ ms, 1 requests, last answered at \d+ ms, open$/u,
     );
+  });
+
+  /** A page whose load ends at once and that says whether it is isolated across origins. */
+  const loaded = (isolated: boolean) => ({
+    on: () => undefined,
+    off: () => undefined,
+    goto: async () => undefined,
+    evaluate: async () => isolated,
+  });
+
+  it("stops a measurement page that loaded without its isolation", async () => {
+    const served = await site(undefined, true);
+    const failure = await openServed(loaded(false), served).catch((error: Error) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.message).toMatch(/^harness_page_not_isolated: http:\/\/127\.0\.0\.1:\d+\/ /u);
+  });
+
+  it("opens a measurement page that loaded isolated", async () => {
+    const served = await site(undefined, true);
+    await expect(openServed(loaded(true), served)).resolves.toBeUndefined();
+  });
+
+  it("asks a check page nothing about isolation, which it never has", async () => {
+    const served = await site();
+    const page = {
+      ...loaded(false),
+      evaluate: async () => {
+        throw new Error("a check page was asked whether it is isolated");
+      },
+    };
+    await expect(openServed(page, served)).resolves.toBeUndefined();
   });
 });
 

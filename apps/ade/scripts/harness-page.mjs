@@ -129,6 +129,7 @@ export function serve(directory, { clock = Date.now, isolated = false } = {}) {
         connections: (since) =>
           [...links].filter((link) => link.closed === undefined || link.closed >= since),
         close: () => server.close(),
+        isolated,
       }),
     );
   });
@@ -138,6 +139,9 @@ export function serve(directory, { clock = Date.now, isolated = false } = {}) {
  * Opens a page `serve` serves and waits for its load. A load that times out names every request
  * the page started and never finished, as WebKit and as the server saw it, so a load that hangs on
  * a runner says which request held it (pli_a7c6bec8), and every connection open while it waited.
+ * A page served `isolated` that loaded without its isolation stops with
+ * `harness_page_not_isolated`: its clock would read whole milliseconds, and a measurement taken
+ * with it would say nothing of that (Orin on #1775).
  */
 export async function openServed(page, site) {
   const start = Date.now();
@@ -189,6 +193,10 @@ export async function openServed(page, site) {
     page.off("requestfinished", onFinished);
     page.off("requestfailed", onFailed);
   }
+  if (site.isolated && (await page.evaluate(() => globalThis.crossOriginIsolated)) !== true)
+    throw new Error(
+      `harness_page_not_isolated: ${site.url} loaded without cross-origin isolation, so its clock reads whole milliseconds`,
+    );
 }
 
 /** Playwright's WebKit, from this package or from the directory `LERVO_PLAYWRIGHT` names. */
