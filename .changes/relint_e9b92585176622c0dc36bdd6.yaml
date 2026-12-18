@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e9b92585176622c0dc36bdd6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query reads only the newest execution window members it can use, so its cost no longer grows with the larger window the knowledge worker keeps."
