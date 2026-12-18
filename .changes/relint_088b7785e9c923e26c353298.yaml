@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_088b7785e9c923e26c353298"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A work look no longer reads the exit of every ended run wait or asks Git again about commits whose default-branch tips did not move, so its cost no longer grows with kept waits"

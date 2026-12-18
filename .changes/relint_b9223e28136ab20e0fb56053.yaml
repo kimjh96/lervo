@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b9223e28136ab20e0fb56053"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn's end is judged with its own words before its session gets the next work call; a look meanwhile holds the call as end_unjudged."
