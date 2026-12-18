@@ -11,7 +11,7 @@ import { defaultRepositoryKnowledgePolicy } from "../src/policy.js";
 import * as sourceUnits from "../src/repository-source-units.js";
 import { scanRepositoryKnowledge } from "../src/scanner.js";
 import { supplementalRepositorySource } from "../src/supplemental-evidence-source.js";
-import { SupplementalEvidenceUnits } from "../src/supplemental-evidence-units.js";
+import { recordedEvidence, SupplementalEvidenceUnits } from "../src/supplemental-evidence-units.js";
 import type { RepositorySupplementalSource } from "../src/types.js";
 
 const projectId = "prj_evidencewindow";
@@ -133,7 +133,7 @@ describe("the evidence window read apart from the scan (ADR-0840)", () => {
       first!,
     );
     const asked = { versionIds: new Set([cited.unitVersionId]), unitIds: new Set([cited.unitId]) };
-    const recorded = new SupplementalEvidenceUnits(projectId, window, 4096).recorded();
+    const recorded = recordedEvidence(new SupplementalEvidenceUnits(projectId, window, 4096));
     expect(recorded.consulted()).toBeNull();
 
     recorded.evidence.held(asked);
@@ -147,5 +147,16 @@ describe("the evidence window read apart from the scan (ADR-0840)", () => {
     expect(new SupplementalEvidenceUnits(projectId, [second!], 4096).holdsAsBefore(consulted)).toBe(
       false,
     );
+  });
+
+  it("records the ask of a preparation without a window as holding nothing", () => {
+    const asked = { versionIds: new Set(["uv_elsewhere"]), unitIds: new Set(["u_elsewhere"]) };
+    const recorded = recordedEvidence(undefined);
+
+    expect(recorded.evidence.held(asked)).toEqual({ versionIds: new Set(), unitIds: new Set() });
+    expect(recorded.consulted()).toEqual({
+      asked: ids(asked),
+      held: { versionIds: [], unitIds: [] },
+    });
   });
 });

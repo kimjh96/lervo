@@ -24,9 +24,10 @@ import { observedOnlySource } from "./scan-retention.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { scanRepositoryKnowledge, scanRepositoryKnowledgeFingerprinted } from "./scanner.js";
 import { SourceUnitCache } from "./source-unit-cache.js";
-import type {
-  EvidenceConsultation,
-  SupplementalEvidenceUnits,
+import {
+  type EvidenceConsultation,
+  recordedEvidence,
+  type SupplementalEvidenceUnits,
 } from "./supplemental-evidence-units.js";
 import {
   loadStoredBundleSnapshots,
@@ -78,7 +79,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
   signal?: AbortSignal;
 }): Promise<FreshPreparedCorpus> {
   const { signal } = input;
-  const evidence = input.evidence?.recorded();
+  const evidence = recordedEvidence(input.evidence);
   const store = input.store?.cache;
   const root = input.scan.repositoryRoot;
   // Without a store nothing is kept for another process, so nothing is observed for one.
@@ -106,7 +107,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
   const impact = await analyzeRepositoryKnowledgeImpact({
     repositoryRoot: root,
     scan,
-    ...(evidence === undefined ? {} : { evidence: evidence.evidence }),
+    evidence: evidence.evidence,
   });
   signal?.throwIfAborted();
   const conceptImpact = new Map(
@@ -190,7 +191,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
     unstoredScanCaches,
     fingerprint,
     reads: recorder?.finish() ?? null,
-    evidence: evidence?.consulted() ?? null,
+    evidence: evidence.consulted(),
   };
 }
 

@@ -67,21 +67,6 @@ export class SupplementalEvidenceUnits implements EvidenceOutsideScan {
     return JSON.stringify(sortedIds(held)) === JSON.stringify(consulted.held);
   }
 
-  /** The window as one preparation asks it, recording that preparation's ask and what it held. */
-  recorded(): { evidence: EvidenceOutsideScan; consulted: () => EvidenceConsultation | null } {
-    let consultation: EvidenceConsultation | null = null;
-    return {
-      evidence: {
-        held: (asked) => {
-          const held = this.held(asked);
-          consultation = { asked: sortedIds(asked), held: sortedIds(held) };
-          return held;
-        },
-      },
-      consulted: () => consultation,
-    };
-  }
-
   private allUnits(): CitedUnits {
     const units: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
     for (const supplemental of this.sources) {
@@ -95,6 +80,28 @@ export class SupplementalEvidenceUnits implements EvidenceOutsideScan {
     }
     return units;
   }
+}
+
+/**
+ * The window as one preparation asks it, recording that preparation's ask and what the window held.
+ * With no window the ask is still recorded and nothing is held, so a later query that gives a window
+ * reuses the preparation only when its window holds nothing of that ask either (ADR-0840).
+ */
+export function recordedEvidence(window: SupplementalEvidenceUnits | undefined): {
+  evidence: EvidenceOutsideScan;
+  consulted: () => EvidenceConsultation | null;
+} {
+  let consultation: EvidenceConsultation | null = null;
+  return {
+    evidence: {
+      held: (asked) => {
+        const held = window?.held(asked) ?? { versionIds: new Set(), unitIds: new Set() };
+        consultation = { asked: sortedIds(asked), held: sortedIds(held) };
+        return held;
+      },
+    },
+    consulted: () => consultation,
+  };
 }
 
 function sortedIds(units: CitedUnits): CitedUnitIds {

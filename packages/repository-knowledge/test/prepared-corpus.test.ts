@@ -244,6 +244,53 @@ describe("prepared corpus reuse (ADR-0837)", () => {
     );
   });
 
+  it("reuses a corpus prepared without a window only for a query whose window holds nothing it asked", async () => {
+    const root = await repository();
+    const cited = eventSource("evt_cited");
+    const unit = supplementalEvidenceUnit(
+      "prj_preparedcorpus",
+      supplementalRepositorySource("prj_preparedcorpus", cited),
+      cited,
+    );
+    const index = await RepositoryKnowledgeQueryIndex.prepare({
+      repositoryRoot: root,
+      preparationCache: "disabled",
+    });
+    const readme = index
+      .query({ query: "cobaltcorpus" })
+      .hits.find((hit) => hit.path === "README.md");
+    // A claim on an answered concept, so its freshness shows in the answers themselves.
+    vi.spyOn(storeReader, "loadStoredClaims").mockResolvedValue([
+      {
+        file: ".lervo/knowledge/claims/claim_cited.json",
+        value: {
+          claimId: "claim_cited",
+          conceptId: readme!.conceptId,
+          evidenceUnitVersionIds: [unit.unitVersionId],
+          evidenceUnitIds: [unit.unitId],
+        } as StoredClaim,
+      },
+    ]);
+    const freshness = (results: Awaited<ReturnType<typeof answers>>) =>
+      results[0]!.hits.find((hit) => hit.path === "README.md")?.freshness;
+    pastRacyWindow();
+
+    const bare = await prepared(root);
+    expect(freshness(bare.results)).toBe("stale");
+    expect((await prepared(root, { supplementalSources: [eventSource("evt_later")] })).reused).toBe(
+      true,
+    );
+    const windowed = await prepared(root, { supplementalSources: [cited] });
+
+    expect(windowed.reused).toBe(false);
+    expect(windowed.results).toEqual(windowed.expected);
+    expect(freshness(windowed.results)).toBe("current");
+    const windowless = await prepared(root);
+    expect(windowless.reused).toBe(false);
+    expect(windowless.results).toEqual(windowless.expected);
+    expect(freshness(windowless.results)).toBe("stale");
+  });
+
   it("records no corpus while a file read is still within the racy window", async () => {
     const root = await repository();
     await answers(root, "reuse");
