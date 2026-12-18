@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3904308c463a3f64016cca94"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation names an agent's run of lervo terminal hook-times with the quiet line Read a day's hook times (#1717, which shipped without an ADE note)"
