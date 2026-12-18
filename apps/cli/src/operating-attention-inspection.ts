@@ -35,6 +35,7 @@ import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapsho
 import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-lifecycle-cache.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
+import { readKnowledgeStoreFoldAttention } from "./knowledge-store-fold-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
@@ -168,6 +169,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       Promise.all([
         readCasRetentionAttention(input.repositoryRoot, observedAt),
         readKnowledgeStoreViewAttention(input.repositoryRoot),
+        readKnowledgeStoreFoldAttention(input.repositoryRoot),
       ]).then((issues) => issues.flat()),
       readStaleGitIndexLock(input.repositoryRoot),
       observeCliResidents(),
@@ -224,6 +226,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
                 ...wakeChannel,
                 // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
                 // ADR-0687: what convergence harvest could not carry to the store.
+                // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
                 ...casRetention,
               ],
             },

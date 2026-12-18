@@ -10,7 +10,13 @@ import {
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
-import { noteKeptFoldWrite, readKeptFoldFile, writeKeptFoldFile } from "./kept-fold-file.js";
+import {
+  noteKeptFoldWrite,
+  readKeptFoldFile,
+  readKeptFoldNote,
+  writeKeptFoldFile,
+  type KeptFoldNote,
+} from "./kept-fold-file.js";
 
 /** The file beside the store, private to this host's user. */
 const LEDGER_FOLD_FILE = join("ledger", "fold.json");
@@ -85,4 +91,14 @@ export function writeLedgerFoldFile(storeDirectory: string, fold: KeptLedgerFold
   );
   noteKeptFoldWrite(join(storeDirectory, LEDGER_FOLD_NOTE), write, fold.seq);
   return write === "kept";
+}
+
+/**
+ * Why the last fold of the store at `storeDirectory` was not kept beside it: `null` when the last
+ * was kept or none was tried, `unknown` when the note does not read.
+ */
+export function readKnowledgeStoreFoldNote(
+  storeDirectory: string,
+): KeptFoldNote | "unknown" | null {
+  return readKeptFoldNote(join(storeDirectory, LEDGER_FOLD_NOTE));
 }
