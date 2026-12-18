@@ -137,7 +137,7 @@ it("records steps in sorted depth-first order while the first names finish last"
   expect(finished.indexOf("Z.md")).toBeLessThan(finished.indexOf("a.md"));
 });
 
-it("stops stating files once the walk passed the file limit", async () => {
+it("stops where a sequential walk stops once the walk passed the file limit", async () => {
   const root = await tree({ "a.md": "a", "b.md": "b", "c.md": "c", "d.md": "d" });
 
   const walked = await walkRepositoryScanTree({
@@ -153,7 +153,6 @@ it("stops stating files once the walk passed the file limit", async () => {
     "file a.md observed",
     "file b.md observed",
     "file c.md skipped",
-    "file d.md skipped",
   ]);
   expect(slowed.finished.filter((path) => /[cd]\.md$/u.test(path))).toEqual([]);
 });
@@ -192,4 +191,36 @@ it("fails a scan past the file limit before a later failure the walk did not rea
   slowed.failing.set(`${sep}docs${sep}one.md`, "ENOENT");
 
   await expect(scan(root, 2)).rejects.toMatchObject({ code: "knowledge_source_limit_exceeded" });
+});
+
+it("reports a failure earlier in order when later files passed the limit first", async () => {
+  const files: Record<string, string> = { "a/b/c/d/e/locked/inside.md": "l" };
+  for (let index = 0; index < 20; index += 1)
+    files[`z/f${String(index).padStart(2, "0")}.md`] = "z";
+  const root = await repository(files);
+  // The deep unreadable directory sorts first, but the shallow files finish and pass the limit
+  // before its listing fails.
+  slowed.delayed.set(`${sep}a`, 40);
+  slowed.failing.set(`${sep}locked`, "EACCES");
+
+  await expect(scan(root, 10)).rejects.toMatchObject({ code: "EACCES" });
+});
+
+it("observes the files before the limit in order when later files passed it first", async () => {
+  const root = await repository({
+    "a/one.md": "1",
+    "a/two.md": "2",
+    "z1.md": "z",
+    "z2.md": "z",
+    "z3.md": "z",
+  });
+  // The root's files are counted before the slowed directory lists, so in completion order the
+  // files under it come past the limit; in sorted order they come first and one vanished.
+  slowed.delayed.set(`${sep}a`, 40);
+  slowed.failing.set(`${sep}two.md`, "ENOENT");
+
+  await expect(scan(root, 3)).rejects.toMatchObject({
+    code: "source_bytes_changed",
+    message: "a/two.md changed during the scan.",
+  });
 });

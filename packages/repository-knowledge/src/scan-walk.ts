@@ -48,28 +48,57 @@ export interface ScanWalkInput {
  * at once, and returns the steps in sorted depth-first order, so the scan's sources, candidates,
  * and fingerprint do not depend on which call finished first. Only libuv's thread pool runs the
  * calls, a few at a time, and none holds a descriptor open between calls.
+ *
+ * Under the file limit the concurrent walk observes the whole tree, so its ordered steps are the
+ * sequential walk's. Past it, which file passes the limit and whether a failure comes first depend
+ * on the order the walk reaches them, and the concurrent walk counts in completion order; the walk
+ * then observes the tree again one entry at a time, which stops where the sequential walk stopped.
  */
 export async function walkRepositoryScanTree(input: ScanWalkInput): Promise<ScanWalk> {
+  const concurrent = await walkInMode(input, "concurrent");
+  return concurrent.passedFileLimit ? walkInMode(input, "sequential") : concurrent;
+}
+
+/**
+ * `concurrent` visits a directory's entries at once and stops observing once the files it counted
+ * in completion order pass the limit. `sequential` visits them one at a time, so it counts in
+ * sorted depth-first order and stops at the first failure or the first file past the limit.
+ */
+type ScanWalkMode = "concurrent" | "sequential";
+
+async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<ScanWalk> {
   // The default collator orders names exactly as `localeCompare` without arguments, which the
   // sequential walk used, and is faster to reuse.
   const nameOrder = new Intl.Collator();
   let walkedFiles = 0;
+  let failed = false;
 
   const passedFileLimit = () => walkedFiles > input.maxFiles;
+  const stopped = () => passedFileLimit() || (mode === "sequential" && failed);
+  const failure = (error: unknown): ScanWalkStep => {
+    failed = true;
+    return { kind: "failure", error };
+  };
 
   const visit = async (directory: string, prefix: string): Promise<ScanWalkStep[]> => {
-    if (passedFileLimit()) return [];
+    if (stopped()) return [];
     let entries: Dirent[];
     try {
       input.signal?.throwIfAborted();
       entries = await readdir(directory, { withFileTypes: true });
     } catch (error) {
-      return [{ kind: "failure", error }];
+      return [failure(error)];
     }
-    const listing: ScanWalkStep = { kind: "listing", directory, entries: [...entries] };
+    const steps: ScanWalkStep[] = [{ kind: "listing", directory, entries: [...entries] }];
     entries.sort((left, right) => nameOrder.compare(left.name, right.name));
+    if (mode === "sequential") {
+      for (const entry of entries) {
+        if (stopped()) break;
+        steps.push(...(await visitEntry(directory, prefix, entry)));
+      }
+      return steps;
+    }
     const visited = await Promise.all(entries.map((entry) => visitEntry(directory, prefix, entry)));
-    const steps: ScanWalkStep[] = [listing];
     for (const entrySteps of visited) for (const step of entrySteps) steps.push(step);
     return steps;
   };
@@ -85,7 +114,7 @@ export async function walkRepositoryScanTree(input: ScanWalkInput): Promise<Scan
         "knowledge_source_unsafe",
         `${entry.name} in ${directory} escapes the repository root.`,
       );
-      return [{ kind: "failure", error }];
+      return [failure(error)];
     }
     // Joined as strings: a listed name has no separator, so resolving and relativizing each entry
     // gives the same path for more work.
@@ -100,7 +129,7 @@ export async function walkRepositoryScanTree(input: ScanWalkInput): Promise<Scan
       try {
         nested = await isNestedGitWorkingTree(absolute);
       } catch (error) {
-        return [{ kind: "failure", error }];
+        return [failure(error)];
       }
       return nested ? [{ kind: "nested_working_tree", absolute }] : visit(absolute, path);
     }
@@ -111,7 +140,10 @@ export async function walkRepositoryScanTree(input: ScanWalkInput): Promise<Scan
       ? { kind: "skipped" }
       : await lstat(absolute, { bigint: true }).then(
           (stats) => ({ kind: "observed", stats }),
-          (error: unknown) => ({ kind: "failed", error }),
+          (error: unknown) => {
+            failed = true;
+            return { kind: "failed", error };
+          },
         );
     return [{ kind: "file", path, absolute, stat }];
   };
