@@ -6,6 +6,9 @@ import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
 import type { TurnJudgmentEntry, TurnJudgmentViolation } from "./owner-rule-turn-judgments.js";
 
+/** A transcript range a turn judgment read. */
+export type TurnJudgmentTranscript = NonNullable<TurnJudgmentEntry["transcript"]>;
+
 /** How far back a repeat counts. */
 export const OWNER_RULE_REPEAT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -17,6 +20,11 @@ export interface OwnerRuleRepeatTurn {
   turnKey: string;
   at: string;
   quote: string;
+  /**
+   * Where the quoted words are: the transcript range the judgment read them from, the turn's own
+   * or, for words written after its hold, the holding turn's; null when the record names none.
+   */
+  transcript: TurnJudgmentTranscript | null;
   /**
    * The digest of the turn and its violation's judgment and check digests. A check's own answer
    * names only its verdict, so its digest is the same for every confirmed violation; the turn key
@@ -75,19 +83,25 @@ export function ownerRuleRepeats(
   for (const entry of entries) {
     const age = now.getTime() - Date.parse(entry.at);
     if (entry.agentId === null || !(age >= 0 && age <= OWNER_RULE_REPEAT_WINDOW_MS)) continue;
+    const afterHold = entry.heldBy === undefined ? entry.afterHold : undefined;
     const found = [
-      ...entry.violations,
-      ...(entry.heldBy === undefined ? (entry.afterHold?.violations ?? []) : []),
+      ...entry.violations.map((violation) => ({ violation, transcript: entry.transcript })),
+      ...(afterHold?.violations ?? []).map((violation) => ({
+        violation,
+        transcript: afterHold?.transcript ?? null,
+      })),
     ];
-    for (const ruleId of new Set(found.map((violation) => violation.ruleId))) {
-      const ofRule = found.filter((violation) => violation.ruleId === ruleId);
+    for (const ruleId of new Set(found.map(({ violation }) => violation.ruleId))) {
+      const ofRule = found.filter(({ violation }) => violation.ruleId === ruleId);
+      const newest = ofRule.at(-1)!;
       const key = `${entry.agentId}\0${ruleId}`;
       const group = groups.get(key) ?? { agentId: entry.agentId, ruleId, turns: [] };
       group.turns.push({
         turnKey: entry.turnKey,
         at: entry.at,
-        quote: ofRule.at(-1)!.quote,
-        evidenceDigest: turnViolationEvidenceDigest(entry.turnKey, ofRule[0]!),
+        quote: newest.violation.quote,
+        transcript: newest.transcript,
+        evidenceDigest: turnViolationEvidenceDigest(entry.turnKey, ofRule[0]!.violation),
       });
       groups.set(key, group);
     }

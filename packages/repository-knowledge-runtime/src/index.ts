@@ -671,7 +671,12 @@ export {
   type OwnerRuleCiJob,
   type OwnerRuleCiRead,
 } from "./owner-rule-ci-results.js";
-export { ownerRuleRepeats, type OwnerRuleRepeat } from "./owner-rule-repeats.js";
+export {
+  ownerRuleRepeats,
+  type OwnerRuleRepeat,
+  type OwnerRuleRepeatTurn,
+  type TurnJudgmentTranscript,
+} from "./owner-rule-repeats.js";
 export { runOwnerRuleRepeatCycle } from "./owner-rule-repeat-cycle.js";
 export {
   recordKnowledgeRuleEnforcement,

@@ -1,12 +1,16 @@
 // ADR-0744, "Repeats escalate, for every rule": what an agent and the owner are shown once an agent
 // breaks one rule again. At the second turn in a day, the agent's every prompt carries the
 // violations with their quotes. At the third, the owner's attention report names the repeat.
+import { access } from "node:fs/promises";
+import { basename } from "node:path";
+
 import type { OwnerRuleRepeatedAttentionItemV1 } from "@lervo/application-contract";
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import {
   ownerRuleRepeats,
   readTurnJudgmentRecord,
   type OwnerRuleRepeat,
+  type OwnerRuleRepeatTurn,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -22,6 +26,15 @@ const what = (ruleId: string) =>
     : `broke owner rule ${ruleId}`;
 
 /**
+ * Where a quoted turn's words are, so a reader can open them: the transcript file and the byte range
+ * the judgment read, and whether the file is gone, as `gone` says; the record may name none.
+ */
+const whereOf = (turn: OwnerRuleRepeatTurn, gone: ReadonlySet<string>) =>
+  turn.transcript === null
+    ? "(no transcript recorded)"
+    : `(${basename(turn.transcript.path)} bytes ${turn.transcript.start}-${turn.transcript.end}${gone.has(turn.transcript.path) ? ", file gone" : ""})`;
+
+/**
  * Who holds the project's owner rules, as the report read it: only the store's rules are recorded
  * and raised by the third step's cycle; `null` when it could not be read.
  */
@@ -35,34 +48,37 @@ const raiseText = (authority: OwnerRuleRepeatAuthority) =>
       ? ` The project's owner rules are still in the repository, so Lervo records no violation of the rule and raises nothing.`
       : ` Lervo could not read who holds the project's owner rules, so this report cannot say whether the rule is raised.`;
 
-/** `owner_rule_repeated` per agent and rule at the third step. */
-export function ownerRuleRepeatedItems(
+/**
+ * `owner_rule_repeated` per agent and rule at the third step; each names where its newest quote is
+ * and whether that transcript is gone.
+ */
+export async function ownerRuleRepeatedItems(
   entries: readonly TurnJudgmentEntry[],
   now: Date,
   authority: OwnerRuleRepeatAuthority,
-): OwnerRuleRepeatedAttentionItemV1[] {
-  return ownerRuleRepeats(entries, now)
-    .filter((repeat) => repeat.step === 3)
-    .map((repeat) => {
-      const newest = repeat.turns.at(-1)!;
-      const raise = repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID ? "" : raiseText(authority);
-      return {
-        schemaVersion: 1,
-        kind: "owner_rule_repeated",
-        itemId: `owner_rule_repeated:${repeat.agentId}:${repeat.ruleId}`,
-        state: "observed",
-        actionOwner: "user",
-        requiresUserAction: false,
-        blocking: false,
-        agentId: repeat.agentId,
-        ruleId: repeat.ruleId,
-        count: repeat.count,
-        firstAt: repeat.turns[0]!.at,
-        newestAt: newest.at,
-        newestQuote: newest.quote,
-        instruction: `${repeat.agentId} ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments and their independent checks confirmed; the newest: "${newest.quote}".${raise} Nothing waits on you; see \`lervo knowledge rules violations --agent ${repeat.agentId}\`.`,
-      };
-    });
+): Promise<OwnerRuleRepeatedAttentionItemV1[]> {
+  const repeats = ownerRuleRepeats(entries, now).filter((repeat) => repeat.step === 3);
+  const gone = await goneTranscripts(repeats.map((repeat) => repeat.turns.at(-1)!));
+  return repeats.map((repeat) => {
+    const newest = repeat.turns.at(-1)!;
+    const raise = repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID ? "" : raiseText(authority);
+    return {
+      schemaVersion: 1,
+      kind: "owner_rule_repeated",
+      itemId: `owner_rule_repeated:${repeat.agentId}:${repeat.ruleId}`,
+      state: "observed",
+      actionOwner: "user",
+      requiresUserAction: false,
+      blocking: false,
+      agentId: repeat.agentId,
+      ruleId: repeat.ruleId,
+      count: repeat.count,
+      firstAt: repeat.turns[0]!.at,
+      newestAt: newest.at,
+      newestQuote: newest.quote,
+      instruction: `${repeat.agentId} ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments and their independent checks confirmed; the newest: "${newest.quote}" ${whereOf(newest, gone)}.${raise} Nothing waits on you; see \`lervo knowledge rules violations --agent ${repeat.agentId}\`.`,
+    };
+  });
 }
 
 /** Who reads the item: the owner, with nothing asked. */
@@ -80,12 +96,15 @@ const clipped = (quote: string) =>
     ? quote
     : `${quote.slice(0, PROMPT_QUOTE_CHARACTERS - 1)}…`;
 
-/** The line one repeat adds to its agent's prompts. */
-export function ownerRuleRepeatPromptLine(repeat: OwnerRuleRepeat): string {
-  const quotes = repeat.turns
-    .slice(-PROMPT_QUOTES)
-    .reverse()
-    .map((turn) => `${turn.at} "${clipped(turn.quote)}"`)
+const quotedTurns = (repeat: OwnerRuleRepeat) => repeat.turns.slice(-PROMPT_QUOTES).reverse();
+
+/** The line one repeat adds to its agent's prompts; `gone` holds the transcripts no longer there. */
+export function ownerRuleRepeatPromptLine(
+  repeat: OwnerRuleRepeat,
+  gone: ReadonlySet<string> = new Set(),
+): string {
+  const quotes = quotedTurns(repeat)
+    .map((turn) => `${turn.at} "${clipped(turn.quote)}" ${whereOf(turn, gone)}`)
     .join("; ");
   const read =
     repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID
@@ -111,7 +130,25 @@ export async function ownerRuleRepeatPromptLines(
   if (agent === null || agent === undefined) return [];
   const record = await readTurnJudgmentRecord(root, now);
   if (record.status === "unreadable") return [OWNER_RULE_REPEATS_UNREAD];
-  return ownerRuleRepeats(record.entries, now)
-    .filter((repeat) => repeat.agentId === agent.agentId && repeat.step >= 2)
-    .map(ownerRuleRepeatPromptLine);
+  const repeats = ownerRuleRepeats(record.entries, now).filter(
+    (repeat) => repeat.agentId === agent.agentId && repeat.step >= 2,
+  );
+  const gone = await goneTranscripts(repeats.flatMap(quotedTurns));
+  return repeats.map((repeat) => ownerRuleRepeatPromptLine(repeat, gone));
+}
+
+/** The quoted transcripts that can no longer be opened, so a line never points at nothing silently. */
+async function goneTranscripts(turns: readonly OwnerRuleRepeatTurn[]): Promise<Set<string>> {
+  const paths = new Set(
+    turns.flatMap((turn) => (turn.transcript === null ? [] : [turn.transcript.path])),
+  );
+  const missing = await Promise.all(
+    [...paths].map((path) =>
+      access(path).then(
+        () => null,
+        () => path,
+      ),
+    ),
+  );
+  return new Set(missing.filter((path): path is string => path !== null));
 }

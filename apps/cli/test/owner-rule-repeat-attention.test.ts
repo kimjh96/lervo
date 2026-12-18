@@ -82,8 +82,8 @@ const session = (agentId: string | null): TerminalWorkSession => ({
 });
 
 describe("owner_rule_repeated (ADR-0744)", () => {
-  it("names each agent and rule at the third step to the owner, asking for nothing", () => {
-    const items = ownerRuleRepeatedItems(entries, now, "store");
+  it("names each agent and rule at the third step to the owner, asking for nothing", async () => {
+    const items = await ownerRuleRepeatedItems(entries, now, "store");
     expect(items.map((item) => [item.agentId, item.ruleId, item.count])).toEqual([
       ["agt_juno", LANGUAGE, 4],
       ["agt_sena", TURN_PROMISE_REQUIREMENT_ID, 3],
@@ -118,17 +118,17 @@ describe("owner_rule_repeated (ADR-0744)", () => {
       inspectCommand: "lervo knowledge rules violations --agent agt_juno",
     });
     // It clears once the day holds fewer than three of the agent's turns.
-    expect(ownerRuleRepeatedItems(entries, new Date("2026-12-07T13:53:00.000Z"), "store")).toEqual(
-      [],
-    );
+    expect(
+      await ownerRuleRepeatedItems(entries, new Date("2026-12-07T13:53:00.000Z"), "store"),
+    ).toEqual([]);
   });
 
-  it("says a rule is raised only when the store holds the project's owner rules", () => {
-    const [kept] = ownerRuleRepeatedItems(entries, now, "repository");
+  it("says a rule is raised only when the store holds the project's owner rules", async () => {
+    const [kept] = await ownerRuleRepeatedItems(entries, now, "repository");
     expect(kept!.instruction).toContain("still in the repository");
     expect(kept!.instruction).toContain("raises nothing");
     expect(kept!.instruction).not.toContain("raises a normal rule");
-    const [unread] = ownerRuleRepeatedItems(entries, now, null);
+    const [unread] = await ownerRuleRepeatedItems(entries, now, null);
     expect(unread!.instruction).toContain("could not read who holds the project's owner rules");
     expect(unread!.instruction).not.toContain("raises a normal rule");
   });
@@ -223,7 +223,7 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
 
     const [mira] = await ownerRuleRepeatPromptLines(root, session("agt_mira"), now);
     expect(mira).toBe(
-      `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z "Sending the mock."; 2026-12-06T14:04:40.454Z "Checking the layout.". Keep it in this turn. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
+      `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z "Sending the mock." (no transcript recorded); 2026-12-06T14:04:40.454Z "Checking the layout." (no transcript recorded). Keep it in this turn. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
     );
     // Three quotes at most, the oldest left out.
     const [juno] = await ownerRuleRepeatPromptLines(root, session("agt_juno"), now);
@@ -243,6 +243,41 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
       OWNER_RULE_REPEATS_UNREAD,
     ]);
     expect(await ownerRuleRepeatPromptLines(root, session(null), now)).toEqual([]);
+  });
+
+  it("names the transcript and bytes each quote was read from, and a transcript that is gone", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-rule-repeat-"));
+    roots.push(root);
+    const kept = resolve(root, "kept-session.jsonl");
+    await writeFile(kept, "{}\n");
+    const gone = resolve(root, "gone-session.jsonl");
+    const read = (entry: TurnJudgmentEntry, path: string, start: number): TurnJudgmentEntry => ({
+      ...entry,
+      transcript: { path, start, end: start + 40 },
+    });
+    const turns = [
+      read(turn("agt_juno", "2026-12-06T13:50:00.000Z", LANGUAGE, "First."), gone, 100),
+      read(turn("agt_juno", "2026-12-06T13:52:00.000Z", LANGUAGE, "Second."), kept, 200),
+      turn("agt_juno", "2026-12-06T13:54:00.000Z", LANGUAGE, "Third."),
+    ];
+    await writeTurnJudgments(root, turns, { now, waitMs: 1000 });
+
+    const [line] = await ownerRuleRepeatPromptLines(root, session("agt_juno"), now);
+    expect(line).toContain(
+      'confirmed: 2026-12-06T13:54:00.000Z "Third." (no transcript recorded); 2026-12-06T13:52:00.000Z "Second." (kept-session.jsonl bytes 200-240); 2026-12-06T13:50:00.000Z "First." (gone-session.jsonl bytes 100-140, file gone).',
+    );
+
+    // The owner's item names where its newest quote is, gone or not.
+    const newestGone = [...turns.slice(0, 2), read(turns[2]!, gone, 300)];
+    const [goneItem] = await ownerRuleRepeatedItems(newestGone, now, "store");
+    expect(goneItem!.instruction).toContain(
+      'the newest: "Third." (gone-session.jsonl bytes 300-340, file gone).',
+    );
+    const newestKept = [...turns.slice(0, 2), read(turns[2]!, kept, 300)];
+    const [keptItem] = await ownerRuleRepeatedItems(newestKept, now, "store");
+    expect(keptItem!.instruction).toContain(
+      'the newest: "Third." (kept-session.jsonl bytes 300-340).',
+    );
   });
 
   it("cuts a long quote", () => {

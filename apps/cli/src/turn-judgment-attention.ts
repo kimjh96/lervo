@@ -272,7 +272,7 @@ export async function readOwnerRuleTurnAttention(
   return [
     ...ownerRuleViolatedItems(record.entries, now, countedRules ?? []),
     ...ruleComplianceUncheckedItems(record.entries, unrecorded, now),
-    ...ownerRuleRepeatedItems(record.entries, now, authority),
+    ...(await ownerRuleRepeatedItems(record.entries, now, authority)),
   ];
 }
 

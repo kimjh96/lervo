@@ -188,6 +188,39 @@ describe("repeated owner-rule violations (ADR-0744)", () => {
     ]);
   });
 
+  it("names the transcript range its quote was read from: the turn's, or its after-hold's", () => {
+    const range = (path: string) => ({ path, start: 10, end: 20 });
+    const earlier = entry("2026-12-06T10:00:00.000Z", EREN, [violation(LANGUAGE, 0, "One.")], {
+      transcript: range("earlier.jsonl"),
+      heldBy: "turn:later",
+      afterHold: {
+        status: "judged",
+        violations: [violation(LANGUAGE, 0, "Two.")],
+        transcript: range("earlier-after-hold.jsonl"),
+      },
+    });
+    const later = entry("2026-12-06T10:05:00.000Z", EREN, [violation(LANGUAGE, 1, "Own.")], {
+      turnKey: "turn:later",
+      transcript: range("later.jsonl"),
+      afterHold: {
+        status: "judged",
+        violations: [violation(LANGUAGE, 0, "Two.")],
+        transcript: range("later-after-hold.jsonl"),
+      },
+    });
+    const unread = entry("2026-12-06T10:10:00.000Z", EREN, [violation(LANGUAGE, 0, "Three.")]);
+    const [repeat] = ownerRuleRepeats(
+      [earlier, later, unread],
+      new Date("2026-12-06T11:00:00.000Z"),
+    );
+    expect(repeat!.turns.map((turn) => [turn.quote, turn.transcript?.path ?? null])).toEqual([
+      ["One.", "earlier.jsonl"],
+      // The newest words of the later turn were written after its hold, in that stretch.
+      ["Two.", "later-after-hold.jsonl"],
+      ["Three.", null],
+    ]);
+  });
+
   it("leaves out sessions no agent ran, and turns outside the day before now", () => {
     const now = new Date("2026-12-07T12:00:00.000Z");
     const repeats = ownerRuleRepeats(

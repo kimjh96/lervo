@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_895b15009686fbe0dcc093be"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Each quote in an ADR-0744 repeat line and owner notice names the transcript file and byte range its judgment read, and says when that file is gone or none was recorded."
