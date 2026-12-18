@@ -21,20 +21,34 @@ function terms(value: string): string[] {
   ];
 }
 
-export function textTerms(value: string): ReadonlySet<string> {
-  return new Set(terms(value));
-}
-
 function hasLexicalTerm(values: ReadonlySet<string>, term: string): boolean {
   if (values.has(term)) return true;
   return /^[가-힣]{2,}$/u.test(term) && [...values].some((value) => value.startsWith(term));
 }
 
+/**
+ * The query terms one entry holds in its title, path, and search text. Only entries a query
+ * returns or scores need them, so they are read from the entry when asked, not at preparation:
+ * with a ranker that is the returned page, not every publication (ADR-0831).
+ */
+function entryMatches(entry: PreparedKnowledgeEntry, queryTerms: readonly string[]) {
+  const title = new Set(terms(entry.hit.title));
+  const path = new Set(terms(entry.hit.path));
+  const body = new Set(terms(entry.searchText));
+  return queryTerms.map((term) => ({
+    term,
+    title: hasLexicalTerm(title, term),
+    path: hasLexicalTerm(path, term),
+    body: hasLexicalTerm(body, term),
+  }));
+}
+
+function matchedTermsOf(matches: ReturnType<typeof entryMatches>): string[] {
+  return matches.filter((match) => match.title || match.path || match.body).map((m) => m.term);
+}
+
 export interface PreparedKnowledgeEntry {
   hit: Omit<KnowledgeQueryHit, "score" | "matchedTerms">;
-  titleTerms: ReadonlySet<string>;
-  pathTerms: ReadonlySet<string>;
-  bodyTerms: ReadonlySet<string>;
   searchText: string;
   historical: boolean;
 }
@@ -114,12 +128,7 @@ export function evaluateKnowledgeQuery(
     ...entry.hit,
     ...historicalLabel(entry),
     score,
-    matchedTerms: queryTerms.filter(
-      (term) =>
-        hasLexicalTerm(entry.titleTerms, term) ||
-        hasLexicalTerm(entry.pathTerms, term) ||
-        hasLexicalTerm(entry.bodyTerms, term),
-    ),
+    matchedTerms: matchedTermsOf(entryMatches(entry, queryTerms)),
   });
   if (data.ranker !== undefined) {
     const byConcept = new Map(data.entries.map((entry) => [entry.hit.conceptId, entry]));
@@ -151,19 +160,12 @@ export function evaluateKnowledgeQuery(
   } else {
     for (const entry of data.entries) {
       if (!eligible(entry)) continue;
-      const matchedTerms = queryTerms.filter(
-        (term) =>
-          hasLexicalTerm(entry.titleTerms, term) ||
-          hasLexicalTerm(entry.pathTerms, term) ||
-          hasLexicalTerm(entry.bodyTerms, term),
-      );
+      const matches = entryMatches(entry, queryTerms);
+      const matchedTerms = matchedTermsOf(matches);
       if (matchedTerms.length === 0) continue;
-      const score = matchedTerms.reduce(
-        (total, term) =>
-          total +
-          (hasLexicalTerm(entry.titleTerms, term) ? 8 : 0) +
-          (hasLexicalTerm(entry.pathTerms, term) ? 4 : 0) +
-          (hasLexicalTerm(entry.bodyTerms, term) ? 1 : 0),
+      const score = matches.reduce(
+        (total, match) =>
+          total + (match.title ? 8 : 0) + (match.path ? 4 : 0) + (match.body ? 1 : 0),
         0,
       );
       rankedHits.push({ ...entry.hit, ...historicalLabel(entry), score, matchedTerms });

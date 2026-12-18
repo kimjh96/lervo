@@ -8,7 +8,6 @@ import { assertNoKnowledgeMaterializationTransaction } from "./materialization-o
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import {
   evaluateKnowledgeQuery,
-  textTerms,
   type KnowledgeQueryInput,
   type PreparedKnowledgeEntry,
   type PreparedKnowledgeQueryData,
@@ -176,7 +175,7 @@ export class RepositoryKnowledgeQueryIndex {
   }
 }
 
-/** One publication as the index holds it: its hit, its terms, its search text, and its history. */
+/** One publication as the index holds it: its hit, its search text, and its history. */
 function preparedKnowledgeEntry(
   {
     concept,
@@ -204,9 +203,6 @@ function preparedKnowledgeEntry(
       freshness: context.freshness,
       contentHash,
     },
-    titleTerms: textTerms(concept.title),
-    pathTerms: textTerms(concept.path),
-    bodyTerms: textTerms(searchText),
     searchText,
     historical:
       concept.ownership === "user" &&
