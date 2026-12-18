@@ -270,6 +270,7 @@ export type { RepositoryLayoutCapacityFinding } from "./repository-layout-capaci
 export * from "./repository-layout-revert.js";
 export * from "./scanner.js";
 export { withRepositoryKnowledgeScanReuse } from "./scan-reuse.js";
+export { withRepositoryScansAbandonedBy } from "./scan-abandonment.js";
 export * from "./skill-contract-source-units.js";
 export * from "./source-lineage.js";
 export * from "./state-projections.js";

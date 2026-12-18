@@ -32,7 +32,7 @@ import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
-import { isUpgradePreemption } from "./upgrade-preemption.js";
+import { isUpgradePreemption, withUpgradeSignal } from "./upgrade-preemption.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
@@ -47,6 +47,10 @@ import type {
 const MATERIALIZATION_BUSY = Symbol("materialization_busy");
 /** ADR-0574: an upgrade waits for the host's full-cycle admission; the cycle stopped between stages. */
 const YIELDED_TO_UPGRADE = Symbol("yielded_to_upgrade");
+const yieldedToUpgrade = {
+  status: "busy",
+  reason: "knowledge_cycle_yielded_to_upgrade",
+} as const;
 import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withLintFailureStatus } from "./stage-lint-failure.js";
@@ -88,11 +92,19 @@ async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise
  * ADR-0706: a cycle's discovery, currency, layout, lint and freshness inspections each scan the
  * repository. One cycle shares one scan among them while its fingerprint holds (ADR-0582), and
  * releases it when the cycle ends.
+ *
+ * ADR-0832: a stage that a waiting upgrade abandoned, such as a repository observation, ends the
+ * cycle as a yield to the upgrade, like the checks between stages (ADR-0574), wherever it was.
  */
-export function runAutonomousKnowledgeWorker(
+export async function runAutonomousKnowledgeWorker(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
-  return withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
+  try {
+    return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
+  } catch (error) {
+    if (isUpgradePreemption(error)) return yieldedToUpgrade;
+    throw error;
+  }
 }
 
 /**
@@ -116,14 +128,34 @@ function ownerRuleApply(
 async function convergenceStopReason(
   error: unknown,
   root: string,
-): Promise<"upgrade" | "recovery_required" | "busy"> {
-  // ADR-0825: a waiting upgrade abandoned a discovery outside any stage; the cycle yields.
-  if (isUpgradePreemption(error)) return "upgrade";
+): Promise<"recovery_required" | "busy"> {
   // Another process's transaction can begin while discovery reads knowledge currency.
   if ((error as { code?: unknown } | null)?.code !== "knowledge_recovery_required") throw error;
   return (await materializationTransactionState(root)) === "recovery_required"
     ? "recovery_required"
     : "busy";
+}
+
+/**
+ * Transcript evidence is host-local observation; it requires no provider call or convergence
+ * authority. ADR-0832: a waiting upgrade stops it between turns and the rest stay queued; the
+ * answer is whether it ran to its end.
+ */
+function observeTerminalSkillsUnlessUpgradeWaits(input: KnowledgeWorkerCycleInput) {
+  return withProcessCostScope("terminal_skills", () =>
+    withUpgradeSignal(input, async (upgrade) => {
+      await withRepositoryKnowledgeWorkerLock(input.storage.paths.repositoryRoot, async () => {
+        // Keep resident parsing lazy: hooks import the package's observation-only queue exports.
+        const { runTerminalSkillObservationCycle } = await import("./terminal-skill-stage.js");
+        return runTerminalSkillObservationCycle({
+          storage: input.storage,
+          now: new Date(),
+          signal: upgrade,
+        });
+      }).catch(() => {});
+      return !upgrade.aborted;
+    }),
+  );
 }
 
 async function runKnowledgeWorkerCycle(
@@ -134,14 +166,7 @@ async function runKnowledgeWorkerCycle(
   // lost: queued owner turns and pending stages stay due until the owner releases the hold.
   if ((await readRepositoryHold(root)) !== null)
     return { status: "busy", reason: "repository_owner_hold" };
-  // Transcript evidence is host-local observation; it requires no provider call or convergence authority.
-  await withProcessCostScope("terminal_skills", () =>
-    withRepositoryKnowledgeWorkerLock(root, async () => {
-      // Keep resident parsing lazy: hooks import the package's observation-only queue exports.
-      const { runTerminalSkillObservationCycle } = await import("./terminal-skill-stage.js");
-      return runTerminalSkillObservationCycle({ storage: input.storage, now: new Date() });
-    }),
-  ).catch(() => {});
+  if (!(await observeTerminalSkillsUnlessUpgradeWaits(input))) return yieldedToUpgrade;
   const signal = input.signal ?? new AbortController().signal;
   const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
   const providerQuantum = {
@@ -195,10 +220,6 @@ async function runKnowledgeWorkerCycle(
     }),
   ).catch((error: unknown) => recordCasRetentionFailure(input.storage, error));
   const upgradeWaiting = async () => (await input.yieldToUpgrade?.()) ?? false;
-  const yieldedToUpgrade = {
-    status: "busy",
-    reason: "knowledge_cycle_yielded_to_upgrade",
-  } as const;
   const owner = input.owner === undefined ? null : await input.owner();
   if (owner !== null && owner.role !== "owner")
     return runNonOwnerCycle({
@@ -325,7 +346,6 @@ async function runKnowledgeWorkerCycle(
       );
     } catch (error) {
       const stopped = await convergenceStopReason(error, root);
-      if (stopped === "upgrade") return YIELDED_TO_UPGRADE;
       if (stopped === "busy") return MATERIALIZATION_BUSY;
       return { outcomes, convergence: convergenceRecoveryStatus(input.storage), ownerTurns };
     }
@@ -335,7 +355,11 @@ async function runKnowledgeWorkerCycle(
     const freshness: DocumentFreshnessCycleResult = documentFreshnessMayRun(convergence)
       ? await withProcessCostScope("freshness", () =>
           runDocumentFreshnessCycleByWriteRoute({ context: freshnessContext }),
-        ).catch((): DocumentFreshnessCycleResult => ({ status: "unavailable" }))
+        ).catch((error: unknown): DocumentFreshnessCycleResult => {
+          // ADR-0832: an abandoned scan yields the cycle; any other failure defers freshness.
+          if (isUpgradePreemption(error)) throw error;
+          return { status: "unavailable" };
+        })
       : { status: "yielded" };
     return { outcomes, convergence, freshness, ownerTurns };
   });

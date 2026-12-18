@@ -22,10 +22,7 @@ import { historicalObligations } from "./historical-obligations.js";
 import { settledCanonicalDispositions } from "./canonical-disposition-ledger.js";
 import { loadHistoricalAcceptanceByAuthority } from "./historical-acceptance.js";
 import { repositoryObservationRetention } from "./repository-observation-retention.js";
-import {
-  abandonProviderCallOnUpgrade,
-  type UpgradePreemptionSource,
-} from "./upgrade-preemption.js";
+import { observeUnlessUpgradeWaits, type UpgradePreemptionSource } from "./upgrade-preemption.js";
 
 function repositoryFence(root: string): string {
   try {
@@ -271,29 +268,6 @@ function materializationCursor(events: OutboxStore) {
   };
 }
 
-/**
- * ADR-0825: the repository observation only reads, so an upgrade waiting for the host abandons it
- * as it abandons a background provider call (ADR-0587). The abandoned observation is neither kept
- * nor returned; the upgrade preemption error reaches the cycle, which yields to the upgrade.
- */
-async function observeUnlessUpgradeWaits(
-  root: string,
-  openingFence: string | undefined,
-  preemption: UpgradePreemptionSource,
-): Promise<ConvergenceRepositoryObservation> {
-  const controller = new AbortController();
-  const stop = abandonProviderCallOnUpgrade(preemption, (reason) => controller.abort(reason));
-  try {
-    return await observeStableConvergenceRepository(root, openingFence, controller.signal);
-  } catch (error) {
-    // A read that failed because it was abandoned reports the abandonment, not its own symptom.
-    if (controller.signal.aborted) throw controller.signal.reason;
-    throw error;
-  } finally {
-    await stop();
-  }
-}
-
 /** ADR-0715: the resident's current repository observation, kept across its cycles. */
 const retainedObservations = repositoryObservationRetention<ConvergenceRepositoryObservation>();
 
@@ -336,7 +310,9 @@ export function cycleScopedConvergenceDiscovery(
     let observation =
       repositoryKey === null ? null : retainedObservations.read(root, repositoryKey, now());
     if (observation === null) {
-      observation = await observeUnlessUpgradeWaits(root, digest, preemption);
+      observation = await observeUnlessUpgradeWaits(preemption, (upgrade) =>
+        observeStableConvergenceRepository(root, digest, upgrade),
+      );
       if (repositoryKey === null) retainedObservations.forget(root);
       else retainedObservations.keep(root, repositoryKey, observation, now());
     }
