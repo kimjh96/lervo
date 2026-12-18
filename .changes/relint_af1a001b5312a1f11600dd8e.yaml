@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_af1a001b5312a1f11600dd8e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn end the work records answer late is logged with its session's digest, the messages and calls its turn was of, and how many work steps it waited behind, so each late end can be traced from the core log alone."
