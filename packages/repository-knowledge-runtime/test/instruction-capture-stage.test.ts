@@ -1725,7 +1725,12 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
       admissionDirectory: f.admissionDirectory,
       liveWorkPending: async () => false,
     });
-    expect(cycle).toEqual({ status: "busy", reason: "repository_not_on_base" });
+    // What owner-turn work did is in the cycle's result, so the host log shows it (pli_0411f564).
+    expect(cycle).toMatchObject({
+      status: "busy",
+      reason: "repository_not_on_base",
+      ownerTurns: { instructionCapture: { status: "completed", assessedCount: 1 } },
+    });
     // The turn was assessed and its rule stored, so it is not lost while the owner stays off base.
     expect(
       (await f.calls()).filter((call) => call.task === "instruction_capture_assessment"),
@@ -1763,7 +1768,11 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
       admissionDirectory: f.admissionDirectory,
       liveWorkPending: async () => false,
     });
-    expect(cycle).toEqual({ status: "busy", reason: "repository_base_has_other_commits" });
+    expect(cycle).toMatchObject({
+      status: "busy",
+      reason: "repository_base_has_other_commits",
+      ownerTurns: { agentMemory: { status: expect.any(String) } },
+    });
     expect(classifyResidentCycle(cycle, Date.now())).toBe("waiting");
     expect((await git("rev-parse", "HEAD")).stdout).toBe(head);
   }, 60_000);
