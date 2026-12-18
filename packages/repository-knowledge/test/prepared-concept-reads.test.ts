@@ -221,4 +221,22 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
       "docs/specifications/runtime.md",
     );
   });
+
+  // Orin's probe in the review of #1838: reads kept under other scan inputs answer for them.
+  it("keeps no read across a change of the scan inputs, such as a smaller file byte limit", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await prepared(root);
+    const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+    const text = await readFile(policy, "utf8");
+    expect(text).toMatch(/maxFileBytes: \d+/u);
+    await writeFile(policy, text.replace(/maxFileBytes: \d+/u, "maxFileBytes: 40"));
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.results).toEqual(after.expected);
+    // Under the smaller limit the specifications are no longer searched, so the bound is exercised.
+    expect(after.results[1]!.hits.map((hit) => hit.path)).not.toContain(
+      "docs/specifications/runtime.md",
+    );
+  });
 });
