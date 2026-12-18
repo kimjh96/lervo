@@ -1,38 +1,36 @@
-import { MAX_CONTEXT_SOURCE_BYTES } from "@lervo/context";
 import { resolve } from "node:path";
 
-import { loadDecisionTaxonomy, loadProjectManifest } from "@lervo/project";
-import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
-import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
+import { loadProjectManifest } from "@lervo/project";
 import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { PreparationCacheStore } from "./preparation-cache-shards.js";
+import { queryPreparationBuild } from "./preparation-build.js";
+import {
+  preparedCorpusProjections,
+  reusablePreparedCorpus,
+  type PreparedCorpus,
+  type PreparedCorpusKey,
+} from "./prepared-corpus.js";
+import {
+  prepareKnowledgeQueryCorpus,
+  type FreshPreparedCorpus,
+} from "./query-corpus-preparation.js";
 import {
   evaluateKnowledgeQuery,
   PreparedEntryTerms,
   type KnowledgeQueryInput,
-  type PreparedKnowledgeEntry,
   type PreparedKnowledgeQueryData,
 } from "./query-evaluation.js";
-import { readKnowledgeQueryPublications } from "./query-publications.js";
-import { PreparationCacheStore } from "./preparation-cache-shards.js";
-import { RepositoryFileReadCache } from "./file-read-cache.js";
-import { SourceUnitCache } from "./source-unit-cache.js";
-import { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 import { generatedKnowledgePaths } from "./repository-publication-files.js";
-import { scanRepositoryKnowledge } from "./scanner.js";
-import { observedOnlySource } from "./scan-retention.js";
-import { citedFreshness } from "./concept-freshness.js";
-import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
-import {
-  loadStoredBundleSnapshots,
-  loadStoredClaims,
-  loadStoredConcepts,
-  type StoredClaim,
-} from "./store-reader.js";
+import { RepositoryScanObservations } from "./scan-observations.js";
+import { repositoryScanInputsDigest } from "./scan-reuse.js";
+import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import type {
   KnowledgeQueryResult,
+  PreparedRepositoryKnowledgeQueryRanker,
   RepositoryKnowledgeQueryRanker,
   RepositoryKnowledgeScanOptions,
+  UnstoredPreparationCache,
 } from "./types.js";
 
 export class RepositoryKnowledgeQueryIndex {
@@ -45,7 +43,8 @@ export class RepositoryKnowledgeQueryIndex {
     ranker?: RepositoryKnowledgeQueryRanker;
     /**
      * Recompute all projections and read every source's bytes when disabled; when reused, a file
-     * whose stat stamp is unchanged keeps its earlier reading (ADR-0829).
+     * whose stat stamp is unchanged keeps its earlier reading (ADR-0829), and a corpus whose code,
+     * inputs, repository, and stored knowledge are unchanged is reused whole (ADR-0837).
      */
     preparationCache?: "reuse" | "disabled";
     /** Stops preparation between stages, and stores no projection, once the caller gives up. */
@@ -56,22 +55,11 @@ export class RepositoryKnowledgeQueryIndex {
     await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
     const project = await loadProjectManifest(root);
     const policy = await loadRepositoryKnowledgePolicy(root);
-    const generated = await generatedKnowledgePaths(root);
-    const store =
-      input.preparationCache === "disabled" ? undefined : new PreparationCacheStore(root, Date.now);
-    const sourceUnitCache =
-      store === undefined ? undefined : new SourceUnitCache(await store.read("source-units"));
-    const fileReadCache =
-      store === undefined
-        ? undefined
-        : new RepositoryFileReadCache(await store.read("file-reads"), Date.now);
-    const scan = await scanRepositoryKnowledge({
+    const scan: RepositoryKnowledgeScanInput = {
       repositoryRoot: root,
       projectId: project.projectId,
       policy,
-      generatedPaths: generated,
-      ...(sourceUnitCache === undefined ? {} : { sourceUnitCache }),
-      ...(fileReadCache === undefined ? {} : { fileReadCache }),
+      generatedPaths: await generatedKnowledgePaths(root),
       ...(input.sourceUnitFailureMode === undefined
         ? {}
         : { sourceUnitFailureMode: input.sourceUnitFailureMode }),
@@ -79,95 +67,48 @@ export class RepositoryKnowledgeQueryIndex {
         ? {}
         : { supplementalSources: input.supplementalSources }),
       ...(signal === undefined ? {} : { signal }),
-    });
-    const cacheSnapshot = sourceUnitCache?.snapshot();
-    const fileReadSnapshot = fileReadCache?.snapshot();
-    // Unchanged packed units need not stay alive during impact analysis and index construction.
-    sourceUnitCache?.release();
-    fileReadCache?.release();
-    const currentUnits = new Set(scan.units.map((unit) => unit.unitVersionId));
-    const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
-    const bundleSnapshots = await loadStoredBundleSnapshots(root);
-    const impact = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
-    signal?.throwIfAborted();
-    const conceptImpact = new Map(
-      impact.items
-        .filter((item) => item.subjectKind === "concept")
-        .map((item) => [item.subjectId, item.freshness]),
-    );
-    const claimsByConcept = new Map<string, StoredClaim[]>();
-    for (const stored of await loadStoredClaims(root)) {
-      if (stored.value === null) continue;
-      const values = claimsByConcept.get(stored.value.conceptId) ?? [];
-      values.push(stored.value);
-      claimsByConcept.set(stored.value.conceptId, values);
-    }
-    const archiveScopePaths = archiveScopes(await loadDecisionTaxonomy(root).catch(() => null));
-    const conceptCache =
+    };
+    const store =
+      input.preparationCache === "disabled" ? undefined : new PreparationCacheStore(root, Date.now);
+    const key: PreparedCorpusKey | undefined =
       store === undefined
         ? undefined
-        : new ConceptSidecarCache(await store.read("concept-sidecars"));
-    const storedConcepts = await loadStoredConcepts(root, conceptCache, signal);
+        : { build: await queryPreparationBuild(), inputs: repositoryScanInputsDigest(scan) };
+    // One observation of the repository serves both the reuse check and a fresh scan after a miss.
+    const observations = new RepositoryScanObservations(Date.now);
+    let corpus =
+      store === undefined || key === undefined
+        ? null
+        : await reusablePreparedCorpus({
+            store,
+            key,
+            policy,
+            observations,
+            ...(signal === undefined ? {} : { signal }),
+          });
+    let fresh: FreshPreparedCorpus | null = null;
+    if (corpus === null) {
+      fresh = await prepareKnowledgeQueryCorpus({
+        scan,
+        store,
+        observations,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      corpus = fresh.corpus;
+    }
     signal?.throwIfAborted();
-    // A publication whose source text was not retained is not reread for the query either.
-    const skippedPaths = new Set(scan.sources.filter(observedOnlySource).map((s) => s.path));
-    const publications = await readKnowledgeQueryPublications(
-      root,
-      storedConcepts.filter(
-        (stored) => stored.value === null || !skippedPaths.has(stored.value.path),
-      ),
-      Math.min(policy.limits.maxFileBytes, MAX_CONTEXT_SOURCE_BYTES),
-      signal,
-    );
-    signal?.throwIfAborted();
-    const entries = publications.map((publication) =>
-      preparedKnowledgeEntry(publication, {
-        linkedClaims: claimsByConcept.get(publication.concept.conceptId) ?? [],
-        freshness:
-          conceptImpact.get(publication.concept.conceptId) ??
-          citedFreshness(publication.concept, {
-            currentUnits,
-            observedOnly: skippedPaths.size > 0,
-            compiledFrom: bundleSnapshots.get(publication.concept.path),
-            currentPublication,
-          }),
-        archiveScopes: archiveScopePaths,
-      }),
-    );
     const ranker = await input.ranker?.prepare(
-      entries.map((entry) => ({
-        conceptId: entry.hit.conceptId,
-        title: entry.hit.title,
-        path: entry.hit.path,
-        contentHash: entry.hit.contentHash,
-        labels: [
-          entry.hit.ownership,
-          entry.hit.assurance,
-          entry.hit.freshness,
-          ...(entry.historical ? ["historical"] : []),
-        ],
-        text: entry.searchText,
-      })),
+      rankedDocuments(corpus),
       store === undefined ? undefined : { previousProjection: await store.read("ranker") },
     );
     signal?.throwIfAborted();
     const unstoredPreparationCaches =
-      store === undefined
+      store === undefined || key === undefined
         ? []
-        : await store.write([
-            ["file-reads", fileReadSnapshot],
-            ["source-units", cacheSnapshot],
-            ["concept-sidecars", conceptCache?.snapshot()],
-            ["ranker", ranker?.preparationProjection],
-          ]);
+        : await storePreparation({ store, key, fresh, ranker });
     return new RepositoryKnowledgeQueryIndex({
-      coverage: scan.coverage,
-      skippedForBudget: scan.skippedForBudget,
-      retention: scan.retention,
+      ...corpus,
       unstoredPreparationCaches,
-      sourceSnapshotId: scan.snapshotId,
-      impactReportId: impact.reportId,
-      entries,
       entryTerms: new PreparedEntryTerms(),
       ...(ranker === undefined ? {} : { ranker }),
     });
@@ -178,43 +119,53 @@ export class RepositoryKnowledgeQueryIndex {
   }
 }
 
-/** One publication as the index holds it: its hit, its search text, and its history. */
-function preparedKnowledgeEntry(
-  {
-    concept,
-    content,
-    contentHash,
-  }: Awaited<ReturnType<typeof readKnowledgeQueryPublications>>[number],
-  context: {
-    linkedClaims: readonly StoredClaim[];
-    freshness: KnowledgeQueryResult["hits"][number]["freshness"];
-    archiveScopes: ReturnType<typeof archiveScopes>;
-  },
-): PreparedKnowledgeEntry {
-  const assurance =
-    context.linkedClaims.length > 0 || concept.assurance === "human_reviewed"
-      ? "human_reviewed"
-      : "unreviewed";
-  const searchText = `${content}\n${context.linkedClaims.map((claim) => claim.statement).join("\n")}`;
-  return {
-    hit: {
-      conceptId: concept.conceptId,
-      title: concept.title,
-      path: concept.path,
-      ownership: concept.ownership,
-      assurance,
-      freshness: context.freshness,
-      contentHash,
-    },
-    searchText,
-    historical:
-      concept.ownership === "user" &&
-      historicalDocumentMarker({
-        path: concept.path,
-        content,
-        archiveScopes: context.archiveScopes,
-      }) !== null,
-  };
+/** The corpus as the ranker's documents: identity, labels, and search text. */
+function rankedDocuments(corpus: PreparedCorpus) {
+  return corpus.entries.map((entry) => ({
+    conceptId: entry.hit.conceptId,
+    title: entry.hit.title,
+    path: entry.hit.path,
+    contentHash: entry.hit.contentHash,
+    labels: [
+      entry.hit.ownership,
+      entry.hit.assurance,
+      entry.hit.freshness,
+      ...(entry.historical ? ["historical"] : []),
+    ],
+    text: entry.searchText,
+  }));
+}
+
+/**
+ * Stores what this preparation computed. A fresh corpus is stored after the caches it was prepared
+ * with, entries before the witness that names them, and the witness only once its entries are.
+ */
+async function storePreparation(input: {
+  store: PreparationCacheStore;
+  key: PreparedCorpusKey;
+  fresh: FreshPreparedCorpus | null;
+  ranker: PreparedRepositoryKnowledgeQueryRanker | undefined;
+}): Promise<UnstoredPreparationCache[]> {
+  const { store, fresh } = input;
+  const unstored = await store.write([
+    ...(fresh?.caches ?? []),
+    ["ranker", input.ranker?.preparationProjection],
+  ]);
+  const recorded =
+    fresh === null
+      ? null
+      : preparedCorpusProjections({
+          key: input.key,
+          corpus: fresh.corpus,
+          fingerprint: fresh.fingerprint,
+          reads: fresh.reads,
+        });
+  if (recorded === null) return unstored;
+  // The stored entries are read first so that shards whose entries did not move are kept.
+  await store.read("corpus");
+  const entries = await store.write([recorded.corpus]);
+  const witness = entries.length === 0 ? await store.write([recorded.witness]) : [];
+  return [...unstored, ...entries, ...witness];
 }
 
 export async function queryRepositoryKnowledge(input: {
