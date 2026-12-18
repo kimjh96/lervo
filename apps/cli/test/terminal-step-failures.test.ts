@@ -102,7 +102,9 @@ describe("a detached terminal hook step that fails (rule_71ba2fb3)", () => {
       }),
     ]);
     expect(shown.items[0]!.instruction).toContain("injection stays unknown");
-    expect(formatOperatingAttention(shown)).toContain("observe_knowledge · EACCES · failed 2 times");
+    expect(formatOperatingAttention(shown)).toContain(
+      "observe_knowledge · EACCES · failed 2 times",
+    );
 
     await chmod(lock, 0o600);
     await observe(at(15));

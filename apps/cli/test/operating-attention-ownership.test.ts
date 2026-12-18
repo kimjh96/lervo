@@ -243,6 +243,19 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 600,
       failures: 2,
     },
+    terminal_step_failed: {
+      ...base,
+      kind: "terminal_step_failed",
+      state: "observed",
+      itemId: "terminal_step_failed:observe_knowledge",
+      step: "observe_knowledge",
+      errorKind: "EACCES",
+      message: "permission denied",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      failures: 2,
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -664,6 +677,8 @@ describe("attention authority at consequential effects", () => {
     ["agent_memory_unattributed", "owner", true],
     // The resident runs a failed memory step again when it is next due; nobody waits on it.
     ["agent_memory_step_failed", "knowledge resident", false],
+    // The next Stop runs a failed terminal step again; nobody waits on it.
+    ["terminal_step_failed", "terminal hook", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.
