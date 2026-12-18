@@ -72,8 +72,8 @@ const NOTHING: TurnReconciliation = { blockReason: null, reconciliation: null };
  * Whether a reconciliation left the turn's changes unchecked: it could not finish, and no listing
  * that finished first showed that nothing is uncommitted. Only uncommitted paths are judged
  * (ADR-0679), so a clean worktree has nothing left to check even when the claim after its listing
- * failed, as one always does for a suspended agent (`agent_state_conflict`). Its lease keeps its
- * entries until a reconciliation that finishes narrows them or the lease expires.
+ * failed, as one always does for a suspended agent (`agent_state_conflict`). The lease was not
+ * narrowed, though, so the turn still waits for the resident's check that narrows it (Bora, #1844).
  */
 export function leftTurnUnchecked(reconciliation: ConversationReconciliation | null): boolean {
   if (reconciliation === null) return true;
@@ -93,19 +93,26 @@ export async function reconcileConversationTurn(
 ): Promise<TurnReconciliation> {
   let conversationFound = false;
   let workspaceId = "";
+  // A turn that ends with its reconciliation unfinished waits on Lervo, which the resident takes up
+  // after it (#819).
+  const waitOnLervo = async (
+    code: string,
+    reconciliation: ConversationReconciliation | null,
+  ): Promise<void> => {
+    if (input.waitsPath === undefined) return;
+    await recordTurnCheckWait(input.waitsPath, {
+      sessionId: input.providerSessionId,
+      workspaceId,
+      code,
+      uncommittedPaths:
+        reconciliation?.status === "deferred" ? (reconciliation.uncommittedPaths ?? null) : null,
+    }).catch(() => undefined);
+  };
   const unverified = async (
     code: string,
     reconciliation: ConversationReconciliation | null,
   ): Promise<TurnReconciliation> => {
-    // A turn that ends unchecked waits on Lervo, which the resident takes up after it (#819).
-    if (input.final && input.waitsPath !== undefined)
-      await recordTurnCheckWait(input.waitsPath, {
-        sessionId: input.providerSessionId,
-        workspaceId,
-        code,
-        uncommittedPaths:
-          reconciliation?.status === "deferred" ? (reconciliation.uncommittedPaths ?? null) : null,
-      }).catch(() => undefined);
+    if (input.final) await waitOnLervo(code, reconciliation);
     return {
       blockReason: input.final ? null : unverifiedReconciliationMessage(code),
       reconciliation,
@@ -137,8 +144,14 @@ export async function reconcileConversationTurn(
       now,
       ...(input.reconciliationPorts === undefined ? {} : { ports: input.reconciliationPorts }),
     });
-    if (reconciliation.status === "deferred" && leftTurnUnchecked(reconciliation))
-      return await unverified(reconciliation.code, reconciliation);
+    if (reconciliation.status === "deferred") {
+      if (leftTurnUnchecked(reconciliation))
+        return await unverified(reconciliation.code, reconciliation);
+      // Nothing is unchecked, so nothing blocks and no second `Stop` follows; the lease was not
+      // narrowed, so this `Stop` leaves the wait for the resident's check that narrows it.
+      await waitOnLervo(reconciliation.code, reconciliation);
+      return { blockReason: null, reconciliation };
+    }
     if (input.waitsPath !== undefined)
       await clearTurnCheckWait(input.waitsPath, input.providerSessionId).catch(() => undefined);
     // An overflowing reconciliation judged no path, so nothing pending settles against it.

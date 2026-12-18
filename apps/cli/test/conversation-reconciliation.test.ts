@@ -435,9 +435,12 @@ describe("conflicts that persist, and changes that are not the conversation's", 
       blockReason: null,
       reconciliation: { status: "deferred", code: "agent_state_conflict", uncommittedPaths: [] },
     });
+    // Nothing blocks, so no second Stop follows; the wait stays for the check that narrows the lease.
     expect(await stop(first.sessionId, first.worktree)).toBeNull();
-    expect(await stop(first.sessionId, first.worktree, true)).toBeNull();
-    expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
+    expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
+      code: "agent_state_conflict",
+      uncommittedPaths: [],
+    });
     // Uncommitted work is still unchecked: the first Stop holds it and the last one records it.
     await writeFile(resolve(first.worktree, "src/h.ts"), "export const h = 1;\n");
     expect((await stop(first.sessionId, first.worktree))?.reason).toContain(
@@ -448,6 +451,31 @@ describe("conflicts that persist, and changes that are not the conversation's", 
       code: "agent_state_conflict",
       uncommittedPaths: ["src/h.ts"],
     });
+  });
+
+  it("leaves a clean turn whose claim failed waiting, so the resident's check narrows the lease (Bora, #1844)", async () => {
+    const { first, second } = app;
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
+    await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 9;\n");
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
+    await git(first.worktree, "add", "-A");
+    await git(first.worktree, "commit", "-m", "a");
+    const path = turnCheckWaitsPath();
+    // The worktree is clean, but the claim that would narrow the lease fails once.
+    widening.failure = new AgentWorkforceError("workforce_busy", "busy");
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
+    expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
+      code: "workforce_busy",
+      uncommittedPaths: [],
+    });
+    // The committed path is still leased until the resident's check narrows it.
+    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toContain("claimed by Arin");
+    const checked = await reconcileWaitingSession(first.sessionId);
+    expect(checked).toMatchObject({
+      blockReason: null,
+      reconciliation: { status: "reconciled", releasedPaths: ["src/a.ts"] },
+    });
+    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toBe("");
   });
 
   it("checks a waiting session for the resident and records no conflict its agent has not seen", async () => {

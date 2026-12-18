@@ -92,16 +92,18 @@ export class TurnCheckRetries {
     // A new turn began while the check ran: its own `Stop` answers for it.
     if (!this.pending.has(sessionId)) return;
     const reconciliation = checked?.reconciliation ?? null;
-    // A deferral whose listing found nothing uncommitted left nothing to check: the wait ends quietly.
-    if (
-      checked === null ||
-      (reconciliation?.status === "deferred" && leftTurnUnchecked(reconciliation))
-    ) {
+    const deferred = reconciliation?.status === "deferred" ? reconciliation : null;
+    if (checked === null || deferred !== null) {
       if (attempt + 1 < TURN_CHECK_DELAYS_MS.length) {
         this.next(sessionId, attempt + 1);
         return;
       }
-      const deferred = reconciliation?.status === "deferred" ? reconciliation : null;
+      // A deferral whose listing found nothing uncommitted has nothing for the agent: the checks
+      // only tried to narrow the lease, so the wait ends without a turn (pli_da176abc).
+      if (deferred !== null && !leftTurnUnchecked(deferred)) {
+        this.finish(sessionId, null);
+        return;
+      }
       // The resident's own listing has more time than the turn's, so it may name what the turn's could not.
       const listed = deferred?.uncommittedPaths;
       const named =
