@@ -7,7 +7,10 @@ import { runKnowledgeWorkerCommand } from "../src/knowledge-worker-command.js";
 import { residentLogStamper, stampedTextLine } from "../src/resident-log-stamp.js";
 
 /** What each resident does while it runs: the test drives its cycle and failure callbacks. */
-const resident = vi.hoisted(() => ({ whileRunning: async () => {} }));
+const resident = vi.hoisted(() => ({
+  whileRunning: async () => {},
+  storageFailure: null as Error | null,
+}));
 
 vi.mock("../src/cli-resident-record.js", () => ({
   asCliResident: async () => resident.whileRunning(),
@@ -26,10 +29,10 @@ vi.mock("../src/knowledge-host-residents.js", () => ({
 }));
 vi.mock("@lervo/project-storage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@lervo/project-storage")>()),
-  openProjectStorage: async () => ({
-    paths: { repositoryRoot: "/work/repo" },
-    close: async () => {},
-  }),
+  openProjectStorage: async () => {
+    if (resident.storageFailure !== null) throw resident.storageFailure;
+    return { paths: { repositoryRoot: "/work/repo" }, close: async () => {} };
+  },
 }));
 vi.mock("../src/knowledge-convergence-ownership.js", () => ({
   createKnowledgeConvergenceOwnership: () => ({}),
@@ -75,7 +78,10 @@ function stamper() {
 
 beforeEach(() => {
   resident.whileRunning = async () => {};
+  resident.storageFailure = null;
 });
+
+const lead = `${times[0]} pid 4242 lervo 0.103.0 `;
 
 describe("resident log stamp", () => {
   it("reads the version once and stamps each line with its own time", () => {
@@ -124,6 +130,31 @@ describe("host resident command (knowledge-host.log)", () => {
       `${times[1]} pid 4242 lervo 0.103.0 Knowledge convergence failed in /work/repo: source_bytes_changed (x)\n`,
     ]);
   });
+
+  // launchd restarts a refused start every few seconds into the same log.
+  it.each([
+    ["an unreadable configuration", ["--watch", "--config", "/nonexistent/lervo/host.json"]],
+    ["a configuration flag without a path", ["--watch", "--config"]],
+  ])("stamps the refused start line for %s", async (_case, args) => {
+    const { io, port } = captured();
+    await expect(runHostKnowledgeResidentsCommand(args, port, { stamp: stamper() })).resolves.toBe(
+      1,
+    );
+    expect(io.out).toEqual([]);
+    expect(io.err).toHaveLength(1);
+    expect(io.err[0]!.startsWith(`${lead}knowledge_host_config_invalid\nUsage: `)).toBe(true);
+  });
+
+  it("stamps the usage line of a refused argument", async () => {
+    const { io, port } = captured();
+    await expect(
+      runHostKnowledgeResidentsCommand(["--watch", "--provider", "other"], port, {
+        stamp: stamper(),
+      }),
+    ).resolves.toBe(1);
+    expect(io.err).toHaveLength(1);
+    expect(io.err[0]!.startsWith(`${lead}Usage: lervo knowledge worker --watch --host`)).toBe(true);
+  });
 });
 
 describe("repository resident command (knowledge worker --watch)", () => {
@@ -138,5 +169,15 @@ describe("repository resident command (knowledge worker --watch)", () => {
     expect(io.err).toEqual([
       `${times[1]} pid 4242 lervo 0.103.0 Knowledge convergence failed in /work/repo: source_bytes_changed (x)\n`,
     ]);
+  });
+
+  it("stamps the line of a resident that fails to start", async () => {
+    resident.storageFailure = new Error("database is locked");
+    const { io, port } = captured();
+    await expect(
+      runKnowledgeWorkerCommand(["--watch", "--provider", "codex"], port, { stamp: stamper() }),
+    ).resolves.toBe(1);
+    expect(io.out).toEqual([]);
+    expect(io.err).toEqual([`${lead}Knowledge worker failed: database is locked\n`]);
   });
 });

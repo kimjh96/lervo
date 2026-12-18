@@ -16,7 +16,11 @@ import {
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
-import { residentLogStamper, type ResidentLogStamp } from "./resident-log-stamp.js";
+import {
+  residentLogStamper,
+  stampedTextLine,
+  type ResidentLogStamp,
+} from "./resident-log-stamp.js";
 import { readCliPackageVersion } from "./version-command.js";
 
 import { openProjectStorage } from "@lervo/project-storage";
@@ -110,15 +114,15 @@ export async function runKnowledgeWorkerCommand(
     );
     return 1;
   }
+  const stamp =
+    options.stamp ??
+    residentLogStamper({
+      now: () => new Date(),
+      pid: process.pid,
+      readVersion: readCliPackageVersion,
+    });
   try {
     if (args.includes("--watch")) {
-      const stamp =
-        options.stamp ??
-        residentLogStamper({
-          now: () => new Date(),
-          pid: process.pid,
-          readVersion: readCliPackageVersion,
-        });
       const storage = await openProjectStorage(io.cwd);
       const stop = startAutonomousKnowledgeWorker({
         storage,
@@ -150,7 +154,12 @@ export async function runKnowledgeWorkerCommand(
     io.stdout(`${JSON.stringify(await runKnowledgeWorker({ root: io.cwd, provider }))}\n`);
     return 0;
   } catch (error) {
-    io.stderr(`Knowledge worker failed: ${error instanceof Error ? error.message : "unknown"}\n`);
+    io.stderr(
+      stampedTextLine(
+        stamp(),
+        `Knowledge worker failed: ${error instanceof Error ? error.message : "unknown"}\n`,
+      ),
+    );
     return 1;
   }
 }

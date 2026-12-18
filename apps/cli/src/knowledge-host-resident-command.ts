@@ -8,7 +8,11 @@ import {
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { knowledgeHostLogPath } from "./knowledge-host-service.js";
-import { residentLogStamper, type ResidentLogStamp } from "./resident-log-stamp.js";
+import {
+  residentLogStamper,
+  stampedTextLine,
+  type ResidentLogStamp,
+} from "./resident-log-stamp.js";
 import { keepServiceLogBounded } from "./service-log-bound.js";
 import { readCliPackageVersion } from "./version-command.js";
 import { homedir } from "node:os";
@@ -29,12 +33,21 @@ export async function runHostKnowledgeResidentsCommand(
   /** Who and when each log line names; the process's own time, pid and CLI version by default. */
   options: { stamp?: () => ResidentLogStamp } = {},
 ): Promise<number> {
+  // The managed service appends every line, a refused start included, to the host log; launchd
+  // restarts a refused start, so each refusal names its own time, process and version too.
+  const stamp =
+    options.stamp ??
+    residentLogStamper({
+      now: () => new Date(),
+      pid: process.pid,
+      readVersion: readCliPackageVersion,
+    });
   const provider = args.includes("--provider") ? args[args.indexOf("--provider") + 1] : undefined;
   if (
     !args.includes("--watch") ||
     (provider !== undefined && provider !== "claude" && provider !== "codex")
   ) {
-    io.stderr(hostUsage);
+    io.stderr(stampedTextLine(stamp(), hostUsage));
     return 1;
   }
   let fallback: "codex" | "claude" | null = provider ?? null;
@@ -43,7 +56,7 @@ export async function runHostKnowledgeResidentsCommand(
     const path = args[args.indexOf("--config") + 1];
     const reading = path === undefined ? null : await readKnowledgeHostServiceConfig(path);
     if (reading?.status !== "loaded") {
-      io.stderr(`knowledge_host_config_invalid\n${hostUsage}`);
+      io.stderr(`${stampedTextLine(stamp(), "knowledge_host_config_invalid\n")}${hostUsage}`);
       return 1;
     }
     applyKnowledgeHostServiceEnvironment(reading.config);
@@ -55,13 +68,6 @@ export async function runHostKnowledgeResidentsCommand(
     launch === "service" && process.platform === "darwin"
       ? keepServiceLogBounded(knowledgeHostLogPath(homedir()))
       : () => undefined;
-  const stamp =
-    options.stamp ??
-    residentLogStamper({
-      now: () => new Date(),
-      pid: process.pid,
-      readVersion: readCliPackageVersion,
-    });
   const stop = startHostKnowledgeResidents({
     provider: fallback,
     launch,
