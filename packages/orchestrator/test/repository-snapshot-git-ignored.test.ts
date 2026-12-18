@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { repositorySnapshotGitIgnoredPaths } from "../src/repository-snapshot-git.js";
+import { repositorySnapshotGitIgnoredPaths } from "../src/repository-snapshot-git-ignored.js";
 
 const ports = vi.hoisted(() => ({ execute: vi.fn() }));
 vi.mock("node:child_process", async () => {
@@ -44,7 +44,7 @@ describe("Git ignored-path availability", () => {
     // The listing is already running while the probe is still out.
     expect(listingSignal?.aborted).toBe(false);
     releaseProbe({ stdout: "false\n" });
-    expect(await result).toEqual({ status: "unavailable" });
+    expect(await result).toEqual({ status: "unavailable", miss: { cause: "not_a_work_tree" } });
     expect(listingSignal?.aborted).toBe(true);
   });
 
@@ -60,6 +60,50 @@ describe("Git ignored-path availability", () => {
     answer({ stdout: "true\n" }, Promise.reject({ killed: true, signal: "SIGTERM" }));
     expect(await repositorySnapshotGitIgnoredPaths("/repository")).toEqual({
       status: "unavailable",
+      miss: {
+        cause: "timed_out",
+        command: "ignored_listing",
+        limitMs: 10_000,
+        limitedBy: "git_limit",
+      },
+    });
+  });
+
+  it("tells a timeout the snapshot deadline cut short from one at Git's own limit", async () => {
+    answer({ stdout: "true\n" }, Promise.reject({ killed: true, signal: "SIGTERM" }));
+    const result = await repositorySnapshotGitIgnoredPaths("/repository", performance.now() + 100);
+    expect(result).toMatchObject({
+      status: "unavailable",
+      miss: { cause: "timed_out", command: "ignored_listing", limitedBy: "deadline" },
+    });
+  });
+
+  it("keeps output over the bound apart from a timeout, though Node kills both", async () => {
+    answer(
+      { stdout: "true\n" },
+      Promise.reject({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", killed: true }),
+    );
+    expect(await repositorySnapshotGitIgnoredPaths("/repository")).toEqual({
+      status: "unavailable",
+      miss: {
+        cause: "output_over_bound",
+        command: "ignored_listing",
+        limitBytes: 64 * 1024 * 1024,
+      },
+    });
+  });
+
+  it("names how a failing listing ended without carrying Git's text", async () => {
+    answer({ stdout: "true\n" }, Promise.reject({ code: 129, stderr: "fatal: private/path\n" }));
+    expect(await repositorySnapshotGitIgnoredPaths("/repository")).toEqual({
+      status: "unavailable",
+      miss: {
+        cause: "git_failed",
+        command: "ignored_listing",
+        exitCode: 129,
+        signal: null,
+        stderrBytes: 20,
+      },
     });
   });
 
@@ -75,13 +119,46 @@ describe("Git ignored-path availability", () => {
   });
 
   it.each([
-    { code: "ENOENT" },
-    { code: 128, stderr: "fatal: not a git repository: /private/missing\n" },
-    { code: 128, stderr: "fatal: detected dubious ownership\n" },
-  ])("keeps unavailable probes closed", async (error) => {
+    [{ code: "ENOENT" }, { cause: "unstartable", command: "work_tree_probe", code: "ENOENT" }],
+    [
+      { code: "spawn failed: /private/path" },
+      { cause: "unstartable", command: "work_tree_probe", code: "unknown" },
+    ],
+    [
+      { code: 128, stderr: "fatal: not a git repository: /private/missing\n" },
+      {
+        cause: "git_failed",
+        command: "work_tree_probe",
+        exitCode: 128,
+        signal: null,
+        stderrBytes: 46,
+      },
+    ],
+    [
+      { code: 128, stderr: "fatal: detected dubious ownership\n" },
+      {
+        cause: "git_failed",
+        command: "work_tree_probe",
+        exitCode: 128,
+        signal: null,
+        stderrBytes: 34,
+      },
+    ],
+    [
+      { code: null, signal: "SIGKILL", stderr: "" },
+      {
+        cause: "git_failed",
+        command: "work_tree_probe",
+        exitCode: null,
+        signal: "SIGKILL",
+        stderrBytes: 0,
+      },
+    ],
+  ])("keeps unavailable probes closed and says why", async (error, miss) => {
     ports.execute.mockRejectedValue(error);
     expect(await repositorySnapshotGitIgnoredPaths("/repository")).toEqual({
       status: "unavailable",
+      miss,
     });
   });
 });
