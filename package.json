@@ -67,6 +67,7 @@
     "release:publication:stage": "node scripts/release/commands/stage-cli-release-publication.mjs",
     "release:publisher:readiness": "node scripts/release/commands/check-cli-trusted-publisher-readiness.mjs",
     "release:ade:check": "node scripts/release/commands/check-ade-release.mjs",
+    "release:ade:intent:check": "node scripts/release/commands/check-ade-release-intent.mjs",
     "release:ade:prepare": "node scripts/release/commands/prepare-ade-release.mjs",
     "release:ade:tag": "node scripts/release/commands/tag-ade-release.mjs",
     "release:intent:create": "node scripts/release/commands/create-release-intent.mjs",

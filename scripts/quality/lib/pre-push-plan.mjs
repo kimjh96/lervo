@@ -108,6 +108,10 @@ export function planPrePushChecks({ base, head, changedPaths, existing }) {
       id: "release-completion",
       command: ["pnpm", "run", "--silent", "release:completion:check", "--base", base],
     },
+    {
+      id: "ade-release-intent",
+      command: ["pnpm", "run", "--silent", "release:ade:intent:check", "--base", base],
+    },
   );
   return checks;
 }
