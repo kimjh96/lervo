@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_13b7c107d67c4fecdb7f92e9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Served tool hooks derive each owner rule from its text and profile once per process for the same content hashes, and still read the bytes so a missing or damaged store object reads as unreadable."

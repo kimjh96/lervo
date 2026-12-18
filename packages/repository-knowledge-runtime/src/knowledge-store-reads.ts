@@ -24,6 +24,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import { keptRuleProfile } from "./knowledge-rule-kept-profiles.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 
 const RULE_FILE = /^rule_[a-f0-9]{24}\.md$/u;
@@ -254,13 +255,18 @@ export async function readStoredKnowledgeRule(
   profileHash: string | null,
 ): Promise<KnowledgeRuleProfile | null> {
   const bytes = await readKnowledgeContent(storage, contentHash).catch(() => null);
-  const rule = bytes === null ? null : ruleProfileOf(ruleId, bytes);
-  if (rule === null || profileHash === null) return rule;
-  const stored = await readKnowledgeContent(storage, profileHash).then(
-    parseKnowledgeRuleProfile,
-    () => null,
-  );
-  return stored === null ? null : withStoredKnowledgeRuleProfile(rule, stored);
+  if (bytes === null) return null;
+  const profile =
+    profileHash === null
+      ? null
+      : await readKnowledgeContent(storage, profileHash).catch(() => undefined);
+  if (profile === undefined) return null;
+  return keptRuleProfile({ ruleId, contentHash, profileHash }, () => {
+    const rule = ruleProfileOf(ruleId, bytes);
+    if (rule === null || profile === null) return rule;
+    const stored = parseKnowledgeRuleProfile(profile);
+    return stored === null ? null : withStoredKnowledgeRuleProfile(rule, stored);
+  });
 }
 
 /**
