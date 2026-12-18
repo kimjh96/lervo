@@ -16,6 +16,14 @@ import { withKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.j
 import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 import { repository, storeEvents, tool } from "./knowledge-delivery-fixture.js";
 
+/** The kept failures; a record that does not read fails the test. */
+const keptFailures = async (root: string) => {
+  const reading = await readKnowledgeObserverFailures(root);
+  if (reading.status !== "read")
+    throw new Error(`the failure record does not read: ${reading.reason}`);
+  return reading.failures;
+};
+
 const fail = vi.hoisted(() => ({ ruleChecks: false, sessionWrite: false }));
 
 vi.mock("../src/terminal-turn-rules-record.js", async (importOriginal) => {
@@ -87,7 +95,7 @@ describe("each part of an observe-knowledge run keeps its failure (pli_85ab3e21)
     } finally {
       fail.ruleChecks = false;
     }
-    expect(await readKnowledgeObserverFailures(root)).toEqual([
+    expect(await keptFailures(root)).toEqual([
       {
         step: "rule_checks",
         code: "EROFS: rule checks not written",
@@ -116,7 +124,7 @@ describe("each part of an observe-knowledge run keeps its failure (pli_85ab3e21)
     } finally {
       fail.sessionWrite = false;
     }
-    expect(await readKnowledgeObserverFailures(root)).toEqual([
+    expect(await keptFailures(root)).toEqual([
       {
         step: "session",
         code: "ENOSPC: session state not written",
@@ -128,7 +136,7 @@ describe("each part of an observe-knowledge run keeps its failure (pli_85ab3e21)
     expect(await shown(root)).toMatchObject([{ itemId: "knowledge_observer_failed:session" }]);
     // The session's delivery is still waiting, so the next run observes the session and clears it.
     await observeTerminalKnowledgeDeliveries(root, new Date("2026-12-18T09:10:00.000Z"));
-    expect(await readKnowledgeObserverFailures(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
     expect(await shown(root)).toEqual([]);
   });
 
@@ -138,7 +146,7 @@ describe("each part of an observe-knowledge run keeps its failure (pli_85ab3e21)
     await keepKnowledgeObserverStep(root, "session", "ENOSPC", new Date("2026-12-18T09:00:00Z"));
     expect(await shown(root)).toHaveLength(2);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(0);
-    expect(await readKnowledgeObserverFailures(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
     expect(await shown(root)).toEqual([]);
   });
 
@@ -166,6 +174,6 @@ describe("each part of an observe-knowledge run keeps its failure (pli_85ab3e21)
       await chmod(kept, 0o700);
       await chmod(lock, 0o600);
     }
-    expect(await readKnowledgeObserverFailures(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
   });
 });

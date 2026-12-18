@@ -25,6 +25,14 @@ import {
 } from "../src/terminal-knowledge-unobserved.js";
 import { pathRule, repository, required, storeEvents, tool } from "./knowledge-delivery-fixture.js";
 
+/** The kept failures; a record that does not read fails the test. */
+const keptFailures = async (root: string) => {
+  const reading = await readKnowledgeObserverFailures(root);
+  if (reading.status !== "read")
+    throw new Error(`the failure record does not read: ${reading.reason}`);
+  return reading.failures;
+};
+
 /** A Claude Code transcript record of the context a hook added, as the model received it. */
 function contextRecord(content: string): string {
   return `${JSON.stringify({
@@ -177,7 +185,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     } finally {
       await chmod(lock, 0o600);
     }
-    expect(await readKnowledgeObserverFailures(root)).toEqual([
+    expect(await keptFailures(root)).toEqual([
       {
         step: "observer",
         code: expect.stringContaining("EACCES"),
@@ -189,7 +197,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     // Nothing was observed meanwhile; the next run observes it and clears the failure.
     expect(await storeEvents(root, "knowledge.delivery.observed")).toEqual([]);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
-    expect(await readKnowledgeObserverFailures(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
   });
 
   it("queues nothing to observe for a provider without a knowledge reading", async () => {

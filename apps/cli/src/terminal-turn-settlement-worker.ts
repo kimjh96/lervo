@@ -13,6 +13,7 @@ import {
   readRepositoryKnowledgeJobAdmission,
 } from "@lervo/repository-knowledge-runtime";
 
+import { detachedRunFailureCode } from "./detached-run-failures.js";
 import { terminalEventDraft } from "./terminal-event-coordinates.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { readPreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
@@ -32,6 +33,7 @@ import {
   countTerminalTurnSettlementDrops,
   recordTerminalTurnSettlementFailure,
 } from "./terminal-turn-settlement-lease.js";
+import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
 import { terminalTurnAlreadyObserved } from "./terminal-unobserved-turn-end.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
@@ -180,15 +182,44 @@ async function settleTurn(
  * a second worker finds it held and leaves. Below writer schema 12 nothing can be recorded, so the
  * requests are dropped and counted. A request that fails is retried by a later worker and dropped
  * and counted after its last attempt; one that recorded, or whose turn needs no record, is removed.
+ *
+ * Nobody reads this detached run's output, so each failure is kept for the attention report as
+ * `turn_settlement_failed` until that part succeeds again (pli_47954897): the run's own failure is
+ * thrown after it is kept, and when it cannot be kept either, both are thrown, the run's first.
  */
 export async function settleTerminalTurns(cwd: string, now = () => new Date()): Promise<number> {
   const { evidenceRoot: root } = await resolveCommandRoots(cwd);
+  let settled: number | null;
+  try {
+    settled = await settleAsTheWorker(root, now);
+  } catch (error) {
+    await terminalTurnSettlementFailures
+      .keep(root, "worker", detachedRunFailureCode(error), now())
+      .catch((keepError: unknown) => {
+        throw new AggregateError(
+          [error, keepError],
+          "Lervo could not settle ended turns, and could not keep that failure",
+        );
+      });
+    throw error;
+  }
+  // A run that found the lease held settled nothing, so it neither failed nor succeeded.
+  if (settled !== null) await terminalTurnSettlementFailures.keep(root, "worker", null, now());
+  return settled ?? 0;
+}
+
+/** The run under the lease; null when another worker holds it. */
+async function settleAsTheWorker(root: string, now: () => Date): Promise<number | null> {
   const release = await acquireTerminalTurnSettlementLease(root, now());
-  if (release === null) return 0;
+  if (release === null) return null;
   let settled = 0;
   try {
     const requests = await listTerminalTurnSettlements(root, now());
-    if (requests.length === 0) return 0;
+    if (requests.length === 0) {
+      // Nothing waits, so no kept failure still holds a turn back.
+      await terminalTurnSettlementFailures.clear(root);
+      return 0;
+    }
     const storage = await openProjectStorage(root);
     try {
       if ((storage.writableEventSchemaVersion ?? 1) < turnEndingEventSchemaVersion) {
@@ -197,14 +228,17 @@ export async function settleTerminalTurns(cwd: string, now = () => new Date()): 
         await countTerminalTurnSettlementDrops(root, "writer_below_schema_12", requests.length);
         return 0;
       }
+      let failed: string | null = null;
       for (const request of requests) {
         try {
           if (await settleTurn(root, storage, request, now())) settled += 1;
           await removeTerminalTurnSettlement(root, request.contextEventId);
-        } catch {
+        } catch (error) {
+          failed = detachedRunFailureCode(error);
           await recordTerminalTurnSettlementFailure(root, request);
         }
       }
+      await terminalTurnSettlementFailures.keep(root, "request", failed, now());
     } finally {
       await storage.close();
     }
