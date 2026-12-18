@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { pendingWorkCalls, whyNotCalled, type WorkCall } from "../src/work-record-calls.js";
+import {
+  callMadeAt,
+  pendingWorkCalls,
+  whyNotCalled,
+  type WorkCall,
+} from "../src/work-record-calls.js";
 import { OWNER, type WorkAgent } from "../src/work-record.js";
 import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
@@ -49,6 +54,28 @@ describe("why a call a look found before is no longer pending (pli_85032d49)", (
     room.end(orin, work, { ending: { kind: "limited", until: RESET } });
     expect(room.record(work).callRevision).toBeGreaterThan(call.made);
     expect(whyNotCalled(room.ledger, call, at)).toBe("changed");
+  });
+
+  it("follows a result's call by the revision the result came at, not the work's call revision (Orin, #1839)", () => {
+    const room = new Room();
+    const work = room.given(juno, orin, null);
+    room.calls();
+    room.done(orin, work, "abc1234");
+    const record = room.record(work);
+    // The result moved the record on and left the call revision at the assignment's.
+    expect(record.callRevision).toBeLessThan(record.revision);
+    // Written out, not by `asked`: a result calls its requester at every revision.
+    const call: WorkCall = {
+      itemId: work,
+      revision: record.revision,
+      made: record.revision,
+      agent: juno,
+    };
+    expect(room.pending()).toContainEqual(call);
+    expect(whyNotCalled(room.ledger, call, at)).toBeNull();
+    expect(callMadeAt(room.ledger, call)).toBe(room.ledger.changedAt.get(work));
+    // The assignment's call is not this one: the result made a new call.
+    expect(whyNotCalled(room.ledger, { ...call, made: record.callRevision }, at)).toBe("changed");
   });
 
   it("names a record that changed, one that ended, and one that is not read", () => {
