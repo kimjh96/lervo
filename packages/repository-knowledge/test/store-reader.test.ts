@@ -185,32 +185,78 @@ it("names no document from a held concept head that is absolute or carries contr
   expect(documentOf(relative)).toBe("docs/guide.md");
 });
 
-it("stores nothing again when only sidecars it cannot keep were decoded", async () => {
+it("keeps a sidecar whose plain fields the reader does not name, and reuses it", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-"));
   roots.push(root);
   const id = `concept_${"0".repeat(24)}`;
   const path = resolve(root, shardedKnowledgeArtifactPath(structuralConceptDirectory, id, "yaml"));
   await mkdir(dirname(path), { recursive: true });
+  // The compiler writes bundleId, publicationProfile, and type, which StoredConcept does not name.
   await writeFile(
     path,
     stringify({
       schemaVersion: 1,
       conceptId: id,
-      title: "With a field the cache does not keep",
+      title: "With fields the reader does not name",
       path: `${id}.md`,
       ownership: "user",
       sourceUnitVersionIds: [],
       assurance: "unreviewed",
-      extension: { note: "kept only through fresh decoding" },
+      bundleId: "bundle_000000000000000000000000",
+      publicationProfile: "explanation",
+      type: "decision",
+      extension: { note: "plain data", shared: [1, 2] },
     }),
   );
   const cold = new ConceptSidecarCache();
   const values = await loadStoredConcepts(root, cold);
-  expect(values.map((stored) => stored.value?.conceptId)).toEqual([id]);
+  expect(cold.statistics).toEqual({ reused: 0, decoded: 1 });
+  const warm = new ConceptSidecarCache(cold.snapshot());
+  expect(await loadStoredConcepts(root, warm)).toEqual(values);
+  expect(warm.statistics).toEqual({ reused: 1, decoded: 0 });
+  expect(warm.snapshot()).toBeNull();
+});
+
+it("stores nothing again when only sidecars it cannot keep were decoded", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-"));
+  roots.push(root);
+  const head = (id: string, title: string) =>
+    stringify({
+      schemaVersion: 1,
+      conceptId: id,
+      title,
+      path: `${id}.md`,
+      ownership: "user",
+      sourceUnitVersionIds: [],
+      assurance: "unreviewed",
+    });
+  // A cycle (an alias to its own parent) and a YAML 1.1 timestamp, which decodes to a Date.
+  const sidecars = [
+    ["0", `${head(`concept_${"0".repeat(24)}`, "With a cycle")}extension: &self\n  self: *self\n`],
+    [
+      "1",
+      `%YAML 1.1\n---\n${head(`concept_${"1".repeat(24)}`, "With a timestamp")}reviewed: 2001-12-14\n`,
+    ],
+  ] as const;
+  for (const [digit, text] of sidecars) {
+    const id = `concept_${digit.repeat(24)}`;
+    const path = resolve(
+      root,
+      shardedKnowledgeArtifactPath(structuralConceptDirectory, id, "yaml"),
+    );
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, text);
+  }
+  const cold = new ConceptSidecarCache();
+  const values = await loadStoredConcepts(root, cold);
+  expect(values.map((stored) => stored.value?.conceptId)).toEqual([
+    `concept_${"0".repeat(24)}`,
+    `concept_${"1".repeat(24)}`,
+  ]);
   const stored = cold.snapshot();
   expect(stored?.entries).toEqual([]);
   const warm = new ConceptSidecarCache(stored);
   expect(await loadStoredConcepts(root, warm)).toEqual(values);
-  expect(warm.statistics).toEqual({ reused: 0, decoded: 1 });
+  expect(warm.statistics).toEqual({ reused: 0, decoded: 2 });
   expect(warm.snapshot()).toBeNull();
 });
