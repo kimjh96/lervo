@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md)
+Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md)
 Related: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md)
 
 ## Context
@@ -63,7 +64,7 @@ Cache input and output is now proportional to the change, but some preparation w
 - concept sidecars that carry fields the cache does not keep are decoded again;
 - the lexical index is built again.
 
-These are recorded as one bounded follow-up.
+[ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md) profiles each part. It stops decoding reusable sidecars again and stops building postings for the whole corpus, and it keeps the other parts with a stated reason.
 
 ## Verification
 

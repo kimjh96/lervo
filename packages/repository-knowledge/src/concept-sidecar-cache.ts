@@ -3,18 +3,24 @@ import type { StoredConcept } from "./store-reader.js";
 import type { KeyedPreparationProjection } from "./types.js";
 
 const BUILD = "concept-sidecar-v1+yaml-2.9.0";
-const fields = new Set([
-  "schemaVersion",
-  "conceptId",
-  "title",
-  "path",
-  "ownership",
-  "publicationStatus",
-  "publicationLanguage",
-  "freshness",
-  "sourceUnitVersionIds",
-  "assurance",
-]);
+
+/**
+ * Whether a decoded value is plain data: null, booleans, finite numbers, strings, arrays, and
+ * plain objects, with no cycle. Only such a value is kept, because a cycle (a YAML alias to its own
+ * parent) or a typed value (a YAML 1.1 timestamp decodes to a Date) would not mean the same thing
+ * once stored. Any field name is allowed: a sidecar's fields are the writer's to add.
+ */
+function plainData(value: unknown, ancestors = new Set<object>()): boolean {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || ancestors.has(value)) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return false;
+  ancestors.add(value);
+  const plain = Object.values(value).every((item) => plainData(item, ancestors));
+  ancestors.delete(value);
+  return plain;
+}
 
 /** Reuses decoding only. The reader still reads current bytes and validates every concept. */
 export class ConceptSidecarCache {
@@ -66,10 +72,10 @@ export class ConceptSidecarCache {
     }
     const value = parseAndValidate();
     this.statistics.decoded++;
-    // Unknown YAML fields can contain cycles or non-JSON values. Preserve them through fresh
-    // decoding instead of changing their representation to make them cacheable. Such a sidecar
-    // adds no entry, so decoding it alone changes nothing to store.
-    if (Object.keys(value).every((field) => fields.has(field))) {
+    // A sidecar that is not plain data is preserved through fresh decoding instead of changing
+    // its representation to make it cacheable. Such a sidecar adds no entry, so decoding it alone
+    // changes nothing to store.
+    if (plainData(value)) {
       this.current.set(key, structuredClone(value));
       this.changed = true;
     }
