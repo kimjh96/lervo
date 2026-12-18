@@ -1,7 +1,17 @@
 import { createHash } from "node:crypto";
 import { fork, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -51,16 +61,22 @@ async function stop(child: ChildProcess) {
 
 async function startOwner(root: string, path: string) {
   // Execute the source under test in a separate process without using stale build output.
-  const sources = {
-    "supervision-owner-lease": "../src/supervision-owner-lease.ts",
-    "supervision-process-lock": "../src/supervision-process-lock.ts",
-    "sqlite-connection": "../../sqlite-connection/src/index.ts",
-    // The index re-exports these by their own relative names.
-    connection: "../../sqlite-connection/src/connection.ts",
-    "file-lock": "../../sqlite-connection/src/file-lock.ts",
+  const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+  const sources: Record<string, string> = {
+    "supervision-owner-lease": local("../src/supervision-owner-lease.ts"),
+    "supervision-process-lock": local("../src/supervision-process-lock.ts"),
   };
+  // Every module of the connection package, by its own relative name, so whatever its index
+  // re-exports is there; the index itself stands for the package.
+  const connection = local("../../sqlite-connection/src/");
+  for (const file of await readdir(connection))
+    if (file.endsWith(".ts"))
+      sources[file === "index.ts" ? "sqlite-connection" : file.slice(0, -3)] = resolve(
+        connection,
+        file,
+      );
   for (const [name, path] of Object.entries(sources)) {
-    const source = await readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+    const source = await readFile(path, "utf8");
     const compiled = transpileModule(source, {
       compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.ES2022 },
     });
