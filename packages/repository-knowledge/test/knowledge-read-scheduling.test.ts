@@ -53,4 +53,26 @@ describe("knowledge read scheduling", () => {
     await rejection;
     expect(drained).toBe(true);
   });
+  it("starts no read once the signal aborts, drains started reads, and rejects with its reason", async () => {
+    const controller = new AbortController();
+    const started: number[] = [];
+    let startedAfterAbort = 0;
+    const result = mapKnowledgeReads(
+      Array.from({ length: 40 }, (_, index) => index),
+      async (index) => {
+        if (controller.signal.aborted) startedAfterAbort++;
+        started.push(index);
+        await Promise.resolve();
+        if (index === 9) controller.abort();
+        return index;
+      },
+      controller.signal,
+    );
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(startedAfterAbort).toBe(0);
+    expect(started.length).toBeLessThan(40);
+    await expect(
+      mapKnowledgeReads([0], async () => "unread", AbortSignal.abort()),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
 });

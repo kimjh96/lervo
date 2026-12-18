@@ -12,9 +12,11 @@ import {
   RepositoryKnowledgeQueryIndex,
   type RepositoryKnowledgeQueryRanker,
 } from "../src/index.js";
+import * as conceptRegistryRead from "../src/concept-registry-read.js";
 import * as impact from "../src/impact.js";
 import * as preparationCacheFile from "../src/preparation-cache-file.js";
 import * as queryPublications from "../src/query-publications.js";
+import * as publicationFiles from "../src/repository-publication-files.js";
 import * as storeReader from "../src/store-reader.js";
 
 const roots: string[] = [];
@@ -142,4 +144,43 @@ it("stores no projection when the deadline passes while the ranker prepares", as
     }),
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(write).not.toHaveBeenCalled();
+});
+
+// Inside a stage, the signal stops the next file read, so a rejected query does not read on
+// through every concept or publication after it has printed (pli_c34ea3f5).
+it("reads no concept or publication file once the signal has aborted", async () => {
+  const root = await registeredRepository();
+  const readConcept = vi.spyOn(conceptRegistryRead, "readConceptRegistryFile");
+  const readPublication = vi.spyOn(publicationFiles, "readSafePublication");
+  const concepts = await storeReader.loadStoredConcepts(root);
+  expect(readConcept).toHaveBeenCalled();
+  readConcept.mockClear();
+  await expect(
+    storeReader.loadStoredConcepts(root, undefined, AbortSignal.abort()),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  await expect(
+    queryPublications.readKnowledgeQueryPublications(
+      root,
+      concepts,
+      1024 * 1024,
+      AbortSignal.abort(),
+    ),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(readConcept).not.toHaveBeenCalled();
+  expect(readPublication).not.toHaveBeenCalled();
+});
+
+it("hands its signal to the concept and publication reads", async () => {
+  const root = await registeredRepository();
+  const controller = new AbortController();
+  const concepts = vi.spyOn(storeReader, "loadStoredConcepts");
+  const publications = vi.spyOn(queryPublications, "readKnowledgeQueryPublications");
+  await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, signal: controller.signal });
+  expect(concepts).toHaveBeenCalledWith(root, expect.anything(), controller.signal);
+  expect(publications).toHaveBeenCalledWith(
+    root,
+    expect.any(Array),
+    expect.any(Number),
+    controller.signal,
+  );
 });

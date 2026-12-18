@@ -107,7 +107,7 @@ export class RepositoryKnowledgeQueryIndex {
       store === undefined
         ? undefined
         : new ConceptSidecarCache(await store.read("concept-sidecars"));
-    const storedConcepts = await loadStoredConcepts(root, conceptCache);
+    const storedConcepts = await loadStoredConcepts(root, conceptCache, signal);
     signal?.throwIfAborted();
     // A publication whose source text was not retained is not reread for the query either.
     const skippedPaths = new Set(scan.sources.filter(observedOnlySource).map((s) => s.path));
@@ -117,6 +117,7 @@ export class RepositoryKnowledgeQueryIndex {
         (stored) => stored.value === null || !skippedPaths.has(stored.value.path),
       ),
       Math.min(policy.limits.maxFileBytes, MAX_CONTEXT_SOURCE_BYTES),
+      signal,
     );
     signal?.throwIfAborted();
     const entries = publications.map((publication) =>
