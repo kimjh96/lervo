@@ -12,12 +12,16 @@ import {
 } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import type {
+  EvidenceConsultation,
+  SupplementalEvidenceUnits,
+} from "./supplemental-evidence-units.js";
+import type {
   KeyedPreparationProjection,
   PreparationCacheName,
   RepositoryKnowledgePolicy,
 } from "./types.js";
 
-const PREPARED_CORPUS_SCHEMA_VERSION = 2;
+const PREPARED_CORPUS_SCHEMA_VERSION = 3;
 
 /** What a query preparation derives from the repository and stored knowledge, before ranking. */
 export type PreparedCorpus = Pick<
@@ -28,18 +32,21 @@ export type PreparedCorpus = Pick<
 /** The code and the values, apart from the repository, that a corpus was prepared under. */
 export interface PreparedCorpusKey {
   build: string;
-  /** The scan inputs digest: root, project, policy, generated paths, and supplemental sources. */
+  /** The scan inputs digest: root, project, policy, and generated paths; never the evidence. */
   inputs: string;
 }
 
 /**
  * Everything a corpus was read from (ADR-0837): the scan's fingerprint and the stored knowledge and
- * publications read beyond the walk, each observed before it was read.
+ * publications read beyond the walk, each observed before it was read, and what impact analysis
+ * found in the evidence window (ADR-0840).
  */
 interface PreparedCorpusWitness extends PreparedCorpusKey {
   schemaVersion: typeof PREPARED_CORPUS_SCHEMA_VERSION;
   fingerprint: StoredRepositoryScanFingerprint;
   reads: Pick<KnowledgeReadObservation, "directories" | "files">;
+  /** Null when impact analysis asked the evidence window nothing. */
+  evidence: EvidenceConsultation | null;
   corpus: Omit<PreparedCorpus, "entries">;
   /**
    * The corpus entries in order: the key of the concept read that holds each one's concept and
@@ -51,6 +58,16 @@ interface PreparedCorpusWitness extends PreparedCorpusKey {
 /** An entry as the witness names it: the key of its kept concept read, and its judgments. */
 export type WitnessedEntry = [read: string, judgment: PreparedEntryJudgment];
 
+/** A stored evidence consultation that can be compared again, or null for none asked. */
+function consultationShaped(value: unknown): value is EvidenceConsultation | null {
+  if (value === null) return true;
+  const consulted = value as Partial<EvidenceConsultation> | undefined;
+  const ids = (list: unknown) => Array.isArray(list) && list.every((id) => typeof id === "string");
+  return [consulted?.asked, consulted?.held].every(
+    (side) => ids(side?.versionIds) && ids(side?.unitIds),
+  );
+}
+
 function witnessOf(header: unknown, key: PreparedCorpusKey): PreparedCorpusWitness | null {
   const witness = header as Partial<PreparedCorpusWitness> | null | undefined;
   if (
@@ -59,6 +76,7 @@ function witnessOf(header: unknown, key: PreparedCorpusKey): PreparedCorpusWitne
     witness.inputs !== key.inputs ||
     witness.fingerprint === undefined ||
     witness.reads === undefined ||
+    !consultationShaped(witness.evidence) ||
     witness.corpus === undefined ||
     !Array.isArray(witness.entries)
   )
@@ -77,10 +95,12 @@ export async function reusablePreparedCorpus(input: {
   policy: RepositoryKnowledgePolicy;
   /** Where the check observes the repository, so a fresh scan after a miss reads it once. */
   observations: RepositoryScanObservations;
+  /** The evidence window this query reads; without it the window holds nothing. */
+  evidence?: SupplementalEvidenceUnits;
   signal?: AbortSignal;
 }): Promise<PreparedCorpus | null> {
   const witness = witnessOf((await input.store.read("corpus-witness"))?.header, input.key);
-  if (witness === null) return null;
+  if (witness === null || !evidenceHolds(witness.evidence, input.evidence)) return null;
   const [readsHold, scanHolds] = await Promise.all([
     queryReadsHold(witness.reads, input.signal),
     // A stored fingerprint names no racy file, so no content hash is ever asked for.
@@ -106,6 +126,19 @@ export async function reusablePreparedCorpus(input: {
 }
 
 /**
+ * The window holds of what the corpus's impact analysis asked exactly what it held then. Nothing
+ * asked needs no window, so a moved window keeps a corpus whose claims cite no evidence.
+ */
+function evidenceHolds(
+  consulted: EvidenceConsultation | null,
+  evidence: SupplementalEvidenceUnits | undefined,
+): boolean {
+  if (consulted === null) return true;
+  if (evidence !== undefined) return evidence.holdsAsBefore(consulted);
+  return consulted.held.versionIds.length === 0 && consulted.held.unitIds.length === 0;
+}
+
+/**
  * The witness of a freshly prepared corpus, or none when an input could not be observed exactly: a
  * racy file stamp, an unobservable stored read, an unfingerprinted scan, or an entry whose concept
  * read was not kept. It is stored only after the concept reads it names.
@@ -117,6 +150,7 @@ export function preparedCorpusWitness(input: {
   entries: readonly [read: string | undefined, judgment: PreparedEntryJudgment][];
   fingerprint: RepositoryScanFingerprint | null;
   reads: KnowledgeReadObservation | null;
+  evidence: EvidenceConsultation | null;
 }): [PreparationCacheName, KeyedPreparationProjection] | null {
   const fingerprint =
     input.fingerprint === null ? null : storedRepositoryScanFingerprint(input.fingerprint);
@@ -132,6 +166,7 @@ export function preparedCorpusWitness(input: {
     ...input.key,
     fingerprint,
     reads: { directories: input.reads.directories, files: input.reads.files },
+    evidence: input.evidence,
     corpus,
     entries,
   };

@@ -24,6 +24,10 @@ import { observedOnlySource } from "./scan-retention.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { scanRepositoryKnowledge, scanRepositoryKnowledgeFingerprinted } from "./scanner.js";
 import { SourceUnitCache } from "./source-unit-cache.js";
+import type {
+  EvidenceConsultation,
+  SupplementalEvidenceUnits,
+} from "./supplemental-evidence-units.js";
 import {
   loadStoredBundleSnapshots,
   loadStoredClaims,
@@ -53,6 +57,8 @@ export interface FreshPreparedCorpus {
   fingerprint: RepositoryScanFingerprint | null;
   /** Null when no store keeps the corpus. */
   reads: KnowledgeReadObservation | null;
+  /** What impact analysis asked of the evidence window; null when it asked nothing. */
+  evidence: EvidenceConsultation | null;
 }
 
 /**
@@ -67,9 +73,12 @@ export async function prepareKnowledgeQueryCorpus(input: {
   store: { cache: PreparationCacheStore; key: PreparedCorpusKey } | undefined;
   /** What a missed reuse check observed; the fingerprinted scan reads it instead of observing. */
   observations: RepositoryScanObservations;
+  /** The evidence window, apart from the scan, that claims and relations may cite (ADR-0840). */
+  evidence?: SupplementalEvidenceUnits;
   signal?: AbortSignal;
 }): Promise<FreshPreparedCorpus> {
   const { signal } = input;
+  const evidence = input.evidence?.recorded();
   const store = input.store?.cache;
   const root = input.scan.repositoryRoot;
   // Without a store nothing is kept for another process, so nothing is observed for one.
@@ -94,7 +103,11 @@ export async function prepareKnowledgeQueryCorpus(input: {
   const currentUnits = new Set(scan.units.map((unit) => unit.unitVersionId));
   const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
   const bundleSnapshots = await loadStoredBundleSnapshots(root);
-  const impact = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
+  const impact = await analyzeRepositoryKnowledgeImpact({
+    repositoryRoot: root,
+    scan,
+    ...(evidence === undefined ? {} : { evidence: evidence.evidence }),
+  });
   signal?.throwIfAborted();
   const conceptImpact = new Map(
     impact.items
@@ -177,6 +190,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
     unstoredScanCaches,
     fingerprint,
     reads: recorder?.finish() ?? null,
+    evidence: evidence?.consulted() ?? null,
   };
 }
 
