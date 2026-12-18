@@ -15,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import {
+  clearKnowledgeObserverFailures,
   keepKnowledgeObserverStep,
   knowledgeObserverFailureCode,
 } from "./knowledge-observer-failures.js";
@@ -191,27 +192,38 @@ function observedTurns(storage: Awaited<ReturnType<typeof openKnowledgeStoreStor
  * transcript can settle, and each ended turn's `knowledge.turn.rules_checked` (pli_c15a8772), and
  * returns how many deliveries it observed. Below writer schema 19 nothing can be recorded, so the
  * deliveries and ended turns stay pending. A failed run, rule check record, or session is kept in
- * `knowledge-observer-failures` until that step next succeeds (pli_85ab3e21); a failed run is also
- * thrown, and only a checkout whose roots do not resolve has nowhere to keep it.
+ * `knowledge-observer-failures` until that step next succeeds or nothing waits on any step
+ * (pli_85ab3e21); a failed run is also thrown, together with the failure to keep it when that fails
+ * too, and only a checkout whose roots do not resolve has nowhere to keep it.
  */
 export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new Date()) {
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
   let recorded: number | null;
   try {
     const observations = await listPendingKnowledgeObservations(evidenceRoot);
-    if (observations.length === 0 && (await listEndedTurns(evidenceRoot)).length === 0) return 0;
+    if (observations.length === 0 && (await listEndedTurns(evidenceRoot)).length === 0) {
+      // Nothing waits on any step, so no kept failure still holds anything back.
+      await clearKnowledgeObserverFailures(evidenceRoot);
+      return 0;
+    }
     // One observer per checkout; another one running settles the same deliveries.
     recorded = await withKnowledgeObserver(evidenceRoot, () =>
       observeAsTheObserver(evidenceRoot, executionRoot, observations, now),
     );
   } catch (error) {
     // pli_85ab3e21: nobody reads a detached run's output, so its failure is kept for the report.
+    // When it cannot be kept either, both failures are thrown, the run's first.
     await keepKnowledgeObserverStep(
       evidenceRoot,
       "observer",
       knowledgeObserverFailureCode(error),
       now,
-    );
+    ).catch((keepError: unknown) => {
+      throw new AggregateError(
+        [error, keepError],
+        "Lervo could not observe knowledge deliveries, and could not keep that failure",
+      );
+    });
     throw error;
   }
   // A run that found the slot held observed nothing, so it neither failed nor succeeded.

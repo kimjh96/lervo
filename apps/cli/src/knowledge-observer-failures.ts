@@ -114,3 +114,12 @@ export async function keepKnowledgeObserverStep(
     steps: Object.fromEntries(steps.map(({ step: name, ...failure }) => [name, failure])),
   });
 }
+
+/** Clears every kept step, writing only when one was kept. */
+export async function clearKnowledgeObserverFailures(root: string): Promise<void> {
+  if ((await readKnowledgeObserverFailures(root)).length === 0) return;
+  await writePrivateJsonFile(resolve(root, KNOWLEDGE_OBSERVER_FAILURES), {
+    schemaVersion: 1,
+    steps: {},
+  });
+}
