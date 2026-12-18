@@ -18,9 +18,9 @@ import {
   type PlanLedger,
 } from "@lervo/repository-knowledge";
 
-import { readPlanLedger } from "./plan-ledger-read.js";
+import { readPlanLedger, readPlanLedgerWithin } from "./plan-ledger-read.js";
 
-export { readPlanLedger };
+export { readPlanLedger, readPlanLedgerWithin };
 
 const execute = promisify(execFile);
 

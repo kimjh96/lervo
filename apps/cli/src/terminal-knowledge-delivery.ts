@@ -107,6 +107,11 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
    * a prompt choose memory beside other work, which the process's clocks would count too.
    */
   memoryMeter?: MemorySelectionMeter;
+  /**
+   * The hook's deadline on the performance clock, which the agent's memory reads of the plan
+   * ledger yield to (ADR-0836).
+   */
+  deadlineMs: number;
 }
 
 /**
@@ -131,6 +136,7 @@ async function callsMemory(
       ...(input.calls.some((call) => call.kind === "session_start")
         ? { workPaths: sessionWorkPaths }
         : {}),
+      deadlineMs: input.deadlineMs,
       now: input.now,
     }).catch(() => null),
   );

@@ -270,6 +270,7 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
       characterLimit: 1500,
       occasion: "late",
       agentId: null,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now,
       // Right after the delivery read the session, the hook gives up and counts the write; the
       // delivery then writes the session it read, as a first pre-tool call does.

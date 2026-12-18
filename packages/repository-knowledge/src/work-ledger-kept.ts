@@ -1,6 +1,7 @@
 // ADR-0826: how a work ledger stands as the rows of a kept fold. A ledger read from a kept head
 // holds each map's rows and only the changes folded since; a keep writes those changes, the kept
 // indexes, and the new links. Where the rows live, and when a fold is kept, is the runtime's.
+import { planItemOpen, type PlanItem } from "./plan-ledger.js";
 import {
   LayeredMap,
   LayeredSet,
@@ -27,6 +28,9 @@ export const HELD_WAITS = "held";
 export const CHANGED_AT_LINK = "changedAt";
 /** The kept link from a record to the place of its last change in the store's order. */
 export const CHANGED_ORDER_LINK = "changedOrder";
+
+/** The kept index of the plan items still open: `candidate`, `open`, or `in_progress`. */
+export const OPEN_PLAN_ITEMS = "open";
 
 /** Digits a place in the store's order is written in, so its link sorts as the number does. */
 const ORDER_DIGITS = 16;
@@ -60,6 +64,11 @@ export const CHANGED_ORDER_SHAPE: LayerShape<number> = {
   links: { [CHANGED_ORDER_LINK]: orderTarget },
 };
 
+export const PLAN_ITEM_SHAPE: LayerShape<PlanItem> = {
+  indexes: { [OPEN_PLAN_ITEMS]: planItemOpen },
+  links: {},
+};
+
 /** The shape of a map that keeps no index and no link. */
 export function plainShape<V>(): LayerShape<V> {
   return { indexes: {}, links: {} };
@@ -87,6 +96,7 @@ export const WORK_LEDGER_MAPS = [
   "shown",
   "pushed",
   "changedOrder",
+  "planItems",
 ] as const satisfies readonly (keyof WorkLedger)[];
 /** The ledger's sets a kept fold holds as rows whose value is `true`. */
 export const WORK_LEDGER_SETS = [
@@ -108,6 +118,7 @@ function shapeOf(name: WorkLedgerMapName): LayerShape<unknown> {
   if (name === "waits") return WAIT_SHAPE as LayerShape<unknown>;
   if (name === "changedAt") return CHANGED_AT_SHAPE as LayerShape<unknown>;
   if (name === "changedOrder") return CHANGED_ORDER_SHAPE as LayerShape<unknown>;
+  if (name === "planItems") return PLAN_ITEM_SHAPE as LayerShape<unknown>;
   return plainShape();
 }
 

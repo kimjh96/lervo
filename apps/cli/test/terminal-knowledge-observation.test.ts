@@ -360,6 +360,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
         characterLimit: 1500,
         occasion,
         agentId: null,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
         answering,
       });

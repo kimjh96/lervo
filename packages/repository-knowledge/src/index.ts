@@ -361,6 +361,7 @@ export * from "./knowledge-store-migration-verification.js";
 export * from "./knowledge-store-migration-links.js";
 export * from "./knowledge-store-migration-cleanup.js";
 export * from "./plan-ledger.js";
+export * from "./plan-ledger-items.js";
 export * from "./work-ledger-kept.js";
 export * from "./work-ledger-layers.js";
 export * from "./work-record.js";

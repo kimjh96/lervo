@@ -58,6 +58,7 @@ it("replays the knowledge ledger once in a fresh process, and not again while th
       characterLimit: 6000,
       occasion: `toolu_${session}`,
       agentId: null,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date("2026-12-06T08:00:00.000Z"),
     });
     expect(answer.decision).toBe("context");

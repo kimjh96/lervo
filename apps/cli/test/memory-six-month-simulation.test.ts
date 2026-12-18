@@ -358,6 +358,7 @@ async function deliver(
     occasion: `${providerSessionId}:${now.toISOString()}`,
     agentId: agent.agentId,
     conversationId: agent.workspaceId,
+    deadlineMs: Number.POSITIVE_INFINITY,
     now,
   });
   if (shared.current !== null)
