@@ -193,7 +193,7 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
   const observations = await listPendingKnowledgeObservations(evidenceRoot);
   if (observations.length === 0 && (await listEndedTurns(evidenceRoot)).length === 0) return 0;
   // One observer per checkout; another one running settles the same deliveries.
-  const release = await acquireKnowledgeObserver(evidenceRoot);
+  const release = await acquireKnowledgeObserver(evidenceRoot, now);
   if (release === null) return 0;
   const storage = await openKnowledgeStoreStorage(evidenceRoot).catch(async (error) => {
     await release();
