@@ -126,8 +126,8 @@ describe("a preparation cache that is not stored", () => {
       await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: repository })
     ).query({ query: "amberreuse" });
     expect(oversize.hits.map((hit) => hit.path)).toContain("docs/specifications/runtime.md");
-    expect(oversize.unstoredPreparationCaches.map((entry) => entry.cache)).toContain(
-      "source-units",
+    expect(oversize.unstoredPreparationCaches.map((entry) => entry.cache)).toEqual(
+      expect.arrayContaining(["file-reads", "source-units"]),
     );
     for (const entry of oversize.unstoredPreparationCaches)
       expect(entry).toEqual({
@@ -143,5 +143,6 @@ describe("a preparation cache that is not stored", () => {
     ).query({ query: "amberreuse" });
     expect(stored.unstoredPreparationCaches).toEqual([]);
     expect(await readPreparationCache(repository, "source-units")).not.toBeNull();
+    expect(await readPreparationCache(repository, "file-reads")).not.toBeNull();
   });
 });
