@@ -631,7 +631,11 @@ it("removes another code's fold file once nothing has written it for a day", () 
       "fold-notes.sqlite",
     ]),
   );
-  expect(foldFiles(data).filter((name) => !name.startsWith("fold-2"))).toHaveLength(1);
+  // This code's own file beside them. Its name hashes where the modules sit on disk, so it may
+  // start like the kept file of the other code; only that exact name is set aside.
+  expect(foldFiles(data).filter((name) => name !== `fold-${"2".repeat(64)}.sqlite`)).toHaveLength(
+    1,
+  );
 });
 
 it("removes no fold file a process holds, and a read whose file went folds again from the store", () => {
