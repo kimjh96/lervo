@@ -10,6 +10,7 @@ import type { EventStore } from "@lervo/storage-contract";
 
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { workCallTraceLine } from "./work-call-traces.js";
+import { workLookLine } from "./work-look-cost.js";
 import { readWorkContext } from "./work-context.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
 import { mentionsShown, nextShown } from "./work-notices.js";
@@ -120,6 +121,7 @@ export function residentRoomPorts(
     ...ports,
     callTraced: (trace) => report(workCallTraceLine(trace)),
     lookFailed: (error) => report(readFailureLine("work_look_failed", error)),
+    looked: (look) => report(workLookLine(look)),
     commitsUnknown: (unread) => report(turnCommitsUnknownLine(unread)),
     pushesUnknown: (unread) => report(turnPushesUnknownLine(unread)),
   };

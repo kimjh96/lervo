@@ -84,6 +84,23 @@ The causes split as follows. A run wait on one record of an agent held back noth
 - Bound: the core remembers the last 1,024 outcomes it logged. An older outcome found again is logged again.
 - Failure meaning: a digest that cannot be read is logged as `session=none`. A line that cannot be written is lost with the log, as the core's other lines are. A core from before this change logs nothing about its calls.
 
+### What a look costs
+
+A look reads every repository's records on every record change, and nothing said how long that took (pli_0f27aa00). pli_f3a66916 could only infer 17 to 23 seconds for each queued step. Now the resident core logs one line for each look, after it decides its calls or fails:
+
+- Log line: `work_look took_ms=<n> settle_ms=<n|failed> repositories=<n> held=<n> given=<n>`, in the core's error log.
+  - `took_ms`: from the look's start to its end.
+  - `settle_ms`: from the look's start until turns cut off before were settled, or `failed` when they could not be. A failed look reads no repository and gives out nothing, and `work_look_failed` says why.
+  - `repositories`: the repositories whose records the look read. One whose records cannot be read is not counted, and `work_records_unreadable` names it.
+  - `held`: the repositories the look skipped because their cut-off turns are not settled yet.
+  - `given`: the calls the look gave out.
+- Privacy: counts and milliseconds only. Never a path, an ID, or words.
+- Bound: one line for each look, in the same log as the call lines above.
+- Failure meaning: times come from the clock the room is given, so a clock that moves backward can make a time negative. A core from before this change logs no look.
+- Test: `apps/cli/test/work-room-look-cost.test.ts` reads two repositories at one second each and checks the time, the repositories read, and the calls given. It checks that a repository whose cut-off turns cannot be settled is held, not read, and that the settling time is counted. It checks that a look whose settling failed is still logged, and the resident's line.
+
+Whether a look should read only the repositories whose records changed is decided from a day of these lines on the installed build.
+
 ## A question for the owner is a record
 
 `lervo work ask --to owner` by the worker of a record now makes a question record of its own. Work that waits for the owner's answer is assigned in the same turn with `--after` that question, so it starts by itself when the owner answers.

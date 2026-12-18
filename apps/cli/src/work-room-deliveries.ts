@@ -65,6 +65,12 @@ function sessionsOf(context: RoomContext, agentId: string): readonly string[] {
   return last === undefined ? all : [...all.filter((id) => id !== last), last];
 }
 
+/** The calls one look gives out, and how many repositories' records it read for them. */
+export interface DueCalls {
+  readonly calls: RoomDelivery[];
+  readonly repositories: number;
+}
+
 /** A call to make, with the conversation and the sessions of the agent it calls. */
 interface CallAt {
   readonly root: string;
@@ -134,19 +140,22 @@ export class WorkDeliveries {
    * Every call that may go out now, one for each agent's conversation, once waits ran out; none of
    * the repositories `held`, whose turns cut off before are not settled yet.
    */
-  async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
+  async due(held: ReadonlySet<string> = new Set()): Promise<DueCalls> {
     const made: RoomDelivery[] = [];
+    let repositories = 0;
     // What fails is said where it fails and stops only its own part of the look: a failure that
     // ended the whole look would leave every later call unsaid (pli_14bd4574).
     try {
-      for await (const [root, read] of readable(this.ports, held))
+      for await (const [root, read] of readable(this.ports, held)) {
+        repositories += 1;
         await this.dueIn(root, read, made).catch((error: unknown) =>
           this.ports.lookFailed?.(error),
         );
+      }
     } catch (error) {
       this.ports.lookFailed?.(error);
     }
-    return made;
+    return { calls: made, repositories };
   }
 
   /** The calls of one repository that may go out now, added to `made`. */
