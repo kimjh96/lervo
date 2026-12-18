@@ -3,13 +3,14 @@
 // and each hook the context server does not serve, folds the store's whole ledger again, which once
 // pushed the gate past its watchdog; a fold no process can keep must be seen (rule_6fe42568).
 import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
-import { readKnowledgeStoreFoldNote } from "@lervo/repository-knowledge-runtime";
+import { type KeptFoldNote, readKnowledgeStoreFoldNote } from "@lervo/repository-knowledge-runtime";
 
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 
 type Issue = TerminalLifecycleInspection["issues"][number];
 
-type Reason = "over_bound" | "unencodable" | "no_code_identity" | "unwritable" | "unknown";
+// Each reason a fold is noted for has its command; a new reason fails the type check here.
+type Reason = KeptFoldNote["reason"] | "unknown";
 
 const AGAIN =
   "until a fold is kept, every Git-hook gate and every hook the context server does not serve folds the store's whole ledger again";
@@ -18,6 +19,7 @@ const COMMANDS: Record<Reason, string> = {
   unwritable: `let Lervo write the ledger folder of the knowledge store named in the detail; ${AGAIN}`,
   over_bound: `report it to the Lervo maintainers: the fold is larger than a fold is kept at; ${AGAIN}`,
   unencodable: `report it to the Lervo maintainers: the fold holds a value the fold file cannot keep; ${AGAIN}`,
+  busy: `another process kept writing the fold while this one kept it; a later read keeps it again, and if the issue stays, report it to the Lervo maintainers; ${AGAIN}`,
   no_code_identity: `report it to the Lervo maintainers: the installed code that folds the store could not be identified; ${AGAIN}`,
   unknown: `report it to the Lervo maintainers: the note of why the fold was not kept does not read; ${AGAIN}`,
 };

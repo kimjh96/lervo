@@ -7,7 +7,7 @@ import {
   type WorkLedger,
   type WorkRecord,
 } from "./work-record.js";
-import { childrenOf, partyGone } from "./work-record-links.js";
+import { childrenOf, partyGone, openRecords } from "./work-record-links.js";
 import { FRESH, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
 /** ADR-0700: what the owner's message, its return, and the owner's stop do to records. */
@@ -72,11 +72,8 @@ export function ownerWrote(
     });
   }
   const asNew = { ...FRESH, question: false, stopped: null };
-  const root = [...draft.ledger.records.values()].find(
-    (item) =>
-      item.state === "open" &&
-      item.requester.kind === "owner" &&
-      sameParty(item.worker, input.agent),
+  const root = openRecords(draft.ledger).find(
+    (item) => item.requester.kind === "owner" && sameParty(item.worker, input.agent),
   );
   if (root !== undefined && stoppedSince) {
     draft.change(root.itemId, "added", {}, false, message);
@@ -195,8 +192,8 @@ function markUnknown(
 
 /** Everything whose move is this agent's here waits for the owner, stopped. */
 function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
-  for (const item of draft.ledger.records.values())
-    if (item.state === "open" && sameParty(item.with, agent))
+  for (const item of openRecords(draft.ledger))
+    if (sameParty(item.with, agent))
       draft.change(item.itemId, "stopped", { with: OWNER, stopped: agent, urgent: false });
 }
 

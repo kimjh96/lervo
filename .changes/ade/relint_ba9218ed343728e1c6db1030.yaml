@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ba9218ed343728e1c6db1030"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Session host carries a conversation index to the new session that continues an earlier one, so the earlier items stay after a transcript rotation and a rebuild never drops them"

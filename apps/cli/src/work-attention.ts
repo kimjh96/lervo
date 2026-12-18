@@ -4,6 +4,8 @@
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
+  OPEN_RECORDS,
+  openRecords,
   ownersWork,
   WAITING_TOO_LONG_MS,
   type OwnerWork,
@@ -79,8 +81,8 @@ export async function closedConversations(
   path: string,
 ): Promise<Set<string>> {
   const named = new Set<string>();
-  for (const record of ledger.records.values())
-    if (record.state === "open" && record.with.kind === "agent") named.add(record.with.workspaceId);
+  for (const [, record] of ledger.records.indexed(OPEN_RECORDS))
+    if (record.with.kind === "agent") named.add(record.with.workspaceId);
   const closed = new Set<string>();
   for (const workspaceId of named) {
     const records = await roomSessionRecords(path, workspaceId);
@@ -97,9 +99,9 @@ export async function closedConversations(
  */
 export function staleResultCommits(ledger: WorkLedger, now: Date): string[] {
   const commits: string[] = [];
-  for (const record of ledger.records.values()) {
+  for (const record of openRecords(ledger)) {
     const commit = record.result?.commit;
-    if (record.state !== "open" || commit == null) continue;
+    if (commit == null) continue;
     const since = ledger.changedAt.get(record.itemId) ?? record.createdAt;
     if (now.getTime() - Date.parse(since) >= WAITING_TOO_LONG_MS) commits.push(commit);
   }

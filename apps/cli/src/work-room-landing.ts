@@ -4,6 +4,7 @@
 // are given a review of what landed (pli_78809554). A wait handed with `--landed` is met when its
 // commit landed. The rules decide; this reads and writes.
 import {
+  openRecords,
   handedWaitEnded,
   heldLandedWaits,
   landingCommits,
@@ -31,8 +32,8 @@ export async function closeLanded(
   if (onMain.size === 0) return ledger;
   // The approvals of these results, so one of a rebased copy or of a later commit that carries a
   // result counts at the look as it does when `lervo work done` takes it (pli_7b9dc1e7).
-  const judged = [...ledger.records.values()]
-    .filter(({ state, result }) => state === "open" && onMain.has(result?.commit ?? ""))
+  const judged = openRecords(ledger)
+    .filter(({ result }) => onMain.has(result?.commit ?? ""))
     .map(({ itemId }) => itemId);
   const landed = (await ports.landed(root, [...onMain], approvedCommitsOf(ledger, judged))).landed;
   const moved = await ports

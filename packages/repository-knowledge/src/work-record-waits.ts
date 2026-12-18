@@ -11,6 +11,7 @@ import {
   type WorkWaitEnd,
 } from "./work-record.js";
 import { workCircle } from "./work-record-circle.js";
+import { HELD_WAITS } from "./work-ledger-kept.js";
 import { waitingFor } from "./work-record-links.js";
 import { moveUp, refuseWork, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
@@ -155,7 +156,7 @@ export function backgroundWorkEnded(
   running: string | null,
 ): WorkMove {
   const draft = new WorkDraft(ledger, agent);
-  for (const itemId of ledger.waits.keys()) {
+  for (const itemId of ledger.waits.indexed(HELD_WAITS).map(([itemId]) => itemId)) {
     const wait = heldWait(draft.ledger, itemId);
     if (wait === null || handed(wait) || !sameParty(wait.agent, agent)) continue;
     const woken = itemId !== running;
@@ -173,11 +174,14 @@ const plusSeconds = (time: string, seconds: number): string =>
  * after it, since its runner ends the program at the deadline and writes that end itself.
  */
 export function nextWaitEnd(ledger: WorkLedger): string | null {
-  const deadlines = [...ledger.waits.keys()].flatMap((itemId) => {
-    const wait = heldWait(ledger, itemId);
-    if (wait === null) return [];
-    return [wait.on === "run" ? plusSeconds(wait.until, RUN_WAIT_GRACE_SECONDS) : wait.until];
-  });
+  const deadlines = ledger.waits
+    .indexed(HELD_WAITS)
+    .map(([itemId]) => itemId)
+    .flatMap((itemId) => {
+      const wait = heldWait(ledger, itemId);
+      if (wait === null) return [];
+      return [wait.on === "run" ? plusSeconds(wait.until, RUN_WAIT_GRACE_SECONDS) : wait.until];
+    });
   return deadlines.toSorted()[0] ?? null;
 }
 
@@ -284,24 +288,30 @@ export function handedWaitEnded(ledger: WorkLedger, end: HandedWaitEnd): WorkMov
 export function heldRunWaits(
   ledger: WorkLedger,
 ): { itemId: string; agent: WorkAgent; since: string; until: string }[] {
-  return [...ledger.waits.keys()].flatMap((itemId) => {
-    const wait = heldWait(ledger, itemId);
-    if (wait?.on !== "run") return [];
-    return [{ itemId, agent: wait.agent, since: wait.since, until: wait.until }];
-  });
+  return ledger.waits
+    .indexed(HELD_WAITS)
+    .map(([itemId]) => itemId)
+    .flatMap((itemId) => {
+      const wait = heldWait(ledger, itemId);
+      if (wait?.on !== "run") return [];
+      return [{ itemId, agent: wait.agent, since: wait.since, until: wait.until }];
+    });
 }
 
 /** The landed waits that hold, for the core to see whether the default branch holds their commit. */
 export function heldLandedWaits(
   ledger: WorkLedger,
 ): { itemId: string; agent: WorkAgent; since: string; until: string; commit: string }[] {
-  return [...ledger.waits.keys()].flatMap((itemId) => {
-    const wait = heldWait(ledger, itemId);
-    if (wait?.on !== "landed" || wait.commit === null) return [];
-    return [
-      { itemId, agent: wait.agent, since: wait.since, until: wait.until, commit: wait.commit },
-    ];
-  });
+  return ledger.waits
+    .indexed(HELD_WAITS)
+    .map(([itemId]) => itemId)
+    .flatMap((itemId) => {
+      const wait = heldWait(ledger, itemId);
+      if (wait?.on !== "landed" || wait.commit === null) return [];
+      return [
+        { itemId, agent: wait.agent, since: wait.since, until: wait.until, commit: wait.commit },
+      ];
+    });
 }
 
 /**
@@ -314,7 +324,7 @@ export function waitsRunOut(ledger: WorkLedger, now: string): WorkMove {
   let current = ledger;
   const events: WorkLedgerEvent[] = [];
   const ran: string[] = [];
-  for (const itemId of ledger.waits.keys()) {
+  for (const itemId of ledger.waits.indexed(HELD_WAITS).map(([itemId]) => itemId)) {
     const wait = heldWait(current, itemId);
     // A run wait's end is its runner's to write, or the core's from what the runner left.
     if (wait === null || wait.on === "run" || Date.parse(now) < Date.parse(wait.until)) continue;

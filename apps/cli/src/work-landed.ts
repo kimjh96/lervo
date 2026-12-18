@@ -1,7 +1,7 @@
 // What a result's merge commit landed, as Git says (pli_a5c467f2, pli_9d2c82ed). The rules decide
 // whether an approval counts; Git alone can say which commits a merge carries unchanged, so this
 // port reads it and passes only the answer, with the reason for every merge it would not count.
-import type { WorkLanded, WorkLedger } from "@lervo/repository-knowledge";
+import { reviewsOf, type WorkLanded, type WorkLedger } from "@lervo/repository-knowledge";
 
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
@@ -206,12 +206,10 @@ export async function landedBy(
 
 /** The commits the reviews of these records approved by name, which a rebased copy may land. */
 export function approvedCommitsOf(ledger: WorkLedger, itemIds: readonly string[]): string[] {
-  const reviewed = new Set(itemIds);
   const commits: string[] = [];
-  for (const review of ledger.records.values())
-    if (review.reviews !== null && reviewed.has(review.reviews))
-      for (const { verdict, commit } of review.verdicts)
-        if (verdict === "approve" && commit !== null) commits.push(commit);
+  for (const review of reviewsOf(ledger, ...itemIds))
+    for (const { verdict, commit } of review.verdicts)
+      if (verdict === "approve" && commit !== null) commits.push(commit);
   return commits;
 }
 

@@ -8,14 +8,20 @@ import {
   MAX_LINE_BYTES,
   MAX_LINE_CHARACTERS,
   type TranscriptLine,
-  type TranscriptLineSpan,
   transcriptBytesAt,
   transcriptLines,
 } from "./hosted-transcript-lines.js";
-import { decodeMark, encodeMark, lineCheck, MAX_MARK_CALLS } from "./hosted-transcript-mark.js";
+import {
+  type CheckedLine,
+  checkedEnd,
+  decodeMark,
+  encodeMark,
+  endHolds,
+  type LinePlace,
+  lineCheck,
+  MAX_MARK_CALLS,
+} from "./hosted-transcript-mark.js";
 import { transcriptStartSince } from "./hosted-transcript-start.js";
-
-const NEWLINE = 0x0a;
 
 interface ClaudeSession {
   readonly sessionId: string;
@@ -55,18 +61,24 @@ export async function resumeClaudeTranscript(
   if (mark === null) return null;
   const path = claudeTranscriptPath(session, environment);
   // The calls a mark carries, by the line that made them, so each line is read once.
-  const byLine = new Map<number, { line: TranscriptLineSpan; ids: string[] }>();
+  const byLine = new Map<number, { line: CheckedLine; ids: string[] }>();
   for (const { id, line } of mark.calls) {
     const group = byLine.get(line.start) ?? { line, ids: [] };
     group.ids.push(id);
     byLine.set(line.start, group);
   }
   const groups = [...byLine.values()];
-  const read = await transcriptBytesAt(path, [mark.line, ...groups.map(({ line }) => line)]);
-  if (read === null) return null;
-  const [line, ...callLines] = read as [Buffer, ...Buffer[]];
-  const end = line.length - 1;
-  if (line[end] !== NEWLINE || lineCheck(line.subarray(0, end)) !== mark.check) return null;
+  // The checked end of every line it names first: a mark whose lines no longer end so is found lost
+  // before any line is read whole.
+  const named = [mark.line, ...groups.map(({ line }) => line)];
+  const ends = await transcriptBytesAt(path, named.map(checkedEnd));
+  if (ends === null || !named.every((line, index) => endHolds(line, ends[index] as Buffer)))
+    return null;
+  const callLines = await transcriptBytesAt(
+    path,
+    groups.map(({ line }) => line),
+  );
+  if (callLines === null) return null;
   const decoder = new ClaudeTranscriptDecoder();
   for (const [index, { line: place, ids }] of groups.entries())
     if (!decoder.recall((callLines[index] as Buffer).toString("utf8"), ids, place)) return null;
@@ -89,9 +101,11 @@ async function* decoded(
 ): AsyncGenerator<HostedTranscriptItem> {
   for await (const line of lines) {
     if (line.bytes === undefined) continue;
-    const items = decoder.line(line.bytes.toString("utf8"), line);
+    // Only a whole line may be named by a mark, and a read that marks nothing names none.
+    const place = marking && line.whole ? placeOf(line.start, line.length, line.bytes) : undefined;
+    const items = decoder.line(line.bytes.toString("utf8"), place);
     if (items.length === 0) continue;
-    const resumeAfter = marking && line.whole ? markAfter(decoder, line, line.bytes) : undefined;
+    const resumeAfter = place === undefined ? undefined : markAfter(decoder, place);
     if (resumeAfter === undefined) {
       yield* items;
       continue;
@@ -102,16 +116,17 @@ async function* decoded(
   yield* decoder.end();
 }
 
-function markAfter(
-  decoder: ClaudeTranscriptDecoder,
-  line: TranscriptLine,
-  bytes: Buffer,
-): string | undefined {
+function markAfter(decoder: ClaudeTranscriptDecoder, place: LinePlace): string | undefined {
   const calls = decoder.pending();
   if (calls === null || calls.length > MAX_MARK_CALLS) return undefined;
-  return encodeMark({
-    line: { start: line.start, length: line.length },
-    check: lineCheck(bytes),
-    calls,
-  });
+  return encodeMark({ line: place(), calls });
+}
+
+/**
+ * The place of a whole line: its check is taken once, when the decoder records a call the line
+ * makes or a mark names the line, and a line neither asks for is never hashed.
+ */
+function placeOf(start: number, length: number, bytes: Buffer): LinePlace {
+  let checked: CheckedLine | undefined;
+  return () => (checked ??= { start, length, check: lineCheck(bytes) });
 }

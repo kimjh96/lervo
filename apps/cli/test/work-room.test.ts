@@ -1,6 +1,8 @@
 import {
   askWork,
   assignWork,
+  CHANGED_AT_SHAPE,
+  derivedMap,
   handWork,
   returnWork,
   EMPTY_WORK_LEDGER,
@@ -917,7 +919,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       const work = await answered(host);
       host.restart();
       // The fold notes a change time with every record; a ledger without one still reads from a start.
-      const changedAt = new Map(host.ledger.changedAt);
+      const changedAt = derivedMap(host.ledger.changedAt, CHANGED_AT_SHAPE);
       changedAt.delete(work);
       host.ledger = { ...host.ledger, changedAt };
       const turns = await host.end("noel", "Done with the owner's words.");

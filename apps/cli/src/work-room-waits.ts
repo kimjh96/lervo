@@ -3,6 +3,7 @@
 // ends a wait whose worker is already in a later turn. The records decide; this only finds the times
 // and writes.
 import {
+  HELD_WAITS,
   handedWaitEnded,
   heldRunWaits,
   heldWait,
@@ -53,7 +54,9 @@ export async function endWatchedWaits(
   running: string | null,
 ): Promise<void> {
   const ledger = await ports.ledger(root);
-  const held = [...ledger.waits.keys()].some((itemId) => heldWait(ledger, itemId) !== null);
+  const held = ledger.waits
+    .indexed(HELD_WAITS)
+    .some(([itemId]) => heldWait(ledger, itemId) !== null);
   if (held) await ports.move(root, (latest) => backgroundWorkEnded(latest, agent, running));
 }
 

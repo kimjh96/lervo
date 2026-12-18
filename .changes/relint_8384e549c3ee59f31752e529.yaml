@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8384e549c3ee59f31752e529"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge query names repository knowledge recommendations it could not prepare, with their code and next step, and still prints the applied owner instructions instead of failing the whole command; it exits 3 in that case"

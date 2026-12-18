@@ -63,6 +63,19 @@ function foldCodeIdentity(modules: readonly string[]): string | null {
   return identity;
 }
 
+/**
+ * The code that folds, as this process first found it, and whether it is still what is installed:
+ * a superseded process keeps no fold the installed code would only ignore (pli_d5b8519c). `null`
+ * when a fold module is not a file, and no fold is kept.
+ */
+export function keptFoldCode(
+  modules: readonly string[],
+): { readonly code: string; readonly superseded: boolean } | null {
+  const code = foldCodeIdentity(modules);
+  if (code === null) return null;
+  return { code, superseded: statIdentity(modules) !== code };
+}
+
 /** A ledger's own Maps and Sets as tagged arrays, the one level a fold file tags. */
 function encodeLedger(ledger: object): Record<string, unknown> {
   const encoded: Record<string, unknown> = {};
@@ -81,7 +94,7 @@ function encodeLedger(ledger: object): Record<string, unknown> {
  * what a fold holds and its reader tags only one level: a reviver over every value of a ledger of
  * 3,607 records tripled the parse (pli_c7df2503).
  */
-function refuseFlattened(_key: string, value: unknown): unknown {
+export function refuseFlattened(_key: string, value: unknown): unknown {
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
     const prototype: unknown = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null)
@@ -139,10 +152,11 @@ export function readKeptFoldFile(
 /**
  * Why a fold was not kept. `over_bound`: it is `bytes` long, past the bound a reader reads.
  * `unencodable`: it holds a value the file cannot keep. `no_code_identity`: a fold module is not a
- * file. `unwritable`: the file system refused it with `code`.
+ * file. `unwritable`: the file system or database refused it with `code`. `busy`: another process
+ * held the fold's database past the wait for it.
  */
 export interface KeptFoldRefusal {
-  readonly reason: "over_bound" | "unencodable" | "no_code_identity" | "unwritable";
+  readonly reason: "over_bound" | "unencodable" | "no_code_identity" | "unwritable" | "busy";
   readonly bytes: number | null;
   readonly code: string | null;
 }
@@ -155,7 +169,7 @@ export interface KeptFoldRefusal {
  */
 export type KeptFoldWrite = "kept" | "superseded" | KeptFoldRefusal;
 
-function refused(
+export function refused(
   reason: KeptFoldRefusal["reason"],
   detail: { bytes?: number; code?: string } = {},
 ): KeptFoldRefusal {
@@ -163,7 +177,7 @@ function refused(
 }
 
 /** The file system's code for `error`, or `write_failed` when it names none. */
-function codeOf(error: unknown): string {
+export function codeOf(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/u.test(code) ? code : "write_failed";
 }
@@ -292,6 +306,7 @@ export function readKeptFoldNote(notePath: string): KeptFoldNote | "unknown" | n
       "unencodable",
       "no_code_identity",
       "unwritable",
+      "busy",
     ];
     if (
       note?.schemaVersion !== NOTE_SCHEMA_VERSION ||

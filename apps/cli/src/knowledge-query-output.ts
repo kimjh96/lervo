@@ -2,7 +2,11 @@
 // shows what an agent's search found from these lines (ADE session-host protocol, "Tool detail"),
 // so the format and its reader live together and a test holds them to each other.
 import type { InteractiveKnowledgeEvidence } from "@lervo/repository-context";
-import type { KnowledgeFreshness, KnowledgeQueryHit } from "@lervo/repository-knowledge";
+import type {
+  KnowledgeFreshness,
+  KnowledgeQueryHit,
+  KnowledgeQueryResult,
+} from "@lervo/repository-knowledge";
 
 const HEADLINE =
   /^Repository knowledge recommendations \((\d+); not evidence of loaded, injected, or used\)$/u;
@@ -51,6 +55,25 @@ export function knowledgeQueryCoverageNotes(
   return notes;
 }
 
+/** The lines a query that prepared its recommendations starts with: count, coverage, and hits. */
+export function knowledgeQueryResultLines(
+  result: KnowledgeQueryResult,
+  knowledgeBuild: "built" | "not_built",
+  evidence: InteractiveKnowledgeEvidence,
+): string[] {
+  return [
+    knowledgeQueryHeadline(result.hits.length),
+    ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
+    `Scan coverage: ${result.coverage}; skipped for budget: ${result.skippedForBudget.count} sources, ${result.skippedForBudget.bytes} bytes${result.skippedForBudget.classes.length ? `; classes: ${result.skippedForBudget.classes.join(", ")}` : ""}.`,
+    ...(result.retention.observedOnly.count === 0
+      ? []
+      : [
+          `Find gap (repository scanner): ${result.retention.observedOnly.count} observed-only sources, ${result.retention.observedOnly.bytes} bytes (${result.retention.observedOnly.classes.join(", ")}) are hashed and change-tracked but not searched by symbol or section.`,
+        ]),
+    ...result.hits.map(knowledgeQueryHitLine),
+  ];
+}
+
 export interface PrintedKnowledgeQueryHit {
   readonly title: string;
   readonly path: string;
@@ -78,4 +101,15 @@ export function readKnowledgeQueryOutput(
       });
   }
   return { found: Number(headline[1]), hits };
+}
+
+/**
+ * The first line when retrieval was not prepared. It carries no count, so neither an agent nor the
+ * ADE's reader above takes the missing recommendations for zero.
+ */
+export function knowledgeQueryUnpreparedLine(retrieval: {
+  reasonCode: string;
+  reason: string;
+}): string {
+  return `Lervo could not prepare repository knowledge recommendations (${retrieval.reasonCode}): ${retrieval.reason} The applied owner instructions below do not depend on them.`;
 }

@@ -61,6 +61,20 @@ it("names the knowledge store whose fold is not kept, and why (pli_6fd8ab2c)", a
     },
   ]);
 
+  // A keep another process outran is named as busy, not as a fold that cannot be kept.
+  await noted(
+    directory,
+    JSON.stringify({ schemaVersion: 1, reason: "busy", bytes: null, code: null, seq: 302 }),
+  );
+  expect(await readKnowledgeStoreFoldAttention(root)).toEqual([
+    {
+      code: "knowledge_store_fold_busy",
+      command:
+        "another process kept writing the fold while this one kept it; a later read keeps it again, and if the issue stays, report it to the Lervo maintainers; until a fold is kept, every Git-hook gate and every hook the context server does not serve folds the store's whole ledger again",
+      detail: `${directory} · at event 302`,
+    },
+  ]);
+
   // A note that does not read is named as unknown, never taken as a kept fold.
   await noted(directory, "{");
   expect(await readKnowledgeStoreFoldAttention(root)).toMatchObject([

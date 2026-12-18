@@ -1,4 +1,5 @@
-import type { WorkRecord } from "./work-record.js";
+import { openRecords } from "./work-record-links.js";
+import type { WorkLedger, WorkRecord } from "./work-record.js";
 
 /**
  * ADR-0765: whether the owner's delegate may act for the owner on a record: the owner holds it and
@@ -10,4 +11,12 @@ import type { WorkRecord } from "./work-record.js";
  */
 export function delegateHolds(record: WorkRecord, delegate: boolean | undefined): boolean {
   return delegate === true && record.with.kind === "owner" && record.stopped === null;
+}
+
+/**
+ * Whether the owner holds an open record it did not stop, so its delegate has work to act on. It
+ * reads the open records, never every record made (ADR-0826): each prompt asks it.
+ */
+export function ownerHoldsWork(ledger: WorkLedger): boolean {
+  return openRecords(ledger).some((record) => delegateHolds(record, true));
 }

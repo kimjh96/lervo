@@ -4,6 +4,7 @@ import {
   knowledgeQueryCoverageNotes,
   knowledgeQueryHeadline,
   knowledgeQueryHitLine,
+  knowledgeQueryUnpreparedLine,
   readKnowledgeQueryOutput,
 } from "../src/knowledge-query-output.js";
 
@@ -63,5 +64,16 @@ describe("the knowledge query's text output", () => {
       found: 0,
       hits: [],
     });
+  });
+
+  it("names unprepared recommendations by code without a count the ADE could read as zero", () => {
+    const line = knowledgeQueryUnpreparedLine({
+      reasonCode: "knowledge_materialization_busy",
+      reason: "A knowledge write is in progress.",
+    });
+    expect(line).toBe(
+      "Lervo could not prepare repository knowledge recommendations (knowledge_materialization_busy): A knowledge write is in progress. The applied owner instructions below do not depend on them.",
+    );
+    expect(readKnowledgeQueryOutput(line)).toBeUndefined();
   });
 });
