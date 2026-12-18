@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_25a3d19708accc8c2ebb351e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A work room look now loads each conversation once, not once for each call. Calls held behind a running turn stay due, so each look reloaded their conversations and took about 11 seconds while other calls waited behind it."

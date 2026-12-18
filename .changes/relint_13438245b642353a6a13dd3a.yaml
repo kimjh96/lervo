@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_13438245b642353a6a13dd3a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query on a repository unchanged since the last query reuses the corpus that query prepared, after checking every file stamp, listing, and stored-knowledge read it came from, instead of reading every shard, publication, and unit again."
