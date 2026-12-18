@@ -211,6 +211,14 @@ describe("the turn judgment record (ADR-0738)", () => {
         }),
         "entry",
       ],
+      // A conversation that is neither a string nor null would be named as one it is not.
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [{ ...entry("t3"), session: { id: "session-3", conversationId: 7 } }],
+        }),
+        "entry",
+      ],
     ] as const;
     for (const [text, reason] of cases) {
       await writeFile(file, text);
