@@ -5,7 +5,7 @@ import {
   type WorkLedger,
   type WorkRecord,
 } from "./work-record.js";
-import { waitingFor } from "./work-record-links.js";
+import { waitingFor, openRecords } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
 import { holdInForce, pendingWorkCalls } from "./work-record-calls.js";
 import { recordWait, type OnMain } from "./work-record-wait-of.js";
@@ -56,8 +56,8 @@ function withOwner(record: WorkRecord): OwnerWorkReason {
 
 /** Whether a turn given to the agent has not ended: its end would have changed the record. */
 function inTurn(ledger: WorkLedger, agent: WorkAgent): boolean {
-  return [...ledger.records.values()].some((record) => {
-    if (record.state !== "open" || !sameParty(record.with, agent)) return false;
+  return openRecords(ledger).some((record) => {
+    if (!sameParty(record.with, agent)) return false;
     const called = ledger.called.get(record.itemId) ?? 0;
     if (called === 0) return false;
     if (record.result !== null)
@@ -81,8 +81,7 @@ export function ownersWork(
 ): OwnerWork[] {
   const pending = new Set(pendingWorkCalls(ledger, now).map(({ itemId }) => itemId));
   const listed: OwnerWork[] = [];
-  for (const record of ledger.records.values()) {
-    if (record.state !== "open") continue;
+  for (const record of openRecords(ledger)) {
     const since = ledger.changedAt.get(record.itemId) ?? record.createdAt;
     const add = (reason: OwnerWorkReason, code: string | null = null) =>
       listed.push({ record, reason, code, since });

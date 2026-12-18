@@ -6,6 +6,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
+import { changedAfter, changedSince } from "./work-record-changes.js";
 import { answeredBy } from "./work-record-questions.js";
 
 /**
@@ -70,10 +71,16 @@ function changeOf(
   return record.state === "open" && record.stopped === null && elsewhere && calls ? "waits" : null;
 }
 
-/** Whether the record's last change comes after where the session reads from. */
-function isNew(ledger: WorkLedger, itemId: string, from: WorkReadFrom): boolean {
-  if ("after" in from) return (ledger.changedOrder.get(itemId) ?? 0) > from.after;
-  return (ledger.changedAt.get(itemId) ?? "") > from.since;
+/**
+ * The records whose last change comes after where the session reads from, with its place: read from
+ * the kept links, so it costs the changes since, never every record (ADR-0826).
+ */
+function changedFrom(ledger: WorkLedger, from: WorkReadFrom): [string, number][] {
+  if ("after" in from) return changedAfter(ledger, from.after);
+  return changedSince(ledger, from.since).map(([itemId]) => [
+    itemId,
+    ledger.changedOrder.get(itemId) ?? 0,
+  ]);
 }
 
 /**
@@ -90,8 +97,8 @@ export function workChangedElsewhere(
 ): WorkElsewhere[] {
   const { agent, from } = input;
   const changed: (WorkElsewhere & { readonly order: number })[] = [];
-  for (const [itemId, order] of ledger.changedOrder) {
-    if (itemId === input.turnItemId || !isNew(ledger, itemId, from)) continue;
+  for (const [itemId, order] of changedFrom(ledger, from)) {
+    if (itemId === input.turnItemId) continue;
     const record = ledger.records.get(itemId)!;
     const by = ledger.causedBy.get(itemId);
     if (by === undefined || sameParty(by, agent)) continue;

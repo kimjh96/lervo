@@ -3,6 +3,8 @@
 import { listAgents, type WorkforceAgent } from "@lervo/agent-workforce";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
+  derivedMap,
+  RECORD_SHAPE,
   assignWork,
   endWorkTurn,
   finishWork,
@@ -253,7 +255,9 @@ describe("lervo work for the owner (ADR-0765)", () => {
     const elsewhere = await ownerDelegateFor(missing, held, "pli_unknown", at.yuna);
     expect(elsewhere.delegate).toBe(false);
     expect(elsewhere.current(held)).toBe(true);
-    const unheld = { ...held, records: new Map([...held.records].filter(([id]) => id !== itemId)) };
+    const records = derivedMap(held.records, RECORD_SHAPE);
+    records.delete(itemId);
+    const unheld = { ...held, records };
     const read = await ownerDelegateFor(at.root, unheld, itemId, at.yuna);
     expect(read.delegate).toBe(false);
     expect(read.current(held)).toBe(false);
@@ -335,10 +339,9 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(asked).toHaveLength(2);
     // A record that changes may be called anew, so it is read again, with the same conversations.
     const record = ledger.records.get(itemId)!;
-    const changed = {
-      ...ledger,
-      records: new Map([...ledger.records, [itemId, { ...record, revision: record.revision + 1 }]]),
-    };
+    const records = derivedMap(ledger.records, RECORD_SHAPE);
+    records.set(itemId, { ...record, revision: record.revision + 1 });
+    const changed = { ...ledger, records };
     expect(await ownerDelegateOf(ports, at.root, changed)).not.toBeNull();
     expect(asked).toHaveLength(3);
     // Once its call is delivered, it is not read or called again until the record changes.

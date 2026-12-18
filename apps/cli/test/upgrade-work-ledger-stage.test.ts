@@ -1,5 +1,6 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import { ownerWrote } from "@lervo/repository-knowledge";
@@ -77,11 +78,14 @@ it("keeps the work ledger fold with the upgrading code, once per change (pli_d5b
   const storage = await openProjectStorage(root);
   try {
     const last = storage.events.list({ afterSeq: 0, types: WORK_LEDGER_EVENT_TYPES }).at(-1)!;
-    const fold = JSON.parse(readFileSync(join(data, "work-ledger", "fold.json"), "utf8")) as {
-      seq: number;
-      eventId: string;
-    };
-    expect(fold).toMatchObject({ seq: last.seq, eventId: last.eventId });
+    const fold = new DatabaseSync(join(data, "work-ledger", "fold.sqlite"), { readOnly: true });
+    try {
+      expect(
+        fold.prepare("SELECT seq, event_id AS eventId FROM fold_heads ORDER BY seq DESC").get(),
+      ).toMatchObject({ seq: last.seq, eventId: last.eventId });
+    } finally {
+      fold.close();
+    }
   } finally {
     await storage.close();
   }

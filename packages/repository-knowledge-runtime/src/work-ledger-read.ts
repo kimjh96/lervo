@@ -6,8 +6,13 @@ import {
   type WorkLedgerEvent,
 } from "@lervo/repository-knowledge";
 
-import type { KeptFoldWrite } from "./kept-fold-file.js";
-import { readWorkLedgerFoldFile, writeWorkLedgerFoldFile } from "./work-ledger-fold-file.js";
+import { refused, type KeptFoldWrite } from "./kept-fold-file.js";
+import { noteWorkLedgerFold } from "./work-ledger-fold-file.js";
+import {
+  KEPT_HEAD_READABLE_MS,
+  WorkLedgerFoldRows,
+  type KeptWorkHead,
+} from "./work-ledger-fold-rows.js";
 
 /** ADR-0700: the events a store's work ledger is the fold of. */
 export const WORK_LEDGER_EVENT_TYPES = [
@@ -24,17 +29,22 @@ export const WORK_LEDGER_EVENT_TYPES = [
 ] as const;
 const PAGE = 500;
 /**
- * The work events a read folds past the fold kept beside the store before it keeps its own: about
- * what one page of events costs to list on a loaded host, against one write of the whole ledger.
+ * The work events a read folds past the head it read from before it keeps its own: a keep writes
+ * only what they changed (ADR-0826), so it costs about what one page of events costs to list.
  */
 const KEEP_AFTER_EVENTS = PAGE;
+/**
+ * A read reads from the newest kept head again once its own is this old, well inside the time its
+ * rows stay readable, so a long-lived process never looks up a row another process pruned.
+ */
+const READ_AGAIN_AFTER_MS = KEPT_HEAD_READABLE_MS / 2;
 
 type ReadStorage = Pick<ProjectStorage, "events"> &
   Partial<Pick<ProjectStorage, "paths" | "readOnly">>;
 
 /**
- * What a keep came to: the work events read past the fold kept last, and the fold's write. Without
- * a write it is `current`, nothing was read past the kept fold, or `no_events`, the store has no
+ * What a keep came to: the work events read past the head kept last, and the fold's write. Without
+ * a write it is `current`, nothing was read past the kept head, or `no_events`, the store has no
  * work event to keep a fold of.
  */
 export interface WorkLedgerKeep {
@@ -42,11 +52,17 @@ export interface WorkLedgerKeep {
   readonly fold: KeptFoldWrite | "current" | "no_events";
 }
 
+/** Whether `head` names the work event at its place in this store. */
+function onChain(storage: ReadStorage, head: KeptWorkHead): boolean {
+  const event = storage.events.get(head.eventId);
+  return event?.seq === head.seq && event.eventHash === head.eventHash;
+}
+
 /**
  * The ledger as it was last read, and the event it was read up to; a caller keeps it. A process's
- * first read of a store starts from the fold kept beside it, when its code made one, and every read
- * keeps its own there once it has folded `KEEP_AFTER_EVENTS` past it, so a one-shot command lists
- * only the work events written since the last process that read them (pli_c7df2503).
+ * first read of a store starts from the newest head kept beside it, when its code kept one, and
+ * looks up rows there by key; every read keeps its own head once it has folded `KEEP_AFTER_EVENTS`
+ * past it, so a one-shot command folds only the work events written since (ADR-0826).
  */
 export class WorkLedgerRead {
   private ledger: WorkLedger = EMPTY_WORK_LEDGER;
@@ -56,8 +72,14 @@ export class WorkLedgerRead {
    * chains every event before it, so a store with another history never matches.
    */
   private last: { eventId: string; eventHash: string } | null = null;
-  /** The work events folded since the fold this read started from or kept last. */
+  /** The work events folded since the head this read is over. */
   private unkept = 0;
+  /** The kept head this read's ledger is over, and when it was read from. */
+  private base: { readonly head: KeptWorkHead; readonly at: number } | null = null;
+  /** The fold's rows beside the store, or why there are none; opened by the first read. */
+  private rows: WorkLedgerFoldRows | KeptFoldWrite | null = null;
+
+  constructor(private readonly now: () => number = Date.now) {}
 
   /**
    * Reads what is new, or all of it when the store is not the one that was read before: its head
@@ -71,7 +93,7 @@ export class WorkLedgerRead {
 
   /**
    * Reads as `of` does but keeps no fold: a read under the store's write lock must not hold it for
-   * a write of the whole ledger, which a read before the lock keeps instead.
+   * a keep, which a read before the lock makes instead.
    */
   ofUnderLock(storage: ReadStorage): WorkLedger {
     this.foldToEnd(storage);
@@ -82,13 +104,12 @@ export class WorkLedgerRead {
    * Reads as `of` does, but gives the event loop back after every page and stops once
    * `deadlineMs` (on `performance.now()`'s clock) has passed with pages still to read: then it
    * answers null, and the pages it folded stay for the next read. A process's first read without a
-   * kept fold folds the whole history, about 1 s of synchronous work on the owner's store with
+   * kept head folds the whole history, about 1 s of synchronous work on the owner's store with
    * 31,682 work events and 17 to 40 s on a contended host, which no budget could cut short
    * (pli_c65a9dd1).
    */
   async within(storage: ReadStorage, deadlineMs: number): Promise<WorkLedger | null> {
-    this.startFromKept(storage);
-    this.restartIfReplaced(storage);
+    this.start(storage);
     for (;;) {
       if (!this.foldPage(storage)) {
         this.keepIfDue(storage);
@@ -102,9 +123,9 @@ export class WorkLedgerRead {
   }
 
   /**
-   * Reads to the end and keeps the fold beside the store whenever it read anything past the last
-   * one kept, however little. `lervo upgrade` keeps each repository's fold with the code it
-   * installed, so the first work command after an install folds on from it instead of from the
+   * Reads to the end and keeps a head beside the store whenever it read anything past the last
+   * one kept, however little. `lervo upgrade` keeps each repository's head with the code it
+   * installed, so the first work command after an install reads from it instead of from the
    * store's first work event (pli_d5b8519c).
    */
   keep(storage: ReadStorage & Pick<ProjectStorage, "paths">): WorkLedgerKeep {
@@ -112,50 +133,101 @@ export class WorkLedgerRead {
     const unkept = this.unkept;
     if (this.last === null) return { unkept, fold: "no_events" };
     if (unkept === 0) return { unkept, fold: "current" };
-    return { unkept, fold: this.write(storage.paths.data, this.last) };
+    return { unkept, fold: this.write(storage) };
   }
 
   private foldToEnd(storage: ReadStorage): void {
-    this.startFromKept(storage);
-    this.restartIfReplaced(storage);
+    this.start(storage);
     while (this.foldPage(storage));
   }
 
-  /**
-   * Starts a read that has folded nothing from the fold kept beside the store. `restartIfReplaced`
-   * then checks the event it ends at against the store, as for a fold read in this process.
-   */
-  private startFromKept(storage: ReadStorage): void {
+  /** Reads from the newest kept head when this read has none, or its own is old or replaced. */
+  private start(storage: ReadStorage): void {
+    if (this.base !== null && this.now() - this.base.at > READ_AGAIN_AFTER_MS) this.reset();
+    this.restartIfReplaced(storage);
     if (this.last !== null || this.seq !== 0 || storage.paths === undefined) return;
-    const kept = readWorkLedgerFoldFile(storage.paths.data);
-    if (kept === null) return;
-    this.ledger = kept.ledger;
-    this.seq = kept.seq;
-    this.last = { eventId: kept.eventId, eventHash: kept.eventHash };
-    this.unkept = 0;
+    const rows = this.rowsOf(storage);
+    if (!(rows instanceof WorkLedgerFoldRows)) return;
+    const newest = rows.newest();
+    if (newest !== null && onChain(storage, newest)) this.readFrom(rows, newest);
   }
 
-  /** Keeps this read's fold beside a store it may write once it has folded enough past the last. */
+  private readFrom(rows: WorkLedgerFoldRows, head: KeptWorkHead): void {
+    const ledger = rows.ledgerAt(head);
+    if (ledger === null) return;
+    this.ledger = ledger;
+    this.seq = head.seq;
+    this.last = { eventId: head.eventId, eventHash: head.eventHash };
+    this.unkept = 0;
+    this.base = { head, at: this.now() };
+  }
+
+  private rowsOf(storage: ReadStorage): WorkLedgerFoldRows | KeptFoldWrite {
+    if (storage.paths === undefined) return refused("unwritable", { code: "ENOENT" });
+    this.rows ??= WorkLedgerFoldRows.open(storage.paths.data, {
+      readOnly: storage.readOnly === true,
+      now: this.now,
+    });
+    return this.rows;
+  }
+
+  /**
+   * The rows a keep writes: opened again when opening them was refused before, or when the file at
+   * the fold's path is no longer the one open, so a keep never says kept of a file no process reads.
+   * A head this read took from the replaced file is not in the new one, so its keep is `moved`.
+   */
+  private keptRowsOf(storage: ReadStorage): WorkLedgerFoldRows | KeptFoldWrite {
+    if (this.rows instanceof WorkLedgerFoldRows && this.rows.inPlace()) return this.rows;
+    if (this.rows instanceof WorkLedgerFoldRows) this.rows.close();
+    this.rows = null;
+    return this.rowsOf(storage);
+  }
+
+  /** Keeps a head beside a store it may write once this read has folded enough past its own. */
   private keepIfDue(storage: ReadStorage): void {
     if (this.unkept < KEEP_AFTER_EVENTS || this.last === null) return;
     if (storage.paths === undefined || storage.readOnly === true) return;
-    // A fold that could not be kept is folded again by the next process, and the write notes why
+    // A fold that could not be kept is folded again by the next process, and the keep notes why
     // beside the store for the owner's attention; no read depends on it, and it never throws.
-    this.write(storage.paths.data, this.last);
+    this.write(storage);
   }
 
-  /** Keeps this read's fold; a read tries again only once it has read as much past it again. */
-  private write(
-    dataDirectory: string,
-    last: { eventId: string; eventHash: string },
-  ): KeptFoldWrite {
-    const written = writeWorkLedgerFoldFile(dataDirectory, {
-      ledger: this.ledger,
-      seq: this.seq,
-      ...last,
-    });
+  /**
+   * Keeps this read's head and reads from it, so the changes it folded are rows again. When
+   * another process kept a head since, it reads from that one and keeps only what is still past
+   * it; one that moves again is left to that process.
+   */
+  private write(storage: ReadStorage): KeptFoldWrite {
+    const data = storage.paths!.data;
+    let written = this.writeOnce(storage);
+    if (written === "moved") {
+      this.reset();
+      this.foldToEnd(storage);
+      written = this.unkept === 0 ? "kept" : this.writeOnce(storage);
+      if (written === "moved") written = refused("busy");
+    }
     this.unkept = 0;
+    noteWorkLedgerFold(data, written, this.seq);
     return written;
+  }
+
+  private writeOnce(storage: ReadStorage): KeptFoldWrite | "moved" {
+    const rows = this.keptRowsOf(storage);
+    if (!(rows instanceof WorkLedgerFoldRows)) return rows;
+    const at = { seq: this.seq, ...this.last! };
+    const written = rows.keep(this.ledger, this.base?.head ?? null, at, (head) =>
+      onChain(storage, head),
+    );
+    if (written === "kept") this.readFrom(rows, at);
+    return written;
+  }
+
+  private reset(): void {
+    this.ledger = EMPTY_WORK_LEDGER;
+    this.seq = 0;
+    this.last = null;
+    this.unkept = 0;
+    this.base = null;
   }
 
   private restartIfReplaced(storage: ReadStorage): void {
@@ -163,12 +235,7 @@ export class WorkLedgerRead {
     const kept = this.last === null ? null : storage.events.get(this.last.eventId);
     const replaced =
       this.last !== null && (kept?.seq !== this.seq || kept?.eventHash !== this.last.eventHash);
-    if (head < this.seq || replaced) {
-      this.ledger = EMPTY_WORK_LEDGER;
-      this.seq = 0;
-      this.last = null;
-      this.unkept = 0;
-    }
+    if (head < this.seq || replaced) this.reset();
   }
 
   /** Folds the next page; true when a full page was read, so more may follow. */

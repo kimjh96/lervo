@@ -100,6 +100,8 @@ function unkeptBecause({ reason, bytes, code }: UnkeptWorkLedgerFold): string {
       return "it holds a value the fold file cannot keep";
     case "no_code_identity":
       return "the installed code that folds it could not be identified";
+    case "busy":
+      return "another process kept writing it";
     case "unknown":
       return "the note of why could not be read";
   }

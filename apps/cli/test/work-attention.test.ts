@@ -12,8 +12,11 @@ import {
   ownersWork,
   ownerWrote,
   pendingWorkCalls,
+  derivedMap,
+  RECORD_SHAPE,
   type WorkLedger,
   type WorkMove,
+  type WorkRecord,
 } from "@lervo/repository-knowledge";
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, describe, expect, it } from "vitest";
@@ -191,13 +194,16 @@ describe("work records in the owner's list (ADR-0700)", () => {
       state,
       with: { kind: "agent", agentId: "agt_orin", workspaceId },
     });
-    const records = new Map(
-      Object.entries({
-        a: open("wsp_open"),
-        b: open("wsp_closed"),
-        c: open("wsp_unknown"),
-        d: open("wsp_ended", "done"),
-      }),
+    const records = derivedMap(
+      new Map(
+        Object.entries({
+          a: open("wsp_open"),
+          b: open("wsp_closed"),
+          c: open("wsp_unknown"),
+          d: open("wsp_ended", "done"),
+        }) as unknown as [string, WorkRecord][],
+      ),
+      RECORD_SHAPE,
     );
     // No launch record there: this host may not run it, or no agent joined yet.
     expect([...(await closedConversations({ records } as never, path))]).toEqual(["wsp_closed"]);

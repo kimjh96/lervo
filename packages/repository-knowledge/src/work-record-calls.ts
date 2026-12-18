@@ -8,7 +8,7 @@ import {
   type WorkRecord,
 } from "./work-record.js";
 import { delegateHolds } from "./work-record-for-owner.js";
-import { waitingFor } from "./work-record-links.js";
+import { waitingFor, openRecords } from "./work-record-links.js";
 import {
   openReviews,
   shownResults,
@@ -140,7 +140,7 @@ export function pendingWorkCalls(
 ): WorkCall[] {
   const placeOf = (record: WorkRecord) => ledger.changedOrder.get(record.itemId) ?? 0;
   const forOwner = (record: WorkRecord) => (record.with.kind === "owner" ? 1 : 0);
-  return [...ledger.records.values()]
+  return openRecords(ledger)
     .flatMap((record): { record: WorkRecord; agent: WorkAgent }[] => {
       if (callable(ledger, record)) return [{ record, agent: record.with as WorkAgent }];
       if (delegate !== null && callsDelegate(ledger, record, delegate))
@@ -164,7 +164,7 @@ export function pendingWorkCalls(
  * of the record; work of the delegate's own keeps its key, so it never asks for the read again.
  */
 export function ownerCallKeys(ledger: WorkLedger): string[] {
-  return [...ledger.records.values()]
+  return openRecords(ledger)
     .filter((record) => ownerHoldsCall(ledger, record))
     .map((record) => `${record.itemId}@${record.revision}`);
 }

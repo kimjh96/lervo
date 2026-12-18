@@ -8,6 +8,8 @@
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
+  changedSince,
+  openRecords,
   partyName,
   turnPromiseDoneWhen,
   type OwnerRuleTurnEvidence,
@@ -55,10 +57,12 @@ export function workClosedSince(
   since: string,
 ): (TurnPromiseWorkItem & { closedAt: string })[] {
   const after = Date.parse(since);
-  return [...ledger.records.values()].flatMap((record) => {
-    if (record.state === "open" || !read(record)) return [];
-    const closedAt = ledger.changedAt.get(record.itemId) ?? record.createdAt;
+  if (Number.isNaN(after)) return [];
+  // The ledger keeps ISO times, so the time is read in that form; each is then compared as a time.
+  return changedSince(ledger, new Date(after).toISOString()).flatMap(([itemId, closedAt]) => {
     if (!(Date.parse(closedAt) > after)) return [];
+    const record = ledger.records.get(itemId);
+    if (record === undefined || record.state === "open" || !read(record)) return [];
     return [{ ...item(record, "open when the turn ended"), closedAt }];
   });
 }
@@ -88,10 +92,8 @@ export function agentOpenWorkRecords(
 ): OwnerRuleTurnEvidence["openWork"] | null {
   if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return null;
   const ledger = readWorkLedger(storage);
-  const open = [...ledger.records.values()].flatMap((record) =>
-    record.state === "open" && agentsRecord(record, agentId)
-      ? [item(record, holder(record, agentId))]
-      : [],
+  const open = openRecords(ledger).flatMap((record) =>
+    agentsRecord(record, agentId) ? [item(record, holder(record, agentId))] : [],
   );
   return workOpenAtTurnEnd(
     [...open, ...workClosedSince(ledger, (record) => agentsRecord(record, agentId), endedAt)],

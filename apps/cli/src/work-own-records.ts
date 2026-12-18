@@ -1,6 +1,7 @@
 // The work records of one agent in one conversation, as that agent sees them (ADR-0700). Nobody
 // else's work is shown to it.
 import {
+  openRecords,
   delegateHolds,
   heldWait,
   openReviews,
@@ -56,7 +57,7 @@ function waits(ledger: WorkLedger, record: WorkRecord): boolean {
 export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = false): OwnWork {
   const { mine, waitingForOwner } = workOf(ledger, agent);
   const move = mine.filter((record) => !waits(ledger, record));
-  const open = [...ledger.records.values()].filter(({ state }) => state === "open");
+  const open = openRecords(ledger);
   const oldest = (records: readonly WorkRecord[]) =>
     [...records].sort(
       (left, right) =>

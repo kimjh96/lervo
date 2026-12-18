@@ -3,7 +3,7 @@
 // Each read is local, and one that fails leaves its section out rather than the block.
 import { listAgents } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
-import { loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
+import { openRecords, loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { readSessionCheckpoints, sessionCheckpointDirectory } from "./session-checkpoint.js";
@@ -64,8 +64,7 @@ function openWorkChanges(
   agentId: string,
 ): readonly string[] {
   const times: string[] = [];
-  for (const record of ledger.records.values()) {
-    if (record.state !== "open") continue;
+  for (const record of openRecords(ledger)) {
     const mine =
       record.worker.agentId === agentId ||
       (record.requester.kind === "agent" && record.requester.agentId === agentId);
