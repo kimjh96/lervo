@@ -1,10 +1,16 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { messageIn, messageInTranscript, newWorkItemId } from "../src/work-room-ports.js";
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
+import {
+  messageIn,
+  messageInTranscript,
+  newWorkItemId,
+  workRoomPorts,
+} from "../src/work-room-ports.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -37,5 +43,47 @@ describe("whether a session's transcript shows the owner's message (pli_b90d54f6
     expect(await messageInTranscript({ sessionId: "session", saidAt, text: "one" })).toBeNull();
     expect(await messageIn(items(), saidAt, "one")).toBe(false);
     expect(await messageIn(items("two", " one "), saidAt, "one")).toBe(true);
+  });
+});
+
+describe("a session's checkout that could not be looked up (pli_9fdc9c26)", () => {
+  it("rejects the pushed heads and leaves the commits unknown, never none", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-work-ports-"));
+    roots.push(root);
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", root);
+    await recordHostedLaunch(hostedLaunchRecordsPath(), {
+      schemaVersion: 1,
+      workspaceId: "wsp_room",
+      sessionId: "ses_juno",
+      provider: "claude",
+      projectId: "prj_registered",
+      branch: "juno/work",
+      conversationMode: "native",
+      argumentDigest: "sha256:arguments",
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: "2026-12-18T00:00:00.000Z",
+    });
+    // A registry anyone may read is unsafe, so looking up the session's checkout fails.
+    await writeFile(resolve(root, "repositories.json"), "{}", { mode: 0o644 });
+    const none = () => undefined;
+    const ports = workRoomPorts(
+      () => false,
+      () => false,
+      none,
+      none,
+      none,
+      undefined,
+      undefined,
+      none,
+      none,
+    );
+    await expect(ports.pushed?.("ses_juno")).rejects.toMatchObject({
+      code: "repository_registry_invalid",
+    });
+    expect(await ports.changedFiles?.("ses_juno", 1)).toMatchObject({
+      unknown: "worktree_unreadable",
+      error: expect.objectContaining({ code: "repository_registry_invalid" }),
+    });
   });
 });

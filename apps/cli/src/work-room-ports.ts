@@ -27,7 +27,7 @@ import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
-import { claimPushedHeads } from "./work-pushed-marker.js";
+import { sessionPushes } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 import { WorkOffers } from "./work-turn-offers.js";
 import { turnCommits } from "./work-turn-commits.js";
@@ -166,10 +166,7 @@ export function workRoomPorts(
     changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOf, sessionId, sinceMs),
     landed: landedBy,
     onMain: onDefaultBranch,
-    pushed: async (sessionId) => {
-      const worktree = await worktreeOf(sessionId).catch(() => null);
-      return worktree === null ? null : claimPushedHeads(worktree);
-    },
+    pushed: (sessionId) => sessionPushes(worktreeOf, sessionId),
     lastMessage: callWordsReader(sessionTranscript),
     reasons: readProblemReasons,
     newItemId: newWorkItemId,

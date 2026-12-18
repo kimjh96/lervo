@@ -169,6 +169,7 @@ type TurnEndPorts = Pick<
   | "offers"
   | "onMain"
   | "pushed"
+  | "pushesUnknown"
   | "sessionDigest"
 >;
 
@@ -318,9 +319,20 @@ export async function saveTurnEnd(
   ];
   const landed = await landedOf(ports, root, shown);
   const onMain = await onMainOf(ports, root, shown);
-  // A names part keeps no heads: its held part, which ends the turn, reads them.
+  // A names part keeps no heads: its held part, which ends the turn, reads them. One that could not
+  // be read keeps none and is logged; its marker stays for the next end (pli_9fdc9c26).
   const pushes =
-    part === "names" ? null : ((await ports.pushed?.(sessionId).catch(() => null)) ?? null);
+    part === "names"
+      ? null
+      : ((await ports.pushed?.(sessionId).catch((error: unknown) => {
+          ports.pushesUnknown?.({
+            itemId: turn?.itemId ?? null,
+            agentId: agent.agentId,
+            session: providerSessionDigest,
+            error,
+          });
+          return null;
+        })) ?? null);
   const saved = await ports.move(root, (ledger) =>
     turnEndMove(ledger, {
       agent,
