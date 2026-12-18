@@ -16,7 +16,7 @@ use crate::diagnostics::Writer;
 /// Bytes in the current log file before it rotates. The log keeps the current file and the one
 /// before it, so it never holds more than twice this: 8 MiB on disk. Right after a rotation it
 /// holds the least, one whole file, which is more than a day at the measured peak (`PEAK_HOUR_BYTES`).
-pub(crate) const LOG_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const LOG_FILE_BYTES: u64 = 4 * 1024 * 1024;
 /// The most the resident core wrote to standard error in one hour, measured on the owner's host on
 /// 2026-12-18 between 07:00Z and 11:00Z (49 to 164 KB an hour, about 2.2 MB a day on average). Its
 /// lines are the core's work-call tracing, such as `work_call_held` and `work_turn_late`.
@@ -28,9 +28,14 @@ const _: () = assert!(LOG_FILE_BYTES >= 24 * PEAK_HOUR_BYTES);
 const QUEUE: usize = 64;
 
 /// Where the core link sends each resident process's standard error: the log at `path`, which
-/// rotates at `limit` bytes. A log that cannot open keeps nothing, because the host must serve
-/// whether or not it can write it.
-pub(crate) fn into_log(path: PathBuf, limit: u64) -> CoreErrors {
+/// rotates at `LOG_FILE_BYTES`. The bound is this module's, so the host cannot pass another one.
+pub(crate) fn into_log(path: PathBuf) -> CoreErrors {
+    rotating_at(path, LOG_FILE_BYTES)
+}
+
+/// The log at `path`, rotating at `limit` bytes. A log that cannot open keeps nothing, because the
+/// host must serve whether or not it can write it.
+fn rotating_at(path: PathBuf, limit: u64) -> CoreErrors {
     let (sender, receiver) = mpsc::sync_channel::<String>(QUEUE);
     let writer = Writer::open(path, limit).ok().and_then(|mut writer| {
         std::thread::Builder::new()
@@ -72,7 +77,7 @@ fn now_ms() -> u64 {
 mod tests {
     use std::time::Duration;
 
-    use super::{entry, into_log};
+    use super::{entry, rotating_at};
     use crate::diagnostics::{Writer, rotated};
 
     /// The largest chunk the core link sends is 8 KiB; with its time line, every file stays within
@@ -112,7 +117,7 @@ mod tests {
     fn keeps_two_owner_only_files_within_the_bound() -> std::io::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("core-stderr.log");
-        let errors = into_log(path.clone(), 400);
+        let errors = rotating_at(path.clone(), 400);
         let line = [b'x'; 99];
         for generation in 1..=12_u64 {
             errors(generation, &line);
