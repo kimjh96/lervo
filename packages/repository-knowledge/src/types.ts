@@ -399,6 +399,23 @@ export interface RepositoryKnowledgeQueryRanker {
   ): PreparedRepositoryKnowledgeQueryRanker | Promise<PreparedRepositoryKnowledgeQueryRanker>;
 }
 
+/** The rebuildable projections a query preparation keeps between processes. */
+export type PreparationCacheName = "file-reads" | "source-units" | "concept-sidecars" | "ranker";
+
+/**
+ * A projection this preparation computed but did not store. The answer is unaffected; the next
+ * query computes the projection again, so a repeated entry means every query pays that cost.
+ */
+export type UnstoredPreparationCache =
+  | {
+      cache: PreparationCacheName;
+      code: "preparation_cache_oversize";
+      bytes: number;
+      maximumBytes: number;
+    }
+  | { cache: PreparationCacheName; code: "preparation_cache_directory_unsafe" }
+  | { cache: PreparationCacheName; code: "preparation_cache_write_failed"; reason: string };
+
 export interface KnowledgeQueryResult {
   schemaVersion: 1;
   query: string;
@@ -410,6 +427,8 @@ export interface KnowledgeQueryResult {
   coverage: RepositoryKnowledgeScan["coverage"];
   skippedForBudget: RepositoryKnowledgeScan["skippedForBudget"];
   retention: RepositoryKnowledgeScan["retention"];
+  /** Empty when every projection this preparation computed was stored. */
+  unstoredPreparationCaches: UnstoredPreparationCache[];
   sourceSnapshotId: string;
   impactReportId: string;
   hits: KnowledgeQueryHit[];

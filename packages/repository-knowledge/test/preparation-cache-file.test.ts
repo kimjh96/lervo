@@ -74,7 +74,10 @@ describe("preparation cache persistence", () => {
     expect(await readPreparationCache(path, "ranker")).toBeNull();
     await rm(resolve(path, ".lervo/state"), { recursive: true });
     await writeFile(resolve(path, ".lervo/state"), "unavailable");
-    await expect(writePreparationCache(path, "ranker", {})).resolves.toBeUndefined();
+    await expect(writePreparationCache(path, "ranker", {})).resolves.toEqual({
+      cache: "ranker",
+      code: "preparation_cache_directory_unsafe",
+    });
     expect(await readPreparationCache(path, "ranker")).toBeNull();
   });
 

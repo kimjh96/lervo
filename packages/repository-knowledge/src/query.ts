@@ -14,7 +14,7 @@ import {
   type PreparedKnowledgeQueryData,
 } from "./query-evaluation.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
-import { readPreparationCache, writePreparationCache } from "./preparation-cache-file.js";
+import { readPreparationCache, writePreparationCaches } from "./preparation-cache-file.js";
 import { RepositoryFileReadCache } from "./file-read-cache.js";
 import { SourceUnitCache } from "./source-unit-cache.js";
 import { ConceptSidecarCache } from "./concept-sidecar-cache.js";
@@ -154,17 +154,17 @@ export class RepositoryKnowledgeQueryIndex {
           },
     );
     signal?.throwIfAborted();
-    if (fileReadSnapshot != null) await writePreparationCache(root, "file-reads", fileReadSnapshot);
-    if (cacheSnapshot != null) await writePreparationCache(root, "source-units", cacheSnapshot);
-    const conceptSnapshot = conceptCache?.snapshot();
-    if (conceptSnapshot != null)
-      await writePreparationCache(root, "concept-sidecars", conceptSnapshot);
-    if (input.preparationCache !== "disabled" && ranker?.preparationProjection !== undefined)
-      await writePreparationCache(root, "ranker", ranker.preparationProjection);
+    const unstoredPreparationCaches = await writePreparationCaches(root, [
+      ["file-reads", fileReadSnapshot],
+      ["source-units", cacheSnapshot],
+      ["concept-sidecars", conceptCache?.snapshot()],
+      ["ranker", input.preparationCache === "disabled" ? undefined : ranker?.preparationProjection],
+    ]);
     return new RepositoryKnowledgeQueryIndex({
       coverage: scan.coverage,
       skippedForBudget: scan.skippedForBudget,
       retention: scan.retention,
+      unstoredPreparationCaches,
       sourceSnapshotId: scan.snapshotId,
       impactReportId: impact.reportId,
       entries,

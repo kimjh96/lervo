@@ -6,10 +6,11 @@ import { deserialize, serialize } from "node:v8";
 
 import { sha256 } from "./integrity.js";
 import { readSafePublication } from "./repository-publication-files.js";
+import type { PreparationCacheName, UnstoredPreparationCache } from "./types.js";
 
 const directoryParts = [".lervo", "state", "knowledge", "indexes", "query-preparation"];
 const MAXIMUM_CACHE_BYTES = 128 * 1024 * 1024;
-type CacheName = "file-reads" | "source-units" | "concept-sidecars" | "ranker";
+type CacheName = PreparationCacheName;
 const RUNTIME = `${process.versions.node}/${process.versions.unicode}/${process.versions.icu}`;
 
 export function preparationCachePath(name: CacheName): string {
@@ -54,23 +55,33 @@ async function cacheDirectory(root: string): Promise<string | null> {
   return path;
 }
 
-/** Atomic replacement; temporary files are producer-owned and swept before the next write. */
+/**
+ * Atomic replacement; temporary files are producer-owned and swept before the next write. Returns
+ * null once stored, or why the projection was not stored; the bound itself never moves.
+ */
 export async function writePreparationCache(
   root: string,
   name: CacheName,
   value: unknown,
-): Promise<void> {
+): Promise<UnstoredPreparationCache | null> {
   let temporary: string | undefined;
   let handle;
   try {
     const payload = serialize({ schemaVersion: 2, runtime: RUNTIME, value });
-    if (payload.byteLength + 72 > MAXIMUM_CACHE_BYTES) return;
+    const bytes = payload.byteLength + 72;
+    if (bytes > MAXIMUM_CACHE_BYTES)
+      return {
+        cache: name,
+        code: "preparation_cache_oversize",
+        bytes,
+        maximumBytes: MAXIMUM_CACHE_BYTES,
+      };
     const directory = await cacheDirectory(root);
-    if (directory === null) return;
+    if (directory === null) return { cache: name, code: "preparation_cache_directory_unsafe" };
     const prefix = `.${name}-`;
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (entry.isFile() && new RegExp(`^\\.${name}-[a-f0-9-]{36}\\.tmp$`, "u").test(entry.name)) {
-        // A racing writer may lose its temporary file; its fresh query result is unaffected.
+        // A racing writer may lose its temporary file and then reports its own write as failed.
         await rm(resolve(directory, entry.name), { force: true }).catch(() => undefined);
       }
     }
@@ -86,10 +97,36 @@ export async function writePreparationCache(
     await handle.close();
     handle = undefined;
     await rename(temporary, resolve(directory, `${name}.cache`));
-  } catch {
-    // Persistence is optional. Fresh computation and its original failure meanings remain intact.
+    return null;
+  } catch (error) {
+    // Persistence is optional: the fresh computation and its failure meanings stay intact.
+    return {
+      cache: name,
+      code: "preparation_cache_write_failed",
+      reason: writeFailureReason(error),
+    };
   } finally {
     await handle?.close().catch(() => undefined);
     if (temporary !== undefined) await rm(temporary, { force: true }).catch(() => undefined);
   }
+}
+
+function writeFailureReason(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (typeof code === "string") return code;
+  return error instanceof Error ? error.name : "unknown";
+}
+
+/** Stores each computed projection in order; a projection that was not computed is skipped. */
+export async function writePreparationCaches(
+  root: string,
+  projections: readonly (readonly [CacheName, unknown])[],
+): Promise<UnstoredPreparationCache[]> {
+  const unstored: UnstoredPreparationCache[] = [];
+  for (const [name, value] of projections) {
+    if (value === undefined || value === null) continue;
+    const result = await writePreparationCache(root, name, value);
+    if (result !== null) unstored.push(result);
+  }
+  return unstored;
 }

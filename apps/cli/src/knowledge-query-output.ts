@@ -6,6 +6,7 @@ import type {
   KnowledgeFreshness,
   KnowledgeQueryHit,
   KnowledgeQueryResult,
+  UnstoredPreparationCache,
 } from "@lervo/repository-knowledge";
 
 const HEADLINE =
@@ -55,6 +56,17 @@ export function knowledgeQueryCoverageNotes(
   return notes;
 }
 
+/** One line per projection the preparation could not store, its fixed code first. */
+function unstoredPreparationCacheLine(unstored: UnstoredPreparationCache): string {
+  const cause =
+    unstored.code === "preparation_cache_oversize"
+      ? `it is ${unstored.bytes} bytes, over the ${unstored.maximumBytes}-byte bound`
+      : unstored.code === "preparation_cache_directory_unsafe"
+        ? "its directory under .lervo/state is missing, not a directory, or a link"
+        : `the write failed with ${unstored.reason}`;
+  return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${cause}. The next query prepares it again.`;
+}
+
 /** The lines a query that prepared its recommendations starts with: count, coverage, and hits. */
 export function knowledgeQueryResultLines(
   result: KnowledgeQueryResult,
@@ -70,6 +82,7 @@ export function knowledgeQueryResultLines(
       : [
           `Find gap (repository scanner): ${result.retention.observedOnly.count} observed-only sources, ${result.retention.observedOnly.bytes} bytes (${result.retention.observedOnly.classes.join(", ")}) are hashed and change-tracked but not searched by symbol or section.`,
         ]),
+    ...result.unstoredPreparationCaches.map(unstoredPreparationCacheLine),
     ...result.hits.map(knowledgeQueryHitLine),
   ];
 }
