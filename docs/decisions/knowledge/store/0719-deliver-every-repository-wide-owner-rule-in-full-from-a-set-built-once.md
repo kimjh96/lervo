@@ -30,7 +30,7 @@ All 22 rules apply to every action. Their delivered text took 11,300 characters.
 
 ### How a hook reads it
 
-- **Fresh.** The hook reads the file and checks it against only the store events after the position it records. The set is stale when a later version touched an owner rule or a rule profile, or a migration ran. No model is called, no context server is asked, and the store's log is not replayed.
+- **Fresh.** The hook reads the file and checks it against only the store events after the position it records. The set is stale when a later version touched an owner rule or a rule profile, or a migration ran. A hook that finds it current moves its position past the versions it read ([ADR-0841](0841-move-the-rule-sets-position-past-versions-that-left-the-rules-unchanged.md)). No model is called, no context server is asked, and the store's log is not replayed.
 - **Missing, unreadable, or stale.** The hook builds the whole set in process from the store, writes the file, and delivers the whole set. It never delivers part of a set.
 - **The store does not open.** The hook opens it read-only first, and creates it as the base block's hook does when this host never made it, so a repository whose rules are still its own files builds its set all the same. When it still does not open, the hook delivers the set it found and says in the session that Lervo could not check it against the store. With no set and no store, it says in the session that it delivered none and names `lervo knowledge rules`.
 - **No deadline drops it.** Reading the set runs outside the hook budgets that end other work.

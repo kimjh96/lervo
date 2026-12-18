@@ -618,10 +618,11 @@ export {
   withOwnerRuleWatchLock,
 } from "./owner-rule-restore.js";
 export {
+  advanceRepositoryRuleSetPosition,
   buildRepositoryRuleSetFromStore,
   readRepositoryRuleSetFile,
+  repositoryRuleSetFreshness,
   repositoryRuleSetPath,
-  repositoryRuleSetStale,
   type RepositoryRuleSetFile,
 } from "./repository-rule-set-file.js";
 export {

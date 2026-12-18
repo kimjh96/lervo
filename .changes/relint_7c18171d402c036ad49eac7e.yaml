@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7c18171d402c036ad49eac7e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Hooks no longer reread every knowledge version since the every-action rule set was built: a hook that finds the set current moves its position past the versions it read."
