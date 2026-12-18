@@ -1,5 +1,7 @@
 import type { StatementSync } from "node:sqlite";
 
+import { iterateStatement } from "@lervo/sqlite-connection";
+
 import { ConversationDeliberationSQLiteError } from "./errors.js";
 
 /** A column value returned by `node:sqlite`. The Node 22.13 type definitions do not export it. */
@@ -27,18 +29,13 @@ export function sqliteRows(values: readonly unknown[]): SqliteRow[] {
   return values.map(requireRow);
 }
 
-/** Retains the statement until iteration closes, including on Node 22.13 before its GC fix. */
+/**
+ * Narrows `iterate()` rows lazily. `iterateStatement` holds the statement until the iteration ends
+ * or is closed, which Node 22.13 needs to keep it from being finalized mid-read.
+ */
 export function* iterateSqliteRows(
   statement: Pick<StatementSync, "iterate">,
   ...parameters: SqliteValue[]
 ): Generator<SqliteRow, void> {
-  const owner = Symbol();
-  const values = Object.assign(statement.iterate(...parameters), {
-    [owner]: statement as Pick<StatementSync, "iterate"> | undefined,
-  });
-  try {
-    for (const value of values) yield requireRow(value);
-  } finally {
-    values[owner] = undefined;
-  }
+  for (const value of iterateStatement(statement, ...parameters)) yield requireRow(value);
 }

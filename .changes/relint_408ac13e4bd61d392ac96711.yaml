@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_408ac13e4bd61d392ac96711"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The event store, interaction, and conversation deliberation stores read their iterated rows through the one statement holder in the SQLite connection package, so a garbage collection on Node 22.13 cannot finalize a statement mid-read through a separate copy"
