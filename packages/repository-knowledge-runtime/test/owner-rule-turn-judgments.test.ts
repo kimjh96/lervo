@@ -22,6 +22,7 @@ import {
   TurnJudgmentRecordUnreadableError,
   writeTurnJudgments,
   type TurnJudgmentEntry,
+  type TurnJudgmentSession,
 } from "../src/owner-rule-turn-judgments.js";
 import {
   noteUnrecordedTurnJudgment,
@@ -107,6 +108,28 @@ describe("the turn judgment record (ADR-0738)", () => {
     expect(kept[0]!.turnKey).toBe("t00005");
   });
 
+  it("keeps where each turn ran, and reads an entry written before it was recorded", async () => {
+    const root = await temporaryRoot();
+    const ran: TurnJudgmentSession = { id: "session-1", conversationId: "wsp_room" };
+    await writeTurnJudgments(
+      root,
+      [
+        entry("room", { session: ran }),
+        entry("terminal", { session: { id: "session-2", conversationId: null } }),
+        entry("before"),
+      ],
+      { now, waitMs: 1_000 },
+    );
+    const read = await readTurnJudgments(root, now);
+    expect(new Map(read.map((item) => [item.turnKey, item.session]))).toEqual(
+      new Map([
+        ["room", ran],
+        ["terminal", { id: "session-2", conversationId: null }],
+        ["before", undefined],
+      ]),
+    );
+  });
+
   it("writes only as many of the newest judgments as a reader reads, so 4,000 large ones still read (ADR-0757)", async () => {
     const root = await temporaryRoot();
     // A judgment of 22 rules with one confirmed violation: over 4.3 KB, as the record holds them.
@@ -177,6 +200,14 @@ describe("the turn judgment record (ADR-0738)", () => {
         JSON.stringify({
           schemaVersion: 1,
           entries: [entry("t0"), { ...entry("t1"), status: "reviewed" }],
+        }),
+        "entry",
+      ],
+      // A session read as no session would be written back without it.
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [{ ...entry("t2"), session: { id: 7, conversationId: null } }],
         }),
         "entry",
       ],

@@ -21,13 +21,16 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
 import { WorkCallTraces, type WorkOfferOutcome } from "./work-call-traces.js";
-import { WorkCallSenders, type DeliverySender } from "./work-call-senders.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
 import { closeLanded, endLandedWaits } from "./work-room-landing.js";
 import { handedWaitDirectory, outputPath } from "./work-wait-files.js";
 import type { TurnWords } from "./work-room-words.js";
 import { keptWordsFor } from "./work-move-words.js";
+import { LookContexts } from "./work-look-contexts.js";
+import { DeliverySenders, type DeliverySender } from "./work-delivery-senders.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
+
+export type { DeliverySender } from "./work-delivery-senders.js";
 
 const DELIVERY = /^wrk_([a-f0-9]{24})_([1-9][0-9]{0,8})$/u;
 
@@ -62,6 +65,7 @@ interface CallAt {
   readonly context: RoomContext;
   readonly opening: string | null;
   readonly sessions: readonly string[];
+  readonly contexts: LookContexts;
 }
 
 /** The text a call starts or is told with, and who sent its words. */
@@ -102,8 +106,8 @@ export async function ownerDelegateOf(
 }
 
 export class WorkDeliveries {
-  /** Who sent the words of each turn this process made (pli_79b5ffe8). */
-  private readonly senders = new WorkCallSenders();
+  /** By delivery: the sender of each turn this process made. */
+  private readonly senders = new DeliverySenders();
   /** What became of each call at a look, said once per outcome of its revision (pli_14bd4574). */
   private readonly traces: WorkCallTraces;
 
@@ -126,12 +130,13 @@ export class WorkDeliveries {
   async due(held: ReadonlySet<string> = new Set()): Promise<DueCalls> {
     const made: RoomDelivery[] = [];
     let repositories = 0;
+    const contexts = new LookContexts((id) => this.ports.contextOf(id));
     // What fails is said where it fails and stops only its own part of the look: a failure that
     // ended the whole look would leave every later call unsaid (pli_14bd4574).
     try {
       for await (const [root, read] of readable(this.ports, held)) {
         repositories += 1;
-        await this.dueIn(root, read, made).catch((error: unknown) =>
+        await this.dueIn(root, read, made, contexts).catch((error: unknown) =>
           this.ports.lookFailed?.(error),
         );
       }
@@ -142,7 +147,12 @@ export class WorkDeliveries {
   }
 
   /** The calls of one repository that may go out now, added to `made`. */
-  private async dueIn(root: string, read: WorkLedger, made: RoomDelivery[]): Promise<void> {
+  private async dueIn(
+    root: string,
+    read: WorkLedger,
+    made: RoomDelivery[],
+    contexts: LookContexts,
+  ): Promise<void> {
     // A commit that landed by the deadline meets its wait, even when the look comes after it.
     const landed = await endLandedWaits(this.ports, root, read);
     let ledger = await endHandedRunWaits(
@@ -160,10 +170,12 @@ export class WorkDeliveries {
         await this.traces.note({ call, outcome: "queued", sessionId: null });
         continue;
       }
-      const turn = await this.deliveryOf(root, ledger, call).catch(async (error: unknown) => {
-        await this.traces.note({ call, outcome: "failed", sessionId: null, error });
-        return null;
-      });
+      const turn = await this.deliveryOf(root, ledger, call, contexts).catch(
+        async (error: unknown) => {
+          await this.traces.note({ call, outcome: "failed", sessionId: null, error });
+          return null;
+        },
+      );
       if (turn === null) continue;
       taken.add(key);
       made.push(turn);
@@ -174,8 +186,9 @@ export class WorkDeliveries {
     root: string,
     ledger: WorkLedger,
     call: WorkCall,
+    contexts: LookContexts,
   ): Promise<RoomDelivery | null> {
-    const context = await this.ports.contextOf(call.agent.workspaceId);
+    const context = await contexts.of(call.agent.workspaceId);
     if (context === null) {
       await this.traces.note({ call, outcome: "no_conversation", sessionId: null });
       return null;
@@ -187,7 +200,7 @@ export class WorkDeliveries {
     // A turn of the agent runs: the call is offered to it, told at its next tool call (ADR-0700).
     // Before an ended turn that holds calls, which the running turn would otherwise keep waiting
     // until it ends too (pli_14bd4574): an offer starts no turn, so that end still comes first.
-    const at = { root, ledger, call, context, opening, sessions };
+    const at = { root, ledger, call, context, opening, sessions, contexts };
     const running = sessions.filter((id) => this.ports.runs(id)).at(-1);
     if (running !== undefined) {
       const offer = await this.offer(at, running);
@@ -263,11 +276,11 @@ export class WorkDeliveries {
    * another agent's turn that made the change still writes, whose last words go with it.
    */
   private async callOf(at: CallAt): Promise<CallMade | StillWriting> {
-    const { root, ledger, call, context, opening, sessions } = at;
+    const { root, ledger, call, context, opening, sessions, contexts } = at;
     const record = ledger.records.get(call.itemId)!;
     const kept = this.words.of(ledger, record, call.agent);
     const by = kept?.by ?? ledger.causedBy.get(call.itemId);
-    const causing = by === undefined ? null : await this.sessionOf(by);
+    const causing = by === undefined ? null : await sessionOf(contexts, by);
     // The ledger notes a change time with every record it holds, from the event or else the record's
     // creation; the same fallback keeps the type honest.
     const since = ledger.changedAt.get(call.itemId) ?? record.createdAt;
@@ -280,7 +293,7 @@ export class WorkDeliveries {
     // Another agent's turn that changed the record still runs: its words go with the call, also
     // when a change of the called agent's own came after it (Bora, #1074).
     for (const { writer, at } of this.words.writers(ledger, call.itemId, call.agent)) {
-      const session = await this.sessionOf(writer);
+      const session = await sessionOf(contexts, writer);
       if (session !== null && !sessions.includes(session) && this.ports.runs(session, at))
         return { writing: session };
     }
@@ -291,7 +304,7 @@ export class WorkDeliveries {
     // pli_d1c21572: an answer to the agent's question, kept with the record it answered.
     const answers = keptWordsFor(exchanges, called, call.agent, "answer");
     const message = await callMessage(
-      (id) => this.ports.contextOf(id),
+      (id) => contexts.of(id),
       { by, call, opening, kept: kept?.text ?? null },
       (addressed) => (causing === null ? null : this.ports.lastMessage(causing, since, addressed)),
     );
@@ -320,7 +333,7 @@ export class WorkDeliveries {
         ? undefined
         : crossedRelation(
             context,
-            (await this.ports.contextOf(message.source)) ?? { workspaceId: message.source },
+            (await contexts.of(message.source)) ?? { workspaceId: message.source },
           );
     return { text, shown, sender, relation };
   }
@@ -334,7 +347,7 @@ export class WorkDeliveries {
     call: Pick<WorkCall, "itemId" | "revision">,
     digest: string | null,
   ): Promise<void> {
-    const kept = this.senderOf(deliveryIdOf(call));
+    const kept = this.senders.of(deliveryIdOf(call));
     const sender =
       kept === null ? {} : { fromAgentId: kept.fromAgentId, textDigest: kept.textDigest };
     await this.ports.move(
@@ -360,10 +373,10 @@ export class WorkDeliveries {
   senderOf(deliveryId: string): DeliverySender | null {
     return this.senders.of(deliveryId);
   }
+}
 
-  private async sessionOf(party: WorkParty): Promise<string | null> {
-    if (party.kind !== "agent") return null;
-    const context = await this.ports.contextOf(party.workspaceId);
-    return context?.sessions.get(party.agentId) ?? null;
-  }
+/** The session the agent works in, in its conversation as the look loaded it. */
+async function sessionOf(contexts: LookContexts, party: WorkParty): Promise<string | null> {
+  if (party.kind !== "agent") return null;
+  return (await contexts.of(party.workspaceId))?.sessions.get(party.agentId) ?? null;
 }

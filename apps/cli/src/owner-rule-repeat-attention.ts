@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import type { TerminalWorkSession } from "./terminal-work-context.js";
+import { judgedTurnPlace } from "./turn-judgment-quote.js";
 
 /** How many quotes a prompt line carries for one rule, newest first, and how long each is. */
 const PROMPT_QUOTES = 3;
@@ -60,7 +61,7 @@ export function ownerRuleRepeatedItems(
         firstAt: repeat.turns[0]!.at,
         newestAt: newest.at,
         newestQuote: newest.quote,
-        instruction: `${repeat.agentId} ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments and their independent checks confirmed; the newest: "${newest.quote}".${raise} Nothing waits on you; see \`lervo knowledge rules violations --agent ${repeat.agentId}\`.`,
+        instruction: `${repeat.agentId} ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments and their independent checks confirmed; the newest, at ${newest.at} (${judgedTurnPlace(newest.session)}): "${newest.quote}".${raise} Nothing waits on you; see \`lervo knowledge rules violations --agent ${repeat.agentId}\`.`,
       };
     });
 }
@@ -85,7 +86,7 @@ export function ownerRuleRepeatPromptLine(repeat: OwnerRuleRepeat): string {
   const quotes = repeat.turns
     .slice(-PROMPT_QUOTES)
     .reverse()
-    .map((turn) => `${turn.at} "${clipped(turn.quote)}"`)
+    .map((turn) => `${turn.at} (${judgedTurnPlace(turn.session)}) "${clipped(turn.quote)}"`)
     .join("; ");
   const read =
     repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID

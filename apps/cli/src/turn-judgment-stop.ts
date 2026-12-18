@@ -119,6 +119,7 @@ function pendingEntry(
     updatedAt: now.toISOString(),
     agentId: turn.agent?.agentId ?? null,
     sessionDigest: turn.sessionDigest,
+    session: { id: input.providerSessionId, conversationId: turn.agent?.conversationId ?? null },
     turnDigest: turn.turnDigest,
     provider: input.provider,
     judge: null,

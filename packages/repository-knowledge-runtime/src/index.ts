@@ -234,6 +234,7 @@ export {
   writeTurnJudgments,
   type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,
+  type TurnJudgmentSession,
   type TurnJudgmentRecord,
   type TurnJudgmentRecordUnreadableReason,
   type TurnJudgmentStatus,

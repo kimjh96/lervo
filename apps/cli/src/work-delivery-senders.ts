@@ -1,5 +1,5 @@
-// Who sent the words of each turn this process made (pli_79b5ffe8): kept by delivery, so a
-// transcript read later names its sender from this core's record, never from the text.
+// Who sent each turn this core made for a call (pli_79b5ffe8): the agent whose words the turn
+// carries, kept by delivery so the call's record and a transcript read later name them.
 import type { CrossedRelation } from "./room-crossed-relation.js";
 import { deliveredTextDigest } from "./room-envelope.js";
 
@@ -21,7 +21,7 @@ export interface DeliverySender {
 const SENDERS_KEPT = 256;
 
 /** By delivery: the sender of each turn this process made, the latest {@link SENDERS_KEPT}. */
-export class WorkCallSenders {
+export class DeliverySenders {
   private readonly senders = new Map<string, DeliverySender>();
 
   /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
@@ -29,7 +29,7 @@ export class WorkCallSenders {
     return this.senders.get(deliveryId) ?? null;
   }
 
-  /** The turn was made again: its sender is the one named now, or none for Lervo's own words. */
+  /** The turn's sender, or none when its words are Lervo's own. */
   keep(
     deliveryId: string,
     fromAgentId: string | null,
