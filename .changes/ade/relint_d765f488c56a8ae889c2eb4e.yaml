@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d765f488c56a8ae889c2eb4e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The start screen loads the first-run welcome, the kept-changes notice, the hire menu, and image drawing on first use, keeping it 2,167 gzip bytes under its size budget"
