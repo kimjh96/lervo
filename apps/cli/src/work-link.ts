@@ -370,6 +370,8 @@ export class WorkLink {
 
   /** The app asks for the turns the core starts by itself. */
   watch(push: Push, sessions: WatchedSessions): TurnWatch {
+    // The app asks this process for the turns again, also after it asked another (Orin, #1842).
+    this.handing = true;
     this.push = push;
     this.numbered ||= sessions.messageIds === true;
     // The sessions the app says run are known to run before anything can fail, so their ends and

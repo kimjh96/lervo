@@ -80,11 +80,15 @@ impl Calls {
         self.watched().ever
     }
 
-    /// Whether to ask the process of `generation` to send its turns: once per process, and only
-    /// when something listens.
+    /// Whether to ask the process of `generation` to send its turns: once per process, only when
+    /// something listens, and never one older than the process asked last. Generations only grow,
+    /// so an older one drains; a word of it that comes late, as an answer to a base command it
+    /// still took, would otherwise take the turns back and tell the newer one to stop looking
+    /// (Orin, #1842).
     pub(crate) fn ask(&self, generation: u64) -> Option<Asked> {
         let mut watched = self.watched();
-        if self.sink.get().is_none() || watched.asked == Some(generation) {
+        let older = watched.last.is_some_and(|last| generation < last);
+        if self.sink.get().is_none() || watched.asked == Some(generation) || older {
             return None;
         }
         let before = watched.last.filter(|last| *last != generation);
@@ -211,6 +215,12 @@ mod tests {
             Some(Asked { before: Some(1) }),
             "the process asked before sends no more"
         );
+        assert_eq!(
+            calls.ask(1),
+            None,
+            "a late word of the draining process takes nothing back from the newer one (Orin, #1842)"
+        );
+        assert_eq!(calls.watching(), Some(2));
         calls.answered(1, true);
         calls.heard(1, vec![turn("call_2")]);
         calls.ended(1);

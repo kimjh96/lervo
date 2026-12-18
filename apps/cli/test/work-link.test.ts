@@ -815,6 +815,26 @@ describe("a process the app no longer asks for the turns (pli_3c8d04bb)", () => 
     expect(did).not.toContain("due");
     expect(did).toContain("ended juno normal done done");
   });
+
+  it("gives calls out again once the app asks it for the turns again (Orin, #1842)", async () => {
+    const { made, timers, change } = link({
+      due: [turn(1)],
+      resetAt: "2026-12-02T13:00:00.000Z",
+      looking: async () => undefined,
+    });
+    const sent: RoomDelivery[][] = [];
+    made.watch((turns) => sent.push([...turns]), NONE);
+    await made.settled();
+    made.unwatch();
+    sent.length = 0;
+    made.watch((turns) => sent.push([...turns]), NONE);
+    await made.settled();
+    expect(made.handsOut()).toBe(true);
+    expect(timers).toHaveLength(1);
+    change();
+    await made.settled();
+    expect(sent.flat()).toContainEqual(turn(1));
+  });
 });
 
 describe("messages that were not given to an agent (ADR-0700)", () => {
