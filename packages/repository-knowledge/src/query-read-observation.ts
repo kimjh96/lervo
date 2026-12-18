@@ -39,6 +39,8 @@ export interface KnowledgeReadObservation {
 interface Collected {
   directories: Map<string, string>;
   files: Map<string, string>;
+  /** Files whose stamp was taken too soon after their last change to vouch for their bytes. */
+  racy: Set<string>;
   exact: boolean;
 }
 
@@ -72,7 +74,10 @@ async function stats(absolute: string): Promise<BigIntStats | null> {
 async function recordFile(collected: Collected, absolute: string, now: () => number) {
   const observedAtMilliseconds = now();
   const found = await stats(absolute);
-  if (found !== null && fileStampRacy(found, observedAtMilliseconds)) collected.exact = false;
+  if (found !== null && fileStampRacy(found, observedAtMilliseconds)) {
+    collected.exact = false;
+    collected.racy.add(absolute);
+  }
   collected.files.set(absolute, found === null ? ABSENT : fileStamp(found));
 }
 
@@ -107,6 +112,7 @@ export class QueryReadRecorder {
   private readonly collected: Collected = {
     directories: new Map(),
     files: new Map(),
+    racy: new Set(),
     exact: true,
   };
 
@@ -142,6 +148,17 @@ export class QueryReadRecorder {
           .map((path) => this.publication(path, walked)),
       ),
     );
+  }
+
+  /**
+   * The stamp this recorder took of an existing file, when it vouches for the file's bytes; an
+   * equal stamp observed later means the bytes are unchanged since (ADR-0829).
+   */
+  vouchedStamp(absolute: string): string | undefined {
+    const stamp = this.collected.files.get(absolute);
+    return stamp === undefined || stamp === ABSENT || this.collected.racy.has(absolute)
+      ? undefined
+      : stamp;
   }
 
   finish(): KnowledgeReadObservation {

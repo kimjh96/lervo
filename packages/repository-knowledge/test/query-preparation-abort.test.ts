@@ -47,7 +47,6 @@ async function registeredRepository() {
 const preparationCaches: PreparationCacheName[] = [
   "file-reads",
   "source-units",
-  "concept-sidecars",
   "ranker",
   "corpus",
   "corpus-witness",
@@ -110,10 +109,10 @@ it.each([
     stage: "impact analysis",
     abort: (controller: AbortController) =>
       abortAfter(impact, "analyzeRepositoryKnowledgeImpact", controller),
-    // Impact analysis reads claims itself; only the query preparation reads concept sidecars.
+    // Impact analysis reads claims itself; only the query preparation reads concept files.
     next: () => {
-      const read = vi.spyOn(preparationCacheFile, "readPreparationCache");
-      return () => expect(read).not.toHaveBeenCalledWith(expect.any(String), "concept-sidecars");
+      const read = vi.spyOn(storeReader, "loadStoredConcepts");
+      return () => expect(read).not.toHaveBeenCalled();
     },
   },
   {
@@ -199,11 +198,12 @@ it("hands its signal to the concept and publication reads", async () => {
   const concepts = vi.spyOn(storeReader, "loadStoredConcepts");
   const publications = vi.spyOn(queryPublications, "readKnowledgeQueryPublications");
   await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, signal: controller.signal });
-  expect(concepts).toHaveBeenCalledWith(root, expect.anything(), controller.signal);
+  expect(concepts).toHaveBeenCalledWith(root, undefined, controller.signal, expect.any(Function));
   expect(publications).toHaveBeenCalledWith(
     root,
     expect.any(Array),
     expect.any(Number),
     controller.signal,
+    expect.any(Function),
   );
 });

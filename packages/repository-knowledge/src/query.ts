@@ -6,7 +6,7 @@ import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { queryPreparationBuild } from "./preparation-build.js";
 import {
-  preparedCorpusProjections,
+  preparedCorpusWitness,
   reusablePreparedCorpus,
   type PreparedCorpus,
   type PreparedCorpusKey,
@@ -93,7 +93,7 @@ export class RepositoryKnowledgeQueryIndex {
     if (corpus === null) {
       fresh = await prepareKnowledgeQueryCorpus({
         scan,
-        store,
+        store: store === undefined || key === undefined ? undefined : { cache: store, key },
         observations,
         ...(signal === undefined ? {} : { signal }),
       });
@@ -140,8 +140,8 @@ function rankedDocuments(corpus: PreparedCorpus) {
 }
 
 /**
- * Stores what this preparation computed. A fresh corpus is stored after the caches it was prepared
- * with, entries before the witness that names them, and the witness only once its entries are.
+ * Stores what this preparation computed. A fresh corpus's caches and concept reads are stored
+ * first, and its witness only once every concept read it names is stored.
  */
 async function storePreparation(input: {
   store: PreparationCacheStore;
@@ -157,21 +157,18 @@ async function storePreparation(input: {
       ["ranker", input.ranker?.preparationProjection],
     ])),
   ];
-  const recorded =
+  const witness =
     fresh === null
       ? null
-      : preparedCorpusProjections({
+      : preparedCorpusWitness({
           key: input.key,
           corpus: fresh.corpus,
+          entries: fresh.witnessed,
           fingerprint: fresh.fingerprint,
           reads: fresh.reads,
         });
-  if (recorded === null) return unstored;
-  // The stored entries are read first so that shards whose entries did not move are kept.
-  await store.read("corpus");
-  const entries = await store.write([recorded.corpus]);
-  const witness = entries.length === 0 ? await store.write([recorded.witness]) : [];
-  return [...unstored, ...entries, ...witness];
+  if (witness === null || unstored.some(({ cache }) => cache === "corpus")) return unstored;
+  return [...unstored, ...(await store.write([witness]))];
 }
 
 export async function queryRepositoryKnowledge(input: {

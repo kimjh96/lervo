@@ -7,6 +7,7 @@ import {
   preparationPayload,
   readPreparationCache,
   readPreparationShard,
+  sweepRetiredPreparationCaches,
   sweepUnreferencedShards,
   touchPreparationShard,
   writeFailureReason,
@@ -160,6 +161,7 @@ export class PreparationCacheStore {
       );
       if (result !== null) unstored.push(result);
     }
+    await sweepRetiredPreparationCaches(this.root);
     return unstored;
   }
 

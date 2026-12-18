@@ -1,7 +1,6 @@
-import { serialize } from "node:v8";
-
-import { sha256 } from "./integrity.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
+import { keptConceptReads } from "./prepared-concept-reads.js";
+import { preparedKnowledgeEntry, type PreparedEntryJudgment } from "./prepared-entry.js";
 import type { PreparedKnowledgeEntry, PreparedKnowledgeQueryData } from "./query-evaluation.js";
 import { queryReadsHold, type KnowledgeReadObservation } from "./query-read-observation.js";
 import {
@@ -18,7 +17,7 @@ import type {
   RepositoryKnowledgePolicy,
 } from "./types.js";
 
-const PREPARED_CORPUS_SCHEMA_VERSION = 1;
+const PREPARED_CORPUS_SCHEMA_VERSION = 2;
 
 /** What a query preparation derives from the repository and stored knowledge, before ranking. */
 export type PreparedCorpus = Pick<
@@ -42,9 +41,15 @@ interface PreparedCorpusWitness extends PreparedCorpusKey {
   fingerprint: StoredRepositoryScanFingerprint;
   reads: Pick<KnowledgeReadObservation, "directories" | "files">;
   corpus: Omit<PreparedCorpus, "entries">;
-  /** The corpus entries in order, each keyed by a digest of its value. */
-  entryKeys: string[];
+  /**
+   * The corpus entries in order: the key of the concept read that holds each one's concept and
+   * publication text, and the judgments made of it.
+   */
+  entries: WitnessedEntry[];
 }
+
+/** An entry as the witness names it: the key of its kept concept read, and its judgments. */
+export type WitnessedEntry = [read: string, judgment: PreparedEntryJudgment];
 
 function witnessOf(header: unknown, key: PreparedCorpusKey): PreparedCorpusWitness | null {
   const witness = header as Partial<PreparedCorpusWitness> | null | undefined;
@@ -55,7 +60,7 @@ function witnessOf(header: unknown, key: PreparedCorpusKey): PreparedCorpusWitne
     witness.fingerprint === undefined ||
     witness.reads === undefined ||
     witness.corpus === undefined ||
-    !Array.isArray(witness.entryKeys)
+    !Array.isArray(witness.entries)
   )
     return null;
   return witness as PreparedCorpusWitness;
@@ -87,52 +92,48 @@ export async function reusablePreparedCorpus(input: {
     ),
   ]);
   if (!readsHold || !scanHolds) return null;
-  const stored = new Map((await input.store.read("corpus"))?.entries ?? []);
+  const kept = keptConceptReads(await input.store.read("corpus"), input.key);
   const entries: PreparedKnowledgeEntry[] = [];
-  for (const key of witness.entryKeys) {
-    const entry = stored.get(key);
-    // A lost shard loses its entries; the corpus is then prepared again and stored whole.
-    if (entry === undefined) return null;
-    entries.push(entry as PreparedKnowledgeEntry);
+  for (const [key, judgment] of witness.entries) {
+    const read = kept.get(key);
+    // A lost shard loses its reads; the corpus is then prepared again, reading only what it lost.
+    if (read?.publication == null) return null;
+    entries.push(
+      preparedKnowledgeEntry({ ...read.publication.text, concept: read.concept }, judgment),
+    );
   }
   return { ...witness.corpus, entries };
 }
 
 /**
- * The projections that record a freshly prepared corpus, or none when an input could not be
- * observed exactly: a racy file stamp, an unobservable stored read, or an unfingerprinted scan.
- * Entries go first, keyed by their own digest, so an edit stores again only the shards it moved;
- * the witness goes last and names them.
+ * The witness of a freshly prepared corpus, or none when an input could not be observed exactly: a
+ * racy file stamp, an unobservable stored read, an unfingerprinted scan, or an entry whose concept
+ * read was not kept. It is stored only after the concept reads it names.
  */
-export function preparedCorpusProjections(input: {
+export function preparedCorpusWitness(input: {
   key: PreparedCorpusKey;
   corpus: PreparedCorpus;
+  /** Each entry's kept concept read, or undefined when it was not kept; in entry order. */
+  entries: readonly [read: string | undefined, judgment: PreparedEntryJudgment][];
   fingerprint: RepositoryScanFingerprint | null;
   reads: KnowledgeReadObservation | null;
-}): {
-  corpus: [PreparationCacheName, KeyedPreparationProjection];
-  witness: [PreparationCacheName, KeyedPreparationProjection];
-} | null {
+}): [PreparationCacheName, KeyedPreparationProjection] | null {
   const fingerprint =
     input.fingerprint === null ? null : storedRepositoryScanFingerprint(input.fingerprint);
   if (fingerprint === null || input.reads === null || !input.reads.exact) return null;
-  const { entries, ...corpus } = input.corpus;
-  const entryKeys = entries.map((entry) => sha256(serialize(entry)));
-  // Equal entries share one stored value; the witness still names each of them in order.
-  const keyed = new Map(entryKeys.map((key, index) => [key, entries[index]!]));
+  const entries: WitnessedEntry[] = [];
+  for (const [read, judgment] of input.entries) {
+    if (read === undefined) return null;
+    entries.push([read, judgment]);
+  }
+  const { entries: _entries, ...corpus } = input.corpus;
   const witness: PreparedCorpusWitness = {
     schemaVersion: PREPARED_CORPUS_SCHEMA_VERSION,
     ...input.key,
     fingerprint,
     reads: { directories: input.reads.directories, files: input.reads.files },
     corpus,
-    entryKeys,
+    entries,
   };
-  return {
-    corpus: [
-      "corpus",
-      { header: { schemaVersion: PREPARED_CORPUS_SCHEMA_VERSION }, entries: [...keyed] },
-    ],
-    witness: ["corpus-witness", { header: witness, entries: [] }],
-  };
+  return ["corpus-witness", { header: witness, entries: [] }];
 }

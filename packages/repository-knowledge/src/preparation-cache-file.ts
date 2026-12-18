@@ -242,6 +242,29 @@ export async function sweepUnreferencedShards(
 }
 
 /**
+ * Projections that no query keeps any more. A query stopped keeping `concept-sidecars` once it
+ * kept each concept file's read with its publication (pli_6dcbd9c3).
+ */
+const RETIRED_PREPARATION_CACHES = ["concept-sidecars"] as const;
+
+/**
+ * Removes what earlier builds stored of a retired projection, so that it does not stay on disk.
+ * Like the other sweeps, a removal that fails is left to the next write.
+ */
+export async function sweepRetiredPreparationCaches(root: string): Promise<void> {
+  const directory = await cacheDirectory(root, directoryParts).catch(() => null);
+  if (directory === null) return;
+  for (const name of RETIRED_PREPARATION_CACHES) {
+    await rm(resolve(directory, `${name}.cache`), { force: true }).catch(() => undefined);
+    const shards = resolve(directory, `${name}.shards`);
+    const stats = await lstat(shards).catch(() => null);
+    // A link is removed itself; what it points to is not the cache's.
+    if (stats !== null)
+      await rm(shards, { force: true, recursive: stats.isDirectory() }).catch(() => undefined);
+  }
+}
+
+/**
  * A temporary file names the process writing it, so a write never removes one that a running
  * writer, in this process or another, still owns. Names without a process come from releases that
  * swept every temporary file unconditionally and never reported their writes; no writer creates
