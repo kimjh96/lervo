@@ -47,6 +47,8 @@ function link(
     stopSaved?: Promise<void>;
     /** What may go out, as the room judges it from which sessions this link counts as running. */
     dueOf?: (runs: (sessionId: string) => boolean) => RoomDelivery[];
+    /** Settles when a look may read what is due. */
+    looking?: () => Promise<void>;
   } = {},
 ) {
   const did: string[] = [];
@@ -118,7 +120,11 @@ function link(
       did.push(`reported ${deliveryId} ${outcome}`);
       return deliveryId !== "wrk_9";
     },
-    due: async () => dueNow(),
+    due: async () => {
+      did.push("due");
+      await options.looking?.();
+      return dueNow();
+    },
     lastWorked: async () => null,
     nextReset: async () => options.resetAt ?? null,
   };
@@ -515,6 +521,38 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     change();
     await made.settled();
     expect(sent).toHaveLength(2);
+  });
+
+  // pli_f3a66916: every change of the records queued one more look, and each look reads every
+  // repository; once looks took longer than changes came, a turn's end waited up to 150 minutes.
+  it("queues one look for every change said while a look waits, and no more", async () => {
+    let free = () => {};
+    let freed = Promise.resolve();
+    const hold = () => (freed = new Promise<void>((settle) => (free = settle)));
+    const { made, did, change, end } = link({ due: [turn(1)], looking: () => freed });
+    made.watch(() => undefined, NONE);
+    await made.settled();
+    did.length = 0;
+    hold();
+    change();
+    // The first look has begun and waits; what changes now waits for it.
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    for (let n = 0; n < 50; n += 1) change();
+    free();
+    await made.settled();
+    expect(did).toEqual(["due", "due"]);
+    // A change after something else that waits is looked at after it, as it may change the look.
+    did.length = 0;
+    hold();
+    change();
+    change();
+    const ended = end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    change();
+    change();
+    free();
+    await ended;
+    await made.settled();
+    expect(did).toEqual(["due", "ended juno normal done done", "due"]);
   });
 
   it("watches the records even when they cannot be read as the app asks, and sends what is due once they can (pli_16b57b59)", async () => {

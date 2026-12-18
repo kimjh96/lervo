@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6cec113ca62e7c24a3a1d46f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let a change of the work records add no look while one waits to begin, so turn ends and the calls they start no longer wait behind one look per change."
