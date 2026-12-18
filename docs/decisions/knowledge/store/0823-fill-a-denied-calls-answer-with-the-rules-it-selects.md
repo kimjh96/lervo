@@ -58,6 +58,25 @@ Denials count writes and actions, so the rate per 1,000 writes can exceed 1,000.
 - Seven transcripts are from axli agents, whose path rules are long; Juno and Noel hold few narrowed rules, so they gain about 11%.
 - The replay packs the rules for every action and the narrowed rules together. The hook packs the first within ADR-0719's room and the second in what is left, so a chain near the limit can take one more denial than the replay shows.
 
+### Installed measurement
+
+CLI 0.102.0 (tag `v0.102.0`, 6e9222009) is the first release with this decision. It was installed on the owner's Mac at 04:33Z on 2026-12-18. The measurement reads every Claude transcript on that Mac. "Before" is 2026-12-17 11:00Z to 2026-12-18 04:33Z, and "after" is 04:34Z to about 10:55Z. A denial is a tool result that starts with Lervo's `PreToolUse` hook error. Resent input is the serialized input of the denied call, as in the replay.
+
+| Window | Transcripts | Tool calls | Writes | Denials | Denials per 1,000 tool calls | Resent input per 1,000 tool calls | Denials per 1,000 writes | Resent input per 1,000 writes (KB) |
+| ------ | ----------- | ---------- | ------ | ------- | ---------------------------- | --------------------------------- | ------------------------ | ---------------------------------- |
+| Before | 26          | 17,980     | 484    | 760     | 42.3                         | 93,354 bytes                      | 1,570                    | 3,468                              |
+| After  | 38          | 10,711     | 173    | 148     | 13.8                         | 24,526 bytes                      | 856                      | 1,519                              |
+
+Per 1,000 tool calls, the installed build has 67% fewer denials. The replay predicted 62% fewer (38.7 → 14.6). Resent input per 1,000 tool calls fell by 74%. Denied writes went from 183 to 18, or from 378 to 104 per 1,000 writes.
+
+The rates per 1,000 writes differ from the replay's 815 → 308 for three reasons:
+
+- **Few writes after the install.** The after window holds 173 writes. Denials also count actions, and writes made up 2.7% of tool calls before and 1.6% after. A rate per 1,000 writes therefore moves with that mix. The rate per 1,000 tool calls is the comparable one.
+- **The before window lost transcripts.** ADR-0821 removed eight old transcripts at their agents' next session change on 2026-12-18, Eren's and Noel's among them. Those transcripts held part of the before window. The before window counts only the 26 transcripts that were still present.
+- **The replay chose the nine largest transcripts.** Seven of them belong to axli agents, whose path rules are long. The installed measurement counts every agent.
+
+Not measured: terminal and ADE sessions separately, and Codex sessions. Each is unknown.
+
 ## Rejected alternatives
 
 - **Raise the 1,500 characters for every delivery.** Reads and prompts would carry larger context on calls that run, which costs every session, not only retries.
