@@ -927,6 +927,43 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     expect(collect(3)).toBe(0);
   });
 
+  it("throws the failure of making a window's tables again as itself, not as the old tables' missing column (pli_c599cbf9)", () => {
+    const rows = append([], 30);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    const collect = (hour: number) => {
+      append(rows, 3);
+      const events = counted(rows);
+      collectVerifiedExecutionWindow({ events, ...bounds, anchorRoot: root, now: hours(hour) });
+      return events.reads.newest;
+    };
+    collect(1);
+    const other = new DatabaseSync(windowFile());
+    try {
+      other.exec("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 2");
+    } finally {
+      other.close();
+    }
+    // The step that makes the tables again fails once; a full disk or an I/O error would.
+    const failure = new Error("the window's tables could not be made again");
+    const exec = DatabaseSync.prototype.exec;
+    const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      if (sql.includes("CREATE TABLE IF NOT EXISTS header")) throw failure;
+      return exec.call(this, sql);
+    });
+    try {
+      // Swallowed, the old tables stay and the write fails on their missing content_hash column.
+      expect(() => collect(2)).toThrow(failure);
+    } finally {
+      spy.mockRestore();
+    }
+    // The failure rolled back, so the next collection makes the tables and carries the window after.
+    expect(collect(3)).toBeGreaterThan(0);
+    expect(collect(4)).toBe(0);
+  });
+
   it("throws a window or anchor failure that says nothing about the window instead of reading newest first (pli_53a2e60e)", () => {
     const rows = append([], 300);
     const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
