@@ -7,6 +7,7 @@ import { withProcessCostScope } from "./process-cost-observation.js";
 import { observedOnlySource } from "./scan-retention.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
 import { RepositoryScanFingerprintRecorder } from "./scan-fingerprint.js";
+import { repositoryScanSignal } from "./scan-abandonment.js";
 import { reuseRepositoryKnowledgeScan, type FingerprintedScan } from "./scan-reuse.js";
 import {
   extractSkillContractUnitDescriptors,
@@ -37,8 +38,11 @@ const REPOSITORY_KNOWLEDGE_SCAN_ATTEMPTS = 3;
 export async function scanRepositoryKnowledge(
   input: RepositoryKnowledgeScanInput,
 ): Promise<RepositoryKnowledgeScan> {
-  return reuseRepositoryKnowledgeScan(input, (recordFingerprint) =>
-    scanRepositoryKnowledgeWithRetries(input, recordFingerprint),
+  // ADR-0832: a scan inside a run that abandons its scans listens to that run's signal too.
+  const signal = repositoryScanSignal(input.signal);
+  const scanned = signal === undefined || signal === input.signal ? input : { ...input, signal };
+  return reuseRepositoryKnowledgeScan(scanned, (recordFingerprint) =>
+    scanRepositoryKnowledgeWithRetries(scanned, recordFingerprint),
   );
 }
 

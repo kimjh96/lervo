@@ -5,7 +5,11 @@ import { resolve, sep } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { defaultRepositoryKnowledgePolicy, scanRepositoryKnowledge } from "../src/index.js";
+import {
+  defaultRepositoryKnowledgePolicy,
+  scanRepositoryKnowledge,
+  withRepositoryScansAbandonedBy,
+} from "../src/index.js";
 
 /**
  * ADR-0825: an abandoned scan stops at its next directory listing or file read, not after the
@@ -65,8 +69,16 @@ async function repository(): Promise<string> {
 
 const inAreas = (root: string, path: string) => path.startsWith(`${root}${sep}area-`);
 
-/** Scans `root`, abandoning the scan inside the `nth` call of `kind` within its areas. */
-async function abandonAt(root: string, kind: "listing" | "open", nth: number) {
+/**
+ * Scans `root`, abandoning the scan inside the `nth` call of `kind` within its areas. The signal
+ * is the scan's own, or, for `surrounding`, only the signal of the run the scan is inside.
+ */
+async function abandonAt(
+  root: string,
+  kind: "listing" | "open",
+  nth: number,
+  by: "own" | "surrounding" = "own",
+) {
   const controller = new AbortController();
   const reason = new Error("abandoned");
   let seen = 0;
@@ -78,13 +90,15 @@ async function abandonAt(root: string, kind: "listing" | "open", nth: number) {
     callsAtAbort = { listings: watched.listings.length, opens: watched.opens.length };
     controller.abort(reason);
   };
-  await expect(
+  const scan = () =>
     scanRepositoryKnowledge({
       repositoryRoot: root,
       projectId: "prj_scanabandonfixture",
       policy: defaultRepositoryKnowledgePolicy,
-      signal: controller.signal,
-    }),
+      ...(by === "own" ? { signal: controller.signal } : {}),
+    });
+  await expect(
+    by === "own" ? scan() : withRepositoryScansAbandonedBy(controller.signal, scan),
   ).rejects.toBe(reason);
   watched.onCall = null;
   return {
@@ -106,6 +120,14 @@ it("reads no further file once its scan was abandoned during the read pass", asy
   const root = await repository();
   // Every area was listed before any file is read, so this abandons the read pass itself.
   const { listingsAfter, opensAfter } = await abandonAt(root, "open", 5);
+  expect(listingsAfter).toEqual([]);
+  expect(opensAfter).toEqual([]);
+});
+
+// ADR-0832: a resident cycle abandons a scan that a stage started without passing any signal.
+it("stops a scan without its own signal once the run it is inside abandons its scans", async () => {
+  const root = await repository();
+  const { listingsAfter, opensAfter } = await abandonAt(root, "open", 5, "surrounding");
   expect(listingsAfter).toEqual([]);
   expect(opensAfter).toEqual([]);
 });
