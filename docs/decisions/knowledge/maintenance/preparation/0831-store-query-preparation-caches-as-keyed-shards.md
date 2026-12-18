@@ -1,0 +1,98 @@
+# ADR-0831: Store query preparation caches as keyed shards
+
+Status: `accepted`
+Decision date: 2026-12-18
+Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md)
+Related: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md)
+
+## Context
+
+`lervo knowledge query` keeps four rebuildable projections under `.lervo/state/knowledge/indexes/query-preparation/`: `file-reads`, `source-units`, `concept-sidecars`, and `ranker`. Each one was a single file. A query read every file whole, and when anything in a projection moved, it serialized and replaced the whole file.
+
+In this repository, about 9,400 files, the files were about 66 MB (`file-reads`, mostly the decoded text of every admitted file), 46 MB (`source-units`), and 7 MB (`ranker`). Editing one document therefore meant rewriting about 120 MB, and every query deserialized all of it. That cost follows the size of the repository, not the change, which the owner rule on growth forbids. Under the load of several agents working at once, cache input and output was 15 to 25 percent of preparation.
+
+## Decision
+
+### Keyed projections
+
+Each projection is a header and a list of `[key, value]` entries, where the key determines the value under that header:
+
+| Projection         | Header                                 | Key                              | Value                                                                      |
+| ------------------ | -------------------------------------- | -------------------------------- | -------------------------------------------------------------------------- |
+| `file-reads`       | schema version                         | path and stat stamp              | byte count, content hash, why the bytes have no text, generated entrypoint |
+| `source-units`     | schema version and extraction binding  | source identity and content hash | packed units                                                               |
+| `concept-sidecars` | parser build                           | sidecar path and content hash    | decoded sidecar                                                            |
+| `ranker`           | adapter build and field analysis build | field name, value, and weight    | analyzed field                                                             |
+
+A projection whose entries did not change returns nothing to store, so an unchanged repository writes no cache.
+
+### Shards
+
+A projection is stored as a manifest, `<name>.cache`, and up to 64 shards in `<name>.shards/`. An FNV-1a hash of the key places each entry in one shard. A shard file is named by the SHA-256 digest of its payload, and the manifest names the header, each shard's digest, and each shard's stored size. Every file keeps the existing envelope: a checksum line, a V8 payload bound to the runtime, mode `0600`, and atomic replacement.
+
+A write keeps a stored shard without writing it again when the header serializes to the same bytes as the one read and the shard holds the same set of keys. Because a key determines its value, an unchanged key set means unchanged contents. Every other shard is written, and then the manifest replaces the old one. An edit to one document therefore stores again only the shards that hold its keys.
+
+After a manifest is written, shards it does not name are removed once they are more than 60 seconds old. A concurrent writer that has stored its shards but not yet replaced the manifest keeps them for that time.
+
+The 128 MiB storage bound covers the manifest and every shard it names. A projection over the bound is not stored and is reported as `preparation_cache_oversize`, as before.
+
+### Reads and failures
+
+A missing, corrupt, or foreign manifest is a miss for the whole projection. A shard that is missing, fails its checksum, or holds an entry that does not belong to it loses only its own entries. The next write stores them again. A failed scan or preparation writes nothing.
+
+### File readings hold no text
+
+ADR-0829 stored the decoded text of every admitted file. `file-reads` now stores only a reading's verdict. When a file's stamp matches, the scan gets a source marked `deferred`: its byte count and content hash are known, and its text stays on disk. Snapshot and content identities leave the mark out, so they equal those of a full read.
+
+The text of a deferred source is read only where it is needed: extracting units that the source-unit cache does not hold, reading a skill contract, or computing the unit of a source the retention budget releases. That read checks the bytes against the stored hash. When they differ, the cache forgets the verdict and the scan retries with a fresh read. A deferred source spends the retained-text budget as if its text were held, so retention decides exactly as it does after a full read.
+
+This replaces ADR-0829's statement that entries hold file text. No source text is stored in any query preparation cache.
+
+## Remaining cost
+
+Cache input and output is now proportional to the change, but some preparation work still follows the size of the repository:
+
+- the walk takes an `lstat` of every file;
+- every shard is read;
+- every source's units are validated;
+- impact analysis runs over the whole scan;
+- concept sidecars that carry fields the cache does not keep are decoded again;
+- the lexical index is built again.
+
+These are recorded as one bounded follow-up.
+
+## Verification
+
+- `packages/repository-knowledge/test/preparation-cache-shards.test.ts` shows that:
+  - a stored projection reads back as it was stored;
+  - a write with unchanged keys replaces no shard file;
+  - a new key stores exactly one new shard;
+  - a header change stores every shard again;
+  - a corrupt shard loses only its own entries, and the next write stores them again;
+  - an unreferenced shard is removed only after its grace period;
+  - a manifest of another shape is a miss.
+- Mutations of the store are each caught by one of these tests: always keeping a shard, keeping one across a header change, never keeping one, sweeping without the grace period, and never sweeping.
+- `packages/repository-knowledge/test/file-read-cache.test.ts` shows:
+  - a scan with reused readings equals a full read;
+  - no file text is read when the unit cache holds every unchanged source;
+  - a wrong stored hash makes the scan read the file again;
+  - a deferred source spends the retention budget as a held one does. Counting only held text in the budget fails this test.
+- `packages/repository-knowledge/test/store-reader.test.ts` shows that sidecars the cache cannot keep cause no write.
+
+Before and after are measured in one session with the built packages, on APFS clones of this repository, under the load of other agents at work. The clones hold 9,377 tracked files. Runs alternate between the two builds, and the measurement covers three cases:
+
+- nothing changed;
+- one document's modification time moved;
+- one document's text changed.
+
+[The evidence](../../../../evidence/quality/knowledge-query-preparation-shards.json) records each run's preparation time, cache bytes written, resident memory, and load average. Each case has 2 warm-up pairs and 10 recorded pairs, run with `nice -n 10` at load averages from 22.6 to 46.9. Medians of the recorded runs:
+
+| Case                    | Cache bytes written, before → after | Cache on disk, before → after | Resident memory, before → after | Preparation time, before → after |
+| ----------------------- | ----------------------------------- | ----------------------------- | ------------------------------- | -------------------------------- |
+| Nothing changed         | 183 B → 0 B                         | 118.7 MB → 51.2 MB            | 424 MB → 256 MB                 | 27.9 s → 24.5 s                  |
+| Modification time moved | 66.0 MB → 71 KB                     | 118.9 MB → 51.3 MB            | 498 MB → 252 MB                 | 22.3 s → 22.4 s                  |
+| One document edited     | 119.0 MB → 1.1 MB                   | 119.0 MB → 52.1 MB            | 399 MB → 258 MB                 | 28.7 s → 23.6 s                  |
+
+The bytes written now follow the change: before, moving one file's modification time rewrote the whole 66 MB file-read cache, and editing one document rewrote all four projections. Resident memory fell by about 40 percent because no file text is held in the cache. Preparation time is not shown to be faster: the change finished first in 6, 6, and 7 of the 10 pairs, and the spread from competing load is larger than the difference, with a p95 of 51.3 s after against 34.2 s before when nothing changed. The time that remains is the work listed under Remaining cost.
+
+Limits: built packages were measured, not the installed CLI; one repository at one size was measured, so the scaling claim rests on where the bytes moved, not on runs across sizes; and p95 over 10 runs is the largest value.
