@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fbbf53bbcb19b38cadf0ca06"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stamp every knowledge resident log line with its time, process id and CLI version"

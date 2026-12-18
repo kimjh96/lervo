@@ -1,12 +1,12 @@
-<!-- lervo-release package="@lervo/cli" version="0.102.4" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.102.5" schema="1" -->
 
 ## What's changed
 
-- A knowledge query whose preparation passes its deadline now stops at the next stored concept or publication file it would read, instead of reading them all after it has printed.
-- A left owner message the app reports as written is judged by its transcript once the app says which turns run; with no turn of its session running and no words in the transcript, its record calls nobody and the owner sees the words.
-- lervo knowledge query builds lexical postings only for the terms it searches and reuses every concept sidecar that decodes to plain data, so an unchanged query parses no sidecar YAML again.
-- lervo knowledge query prints its usage only for refused arguments; a failure after that is printed as itself, and a locked SQLite store ends with knowledge_query_store_busy, SQLite's extended code, and a retry step
-- Say why Git ignored paths were unavailable in the knowledge worker failure line
-- Served tool hooks derive each owner rule from its text and profile once per process for the same content hashes, and still read the bytes so a missing or damaged store object reads as unreadable.
-- Tool hooks no longer fold every plan event again: a process keeps one plan ledger read per store and folds only the plan events written since, so the memory a served tool hook delivers stops costing about 1.4 s per call.
-- When the detached knowledge observer fails after a Stop, for example on an observer slot lock it cannot open, the attention report now shows the failed step, its error code, and how often it failed, until the step succeeds again.
+- A knowledge query reads only the newest execution window members it can use, so its cost no longer grows with the larger window the knowledge worker keeps.
+- A knowledge query that gives up stops listing the concept registry's shard directories instead of finishing the listing first.
+- A knowledge query with no claims or relations skips the impact pass over every scanned unit
+- A work room look now loads each conversation once, not once for each call. Calls held behind a running turn stay due, so each look reloaded their conversations and took about 11 seconds while other calls waited behind it.
+- lervo knowledge query lists and stats each directory's entries concurrently and records them in sorted order, so its walk waits less under load and its sources and failures stay the same.
+- Name the session and conversation of each turn a rule-violation notice quotes, so the turn is traced after its transcript is gone.
+- Served hooks in a linked worktree reuse its Git coordinates while the worktree's .git file, commondir, configuration, and HEAD validity are unchanged, instead of spawning git twice per call.
+- Stamp every knowledge resident log line with its time, process id and CLI version
