@@ -27,6 +27,13 @@ export class WorkLink {
   private readonly unsaved = new Set<string>();
   /** What arrives is passed on in order; each step settles before the next starts. */
   private last: Promise<unknown> = Promise.resolve();
+  /**
+   * The look queued last that has not begun. It reads the records as they are when it begins, so
+   * every change said before then is read by it, and a change adds no other look behind it: each
+   * look reads every repository, and one queued per change held a turn's end, and the calls it
+   * starts, behind looks for up to 150 minutes in 0.101.1 and 0.102.0 (pli_f3a66916).
+   */
+  private waitingLook: Promise<void> | null = null;
   private push: Push | null = null;
   private stopWatch: (() => void) | null = null;
   private stopTimer: (() => void) | null = null;
@@ -58,6 +65,8 @@ export class WorkLink {
   }
 
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
+    // What comes after a waiting look may change what a later look reads, so that one is queued.
+    this.waitingLook = null;
     const done = this.last.then(work);
     this.last = done.catch(() => undefined);
     return done;
@@ -359,11 +368,15 @@ export class WorkLink {
 
   /** The records changed, or a limit was reset: what is due now goes to the app. */
   private look(): Promise<void> {
-    return this.inOrder(async () => {
+    if (this.waitingLook !== null) return this.waitingLook;
+    const look = this.inOrder(async () => {
+      if (this.waitingLook === look) this.waitingLook = null;
       if (this.push === null) return;
       this.give(await this.room.due());
       await this.arm();
     });
+    this.waitingLook = look;
+    return look;
   }
 
   /** The one timer there is: the reset time a provider named. */

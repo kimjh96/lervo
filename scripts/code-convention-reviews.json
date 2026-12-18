@@ -24,6 +24,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "apps/cli/src/work-link.ts",
+      "contentHash": "sha256:0c96144218ffa4d63149fa2721c3867f4d383083f4851c7c1be41b763b2decf6",
+      "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), and one fixture (work-link.test.ts); owner messages and passing already live in work-messages.ts and work-link-pass.ts. The queue, its look coalescing, and the watch share the one order, so splitting them would split that invariant.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/cli/src/work-room.ts",
       "contentHash": "sha256:99a103554b645a2bd40b7e6c3ab0cd8e4e8c4d7c722c1622f5905646d281c4fe",
       "responsibility": "Ordering a conversation's arrivals into work ledger moves",
