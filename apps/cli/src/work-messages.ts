@@ -56,7 +56,10 @@ export class OwnerMessages {
   private readonly failed = new Set<string>();
   /** The recorded messages of each session, until its transcript shows them. */
   private readonly written = new Map<string, WorkArrival[]>();
-  private looked = false;
+  /** The sessions whose turn the app said runs, or may run, once it said so. */
+  private runs: ReadonlySet<string> | null = null;
+  /** What a core before this one left, which the app said it wrote before it said whose turn runs. */
+  private readonly heard = new Map<string, RoomContext>();
   /** What the owner did after a message, as this process saw it: newer than what was read at start. */
   private readonly marks = new Map<string, "message" | "stop">();
   /** Sessions the owner wrote to: what they were shown there before is answered. */
@@ -203,8 +206,23 @@ export class OwnerMessages {
    * working agent's message would be taken for one it never got.
    */
   async lookAtLeft(running: readonly string[]): Promise<void> {
-    if (this.looked || this.ports.arrivals === undefined) return;
-    this.looked = true;
+    if (this.runs !== null || this.ports.arrivals === undefined) return;
+    const runs = new Set(running);
+    this.runs = runs;
+    // Those a turn's end or an exit did not settle meanwhile, of sessions with no turn running.
+    const due = [...this.written.values()].flatMap((arrivals) =>
+      arrivals.flatMap((arrival) => {
+        const context = this.heard.get(arrival.itemId);
+        return context === undefined || runs.has(arrival.sessionId) ? [] : [{ arrival, context }];
+      }),
+    );
+    this.heard.clear();
+    for (const { arrival, context } of due) {
+      this.unwrite(arrival);
+      await this.judge(arrival, context).catch((error: unknown) =>
+        this.notRecorded(arrival, error),
+      );
+    }
     for (const arrival of await this.ports.arrivals.left)
       if (!this.told.has(arrival.itemId))
         await this.settle(arrival, running.includes(arrival.sessionId));
@@ -227,15 +245,28 @@ export class OwnerMessages {
 
   /**
    * The app says it wrote a message a core before this one left to its agent's input: recorded, then
-   * kept until the transcript shows it, as one this process recorded.
+   * judged once the app says whose turn runs. An app that started again tells of it before that,
+   * with no turn running, and from a session host that sends no end of the session it was written
+   * to (pli_36dcd04d).
    */
   private async recordWritten(arrival: WorkArrival): Promise<void> {
     try {
-      if ((await this.recordLeft(arrival)) === null) return;
-      this.recorded(arrival);
+      const context = await this.recordLeft(arrival);
+      if (context === null) return;
+      // Until then, a turn's end or an exit of its session settles it, as of one this process wrote.
+      if (this.runs === null) this.heard.set(arrival.itemId, context);
+      if (this.runs === null || this.runs.has(arrival.sessionId)) return this.recorded(arrival);
+      await this.judge(arrival, context);
     } catch (error) {
       await this.notRecorded(arrival, error);
     }
+  }
+
+  /** It is no longer kept for its session's next turn end. */
+  private unwrite({ sessionId, itemId }: WorkArrival): void {
+    const rest = (this.written.get(sessionId) ?? []).filter((item) => item.itemId !== itemId);
+    if (rest.length === 0) this.written.delete(sessionId);
+    else this.written.set(sessionId, rest);
   }
 
   /**
@@ -271,10 +302,16 @@ export class OwnerMessages {
       return this.answered.has(sessionId) ? undefined : this.ports.unsure(arrival);
     }
     if (runs) return this.recorded(arrival);
+    await this.judge(arrival, context);
+  }
+
+  /** No turn of its session runs: what its transcript shows is with its agent, and nothing else is. */
+  private async judge(arrival: WorkArrival, context: RoomContext): Promise<void> {
+    const { itemId } = arrival;
     const shown = await this.ports.given(arrival).catch(() => null);
     if (shown === true) return this.dropped(arrival);
-    // Its process ended, and its transcript does not show it: its agent never read it. A transcript
-    // Lervo cannot read says nothing of that.
+    // Its turn ended, or its process did, and its transcript does not show it: its agent never read
+    // it. A transcript Lervo cannot read says nothing of that.
     await this.ports.notGiven(context, itemId, shown === false ? "unread" : "unknown");
     await this.ports.arrivals?.unsure(itemId);
     this.ports.unsure(arrival);

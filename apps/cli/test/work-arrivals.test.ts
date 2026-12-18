@@ -1090,6 +1090,47 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
     expect([...host.ledger.messages.keys()]).toEqual([itemId]);
   });
 
+  // pli_36dcd04d: a core's queue stalled after the words went to a busy session; that session ended,
+  // and the app started again with its session host. The new host told the next core the words were
+  // written, before it asked for turns and with no turn running. The core waited for an end of that
+  // session, which no process here would ever send, and called the record meanwhile without them.
+  describe.each(["before it asks for turns", "after it asks for turns"])(
+    "when the next core hears it was written to a session whose turn no longer runs, %s",
+    (when) => {
+      async function hear(host: Host): Promise<WorkLink> {
+        host.write = "hangs";
+        await host.start().sent("s1", undefined, true, "what are you doing?", number);
+        host.write = "works";
+        const link = host.start();
+        const watch = () => link.watch(() => undefined, { running: [], unknown: [] });
+        if (when.startsWith("after")) watch();
+        expect(await link.reported(written)).toBe(true);
+        if (when.startsWith("before")) watch();
+        await link.settled();
+        return link;
+      }
+
+      it("calls nobody for it when its transcript does not show it, and shows it with its words", async () => {
+        const host = await Host.make();
+        await hear(host);
+        expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+        expect(host.undelivered).toEqual([`${itemId}@1 unknown`]);
+        expect(pendingWorkCalls(host.ledger, "2027-01-01T00:00:00.000Z")).toEqual([]);
+        expect(host.lines.get(number)).toBe("what are you doing?");
+        expect(await host.kept()).toEqual(["what are you doing? (unsure)"]);
+      });
+
+      it("strikes it when its transcript shows it", async () => {
+        const host = await Host.make();
+        host.transcript.add("what are you doing?");
+        await hear(host);
+        expect(host.undelivered).toEqual([]);
+        expect(host.shown).toEqual([]);
+        expect(await host.kept()).toEqual([]);
+      });
+    },
+  );
+
   it("calls nobody twice when the next core recorded it before it heard that it was given", async () => {
     const host = await Host.make();
     await unrecorded(host);
