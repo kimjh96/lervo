@@ -1,90 +1,43 @@
 import type { ProjectStorage } from "@lervo/project-storage";
-import {
-  foldPlanLedgerEvents,
-  PLAN_LEDGER_ITEM_EVENT_TYPES,
-  planLedgerOf,
-  type PlanItem,
-  type PlanLedger,
-  type PlanLedgerEvent,
-} from "@lervo/repository-knowledge";
+import { planLedgerOf, type PlanLedger, type WorkLedger } from "@lervo/repository-knowledge";
 
-const PAGE = 500;
+import { readWorkLedger, readWorkLedgerWithin } from "./work-ledger-read.js";
 
-type ReadStorage = Pick<ProjectStorage, "events"> & Partial<Pick<ProjectStorage, "paths">>;
+type ReadStorage = Pick<ProjectStorage, "events"> &
+  Partial<Pick<ProjectStorage, "paths" | "readOnly">>;
+
+/** The ledger made over each work ledger's plan items, so every reader of one gets the same. */
+const ledgers = new WeakMap<WorkLedger["planItems"], PlanLedger>();
 
 /**
- * The plan ledger of one store as this process last read it: the folded items, the event it was
- * read up to, and the ledger made from them. A read folds only the plan events written since, and
- * makes a new ledger only when one arrived; a store replaced under the same path is read again
- * from its start.
+ * The plan ledger of this store. The work ledger's fold keeps the plan items with the records
+ * (ADR-0826), so this reads the plan events written since the head kept beside the store, or since
+ * this process last read it, and a lookup reads its item and its ancestors only. Before
+ * 2026-12-18, every read folded all plan events (8,925 on the owner's store), and a process that
+ * had read nothing, such as a hook the busy context server declines, still folded them all once.
  */
-class PlanLedgerRead {
-  private items = new Map<string, PlanItem>();
-  private seq = 0;
-  private last: { eventId: string; eventHash: string } | null = null;
-  private ledger: PlanLedger | null = null;
-
-  of(storage: ReadStorage): PlanLedger {
-    this.restartIfReplaced(storage);
-    while (this.foldPage(storage));
-    return (this.ledger ??= planLedgerOf(this.items));
-  }
-
-  private restartIfReplaced(storage: ReadStorage): void {
-    const head = storage.events.latest()?.seq ?? 0;
-    const kept = this.last === null ? null : storage.events.get(this.last.eventId);
-    const replaced =
-      this.last !== null && (kept?.seq !== this.seq || kept?.eventHash !== this.last.eventHash);
-    if (head >= this.seq && !replaced) return;
-    this.items = new Map();
-    this.seq = 0;
-    this.last = null;
-    this.ledger = null;
-  }
-
-  /** Folds the next page; true when a full page was read, so more may follow. */
-  private foldPage(storage: ReadStorage): boolean {
-    const page = storage.events.list({
-      afterSeq: this.seq,
-      limit: PAGE,
-      types: PLAN_LEDGER_ITEM_EVENT_TYPES,
-    });
-    if (page.length === 0) return false;
-    foldPlanLedgerEvents(
-      page.map(({ type, payload }) => ({ type, payload }) as PlanLedgerEvent),
-      this.items,
-    );
-    const newest = page.at(-1)!;
-    this.seq = newest.seq;
-    this.last = { eventId: newest.eventId, eventHash: newest.eventHash };
-    this.ledger = null;
-    return page.length === PAGE;
-  }
-}
-
-const reads = new WeakMap<object, PlanLedgerRead>();
-/**
- * The read of each store this process opened, by its data directory. Every hook opens a fresh
- * handle, and the memory a tool hook delivers checks its plan anchors against this ledger, so a
- * read kept per handle folded every plan event again on each tool call: on 2026-12-18 that was
- * 8,900 events and about 1.4 s of every served tool hook. Events are append-only and every read
- * starts from what is committed, so a read kept across handles stays exact.
- */
-const readsByStore = new Map<string, PlanLedgerRead>();
-
-function readOf(storage: ReadStorage): PlanLedgerRead {
-  const store = storage.paths?.data;
-  if (store !== undefined) {
-    const known = readsByStore.get(store) ?? new PlanLedgerRead();
-    readsByStore.set(store, known);
-    return known;
-  }
-  const known = reads.get(storage.events) ?? new PlanLedgerRead();
-  reads.set(storage.events, known);
-  return known;
-}
-
-/** The plan ledger of this store, folded from the events written since this process last read it. */
 export function readPlanLedger(storage: ReadStorage): PlanLedger {
-  return readOf(storage).of(storage);
+  return planLedgerOfWork(readWorkLedger(storage));
+}
+
+/**
+ * The plan ledger of this store, or null when `deadlineMs` (on the performance clock) passed
+ * before it was read to the end. With no fold kept beside the store, as after an install, a read
+ * folds every work event too (ADR-0836), so a hook reads it here, in pages that yield to its
+ * deadline; a later call reads on from where this one stopped.
+ */
+export async function readPlanLedgerWithin(
+  storage: ReadStorage,
+  deadlineMs: number,
+): Promise<PlanLedger | null> {
+  const ledger = await readWorkLedgerWithin(storage, deadlineMs);
+  return ledger === null ? null : planLedgerOfWork(ledger);
+}
+
+function planLedgerOfWork(ledger: WorkLedger): PlanLedger {
+  const known = ledgers.get(ledger.planItems);
+  if (known !== undefined) return known;
+  const made = planLedgerOf(ledger.planItems);
+  ledgers.set(ledger.planItems, made);
+  return made;
 }

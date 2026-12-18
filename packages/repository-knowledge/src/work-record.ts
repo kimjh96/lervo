@@ -1,9 +1,16 @@
-import { PLAN_ITEM_ID, PLAN_LEDGER_MODULE } from "./plan-ledger.js";
+import {
+  foldPlanItem,
+  PLAN_ITEM_ID,
+  PLAN_LEDGER_MODULE,
+  type PlanItem,
+  type PlanLedgerEvent,
+} from "./plan-ledger.js";
 import { liftsOwnProblem, WORK_RECORD_CLOSED_REVIEW_MODULE } from "./work-record-closed-review.js";
 import {
   CHANGED_AT_SHAPE,
   CHANGED_ORDER_SHAPE,
   plainShape,
+  PLAN_ITEM_SHAPE,
   RECORD_SHAPE,
   WAIT_SHAPE,
   WORK_LEDGER_KEPT_MODULE,
@@ -407,6 +414,12 @@ export interface WorkLedger {
    * `changedAfter` reads the records changed after a place.
    */
   readonly changedOrder: IndexedMap<number>;
+  /**
+   * The plan items as the `plan.item.*` events left them, parents unchecked (ADR-0563). They are
+   * folded and kept with the records, so a process that has read nothing folds only the plan
+   * events written since the kept head; `planLedgerOf` reads them as the plan ledger.
+   */
+  readonly planItems: IndexedMap<PlanItem>;
 }
 
 /** The waits of ADR-0737, in the order the first that holds is taken (work-record-wait-of.ts). */
@@ -500,6 +513,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   pushed: LayeredMap.empty(plainShape<WorkPushed>()),
   changes: 0,
   changedOrder: LayeredMap.empty(CHANGED_ORDER_SHAPE),
+  planItems: LayeredMap.empty(PLAN_ITEM_SHAPE),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -562,11 +576,11 @@ function noteNextNamed(
 }
 
 /**
- * Applies events in order. A change that is not exactly the next revision of its record was made
- * from an old copy and never applies, and nothing changes a record that has ended.
+ * Applies events in order; `foldRecordChange` decides which record changes apply. A plan event
+ * changes only the plan items and counts as no change of a record.
  */
 export function foldWorkLedger(
-  events: Iterable<WorkLedgerEvent>,
+  events: Iterable<WorkLedgerEvent | PlanLedgerEvent>,
   base: WorkLedger = EMPTY_WORK_LEDGER,
 ): WorkLedger {
   // Each copy holds the changes since the kept head, not the rows (ADR-0826).
@@ -592,8 +606,17 @@ export function foldWorkLedger(
   const shown = derivedMap(base.shown, plainShape());
   const pushed = derivedMap(base.pushed, plainShape());
   const changedOrder = derivedMap(base.changedOrder, CHANGED_ORDER_SHAPE);
+  const planItems = derivedMap(base.planItems, PLAN_ITEM_SHAPE);
   let changes = base.changes;
   for (const event of events) {
+    if (
+      event.type === "plan.item.captured" ||
+      event.type === "plan.item.updated" ||
+      event.type === "plan.item.closed"
+    ) {
+      foldPlanItem(planItems, event);
+      continue;
+    }
     // What a turn's names went with; a surface reads it, and no record changes.
     if (event.type === "plan.work.backed") continue;
     if (event.type === "plan.work.next") {
@@ -637,53 +660,9 @@ export function foldWorkLedger(
       foldUndelivered({ called, undelivered }, event.payload);
       continue;
     }
-    const { record } = event.payload;
-    const current = records.get(record.itemId);
-    if (!PLAN_ITEM_ID.test(record.itemId) || record.revision !== (current?.revision ?? 0) + 1)
-      continue;
-    // A closed record stays as it ended, but for a reviewer's approval after its own problem.
-    if (
-      current !== undefined &&
-      current.state !== "open" &&
-      !liftsOwnProblem(current, record, event.payload.by)
-    )
-      continue;
-    records.set(record.itemId, record);
-    if (current === undefined && event.payload.cause === "asked") questions.add(record.itemId);
-    changes += 1;
-    changedOrder.set(record.itemId, changes);
-    const wait = waits.get(record.itemId);
-    if (wait?.ended === null && !withWorker(record, wait.agent))
-      waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
-    causedBy.set(record.itemId, event.payload.by);
-    if (!sameParty(event.payload.by, record.worker))
-      notByWorker.set(record.itemId, record.revision);
-    if (changedForOwner(current, record, event.payload.by)) forOwner.add(record.itemId);
-    else forOwner.delete(record.itemId);
-    causes.set(record.itemId, event.payload.cause);
-    const at = event.payload.occurredAt ?? record.createdAt;
-    changedAt.set(record.itemId, at);
-    const agentId = calledAgent(record, event.payload.by);
-    if (agentId !== null) {
-      const key = partyKey(event.payload.by);
-      const others = (reached.get(key) ?? []).filter(
-        (reach) => reach.agentId !== agentId || reach.itemId !== record.itemId,
-      );
-      reached.set(key, [...others, { agentId, itemId: record.itemId, at }].slice(-MAXIMUM_REACHED));
-    }
-    if (record.result !== null && (current?.result ?? null) === null)
-      resultsGiven.set(record.itemId, (resultsGiven.get(record.itemId) ?? 0) + 1);
-    if (record.reviews !== null && record.verdicts.length > (current?.verdicts.length ?? 0)) {
-      const seen = resultOfVerdict.get(record.itemId) ?? [];
-      const given = resultsGiven.get(record.reviews) ?? 0;
-      // The result present when it was said, or else the next one.
-      const about = records.get(record.reviews)?.result ? given : given + 1;
-      const added = record.verdicts.slice(seen.length).map(() => about);
-      resultOfVerdict.set(record.itemId, [...seen, ...added]);
-    }
-    const { message } = event.payload;
-    if (message === undefined) continue;
-    messages.set(message.id, { itemId: record.itemId, revision: record.revision });
+    const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
+    const writes = { ...fold, causes, changedAt, reached, resultsGiven, resultOfVerdict, messages };
+    if (foldRecordChange(writes, event.payload, changes + 1)) changes += 1;
   }
   return {
     records,
@@ -709,7 +688,82 @@ export function foldWorkLedger(
     pushed,
     changes,
     changedOrder,
+    planItems,
   };
+}
+
+/** The maps one record change writes, as `foldWorkLedger` derives them. */
+type RecordChangeFold = {
+  [
+    Key in
+      | "records"
+      | "changedOrder"
+      | "waits"
+      | "causedBy"
+      | "notByWorker"
+      | "causes"
+      | "changedAt"
+      | "reached"
+      | "resultsGiven"
+      | "resultOfVerdict"
+      | "messages"
+  ]: Mutable<WorkLedger[Key]>;
+} & { readonly questions: LayeredSet; readonly forOwner: LayeredSet };
+
+/**
+ * Applies one record change, at place `order` in the store's order, and says whether it applied. A
+ * change that is not exactly the next revision of its record was made from an old copy and never
+ * applies, and nothing changes a record that has ended.
+ */
+function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: number): boolean {
+  const { record } = change;
+  const { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner } = ledger;
+  const { causes, changedAt, reached, resultsGiven, resultOfVerdict, messages } = ledger;
+  const current = records.get(record.itemId);
+  if (!PLAN_ITEM_ID.test(record.itemId) || record.revision !== (current?.revision ?? 0) + 1)
+    return false;
+  // A closed record stays as it ended, but for a reviewer's approval after its own problem.
+  if (
+    current !== undefined &&
+    current.state !== "open" &&
+    !liftsOwnProblem(current, record, change.by)
+  )
+    return false;
+  records.set(record.itemId, record);
+  if (current === undefined && change.cause === "asked") questions.add(record.itemId);
+  changedOrder.set(record.itemId, order);
+  const wait = waits.get(record.itemId);
+  if (wait?.ended === null && !withWorker(record, wait.agent))
+    waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
+  causedBy.set(record.itemId, change.by);
+  if (!sameParty(change.by, record.worker)) notByWorker.set(record.itemId, record.revision);
+  if (changedForOwner(current, record, change.by)) forOwner.add(record.itemId);
+  else forOwner.delete(record.itemId);
+  causes.set(record.itemId, change.cause);
+  const at = change.occurredAt ?? record.createdAt;
+  changedAt.set(record.itemId, at);
+  const agentId = calledAgent(record, change.by);
+  if (agentId !== null) {
+    const key = partyKey(change.by);
+    const others = (reached.get(key) ?? []).filter(
+      (reach) => reach.agentId !== agentId || reach.itemId !== record.itemId,
+    );
+    reached.set(key, [...others, { agentId, itemId: record.itemId, at }].slice(-MAXIMUM_REACHED));
+  }
+  if (record.result !== null && (current?.result ?? null) === null)
+    resultsGiven.set(record.itemId, (resultsGiven.get(record.itemId) ?? 0) + 1);
+  if (record.reviews !== null && record.verdicts.length > (current?.verdicts.length ?? 0)) {
+    const seen = resultOfVerdict.get(record.itemId) ?? [];
+    const given = resultsGiven.get(record.reviews) ?? 0;
+    // The result present when it was said, or else the next one.
+    const about = records.get(record.reviews)?.result ? given : given + 1;
+    const added = record.verdicts.slice(seen.length).map(() => about);
+    resultOfVerdict.set(record.itemId, [...seen, ...added]);
+  }
+  const { message } = change;
+  if (message !== undefined)
+    messages.set(message.id, { itemId: record.itemId, revision: record.revision });
+  return true;
 }
 
 /** An agent's hold is set, or lifted by a null reason. */

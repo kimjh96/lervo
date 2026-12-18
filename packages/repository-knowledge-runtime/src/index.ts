@@ -6,6 +6,7 @@ export {
   PLAN_LEDGER_EVENT_SCHEMA_VERSION,
   PlanLedgerError,
   readPlanLedger,
+  readPlanLedgerWithin,
   updatePlanItem,
   type PlanLedgerErrorCode,
 } from "./plan-ledger-store.js";

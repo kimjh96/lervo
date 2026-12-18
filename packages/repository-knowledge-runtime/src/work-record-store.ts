@@ -9,7 +9,6 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
-import { readPlanLedger } from "./plan-ledger-store.js";
 import { readOf, type WorkLedgerRead } from "./work-ledger-read.js";
 
 /**
@@ -75,15 +74,20 @@ export function workEventDraft(
   } as EventDraftV22;
 }
 
-/** A record is a plan item too: the item opens with its first change and closes with its last. */
+/**
+ * A record is a plan item too: the item opens with its first change and closes with its last.
+ * `ledger` is the work ledger read under the store's write lock, whose fold holds the plan items, so
+ * whether the item exists is one lookup there and no plan read is made under the lock.
+ */
 export function workPlanItemEvents(
   storage: ProjectStorage,
+  ledger: Pick<WorkLedger, "planItems">,
   record: WorkRecord,
   changeEventId: string,
   now: string,
 ): EventDraftV22[] {
   const events: EventDraftV22[] = [];
-  if (record.revision === 1 && !readPlanLedger(storage).items.has(record.itemId))
+  if (record.revision === 1 && !ledger.planItems.has(record.itemId))
     events.push(
       workEventDraft(storage, "plan.item.captured", {
         itemId: record.itemId,
@@ -164,7 +168,13 @@ export function moveWork(
       // A record's plan item closes once: a reviewer's later approval on its closed review closes
       // nothing again (ADR-0771 decision 3).
       if ((ledger.records.get(payload.record.itemId)?.state ?? "open") !== "open") continue;
-      for (const event of workPlanItemEvents(storage, payload.record, draft.eventId, input.now))
+      for (const event of workPlanItemEvents(
+        storage,
+        ledger,
+        payload.record,
+        draft.eventId,
+        input.now,
+      ))
         transaction.append(event);
     }
     return move;

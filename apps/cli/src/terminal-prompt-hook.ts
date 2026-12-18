@@ -118,6 +118,7 @@ async function promptContextWithKnowledge(input: {
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
         opened: (seq) => (knowledgeSeqAtPrompt = seq),
+        deadlineMs: input.deadlineMs,
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),

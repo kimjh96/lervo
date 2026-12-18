@@ -63,6 +63,7 @@ function deliver(root: string, session: string, environment: NodeJS.ProcessEnv, 
     characterLimit: 1500,
     occasion: at,
     agentId: null,
+    deadlineMs: Number.POSITIVE_INFINITY,
     now: new Date(),
     environment,
   });

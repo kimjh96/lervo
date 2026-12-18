@@ -192,6 +192,7 @@ async function knowledgeHookAnswer(
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
       // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
       memoryMeter: memorySelectionMeter(),
+      deadlineMs: deadline,
       now,
       ...(input.transcriptPath === undefined || reading.modelContexts === undefined
         ? {}
@@ -326,6 +327,7 @@ export async function sessionStartKnowledge(input: {
       occasion: `session_start:${input.now.toISOString()}`,
       agentId: input.agentId,
       conversationId: input.conversationId ?? null,
+      deadlineMs: deadline,
       now: input.now,
       // Only a provider whose reading can settle an observation queues one.
       ...(input.session.transcriptPath === undefined || !knowledgeObservable(input.provider)
@@ -380,6 +382,7 @@ export async function promptKnowledge(input: {
       answerCharacterLimit: answerLimit(input.provider),
       occasion: `prompt:${input.now.toISOString()}`,
       agentId: input.agentId,
+      deadlineMs: input.deadline,
       now: input.now,
       ...(input.transcriptPath === undefined || !knowledgeObservable(input.provider)
         ? {}

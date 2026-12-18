@@ -232,6 +232,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       agentId,
       prompt: "How should apps/layout keep its commands?",
       characterLimit: 1500,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date(),
     });
     expect(recalled).toContain("apps/layout");
@@ -292,6 +293,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         occasion,
         agentId,
         memoryMeter: meter,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       });
 
@@ -441,6 +443,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         agentId,
         prompt,
         characterLimit: 1500,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       });
     expect(await recall("Did anyone review the schema?")).toBeNull();
@@ -456,6 +459,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         agentId: null,
         prompt: "pr 888",
         characterLimit: 1500,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       }),
     ).toBeNull();
@@ -491,6 +495,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         prompt,
         characterLimit: 1500,
         opened,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       });
     const quiet = vi.fn();
@@ -512,6 +517,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       prompt: "pr 888",
       characterLimit: 1500,
       opened: nobody,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date(),
     });
     expect(nobody).not.toHaveBeenCalled();
@@ -536,6 +542,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       agentId: haru,
       prompt: "Take over PR #888 from Noel.",
       characterLimit: 1500,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date(),
     });
     expect(text).toContain(`- commitment review/888 (agent ${agentId}, agent_record in ${here})`);

@@ -2,8 +2,10 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
+  PLAN_LEDGER_ITEM_EVENT_TYPES,
   WORK_LEDGER_FOLD_MODULES,
   type WorkLedger,
+  type PlanLedgerEvent,
   type WorkLedgerEvent,
 } from "@lervo/repository-knowledge";
 
@@ -28,6 +30,11 @@ export const WORK_LEDGER_EVENT_TYPES = [
   "plan.work.shown",
   "plan.work.pushed",
 ] as const;
+/**
+ * The events a read folds: the work events and the plan events, whose items the fold keeps with
+ * the records, so a process that has read nothing reads the plan from the kept head too.
+ */
+const FOLDED_EVENT_TYPES = [...WORK_LEDGER_EVENT_TYPES, ...PLAN_LEDGER_ITEM_EVENT_TYPES] as const;
 const PAGE = 500;
 /**
  * The work events a read folds past the head it read from before it keeps its own: a keep writes
@@ -263,11 +270,13 @@ export class WorkLedgerRead {
     const page = storage.events.list({
       afterSeq: this.seq,
       limit: PAGE,
-      types: WORK_LEDGER_EVENT_TYPES,
+      types: FOLDED_EVENT_TYPES,
     });
     if (page.length === 0) return false;
     this.ledger = foldWorkLedger(
-      page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
+      page.map(
+        ({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent | PlanLedgerEvent,
+      ),
       this.ledger,
     );
     const newest = page.at(-1)!;
