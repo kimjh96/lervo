@@ -41,6 +41,8 @@ Historical documents, as defined in [ADR-0464](../decisions/knowledge/documents/
 
 Query results are `recommended`. Ranking and cache evidence do not prove selection, loading, injection, reference, or use.
 
+`lervo knowledge query` prints the command usage only for arguments it refuses. Once the arguments are accepted, a failure is printed as itself, code first, and exits 1; with `--json` it is the command error envelope on stdout. A SQLite store the query uses that another process holds locked ends with `knowledge_query_store_busy`, SQLite's extended result code in the message and in the envelope's `sqliteCode`, and the step to run the same query again. The extended code tells a lock held past the store's wait (5) apart from one SQLite refuses without waiting, such as a read snapshot that cannot become a write (517).
+
 ## Reviewed relations (retired)
 
 Knowledge query derives no relation projection, and managed context selects no document from reviewed relations. [ADR-0523](../decisions/search/activation/0523-retire-reviewed-relation-context.md) retired the one-hop projection because it never received a reviewed relation and a comparable linked mechanism showed no quality benefit. Stored `context.selected` events with the `graph_recommendation` reason remain valid; no current path emits that reason. A future relation-based mechanism must enter through the search-engine port and paired comparison under ADR-0302.
