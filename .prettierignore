@@ -2670,8 +2670,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/prompt-assembly/instructions.md
 # sha256:a4e14c96fd9f323e02726edac7cb8201289c385d0d582348962cf8a23bdc601c
 /docs/specifications/execution/stage-observation-and-performance/terminal-preparation-and-snapshots.md
-# sha256:52670b7afb6a227ac9cc406c58b7d676e25a013a764a1f646f9173e6ba8cd276
-/docs/specifications/execution/state-lifecycle.md
 # sha256:b4f6d5ff0d379cf3fb7f31781fb6d31f9acf0db11ff8e07ccc50ea59c6843fe0
 /docs/specifications/knowledge/instruction-capture.md
 # sha256:025deaaab7c0a011b1c4b17e07c113bf0caa37ae34d8eee2d8b94afc65b06530

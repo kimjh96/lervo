@@ -9,7 +9,7 @@ import { readSafePublication } from "./repository-publication-files.js";
 
 const directoryParts = [".lervo", "state", "knowledge", "indexes", "query-preparation"];
 const MAXIMUM_CACHE_BYTES = 128 * 1024 * 1024;
-type CacheName = "source-units" | "concept-sidecars" | "ranker";
+type CacheName = "file-reads" | "source-units" | "concept-sidecars" | "ranker";
 const RUNTIME = `${process.versions.node}/${process.versions.unicode}/${process.versions.icu}`;
 
 export function preparationCachePath(name: CacheName): string {

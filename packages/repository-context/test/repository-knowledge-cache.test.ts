@@ -56,6 +56,9 @@ describe("persistent query preparation", () => {
     const before = await stat(cachePath);
     expect(await results(root, "reuse")).toEqual(full);
     expect((await stat(cachePath)).mtimeMs).toBe(before.mtimeMs);
+    await expect(
+      access(resolve(root, cacheDirectory, "file-reads.cache")),
+    ).resolves.toBeUndefined();
     expect(full[0]!.hits[0]!.path).toBe("README.md");
     expect(full.at(-1)!.hits).toEqual([]);
 
@@ -66,7 +69,7 @@ describe("persistent query preparation", () => {
     expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
     await rm(publication);
     expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
-    for (const name of ["source-units", "concept-sidecars", "ranker"]) {
+    for (const name of ["file-reads", "source-units", "concept-sidecars", "ranker"]) {
       await writeFile(resolve(root, cacheDirectory, `${name}.cache`), "corrupt cache");
       expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
     }

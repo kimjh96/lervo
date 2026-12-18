@@ -31,6 +31,7 @@ import {
 } from "./scan-fingerprint.js";
 import { compareScanPaths, repositoryScanPriority } from "./scan-priority.js";
 import { admitRetainedContent, type ScanRetentionCandidate } from "./scan-retention.js";
+import type { RepositoryFileReadCache } from "./file-read-cache.js";
 import type { SourceUnitCache } from "./source-unit-cache.js";
 
 import { concurrentSourceChange, readRepositoryFileSource } from "./scanner-file-source.js";
@@ -45,6 +46,8 @@ export interface RepositoryKnowledgeScanInput {
   supplementalSources?: readonly RepositorySupplementalSource[];
   sourceUnitFailureMode?: "fail" | "file_only";
   sourceUnitCache?: SourceUnitCache;
+  /** Earlier readings of unchanged files; without it every admitted candidate is read. */
+  fileReadCache?: RepositoryFileReadCache;
   /** Abandons the scan at its next directory entry or file read; see the scan options. */
   signal?: AbortSignal;
 }
@@ -63,11 +66,28 @@ async function listUnlessAbandoned(directory: string, signal: AbortSignal | unde
   return readdir(directory, { withFileTypes: true });
 }
 
+/** A supplemental evidence source breaks its contract, apart from colliding with another path. */
+function supplementalSourceMalformed(supplemental: RepositorySupplementalSource): boolean {
+  return (
+    !/^@(?:verification|event)\/[a-z][a-z0-9_]{2,150}$/u.test(supplemental.path) ||
+    supplemental.content.includes("\0") ||
+    !/^[a-z][a-z0-9._+-]{2,127}$/u.test(supplemental.adapter) ||
+    supplemental.locator.length === 0 ||
+    supplemental.locator.length > 300 ||
+    supplemental.title.length === 0 ||
+    supplemental.title.length > 300 ||
+    (supplemental.kind === "verification_result" && supplemental.unitKind !== "verification") ||
+    (supplemental.kind === "execution_event" && supplemental.unitKind !== "event")
+  );
+}
+
 export async function readRepositoryKnowledgeSources(
   input: RepositoryKnowledgeScanInput,
   fingerprint?: RepositoryScanFingerprintRecorder,
 ) {
   const root = resolve(input.repositoryRoot);
+  const fileReadCache = input.fileReadCache;
+  fileReadCache?.begin();
   const sourceLineages = await loadDocumentMoveLineages({
     repositoryRoot: root,
     projectId: input.projectId,
@@ -212,7 +232,11 @@ export async function readRepositoryKnowledgeSources(
         path,
         byteCount: stats.size,
         priority: repositoryScanPriority(path, taxonomy),
-        read: abandonable(input.signal, () => readRepositoryFileSource(absolute, source)),
+        read: abandonable(input.signal, () =>
+          fileReadCache === undefined
+            ? readRepositoryFileSource(absolute, source)
+            : fileReadCache.source(absolute, exactStats, source),
+        ),
       });
     }
   };
@@ -261,17 +285,9 @@ export async function readRepositoryKnowledgeSources(
     compareScanPaths(left.path, right.path),
   )) {
     if (
-      !/^@(?:verification|event)\/[a-z][a-z0-9_]{2,150}$/u.test(supplemental.path) ||
-      supplemental.content.includes("\0") ||
-      !/^[a-z][a-z0-9._+-]{2,127}$/u.test(supplemental.adapter) ||
-      supplemental.locator.length === 0 ||
-      supplemental.locator.length > 300 ||
-      supplemental.title.length === 0 ||
-      supplemental.title.length > 300 ||
+      supplementalSourceMalformed(supplemental) ||
       supplementalByPath.has(supplemental.path) ||
-      repositorySourcePaths.has(supplemental.path) ||
-      (supplemental.kind === "verification_result" && supplemental.unitKind !== "verification") ||
-      (supplemental.kind === "execution_event" && supplemental.unitKind !== "event")
+      repositorySourcePaths.has(supplemental.path)
     ) {
       throw new RepositoryKnowledgeError(
         "knowledge_evidence_source_invalid",
