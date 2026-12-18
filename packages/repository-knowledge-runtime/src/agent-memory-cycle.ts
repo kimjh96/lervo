@@ -2,7 +2,7 @@ import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/pr
 
 import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
 import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
-import { settleTurnEffects } from "./agent-memory-effects.js";
+import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
 import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
@@ -76,11 +76,14 @@ export async function runAgentMemoryCycle(
     });
     if (origins?.status === "completed") result.subjectOrigins = origins.changed;
     if (origins?.status === "failed") result.subjectOriginsFailure = origins.reason.slice(0, 400);
+    // One read of the deliveries for every queued turn, never one per turn (pli_8eed97c4).
+    const reached = readReachedItems(store, turns);
     for (const turn of turns) {
       const read = await readAgentMemoryTurn({ root, turn });
       if (read === null) result.unreadable += 1;
       else {
-        await settleTurnEffects({ store, turn, read, now });
+        const items = reached.get(turn.contextEventId) ?? new Set<string>();
+        await settleTurnEffects({ store, turn, read, reached: items, now });
         result.read += 1;
       }
       await removeAgentMemoryTurn(root, turn.contextEventId);

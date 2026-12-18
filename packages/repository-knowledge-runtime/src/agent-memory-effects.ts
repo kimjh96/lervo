@@ -16,13 +16,28 @@ import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
  */
 const PAGE = 500;
 
-/** The entries whose text a delivery gave the turn's session between its prompt and its `Stop`. */
-function reachedItems(store: KnowledgeStoreStorage, turn: QueuedAgentMemoryTurn): Set<string> {
-  const reached = new Set<string>();
-  const session = turn.knowledgeSessionDigest ?? null;
-  if (session === null) return reached;
-  const started = Date.parse(turn.startedAt);
-  const ended = Date.parse(turn.enqueuedAt);
+/**
+ * For each turn, by `contextEventId`, the entries whose text a delivery gave its session between
+ * its prompt and its `Stop`. The deliveries are read once for all the turns of a cycle: one read
+ * per turn cost a full read of the store's deliveries each, 81 s under the resident's Background
+ * priority on the axli store of 89,729 deliveries, so a cycle of 49 turns held its stage for over
+ * an hour (pli_8eed97c4). A turn with no session digest reached nothing, and with no such turn
+ * nothing is read.
+ */
+export function readReachedItems(
+  store: KnowledgeStoreStorage,
+  turns: readonly QueuedAgentMemoryTurn[],
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const bySession = new Map<string, { turn: QueuedAgentMemoryTurn; reached: Set<string> }[]>();
+  const reached = new Map<string, Set<string>>();
+  for (const turn of turns) {
+    const session = turn.knowledgeSessionDigest ?? null;
+    if (session === null) continue;
+    const items = new Set<string>();
+    reached.set(turn.contextEventId, items);
+    bySession.set(session, [...(bySession.get(session) ?? []), { turn, reached: items }]);
+  }
+  if (bySession.size === 0) return reached;
   for (let afterSeq = 0; ;) {
     const page = store.events.list({
       afterSeq,
@@ -35,11 +50,17 @@ function reachedItems(store: KnowledgeStoreStorage, turn: QueuedAgentMemoryTurn)
         occurredAt?: unknown;
         loadedMemory?: unknown;
       };
+      const waiting =
+        typeof payload.sessionDigest === "string"
+          ? bySession.get(payload.sessionDigest)
+          : undefined;
+      if (waiting === undefined || !Array.isArray(payload.loadedMemory)) continue;
       const at = typeof payload.occurredAt === "string" ? Date.parse(payload.occurredAt) : NaN;
-      if (payload.sessionDigest !== session || !(at >= started && at <= ended)) continue;
-      if (!Array.isArray(payload.loadedMemory)) continue;
-      for (const load of payload.loadedMemory as { itemId?: unknown; form?: unknown }[])
-        if (typeof load.itemId === "string" && load.form === "text") reached.add(load.itemId);
+      for (const { turn, reached: items } of waiting) {
+        if (!(at >= Date.parse(turn.startedAt) && at <= Date.parse(turn.enqueuedAt))) continue;
+        for (const load of payload.loadedMemory as { itemId?: unknown; form?: unknown }[])
+          if (typeof load.itemId === "string" && load.form === "text") items.add(load.itemId);
+      }
     }
     if (page.length < PAGE) return reached;
     afterSeq = page.at(-1)!.seq;
@@ -51,11 +72,13 @@ export async function recordTurnEffects(input: {
   store: KnowledgeStoreStorage;
   turn: QueuedAgentMemoryTurn;
   read: AgentMemoryTurnRead;
+  /** What `readReachedItems` found for this turn. */
+  reached: ReadonlySet<string>;
   /** Whether the work a reached entry is about was found wanting by the time the turn ended. */
   corrected: (stored: StoredAgentMemory) => boolean;
   now: Date;
 }): Promise<number> {
-  const reached = reachedItems(input.store, input.turn);
+  const { reached } = input;
   if (reached.size === 0) return 0;
   const entries = new Map(
     (await readAgentMemory(input.store, null)).entries.map((stored) => [stored.itemId, stored]),
@@ -111,6 +134,8 @@ export async function settleTurnEffects(input: {
   store: KnowledgeStoreStorage;
   turn: QueuedAgentMemoryTurn;
   read: AgentMemoryTurnRead;
+  /** What `readReachedItems` found for this turn. */
+  reached: ReadonlySet<string>;
   now: Date;
 }): Promise<void> {
   const feedback = (await readAgentMemory(input.store, input.turn.agentId)).entries.filter(
