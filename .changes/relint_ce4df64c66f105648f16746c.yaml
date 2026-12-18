@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ce4df64c66f105648f16746c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Work call traces say each change of a call's outcome with how long it waited and the outcome before, and say why a call a look leaves out is no longer pending"
