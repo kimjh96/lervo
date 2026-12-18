@@ -14,9 +14,9 @@ import {
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { settleTurnEffects } from "../src/agent-memory-effects.js";
+import { readReachedItems, settleTurnEffects } from "../src/agent-memory-effects.js";
 import type { QueuedAgentMemoryTurn } from "../src/agent-memory-queue.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { turnCommits, type AgentMemoryTurnRead } from "../src/agent-memory-turn.js";
@@ -146,18 +146,10 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
       entry: feedback,
       checkEvidence: async () => ({ verdict: "verified" }),
     });
-    await settleTurnEffects({
-      store: storage,
-      turn,
-      read: read(),
-      now,
-    });
-    await settleTurnEffects({
-      store: storage,
-      turn,
-      read: read(),
-      now,
-    });
+    const reached = readReachedItems(storage, [turn]).get(turn.contextEventId)!;
+    expect([...reached]).toEqual([itemId]);
+    await settleTurnEffects({ store: storage, turn, read: read(), reached, now });
+    await settleTurnEffects({ store: storage, turn, read: read(), reached, now });
     const effects = storage.events
       .list({ afterSeq: 0, limit: 50, types: ["knowledge.memory.effect_recorded"] })
       .map((event) => event.payload);
@@ -182,16 +174,74 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
       entry: result,
       checkEvidence: async () => ({ verdict: "verified" }),
     });
-    await settleTurnEffects({
-      store: storage,
-      turn,
-      read: read({ reverts: [] }),
-      now,
-    });
+    const reached = readReachedItems(storage, [turn]).get(turn.contextEventId)!;
+    expect(reached.size).toBe(0);
+    await settleTurnEffects({ store: storage, turn, read: read({ reverts: [] }), reached, now });
     expect(
       storage.events.list({ afterSeq: 0, limit: 50, types: ["knowledge.memory.effect_recorded"] }),
     ).toEqual([]);
     expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.dormant).toBeUndefined();
+  });
+});
+
+describe("which entries each queued turn reached (pli_8eed97c4)", () => {
+  it("reads the deliveries once for every turn and gives each turn only its own window", async () => {
+    const storage = await project();
+    const other = `sha256:${"6".repeat(64)}`;
+    const subject = `mem_${"9".repeat(24)}`;
+    const deliver = (sessionDigest: string, itemId: string, at: string) =>
+      recordKnowledgeDelivery(
+        storage,
+        {
+          sessionDigest,
+          agentId,
+          adapter: "claude",
+          turnDigest: sha256(`${sessionDigest}\0${itemId}\0${at}`),
+          version: 1,
+          trigger: "tool_call",
+          decision: "context",
+          selectedRuleIds: [],
+          loadedRuleIds: [],
+          omittedRules: [],
+          outputCharacters: 20,
+          memory: {
+            selectedMemoryIds: [itemId, subject],
+            loadedMemory: [
+              { itemId, form: "text", anchors: "none" },
+              { itemId: subject, form: "subject", anchors: "none" },
+            ],
+            omittedMemory: [],
+          },
+        },
+        new Date(at),
+      );
+    const [first, second, elsewhere, before] = ["1", "2", "3", "4"].map(
+      (digit) => `mem_${digit.repeat(24)}`,
+    );
+    deliver(session, first!, "2026-12-01T11:10:00.000Z");
+    deliver(session, second!, "2026-12-01T11:40:00.000Z");
+    deliver(other, elsewhere!, "2026-12-01T11:10:00.000Z");
+    deliver(session, before!, "2026-12-01T10:59:59.000Z");
+    const later = {
+      ...turn,
+      contextEventId: `evt_${"f".repeat(24)}`,
+      startedAt: "2026-12-01T11:31:00.000Z",
+      enqueuedAt: "2026-12-01T12:00:00.000Z",
+    };
+    const unsessioned = {
+      ...turn,
+      contextEventId: `evt_${"d".repeat(24)}`,
+      knowledgeSessionDigest: null,
+    };
+    const list = vi.spyOn(storage.events, "list");
+    const reached = readReachedItems(storage, [turn, later, unsessioned]);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect([...reached.get(turn.contextEventId)!]).toEqual([first]);
+    expect([...reached.get(later.contextEventId)!]).toEqual([second]);
+    expect(reached.has(unsessioned.contextEventId)).toBe(false);
+    list.mockClear();
+    expect(readReachedItems(storage, [unsessioned]).size).toBe(0);
+    expect(list).not.toHaveBeenCalled();
   });
 });
 
