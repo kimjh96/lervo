@@ -24,6 +24,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "apps/cli/src/work-room.ts",
+      "contentHash": "sha256:99a103554b645a2bd40b7e6c3ab0cd8e4e8c4d7c722c1622f5905646d281c4fe",
+      "responsibility": "Ordering a conversation's arrivals into work ledger moves",
+      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, waits, words, and record reads are in their own modules.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/node-runtime/src/outcome-supervision-runtime.ts",
       "contentHash": "sha256:12ac99b049cb44030b505348809715370b7165aa125e3d3d8a2d5a0e5a6cca5e",
       "responsibility": "Node outcome-supervision port composition",
@@ -186,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:01c7f89ffffcd8d02c3b7956e57ce515f4f35bc6a48bf67430edcc4d34407755",
+      "contentHash": "sha256:f105b64433d82dae57f1538d88cee0b8560f6d192374a1101414726cb86f41e4",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
@@ -249,7 +256,7 @@
     },
     {
       "path": "packages/schemas/src/work-record-event.ts",
-      "contentHash": "sha256:cda8aa398af377be7abff376cf69863765be97c3ce2f01518fafa2f0cf2f3c4c",
+      "contentHash": "sha256:8e74d8037d4541175ad5c7f00daad54439857db79274728bfac8b2c414070bb5",
       "responsibility": "Declarative work record event payload schemas",
       "rationale": "The module declares the payload schema of each plan.work event type, one constant per type, over shared field fragments such as item, agent, revision, and commit. A new event type, such as plan.work.pushed (ADR-0789), adds one constant beside the others. Folding, deciding, persistence, and catalog registration remain in repository-knowledge and schema-catalog.ts.",
       "disposition": "cohesive"

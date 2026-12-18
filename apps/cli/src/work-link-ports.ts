@@ -2,7 +2,7 @@
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
-import type { DeliverySender, EndedWorkTurn, OwnerMessage } from "./work-room.js";
+import type { DeliverySender, EndedWorkTurn, MessageRead, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
 export interface WorkLinkRoom {
@@ -13,7 +13,7 @@ export interface WorkLinkRoom {
     message?: OwnerMessage,
   ): Promise<void>;
   /** No agent is known to have got the message: its record is not called by itself. */
-  messageNotGiven(context: RoomContext, messageId: string): Promise<void>;
+  messageNotGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void>;
   /** Its agent never got the message, and the app gave its words back. */
   messageReturned(context: RoomContext, sessionId: string, messageId: string): Promise<void>;
   began(context: RoomContext, sessionId: string, deliveryId: string): Promise<void>;

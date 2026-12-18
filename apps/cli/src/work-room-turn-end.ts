@@ -41,7 +41,8 @@ export interface TurnEndInput {
   /** The record the turn was for and what it was shown; null when this process cannot say. */
   readonly turn: Pick<WorkTurnEnd, "itemId" | "shown"> | null;
   readonly ending: WorkTurnEnding;
-  readonly changedFiles: boolean;
+  /** Whether the turn's agent committed files; null when nobody could read it (pli_16a8adf0). */
+  readonly changedFiles: boolean | null;
   /** What the merge commits of the results the turn was shown landed. */
   readonly landed: WorkLanded;
   /** Which of their commits the default branch holds; null where nothing reads Git (ADR-0737). */
@@ -159,6 +160,7 @@ function withPushes(move: WorkMove, base: WorkLedger, input: TurnEndInput): Work
 type TurnEndPorts = Pick<
   WorkRoomPorts,
   | "changedFiles"
+  | "commitsUnknown"
   | "landed"
   | "ledger"
   | "mentioned"
@@ -299,7 +301,16 @@ export async function saveTurnEnd(
   // A names part leaves the calls its turn was told to the part that ends the turn.
   const told = part === "names" ? [] : await toldIn(ports, providerSessionDigest);
   const commitsSince = commitsCountFrom(turn, told);
-  const changedFiles = commitsSince !== null && (await ports.changedFiles(sessionId, commitsSince));
+  const read = commitsSince === null ? false : await ports.changedFiles(sessionId, commitsSince);
+  const changedFiles = typeof read === "boolean" ? read : null;
+  if (typeof read !== "boolean")
+    ports.commitsUnknown?.({
+      itemId: turn?.itemId ?? null,
+      agentId: agent.agentId,
+      session: providerSessionDigest,
+      reason: read.unknown,
+      ...(read.error === undefined ? {} : { error: read.error }),
+    });
   // A turn for no record is judged on what it was told too.
   const shown = [
     ...(turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)]),

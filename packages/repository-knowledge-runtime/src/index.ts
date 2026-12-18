@@ -11,12 +11,15 @@ export {
 } from "./plan-ledger-store.js";
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export {
+  keepWorkLedgerFold,
   readWorkLedger,
   readWorkLedgerWithin,
   WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,
+  type WorkLedgerKeep,
 } from "./work-ledger-read.js";
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
+export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
 export type { KeptFoldNote } from "./kept-fold-file.js";
 export { moveWork, recordWorkCalled, WorkRecordsInactiveError } from "./work-record-store.js";
 export {

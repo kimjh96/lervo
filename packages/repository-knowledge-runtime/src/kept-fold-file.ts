@@ -32,18 +32,8 @@ const SCHEMA_VERSION = 2;
 
 const identities = new Map<string, string | null>();
 
-/**
- * The code that folds: each of `modules`' path, size, inode, and modification time. A fold is
- * reused only by the code that made it, so an install of another release or a rebuild of a fold
- * module folds the store again. Their stat, not their bytes, keeps the check cheap: the installed
- * bundle that holds them is megabytes, and a new file at any of them has a new inode. `null` when a
- * module is not a file, and no fold is kept.
- */
-function foldCodeIdentity(modules: readonly string[]): string | null {
-  const key = modules.join("\0");
-  const known = identities.get(key);
-  if (known !== undefined) return known;
-  let identity: string | null;
+/** The fold modules' path, size, inode, and modification time now; `null` when one is not a file. */
+function statIdentity(modules: readonly string[]): string | null {
   try {
     const hash = createHash("sha256");
     for (const url of new Set(modules)) {
@@ -51,10 +41,24 @@ function foldCodeIdentity(modules: readonly string[]): string | null {
       const stat = statSync(path);
       hash.update(`${path}\0${stat.size}\0${stat.ino}\0${stat.mtimeMs}\0`);
     }
-    identity = `sha256:${hash.digest("hex")}`;
+    return `sha256:${hash.digest("hex")}`;
   } catch {
-    identity = null;
+    return null;
   }
+}
+
+/**
+ * The code that folds: `modules` as this process first found them. A fold is reused only by the
+ * code that made it, so an install of another release or a rebuild of a fold module folds the store
+ * again. Their stat, not their bytes, keeps the check cheap: the installed bundle that holds them is
+ * megabytes, and a new file at any of them has a new inode. `null` when a module is not a file, and
+ * no fold is kept.
+ */
+function foldCodeIdentity(modules: readonly string[]): string | null {
+  const key = modules.join("\0");
+  const known = identities.get(key);
+  if (known !== undefined) return known;
+  const identity = statIdentity(modules);
   identities.set(key, identity);
   return identity;
 }
@@ -143,7 +147,13 @@ export interface KeptFoldRefusal {
   readonly code: string | null;
 }
 
-export type KeptFoldWrite = "kept" | KeptFoldRefusal;
+/**
+ * What a write of a fold came to: `kept`, a refusal, or `superseded`: this process's fold modules
+ * are no longer the ones installed, so a process started before an install keeps no fold that the
+ * installed code would only ignore, and never replaces the one it keeps (pli_d5b8519c). A
+ * superseded write is no refusal: the installed code keeps its own fold, so it notes nothing.
+ */
+export type KeptFoldWrite = "kept" | "superseded" | KeptFoldRefusal;
 
 function refused(
   reason: KeptFoldRefusal["reason"],
@@ -192,6 +202,7 @@ export function writeKeptFoldFile(
 ): KeptFoldWrite {
   const code = foldCodeIdentity(modules);
   if (code === null) return refused("no_code_identity");
+  if (statIdentity(modules) !== code) return "superseded";
   const content = contentOf(fields, code, ledger);
   if (typeof content !== "string") return content;
   const directory = dirname(path);
@@ -243,6 +254,7 @@ const MAXIMUM_NOTE_BYTES = 4096;
  */
 export function noteKeptFoldWrite(notePath: string, write: KeptFoldWrite, seq: number): void {
   try {
+    if (write === "superseded") return;
     if (write === "kept") {
       rmSync(notePath, { force: true });
       return;

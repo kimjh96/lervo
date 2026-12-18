@@ -41,8 +41,12 @@ export interface WorkTurnEnd {
    */
   readonly told?: readonly WorkToldCall[];
   readonly ending: WorkTurnEnding;
-  /** The agent made a commit of its own that changes files, not a merge. */
-  readonly changedFiles: boolean;
+  /**
+   * The agent made a commit of its own that changes files, not a merge; null when the CLI could
+   * not read its commits, so rule 2 says that, not "brought nothing", when it sends the work up
+   * (pli_16a8adf0).
+   */
+  readonly changedFiles: boolean | null;
   /** What the merge commits of the results it was shown landed, as Git says. */
   readonly landed?: WorkLanded;
   /**
@@ -205,7 +209,9 @@ function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain
     return;
   }
   const byWorker = sameParty(record.worker, end.agent);
-  const brought = end.changedFiles && byWorker;
+  const brought = end.changedFiles === true && byWorker;
+  // Its worker ended normally and nobody could read what it committed: it may have brought the work.
+  const unread = end.changedFiles === null && byWorker && normal;
   if (record.urgent) record = draft.change(record.itemId, "ready", { urgent: false });
   if (brought && (record.again || record.askedOf.length > 0 || record.handedBy.length > 0))
     record = draft.change(record.itemId, "ready", { again: false, askedOf: [], handedBy: [] });
@@ -225,7 +231,11 @@ function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain
   if (waited) return;
   if (!record.again && (byWorker || !normal))
     draft.change(record.itemId, "again", { again: !brought }, true);
-  else moveUp(draft, record, end.agent);
+  // An end that brought nothing, on work its worker was already called to again, goes up. One nobody
+  // could read goes up too, so the work never rests with a worker nothing calls, but its requester
+  // reads why: that this end could not be read, never more, since the earlier end may have been read
+  // or the call again may have come from a wait that ran out (pli_16a8adf0, Orin pli_b3d62b3b).
+  else moveUp(draft, record, end.agent, unread ? "unread" : "up");
 }
 
 /**

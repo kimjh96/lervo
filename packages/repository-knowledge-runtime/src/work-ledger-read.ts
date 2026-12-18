@@ -6,6 +6,7 @@ import {
   type WorkLedgerEvent,
 } from "@lervo/repository-knowledge";
 
+import type { KeptFoldWrite } from "./kept-fold-file.js";
 import { readWorkLedgerFoldFile, writeWorkLedgerFoldFile } from "./work-ledger-fold-file.js";
 
 /** ADR-0700: the events a store's work ledger is the fold of. */
@@ -30,6 +31,16 @@ const KEEP_AFTER_EVENTS = PAGE;
 
 type ReadStorage = Pick<ProjectStorage, "events"> &
   Partial<Pick<ProjectStorage, "paths" | "readOnly">>;
+
+/**
+ * What a keep came to: the work events read past the fold kept last, and the fold's write. Without
+ * a write it is `current`, nothing was read past the kept fold, or `no_events`, the store has no
+ * work event to keep a fold of.
+ */
+export interface WorkLedgerKeep {
+  readonly unkept: number;
+  readonly fold: KeptFoldWrite | "current" | "no_events";
+}
 
 /**
  * The ledger as it was last read, and the event it was read up to; a caller keeps it. A process's
@@ -90,6 +101,20 @@ export class WorkLedgerRead {
     }
   }
 
+  /**
+   * Reads to the end and keeps the fold beside the store whenever it read anything past the last
+   * one kept, however little. `lervo upgrade` keeps each repository's fold with the code it
+   * installed, so the first work command after an install folds on from it instead of from the
+   * store's first work event (pli_d5b8519c).
+   */
+  keep(storage: ReadStorage & Pick<ProjectStorage, "paths">): WorkLedgerKeep {
+    this.foldToEnd(storage);
+    const unkept = this.unkept;
+    if (this.last === null) return { unkept, fold: "no_events" };
+    if (unkept === 0) return { unkept, fold: "current" };
+    return { unkept, fold: this.write(storage.paths.data, this.last) };
+  }
+
   private foldToEnd(storage: ReadStorage): void {
     this.startFromKept(storage);
     this.restartIfReplaced(storage);
@@ -116,12 +141,21 @@ export class WorkLedgerRead {
     if (storage.paths === undefined || storage.readOnly === true) return;
     // A fold that could not be kept is folded again by the next process, and the write notes why
     // beside the store for the owner's attention; no read depends on it, and it never throws.
-    writeWorkLedgerFoldFile(storage.paths.data, {
+    this.write(storage.paths.data, this.last);
+  }
+
+  /** Keeps this read's fold; a read tries again only once it has read as much past it again. */
+  private write(
+    dataDirectory: string,
+    last: { eventId: string; eventHash: string },
+  ): KeptFoldWrite {
+    const written = writeWorkLedgerFoldFile(dataDirectory, {
       ledger: this.ledger,
       seq: this.seq,
-      ...this.last,
+      ...last,
     });
     this.unkept = 0;
+    return written;
   }
 
   private restartIfReplaced(storage: ReadStorage): void {
@@ -193,6 +227,14 @@ export function readWorkLedgerWithin(
   read: WorkLedgerRead = readOf(storage),
 ): Promise<WorkLedger | null> {
   return read.within(storage, deadlineMs);
+}
+
+/** Keeps the fold of this store's work ledger beside it now (see WorkLedgerRead.keep). */
+export function keepWorkLedgerFold(
+  storage: ReadStorage & Pick<ProjectStorage, "paths">,
+  read: WorkLedgerRead = readOf(storage),
+): WorkLedgerKeep {
+  return read.keep(storage);
 }
 
 /** The read this process keeps of this store. */

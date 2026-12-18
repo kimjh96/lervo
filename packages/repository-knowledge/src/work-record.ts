@@ -97,6 +97,11 @@ export type WorkCause =
   | "returned"
   | "again"
   | "up"
+  /**
+   * Rule 2 sent the record up at an end of its worker, already called to it again, whose commits
+   * nobody could read; earlier ends may have been read.
+   */
+  | "unread"
   | "ready"
   | "problem"
   | "stopped"
@@ -322,6 +327,8 @@ export interface WorkLedger {
   readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
+  /** By record: the revision of its last change that its worker did not make. */
+  readonly notByWorker: ReadonlyMap<string, number>;
   /**
    * The records whose last change an agent made for the owner (ADR-0765, `changedForOwner`). Item
    * IDs only; read from the record before and after each change, so no event carries it.
@@ -450,6 +457,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
+  notByWorker: new Map(),
   forOwner: new Set<string>(),
   deliveredFrom: new Map(),
   causes: new Map(),
@@ -481,11 +489,14 @@ export function sameAgent(left: WorkParty, right: WorkParty): boolean {
   return left.kind === "agent" && right.kind === "agent" && left.agentId === right.agentId;
 }
 
-/** A wait began, or ended for its reason; an end that is not of the wait it names changes nothing. */
+/**
+ * A wait began, or ended for its reason; an end that is not of the wait it names changes nothing.
+ * True when it ended the wait.
+ */
 function foldWait(
   waits: Map<string, WorkWait>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.waiting" }>["payload"],
-): void {
+): boolean {
   const { itemId, agentId, workspaceId, since, until, ended } = payload;
   const before = waits.get(itemId);
   const revision = payload.revision ?? 0;
@@ -506,12 +517,14 @@ function foldWait(
       commit: payload.commit ?? null,
       exit: null,
     });
-  } else if (before?.since === since && before.on === on && !isWaitEnd(before.ended)) {
-    // A written end replaces one the fold inferred from its own change, as a climb that ran out.
-    const { exitCode, signal } = payload;
-    const exit = exitCode === undefined || signal === undefined ? null : { exitCode, signal };
-    waits.set(itemId, { ...before, ended, endedAt: payload.revision, exit });
+    return false;
   }
+  if (before?.since !== since || before.on !== on || isWaitEnd(before.ended)) return false;
+  // A written end replaces one the fold inferred from its own change, as a climb that ran out.
+  const { exitCode, signal } = payload;
+  const exit = exitCode === undefined || signal === undefined ? null : { exitCode, signal };
+  waits.set(itemId, { ...before, ended, endedAt: payload.revision, exit });
+  return true;
 }
 
 /** The steps a session named last, kept by its digest; a session not known keeps none. */
@@ -536,6 +549,7 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
+  const notByWorker = new Map(base.notByWorker);
   const forOwner = new Set(base.forOwner);
   const deliveredFrom = new Map(base.deliveredFrom);
   const causes = new Map(base.causes);
@@ -579,7 +593,10 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.waiting") {
-      foldWait(waits, event.payload);
+      const { itemId, revision } = event.payload;
+      // The change a wait's end made is not its worker's turn, though the change names the worker.
+      const endChanged = revision !== null && records.get(itemId)?.revision === revision;
+      if (foldWait(waits, event.payload) && endChanged) notByWorker.set(itemId, revision);
       continue;
     }
     if (event.type === "plan.work.held") {
@@ -613,6 +630,8 @@ export function foldWorkLedger(
     if (wait?.ended === null && !withWorker(record, wait.agent))
       waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
     causedBy.set(record.itemId, event.payload.by);
+    if (!sameParty(event.payload.by, record.worker))
+      notByWorker.set(record.itemId, record.revision);
     if (changedForOwner(current, record, event.payload.by)) forOwner.add(record.itemId);
     else forOwner.delete(record.itemId);
     causes.set(record.itemId, event.payload.cause);
@@ -646,6 +665,7 @@ export function foldWorkLedger(
     sessions,
     undelivered,
     causedBy,
+    notByWorker,
     forOwner,
     deliveredFrom,
     causes,
