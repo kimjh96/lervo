@@ -42,17 +42,15 @@ async function registeredRepository() {
 }
 
 /** Runs the real stage, then gives up as a passed deadline does while that stage was running. */
-function abortAfter<T extends object, K extends keyof T>(
-  module: T,
-  name: K,
-  controller: AbortController,
-) {
-  const original = module[name] as (...args: unknown[]) => unknown;
-  vi.spyOn(module, name).mockImplementation((async (...args: unknown[]) => {
+function abortAfter(module: object, name: string, controller: AbortController) {
+  const stages = module as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const original = stages[name];
+  if (original === undefined) throw new TypeError(`No stage named ${name}.`);
+  vi.spyOn(stages, name).mockImplementation(async (...args: unknown[]) => {
     const value = await original(...args);
     controller.abort();
     return value;
-  }) as never);
+  });
 }
 
 it("reads nothing once the caller has already given up", async () => {

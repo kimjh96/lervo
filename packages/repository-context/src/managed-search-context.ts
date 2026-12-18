@@ -67,6 +67,67 @@ export function managedSearchQuery(query: string, fallbackQuery: string): string
   return projectTaskQuery({ intent: /[\p{L}\p{N}]/u.test(query) ? query : fallbackQuery }).query;
 }
 
+/**
+ * Reads each knowledge hit's bytes, refuses one whose bytes changed after the query, and turns
+ * the rest into search sources and context candidates.
+ */
+async function readKnowledgeHitSources(input: {
+  repositoryRoot: string;
+  knowledge: KnowledgeQueryResult;
+  documentRegistry?: DocumentRegistry;
+  expectedPaths: readonly string[];
+}) {
+  const { knowledge } = input;
+  const documentIdByPath = new Map(
+    Object.entries(input.documentRegistry?.documents ?? {}).map(([documentId, document]) => [
+      document.path,
+      documentId,
+    ]),
+  );
+  for (const path of instructionPathsFor(input.expectedPaths)) {
+    if (!documentIdByPath.has(path)) documentIdByPath.set(path, documentIdForPath(path));
+  }
+  const additionalCandidates: ContextDocumentCandidate[] = [];
+  const knowledgeSources = await Promise.all(
+    knowledge.hits.map(async (hit) => {
+      const bytes = await readRepositoryFile(
+        input.repositoryRoot,
+        hit.path,
+        MAX_CONTEXT_SOURCE_BYTES,
+      );
+      if (digestBytes(bytes) !== hit.contentHash) {
+        throw new TypeError(`Publication bytes changed after the knowledge query: ${hit.path}`);
+      }
+      const documentId = documentIdByPath.get(hit.path) ?? knowledgeDocumentId(hit.conceptId);
+      additionalCandidates.push({
+        documentId,
+        path: hit.path,
+        connectedPaths: [],
+        source: "knowledge",
+        documentRole: "task_evidence",
+        referenceEligible: true,
+        knowledgeContext: {
+          conceptId: hit.conceptId,
+          assurance: hit.assurance,
+          freshness: hit.freshness,
+          sourceSnapshotId: knowledge.sourceSnapshotId,
+          impactReportId: knowledge.impactReportId,
+        },
+      });
+      return {
+        kind: "document" as const,
+        sourceId: documentId,
+        contentHash: hit.contentHash,
+        path: hit.path,
+        title: hit.title,
+        labels: ["repository_knowledge", hit.assurance, hit.freshness],
+        text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      };
+    }),
+  );
+  return { additionalCandidates, knowledgeSources };
+}
+
 export async function prepareManagedSearchContext(input: {
   repositoryRoot: string;
   projectId: string;
@@ -129,53 +190,12 @@ export async function prepareManagedSearchContext(input: {
       signal,
     }),
   );
-  const documentIdByPath = new Map(
-    Object.entries(input.documentRegistry?.documents ?? {}).map(([documentId, document]) => [
-      document.path,
-      documentId,
-    ]),
-  );
-  for (const path of instructionPathsFor(input.expectedPaths ?? [])) {
-    if (!documentIdByPath.has(path)) documentIdByPath.set(path, documentIdForPath(path));
-  }
-  const additionalCandidates: ContextDocumentCandidate[] = [];
-  const knowledgeSources = await Promise.all(
-    knowledge.hits.map(async (hit) => {
-      const bytes = await readRepositoryFile(
-        input.repositoryRoot,
-        hit.path,
-        MAX_CONTEXT_SOURCE_BYTES,
-      );
-      if (digestBytes(bytes) !== hit.contentHash) {
-        throw new TypeError(`Publication bytes changed after the knowledge query: ${hit.path}`);
-      }
-      const documentId = documentIdByPath.get(hit.path) ?? knowledgeDocumentId(hit.conceptId);
-      additionalCandidates.push({
-        documentId,
-        path: hit.path,
-        connectedPaths: [],
-        source: "knowledge",
-        documentRole: "task_evidence",
-        referenceEligible: true,
-        knowledgeContext: {
-          conceptId: hit.conceptId,
-          assurance: hit.assurance,
-          freshness: hit.freshness,
-          sourceSnapshotId: knowledge.sourceSnapshotId,
-          impactReportId: knowledge.impactReportId,
-        },
-      });
-      return {
-        kind: "document" as const,
-        sourceId: documentId,
-        contentHash: hit.contentHash,
-        path: hit.path,
-        title: hit.title,
-        labels: ["repository_knowledge", hit.assurance, hit.freshness],
-        text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-      };
-    }),
-  );
+  const { additionalCandidates, knowledgeSources } = await readKnowledgeHitSources({
+    repositoryRoot: input.repositoryRoot,
+    knowledge,
+    ...(input.documentRegistry === undefined ? {} : { documentRegistry: input.documentRegistry }),
+    expectedPaths: input.expectedPaths ?? [],
+  });
   const knowledgeIndex =
     operational.selection.mode === "baseline"
       ? new LexicalSearchIndex(knowledgeSources)

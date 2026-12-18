@@ -128,5 +128,17 @@ describe("managed repository knowledge context", () => {
         }),
       ]),
     );
+
+    // A hit whose bytes changed after the query is refused, never read as the queried source.
+    await expect(
+      prepareManagedSearchContext({
+        ...searchInput,
+        knowledgeQuery: async (knowledgeInput) => {
+          const result = await queryRepositoryKnowledge(knowledgeInput);
+          const agents = result.hits.find((hit) => hit.path === "AGENTS.md")!;
+          return { ...result, hits: [{ ...agents, contentHash: `sha256:${"0".repeat(64)}` }] };
+        },
+      }),
+    ).rejects.toThrow("Publication bytes changed after the knowledge query: AGENTS.md");
   });
 });
