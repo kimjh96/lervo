@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -15,7 +23,7 @@ import {
 } from "../src/execution-evidence-anchor.js";
 import { collectExecutionEventSourcePages } from "../src/paged-execution-event-source.js";
 import { collectRecentExecutionEventSources } from "../src/recent-execution-event-source.js";
-import { EXECUTION_EVIDENCE_WINDOW_PATH } from "../src/execution-evidence-window.js";
+import { EXECUTION_EVIDENCE_WINDOW_PATH } from "../src/execution-evidence-window-file.js";
 import { collectVerifiedExecutionWindow } from "../src/verified-execution-window.js";
 
 const invalid = expect.objectContaining({ code: "knowledge_evidence_source_invalid" });
@@ -841,6 +849,10 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
           rmSync(`${windowFile()}${suffix}`, { force: true });
         writeFileSync(windowFile(), "not a database, but long enough to look like a header.");
       },
+      // A window of another build's shape: its tables would fail every write (Bora, #1837).
+      sql("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 2"),
+      // A window written before its shape was kept, with this build's tables.
+      sql("PRAGMA user_version = 0"),
     ];
     for (const [index, change] of edits.entries()) {
       change();
@@ -850,5 +862,152 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
       append(rows, 3);
       expect(collect(index + 1)).toBe(0);
     }
+  });
+
+  it("keeps the window's tables under one shape, which a change to them must change too (Bora, #1837)", () => {
+    collectVerifiedExecutionWindow({
+      events: counted(append([], 3)),
+      maximumEvents: 50,
+      maximumBytes: 64 * 1024 * 1024,
+      anchorRoot: root,
+      now: hours(1),
+    });
+    const db = new DatabaseSync(windowFile(), { readOnly: true });
+    try {
+      const { user_version: shape } = db.prepare("PRAGMA user_version").get() as {
+        user_version: number;
+      };
+      const tables = db
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .all()
+        .map((row) => String((row as { sql: string }).sql).replace(/\s+/gu, " "))
+        .join("\n");
+      // Changed tables need a new WINDOW_SHAPE in execution-evidence-window-file.ts, then this pin.
+      expect({ shape, tables: createHash("sha256").update(tables).digest("hex") }).toEqual({
+        shape: 1,
+        tables: "0cfe8f486e2276f61bda4b06cd4e63057c0a85fcd8993948dce076847f8232bc",
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("makes the tables of a window of another shape again in place, so a connection that has the file open keeps working (Bora, #1837)", () => {
+    const rows = append([], 30);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    const collect = (hour: number) => {
+      append(rows, 3);
+      const events = counted(rows);
+      const sources = collectVerifiedExecutionWindow({
+        events,
+        ...bounds,
+        anchorRoot: root,
+        now: hours(hour),
+      });
+      expect(sources).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }));
+      return events.reads.newest;
+    };
+    collect(1);
+    // Another build's tables, under another shape, while another collection has the file open.
+    const other = new DatabaseSync(windowFile());
+    try {
+      other.exec("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 2");
+      const file = statSync(windowFile()).ino;
+      expect(collect(2)).toBeGreaterThan(0);
+      // The file stayed: the open connection reads this build's tables and the window just written.
+      expect(statSync(windowFile()).ino).toBe(file);
+      const read = other.prepare("SELECT count(content_hash) AS n FROM members").get() as {
+        n: number;
+      };
+      expect(Number(read.n)).toBeGreaterThan(0);
+      expect(other.prepare("PRAGMA user_version").get()).toEqual({ user_version: 1 });
+    } finally {
+      other.close();
+    }
+    expect(collect(3)).toBe(0);
+  });
+
+  it("throws a window or anchor failure that says nothing about the window instead of reading newest first (pli_53a2e60e)", () => {
+    const rows = append([], 300);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    let hour = 0;
+    const collect = () => {
+      hour += 1;
+      append(rows, 3);
+      const events = counted(rows);
+      collectVerifiedExecutionWindow({ events, ...bounds, anchorRoot: root, now: hours(hour) });
+      return events.reads.newest;
+    };
+    const failing = (pattern: string, failure: Error) => {
+      const prepare = DatabaseSync.prototype.prepare;
+      return vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+        this: DatabaseSync,
+        sql: string,
+      ) {
+        if (sql.includes(pattern)) throw failure;
+        return prepare.call(this, sql);
+      });
+    };
+    // A statement finalized under its rows, as Node 22.13 did, once passed as a newest-first read.
+    const finalized = Object.assign(new Error("statement has been finalized"), {
+      code: "ERR_INVALID_STATE",
+    });
+    collect();
+    for (const pattern of ["FROM members ORDER BY position DESC", "INSERT INTO members"]) {
+      const spy = failing(pattern, finalized);
+      try {
+        expect(collect).toThrow(finalized);
+        const recent = () =>
+          collectRecentExecutionEventSources({
+            events: counted(rows),
+            maximumEvents: 50,
+            operationalFailures: "rethrow",
+            anchorRoot: root,
+            now: hours(hour),
+          });
+        expect(recent).toThrow(finalized);
+        expect(() =>
+          collectRecentExecutionEventSources({
+            events: counted(rows),
+            maximumEvents: 50,
+            anchorRoot: root,
+            now: hours(hour),
+          }),
+        ).toThrow(invalid);
+      } finally {
+        spy.mockRestore();
+      }
+      // The failed collection kept the window it read, so the next one carries it.
+      expect(collect()).toBe(0);
+    }
+    for (const file of [windowFile(), anchorFile()]) {
+      chmodSync(file, 0o000);
+      try {
+        expect(collect).toThrow(/unable to open|EACCES|permission denied/u);
+      } finally {
+        chmodSync(file, 0o600);
+      }
+      expect(collect()).toBe(0);
+    }
+    // An anchor write that fails throws too, here where its temporary file would go.
+    const temporary = `${anchorFile()}.${process.pid}.tmp`;
+    mkdirSync(temporary);
+    try {
+      expect(collect).toThrow(/EISDIR|illegal operation on a directory/u);
+    } finally {
+      rmSync(temporary, { recursive: true });
+    }
+    expect(collect()).toBe(0);
+    // The write that replaces an unusable file throws its own failure, which says nothing about
+    // the file it replaced (Bora, #1837).
+    writeFileSync(windowFile(), "not a database, but long enough to look like a header.");
+    const spy = failing("INSERT INTO members", finalized);
+    try {
+      expect(collect).toThrow(finalized);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(collect()).toBeGreaterThan(0);
+    expect(collect()).toBe(0);
   });
 });

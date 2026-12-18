@@ -38,3 +38,13 @@ export function isSqliteLockContention(error: unknown): boolean {
   const code = (error as { errcode?: unknown } | null)?.errcode;
   return typeof code === "number" && [5, 6].includes(code & 0xff);
 }
+
+/**
+ * Whether opening or reading a database failed because the file holds no usable database:
+ * `SQLITE_CORRUPT` (11) or `SQLITE_NOTADB` (26), including their extended codes. A permission, an
+ * I/O error, a full disk, or a defect is not one of them.
+ */
+export function isSqliteUnusableFile(error: unknown): boolean {
+  const code = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof code === "number" && [11, 26].includes(code & 0xff);
+}

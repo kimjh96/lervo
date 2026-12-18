@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1a2584a0f4726bec14716e64"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query whose carried execution window or anchor fails for a reason other than a held lock or an unusable file now fails with that error; a window file of another build gets new tables in place."
