@@ -9,7 +9,7 @@ import { dirname } from "node:path";
 
 import type { WorkPushedHead } from "@lervo/repository-knowledge";
 
-import { claimMarkerFiles, gitMarkerPath } from "./git-directory-markers.js";
+import { claimMarkerFiles, gitMarkerPath, markerGone } from "./git-directory-markers.js";
 import { DEFAULT_TRACKING_REF } from "./work-landed.js";
 import { readFailureLine } from "./work-save-failures.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
@@ -41,20 +41,14 @@ export type PushedLine = WorkPushedHead & { readonly remote: string };
 /** Whether the push a line names reached its remote, as Git says; null when Git could not tell. */
 export type PushReached = (directory: string, line: PushedLine) => Promise<boolean | null>;
 
-/** A file another reader released before this one read it, which names nothing for this one. */
-function released(error: unknown): null {
-  if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-  throw error;
-}
-
 /**
  * The branch heads one claimed marker file names, in the order the hook appended them. It rejects
  * when the file is there but could not be read, so the file stays for the next end (pli_9fdc9c26).
  */
 async function markerLines(path: string): Promise<PushedLine[]> {
-  const stats = await lstat(path).catch(released);
+  const stats = await lstat(path).catch(markerGone);
   if (stats === null || !stats.isFile() || stats.size > MAXIMUM_MARKER_BYTES) return [];
-  const text = await readFile(path, "utf8").catch(released);
+  const text = await readFile(path, "utf8").catch(markerGone);
   return (text ?? "").split("\n").flatMap((line) => {
     const parsed = LINE.exec(line.trim());
     if (parsed === null) return [];
