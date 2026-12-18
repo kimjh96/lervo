@@ -14,6 +14,14 @@ import {
 import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 
+/** The kept failures; a record that does not read fails the test. */
+const keptFailures = async (root: string) => {
+  const reading = await readKnowledgeObserverFailures(root);
+  if (reading.status !== "read")
+    throw new Error(`the failure record does not read: ${reading.reason}`);
+  return reading.failures;
+};
+
 const observedAt = new Date("2026-12-18T09:30:00.000Z");
 const report = (failures: Awaited<ReturnType<typeof readKnowledgeObserverFailures>> | null) =>
   createOperatingAttentionReport({
@@ -43,7 +51,7 @@ describe("a failed knowledge observer step (pli_85ab3e21)", () => {
       "second",
       new Date("2026-12-18T09:10:00.000Z"),
     );
-    expect(await readKnowledgeObserverFailures(root)).toEqual([
+    expect(await keptFailures(root)).toEqual([
       {
         step: "observer",
         code: "slot",
@@ -61,9 +69,7 @@ describe("a failed knowledge observer step (pli_85ab3e21)", () => {
     ]);
     // One step's success clears only that step.
     await keepKnowledgeObserverStep(root, "session", null, observedAt);
-    expect((await readKnowledgeObserverFailures(root)).map(({ step }) => step)).toEqual([
-      "observer",
-    ]);
+    expect((await keptFailures(root)).map(({ step }) => step)).toEqual(["observer"]);
   });
 
   it("names the error's code beside its message, cut to the kept length", () => {

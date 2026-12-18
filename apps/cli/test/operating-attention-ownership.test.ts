@@ -267,6 +267,15 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 600,
       failures: 2,
     },
+    detached_run_record_unreadable: {
+      ...base,
+      kind: "detached_run_record_unreadable",
+      state: "observed",
+      itemId: "detached_run_record_unreadable:turn_settlement",
+      worker: "turn_settlement",
+      path: ".lervo/state/terminal-integration/turn-settlement-failures.json",
+      reason: "shape",
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -692,6 +701,7 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_observer_failed", "knowledge observer", false],
     // pli_47954897: the next hook that queues a request runs the settlement again; nobody waits.
     ["turn_settlement_failed", "turn settlement worker", false],
+    ["detached_run_record_unreadable", "turn settlement worker", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.

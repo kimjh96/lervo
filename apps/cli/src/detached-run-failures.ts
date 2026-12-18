@@ -29,6 +29,14 @@ export function detachedRunFailureCode(error: unknown): string {
   ).slice(0, DETACHED_RUN_FAILURE_CODE_LENGTH);
 }
 
+/**
+ * What a worker's record holds: its failing steps, or why the record that exists does not read.
+ * An unreadable record is never read as no failure (Bora, pli_5b5e70e6).
+ */
+export type DetachedRunReading<Step extends string> =
+  | { readonly status: "read"; readonly failures: readonly DetachedRunFailure<Step>[] }
+  | { readonly status: "unreadable"; readonly path: string; readonly reason: "file" | "shape" };
+
 /** The kept failures of one worker: its file, relative to the checkout, and its steps in order. */
 export class DetachedRunFailures<Step extends string> {
   constructor(
@@ -36,12 +44,26 @@ export class DetachedRunFailures<Step extends string> {
     readonly steps: readonly Step[],
   ) {}
 
-  /** The failing steps of the checkout at `root`, each checked field by field; none when unread. */
-  async read(root: string): Promise<readonly DetachedRunFailure<Step>[]> {
+  /**
+   * The failing steps of the checkout at `root`, each checked field by field; none when the record
+   * is absent. A record that exists and is not a regular file within 16 KiB, is not JSON, or holds
+   * a step this CLI does not read is unreadable, not empty.
+   */
+  async read(root: string): Promise<DetachedRunReading<Step>> {
     const file = await readPrivateJsonFile(resolve(root, this.file), MAXIMUM_BYTES);
-    if (file.status !== "read") return [];
-    const steps = (file.value as { steps?: unknown } | null)?.steps;
-    if (typeof steps !== "object" || steps === null || Array.isArray(steps)) return [];
+    if (file.status === "absent") return { status: "read", failures: [] };
+    const unreadable = (reason: "file" | "shape") =>
+      ({ status: "unreadable", path: this.file, reason }) as const;
+    if (file.status !== "read") return unreadable("file");
+    const record = file.value as { schemaVersion?: unknown; steps?: unknown } | null;
+    const steps = record?.steps;
+    if (
+      record?.schemaVersion !== 1 ||
+      typeof steps !== "object" ||
+      steps === null ||
+      Array.isArray(steps)
+    )
+      return unreadable("shape");
     const failures: DetachedRunFailure<Step>[] = [];
     for (const [step, value] of Object.entries(steps as Record<string, unknown>)) {
       const kept = value as Record<string, unknown> | null;
@@ -55,7 +77,7 @@ export class DetachedRunFailures<Step extends string> {
         !Number.isSafeInteger(kept.failures) ||
         (kept.failures as number) < 1
       )
-        continue;
+        return unreadable("shape");
       failures.push({
         step: step as Step,
         code: kept.code.slice(0, DETACHED_RUN_FAILURE_CODE_LENGTH),
@@ -64,20 +86,25 @@ export class DetachedRunFailures<Step extends string> {
         failures: kept.failures as number,
       });
     }
-    return failures.sort(
-      (left, right) => this.steps.indexOf(left.step) - this.steps.indexOf(right.step),
-    );
+    return {
+      status: "read",
+      failures: failures.sort(
+        (left, right) => this.steps.indexOf(left.step) - this.steps.indexOf(right.step),
+      ),
+    };
   }
 
   /**
    * Keeps how `step` ended in this run: `code` when it failed, or null when it succeeded, which
-   * clears its failure. The file is replaced whole without a lock, so of two runs ending in the
-   * same instant one outcome may be lost; the next run of the step records it again.
+   * clears its failure. An unreadable record is replaced by this outcome alone, since what it held
+   * cannot be kept. The file is replaced whole without a lock, so of two runs ending in the same
+   * instant one outcome may be lost; the next run of the step records it again.
    */
   async keep(root: string, step: Step, code: string | null, now: Date): Promise<void> {
-    const earlier = await this.read(root);
+    const reading = await this.read(root);
+    const earlier = reading.status === "read" ? reading.failures : [];
     const was = earlier.find((failure) => failure.step === step);
-    if (code === null && was === undefined) return;
+    if (code === null && was === undefined && reading.status === "read") return;
     const at = now.toISOString();
     const others = earlier.filter((failure) => failure.step !== step);
     const steps =
@@ -99,9 +126,10 @@ export class DetachedRunFailures<Step extends string> {
     });
   }
 
-  /** Clears every kept step, writing only when one was kept. */
+  /** Clears every kept step, writing only when one was kept or the record did not read. */
   async clear(root: string): Promise<void> {
-    if ((await this.read(root)).length === 0) return;
+    const reading = await this.read(root);
+    if (reading.status === "read" && reading.failures.length === 0) return;
     await writePrivateJsonFile(resolve(root, this.file), { schemaVersion: 1, steps: {} });
   }
 }

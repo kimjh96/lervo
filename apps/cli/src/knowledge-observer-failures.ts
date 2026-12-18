@@ -29,7 +29,7 @@ const failures = new DetachedRunFailures(KNOWLEDGE_OBSERVER_FAILURES, KNOWLEDGE_
 
 export const knowledgeObserverFailureCode = detachedRunFailureCode;
 
-/** The failing steps of the checkout at `root`, each checked field by field; none when unread. */
+/** The failing steps of the checkout at `root`, or why its record does not read. */
 export const readKnowledgeObserverFailures = (root: string) => failures.read(root);
 
 /** Keeps how `step` ended in this run; null clears its failure. */
@@ -40,5 +40,5 @@ export const keepKnowledgeObserverStep = (
   now: Date,
 ) => failures.keep(root, step, code, now);
 
-/** Clears every kept step, writing only when one was kept. */
+/** Clears every kept step, writing only when one was kept or the record did not read. */
 export const clearKnowledgeObserverFailures = (root: string) => failures.clear(root);

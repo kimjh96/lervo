@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import {
   chmod,
-  copyFile,
   mkdir,
   readdir,
   readFile,
+  rename,
+  rm,
   stat,
   utimes,
   writeFile,
@@ -26,7 +27,10 @@ import {
   readTerminalTurnSettlementDrops,
 } from "../src/terminal-turn-settlement-lease.js";
 import { settleTerminalTurns } from "../src/terminal-turn-settlement-worker.js";
-import { terminalTurnSettlementFailures } from "../src/terminal-turn-settlement-failures.js";
+import {
+  TERMINAL_TURN_SETTLEMENT_FAILURES,
+  terminalTurnSettlementFailures,
+} from "../src/terminal-turn-settlement-failures.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import {
   terminalCachedBaseDirectory,
@@ -64,6 +68,30 @@ const request = (contextEventId: string, executionRoot: string): TerminalTurnSet
   requestedAt: new Date().toISOString(),
   attempts: 0,
 });
+
+/** The kept failures, failing the test when the record does not read. */
+const keptFailures = async (root: string) => {
+  const reading = await terminalTurnSettlementFailures.read(root);
+  if (reading.status !== "read")
+    throw new Error(`The failure record does not read: ${reading.reason}`);
+  return reading.failures;
+};
+
+/** Sets the store's files aside so the store cannot open, and puts them back. */
+async function setStoreAside(root: string) {
+  const database = resolve(root, ".lervo/data/events.sqlite");
+  // The WAL holds the newest events until a checkpoint, so it is kept with the database (Bora).
+  const files = ["", "-wal", "-shm"].map((suffix) => `${database}${suffix}`);
+  const present = (await Promise.all(files.map(exists))).map((found, index) =>
+    found ? files[index]! : null,
+  );
+  for (const file of present) if (file !== null) await rename(file, `${file}.kept`);
+  await writeFile(database, "not a database, so the store cannot be opened\n".repeat(200));
+  return async () => {
+    for (const file of files) await rm(file, { force: true });
+    for (const file of present) if (file !== null) await rename(`${file}.kept`, file);
+  };
+}
 
 const prompt = (cwd: string, turn: string, text = "Raise the password limit.") =>
   hook(cwd, {
@@ -278,13 +306,13 @@ describe("turns that end without a Stop hook", () => {
     expect(await settleTerminalTurns(root)).toBe(0);
     expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 0 }]);
     // A held lease is no failure: the holder settles the requests.
-    expect(await terminalTurnSettlementFailures.read(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
     await release!();
 
     expect(await settleTerminalTurns(root)).toBe(0);
     expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 1 }]);
     // pli_47954897: the request's failure is kept, and the run itself did not fail.
-    expect(await terminalTurnSettlementFailures.read(root)).toMatchObject([
+    expect(await keptFailures(root)).toMatchObject([
       {
         step: "request",
         failures: 1,
@@ -297,12 +325,10 @@ describe("turns that end without a Stop hook", () => {
     expect(await listTerminalTurnSettlements(root)).toEqual([]);
     expect(await readTerminalTurnSettlementDrops(root)).toMatchObject({ attempts_exhausted: 1 });
     expect(await events(root, ["terminal.turn.observed"])).toHaveLength(0);
-    expect(await terminalTurnSettlementFailures.read(root)).toMatchObject([
-      { step: "request", failures: 3 },
-    ]);
+    expect(await keptFailures(root)).toMatchObject([{ step: "request", failures: 3 }]);
     // With no request waiting, no kept failure holds a turn back any more.
     expect(await settleTerminalTurns(root)).toBe(0);
-    expect(await terminalTurnSettlementFailures.read(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
   }, 60_000);
 
   it("keeps a run that could not open the store for the attention report, until one settles", async () => {
@@ -310,22 +336,19 @@ describe("turns that end without a Stop hook", () => {
     await prompt(root, "turn-1");
     const [context] = await events(root, ["terminal.context.prepared"]);
     expect(await writeTerminalTurnSettlement(root, request(context!.eventId, root))).toBe(true);
-    const database = resolve(root, ".lervo/data/events.sqlite");
-    const kept = `${database}.kept`;
-    await copyFile(database, kept);
-    await writeFile(database, "not a database, so the store cannot be opened\n".repeat(200));
+    const restore = await setStoreAside(root);
 
     await expect(settleTerminalTurns(root)).rejects.toThrow();
     // The run failed before any request, so none used an attempt.
     expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 0 }]);
-    const [failure] = await terminalTurnSettlementFailures.read(root);
+    const [failure] = await keptFailures(root);
     expect(failure).toMatchObject({ step: "worker", failures: 1 });
     await expect(settleTerminalTurns(root)).rejects.toThrow();
-    expect(await terminalTurnSettlementFailures.read(root)).toMatchObject([
+    expect(await keptFailures(root)).toMatchObject([
       { step: "worker", failures: 2, firstAt: failure!.firstAt, code: failure!.code },
     ]);
     // The report itself reads the store, so it reads the kept failure once the store opens again.
-    await copyFile(kept, database);
+    await restore();
     const shown = (await inspectOperatingAttention({ repositoryRoot: root })).items.filter(
       (item) => item.kind === "turn_settlement_failed",
     );
@@ -340,7 +363,7 @@ describe("turns that end without a Stop hook", () => {
     ]);
 
     expect(await settleTerminalTurns(root)).toBe(1);
-    expect(await terminalTurnSettlementFailures.read(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
     expect(
       (await inspectOperatingAttention({ repositoryRoot: root })).items.filter(
         (item) => item.kind === "turn_settlement_failed",
@@ -360,11 +383,127 @@ describe("turns that end without a Stop hook", () => {
     } finally {
       await chmod(directory, 0o700);
     }
-    expect(await terminalTurnSettlementFailures.read(root)).toMatchObject([
+    expect(await keptFailures(root)).toMatchObject([
       { step: "worker", failures: 1, code: expect.stringContaining("EACCES") },
     ]);
     expect(await settleTerminalTurns(root)).toBe(1);
-    expect(await terminalTurnSettlementFailures.read(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
+  }, 60_000);
+
+  it.each([
+    ["empty", ""],
+    ["not JSON", "{not json"],
+    ["not a lease", '{"pid":"x"}'],
+  ])(
+    "holds a lease file that is %s only while a lease may be that young, then replaces it (pli_5b5e70e6)",
+    async (_name, bytes) => {
+      const root = await repository(12);
+      await prompt(root, "turn-1");
+      const [context] = await events(root, ["terminal.context.prepared"]);
+      expect(await writeTerminalTurnSettlement(root, request(context!.eventId, root))).toBe(true);
+      const lease = resolve(
+        root,
+        ".lervo/state/terminal-integration/turn-settlements/.worker-lease.json",
+      );
+      // A worker that dies between creating its lease and writing it leaves such a file.
+      await writeFile(lease, bytes);
+      const now = new Date();
+
+      // A worker may be writing it, so a young one is held, and holding is no failure.
+      expect(await settleTerminalTurns(root, () => now)).toBe(0);
+      expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 0 }]);
+      expect(await keptFailures(root)).toEqual([]);
+
+      // Once older than any lease, by its own age, it is stale and replaced.
+      const later = new Date(now.getTime() + 60 * 60 * 1000);
+      expect(await settleTerminalTurns(root, () => later)).toBe(1);
+      expect(await listTerminalTurnSettlements(root)).toEqual([]);
+      expect(await exists(lease)).toBe(false);
+      expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
+    },
+    60_000,
+  );
+
+  it("keeps a lease it cannot read as a failure, never as a lease another worker holds", async () => {
+    const root = await repository(12);
+    await prompt(root, "turn-1");
+    const [context] = await events(root, ["terminal.context.prepared"]);
+    expect(await writeTerminalTurnSettlement(root, request(context!.eventId, root))).toBe(true);
+    const lease = resolve(
+      root,
+      ".lervo/state/terminal-integration/turn-settlements/.worker-lease.json",
+    );
+    await writeFile(lease, "");
+    await chmod(lease, 0o000);
+    try {
+      await expect(settleTerminalTurns(root)).rejects.toMatchObject({ code: "EACCES" });
+    } finally {
+      await chmod(lease, 0o600);
+    }
+    expect(await keptFailures(root)).toMatchObject([
+      { step: "worker", failures: 1, code: expect.stringContaining("EACCES") },
+    ]);
+  }, 60_000);
+
+  it.each([
+    ["file", "{not json"],
+    ["file", `{"schemaVersion":1,"steps":{},"pad":"${"x".repeat(20 * 1024)}"}`],
+    ["shape", '{"schemaVersion":1,"steps":{"worker":{"code":1}}}'],
+    ["shape", '{"schemaVersion":2,"steps":{}}'],
+  ])(
+    "shows a failure record that does not read (%s) as unknown until a run replaces it",
+    async (reason, bytes) => {
+      const root = await repository(12);
+      await prompt(root, "turn-1");
+      const [context] = await events(root, ["terminal.context.prepared"]);
+      expect(await writeTerminalTurnSettlement(root, request(context!.eventId, root))).toBe(true);
+      const record = resolve(root, TERMINAL_TURN_SETTLEMENT_FAILURES);
+      await mkdir(dirname(record), { recursive: true });
+      await writeFile(record, bytes);
+
+      expect(await terminalTurnSettlementFailures.read(root)).toEqual({
+        status: "unreadable",
+        path: TERMINAL_TURN_SETTLEMENT_FAILURES,
+        reason,
+      });
+      const shown = (await inspectOperatingAttention({ repositoryRoot: root })).items.filter(
+        (item) => item.kind === "detached_run_record_unreadable",
+      );
+      expect(shown).toMatchObject([
+        {
+          itemId: "detached_run_record_unreadable:turn_settlement",
+          worker: "turn_settlement",
+          path: TERMINAL_TURN_SETTLEMENT_FAILURES,
+          reason,
+          requiresUserAction: false,
+        },
+      ]);
+
+      expect(await settleTerminalTurns(root)).toBe(1);
+      expect(await keptFailures(root)).toEqual([]);
+      expect(
+        (await inspectOperatingAttention({ repositoryRoot: root })).items.filter(
+          (item) => item.kind === "detached_run_record_unreadable",
+        ),
+      ).toEqual([]);
+    },
+    60_000,
+  );
+
+  it("shows a failure record it cannot open as unknown", async () => {
+    const root = await repository(12);
+    const record = resolve(root, TERMINAL_TURN_SETTLEMENT_FAILURES);
+    await mkdir(dirname(record), { recursive: true });
+    await writeFile(record, '{"schemaVersion":1,"steps":{}}');
+    await chmod(record, 0o000);
+    try {
+      expect(await terminalTurnSettlementFailures.read(root)).toMatchObject({
+        status: "unreadable",
+        reason: "file",
+      });
+    } finally {
+      await chmod(record, 0o600);
+    }
   }, 60_000);
 
   it("settles the session's open turn when the session starts again", async () => {

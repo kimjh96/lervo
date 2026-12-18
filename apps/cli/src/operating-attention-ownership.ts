@@ -17,6 +17,7 @@ import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
 import { turnSettlementStep } from "./turn-settlement-attention.js";
+import { detachedRunRecordStep } from "./detached-run-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { workStep } from "./work-attention-items.js";
 
@@ -76,6 +77,7 @@ export function attributeOperatingAttention(
     case "agent_memory_step_failed":
     case "knowledge_observer_failed":
     case "turn_settlement_failed":
+    case "detached_run_record_unreadable":
       ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
       break;
     case "held_effect":
@@ -177,11 +179,20 @@ export function attributeOperatingAttention(
   );
 }
 
-/** A background step that failed runs again on its own next run; nothing waits on anyone. */
+/**
+ * A background step that failed, or whose failure record does not read, runs again on its own next
+ * run; nothing waits on anyone.
+ */
 function failedBackgroundStep(
   item: Extract<
     OperatingAttentionItemV1,
-    { kind: "agent_memory_step_failed" | "knowledge_observer_failed" | "turn_settlement_failed" }
+    {
+      kind:
+        | "agent_memory_step_failed"
+        | "knowledge_observer_failed"
+        | "turn_settlement_failed"
+        | "detached_run_record_unreadable";
+    }
   >,
 ) {
   switch (item.kind) {
@@ -191,6 +202,8 @@ function failedBackgroundStep(
       return knowledgeObserverStep(item);
     case "turn_settlement_failed":
       return turnSettlementStep(item);
+    case "detached_run_record_unreadable":
+      return detachedRunRecordStep(item);
   }
 }
 
