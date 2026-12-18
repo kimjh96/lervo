@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7d2df3d50c8c2022ac5e49aa"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An observer lock that a stopped process left without its process ID no longer blocks the checkout's knowledge observer: it is taken over once it is 60 seconds old."

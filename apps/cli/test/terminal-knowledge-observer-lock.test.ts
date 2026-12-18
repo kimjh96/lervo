@@ -1,66 +1,105 @@
-// The checkout's one knowledge observer slot, at the module it moved to (pli_376ccf8b).
-import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
+// The checkout's one knowledge observer slot (pli_7619f36d, pli_b85104f2).
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it } from "vitest";
 
-import { acquireKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.js";
+import { withKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.js";
 import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 
-const now = new Date("2026-12-18T09:00:00.000Z");
-// The grace the module states for a lock that names no holder; the boundary under test.
-const GRACE_MS = 60_000;
-const lockPath = async (root: string) =>
-  resolve((await knowledgeDeliveryStateDirectory(root, true))!, "observer.lock");
+const checkout = () => mkdtemp(resolve(tmpdir(), "lervo-observer-lock-"));
+const stateDirectory = async (root: string) => (await knowledgeDeliveryStateDirectory(root, true))!;
+
+/** The slot's lock file, found as the one file a first observer leaves in the state directory. */
+async function slotLockPath(root: string): Promise<string> {
+  const directory = await stateDirectory(root);
+  const before = new Set(await readdir(directory));
+  await withKnowledgeObserver(root, async () => null);
+  const added = (await readdir(directory)).filter((name) => !before.has(name));
+  expect(added).toHaveLength(1);
+  return resolve(directory, added[0]!);
+}
 
 describe("the knowledge observer slot", () => {
-  it("lets one observer hold the slot until it releases it", async () => {
-    const root = await mkdtemp(resolve(tmpdir(), "lervo-observer-lock-"));
-    const release = await acquireKnowledgeObserver(root, now);
-    expect(release).not.toBeNull();
-    expect(JSON.parse(await readFile(await lockPath(root), "utf8"))).toEqual({
-      processId: process.pid,
-    });
-    expect(await acquireKnowledgeObserver(root, now)).toBeNull();
-    await release!();
-    expect(await acquireKnowledgeObserver(root, now)).not.toBeNull();
+  it("lets one observer hold the slot until it returns", async () => {
+    const root = await checkout();
+    const inner = await withKnowledgeObserver(root, async () => ({
+      second: await withKnowledgeObserver(root, async () => "second ran"),
+    }));
+    expect(inner).toEqual({ second: null });
+    expect(await withKnowledgeObserver(root, async () => "ran after")).toBe("ran after");
   });
 
-  it("takes over a slot whose lock names a process that is gone", async () => {
-    const root = await mkdtemp(resolve(tmpdir(), "lervo-observer-lock-"));
-    // A process that ran and exited: its ID names no live process.
-    const exited = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"]);
-    await writeFile(
-      await lockPath(root),
-      `${JSON.stringify({ processId: Number(exited.stdout.toString()) })}\n`,
+  it("lets exactly one of two observers that start together hold the slot (pli_b85104f2)", async () => {
+    const root = await checkout();
+    for (let round = 0; round < 20; round += 1) {
+      let inside = 0;
+      let most = 0;
+      const observe = async () => {
+        inside += 1;
+        most = Math.max(most, inside);
+        await delay(5);
+        inside -= 1;
+        return "observed";
+      };
+      const results = await Promise.all([
+        withKnowledgeObserver(root, observe),
+        withKnowledgeObserver(root, observe),
+      ]);
+      expect(most).toBe(1);
+      expect(results.filter((result) => result === "observed").length).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("frees the slot when its holder process is killed, with nothing left to take over", async () => {
+    const root = await checkout();
+    const path = await slotLockPath(root);
+    // Another process holds the slot's lock the way an observer does, until it is killed.
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+         const database = new DatabaseSync(process.argv[1]);
+         database.exec("BEGIN IMMEDIATE;");
+         process.stdout.write("held\\n");
+         setInterval(() => {}, 1000);`,
+        path,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
     );
-    expect(await acquireKnowledgeObserver(root, now)).not.toBeNull();
-    expect(JSON.parse(await readFile(await lockPath(root), "utf8"))).toEqual({
-      processId: process.pid,
-    });
+    await once(holder.stdout!, "data");
+    expect(await withKnowledgeObserver(root, async () => "ran while held")).toBeNull();
+    holder.kill("SIGKILL");
+    await once(holder, "exit");
+    expect(await withKnowledgeObserver(root, async () => "ran after the kill")).toBe(
+      "ran after the kill",
+    );
   });
 
   it.each([
-    ["is empty", ""],
-    ["does not read as a holder", "{ not json"],
-  ])(
-    "leaves a slot whose lock %s within the grace period, then takes it over (pli_7619f36d)",
-    async (_named, text) => {
-      const root = await mkdtemp(resolve(tmpdir(), "lervo-observer-lock-"));
-      const path = await lockPath(root);
-      await writeFile(path, text);
-      // Written just inside the grace period: an observer may still be writing its process ID.
-      const recent = new Date(now.getTime() - GRACE_MS + 1_000);
-      await utimes(path, recent, recent);
-      expect(await acquireKnowledgeObserver(root, now)).toBeNull();
-      expect(await readFile(path, "utf8")).toBe(text);
-      // A process that stopped between creating the lock and naming itself left it this long.
-      const stale = new Date(now.getTime() - GRACE_MS);
-      await utimes(path, stale, stale);
-      expect(await acquireKnowledgeObserver(root, now)).not.toBeNull();
-      expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ processId: process.pid });
-    },
-  );
+    ["an empty observer.lock", ""],
+    [
+      "an observer.lock naming this live process",
+      `${JSON.stringify({ processId: process.pid })}\n`,
+    ],
+  ])("is not held by %s an earlier version left (pli_7619f36d)", async (_left, text) => {
+    const root = await checkout();
+    await writeFile(resolve(await stateDirectory(root), "observer.lock"), text);
+    expect(await withKnowledgeObserver(root, async () => "observed")).toBe("observed");
+  });
+
+  it("throws a lock contention met inside the observation instead of reading it as held", async () => {
+    const root = await checkout();
+    const busy = Object.assign(new Error("database is locked"), { errcode: 5 });
+    await expect(
+      withKnowledgeObserver(root, async () => {
+        throw busy;
+      }),
+    ).rejects.toBe(busy);
+  });
 });
