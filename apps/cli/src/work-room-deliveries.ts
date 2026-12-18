@@ -212,6 +212,13 @@ export class WorkDeliveries {
       await this.traces.note({ call, outcome: "held_end", sessionId: held });
       return null;
     }
+    // Its end is judged first, with its own words and on its own turn's calls (pli_3c0801e7); the
+    // step that judges it gives this call out.
+    const ending = sessions.find((id) => this.ports.judging(id));
+    if (ending !== undefined) {
+      await this.traces.note({ call, outcome: "end_unjudged", sessionId: ending });
+      return null;
+    }
     const last = await lastWorked(this.ports, ledger, sessions);
     const sessionId = last ?? sessions.at(-1) ?? null;
     // Decided before the call is said to go out: a call held here after that went unsaid (Bora, #1740).

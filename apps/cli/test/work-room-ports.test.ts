@@ -70,6 +70,7 @@ describe("a session's checkout that could not be looked up (pli_9fdc9c26)", () =
     const ports = workRoomPorts(
       () => false,
       () => false,
+      () => false,
       none,
       none,
       none,

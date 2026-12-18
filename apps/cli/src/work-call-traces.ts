@@ -9,13 +9,22 @@ import { readFailureLine } from "./work-save-failures.js";
  * Why a call did not go out at a look. `no_conversation`: its conversation could not be loaded.
  * `queued`: another call of the same agent went out at this look. `running`: a turn of the agent
  * runs, and the call is offered to it. `held_end`: an ended turn of the agent still waits for what it
- * started. `writing`: the turn that made the change is still writing, and its last words go with it.
+ * started. `end_unjudged`: a turn of the agent ended and its end is not judged yet; the step that
+ * judges it gives the call out. `writing`: the turn that made the change is still writing, and its
+ * last words go with it.
  * `failed`: its look threw, and the error is said with it; the call is looked at again at the next
  * look, and the calls after it are looked at in this one. `stop_unsaved`: the owner's stop of the
  * agent could not be saved, and nothing starts for it until the owner writes.
  */
 export type WorkCallHold =
-  "no_conversation" | "queued" | "running" | "held_end" | "stop_unsaved" | "writing" | "failed";
+  | "no_conversation"
+  | "queued"
+  | "running"
+  | "held_end"
+  | "end_unjudged"
+  | "stop_unsaved"
+  | "writing"
+  | "failed";
 
 /**
  * What became of the offer to a running turn. `offered`: written now. `kept`: written before.

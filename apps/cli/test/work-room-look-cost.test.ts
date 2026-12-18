@@ -80,6 +80,7 @@ class Host {
     },
     opening: async () => null,
     runs: (sessionId) => this.haruRuns && sessionId === "session-haru",
+    judging: () => false,
     stopUnsaved: () => false,
     changedFiles: async () => false,
     lastMessage: async () => null,

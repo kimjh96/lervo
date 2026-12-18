@@ -127,6 +127,8 @@ class Host {
   readonly traces: WorkCallTrace[] = [];
   /** The agents, or sessions, whose stop the link could not save. */
   readonly unsavedStops = new Set<string>();
+  /** Sessions whose end came and is not judged yet (pli_3c0801e7). */
+  readonly judgingSessions = new Set<string>();
   /** How many of the next conversation reads throw. */
   contextFails = 0;
   /** The list of repositories cannot be read. */
@@ -194,6 +196,7 @@ class Host {
           this.running.has(sessionId) && (at === undefined || began === undefined || began <= at)
         );
       },
+      judging: (sessionId) => this.judgingSessions.has(sessionId),
       stopUnsaved: ({ agentId }, sessionId) =>
         this.unsavedStops.has(agentId) || (sessionId !== null && this.unsavedStops.has(sessionId)),
       joinFailure: (workspaceId, agentId, code) =>
@@ -656,6 +659,26 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       expect(of(await host.room.due())).toEqual(["juno", "orin"]);
       expect(traced(host).slice(2)).toEqual([[juno, 1, "given", digestOf("juno"), undefined]]);
     }
+  });
+
+  it("gives nothing to a session whose end waits to be judged, and says why (pli_3c0801e7)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const juno = host.assign("yuna", "juno", root, "juno");
+    const orin = host.assign("yuna", "orin", root, "orin");
+    host.running.delete(session("yuna"));
+    // Juno's turn ended and is no longer running, but its end has not been judged yet.
+    host.judgingSessions.add(session("juno"));
+    expect(of(await host.room.due())).toEqual(["orin"]);
+    expect(traced(host)).toEqual([
+      [juno, 1, "end_unjudged", digestOf("juno"), undefined],
+      [orin, 1, "given", digestOf("orin"), undefined],
+    ]);
+    // Once its judgment began, the call goes out, and only then is it said as given.
+    host.judgingSessions.delete(session("juno"));
+    expect(of(await host.room.due())).toEqual(["juno", "orin"]);
+    expect(traced(host).slice(2)).toEqual([[juno, 1, "given", digestOf("juno"), undefined]]);
   });
 
   it("says a look that could not list the repositories, and gives nothing until one can (pli_14bd4574)", async () => {

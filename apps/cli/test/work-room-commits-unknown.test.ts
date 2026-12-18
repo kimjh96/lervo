@@ -64,6 +64,7 @@ class Host {
     contextOf: async (workspaceId) => ({ ...context("yuna"), workspaceId }),
     opening: async () => null,
     runs: () => false,
+    judging: () => false,
     stopUnsaved: () => false,
     changedFiles: async () => this.commits,
     commitsUnknown: (unread) => this.unread.push(unread),

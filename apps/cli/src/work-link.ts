@@ -13,6 +13,7 @@ import { WorkPassing } from "./work-link-pass.js";
 import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
 import { callOf } from "./work-room-deliveries.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
+import { UnjudgedEnds } from "./work-session-ends.js";
 
 export type { NoticeShown, WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
 
@@ -31,6 +32,7 @@ export interface TurnPlace {
 
 export class WorkLink {
   private readonly sessions = new Map<string, Session>();
+  private readonly unjudged = new UnjudgedEnds();
   /** Agents whose stop could not be saved: nothing starts for them from here. */
   private readonly unsaved = new Set<string>();
   /** What arrives is passed on in order; each step settles before the next starts. */
@@ -232,13 +234,24 @@ export class WorkLink {
       : this.inOrder(async () => this.given(await this.room.due())).catch(() => []);
   }
 
+  /**
+   * Judges an end of the session in its place in the order. Until that step begins, nothing is given
+   * to the session: on 0.101.1 a look queued before Bora's 02:37Z end gave her the next call, and
+   * the end, judged at 03:24:53Z, took the calls that new turn was told for its own (pli_3c0801e7).
+   * The step that judges it gives out what is due after it, so the call waits no longer.
+   */
   private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
     const before = this.messages.before();
-    return this.turned(sessionId, async (context) => {
-      // An older app tells of a stop only by how the turn ended.
-      if (ended.end.kind === "stopped") await this.messages.later(before, keyOf(context), "stop");
-      return this.room.ended(context, sessionId, ended);
-    });
+    const begun = this.unjudged.taken(sessionId);
+    return this.turned(
+      sessionId,
+      async (context) => {
+        // An older app tells of a stop only by how the turn ended.
+        if (ended.end.kind === "stopped") await this.messages.later(before, keyOf(context), "stop");
+        return this.room.ended(context, sessionId, ended);
+      },
+      begun,
+    );
   }
 
   /**
@@ -249,8 +262,11 @@ export class WorkLink {
   private turned(
     sessionId: string,
     work: (context: RoomContext) => Promise<readonly RoomDelivery[]>,
+    begun: () => void = () => undefined,
   ): Promise<readonly RoomDelivery[]> {
     return this.inOrder(async () => {
+      // Also when the conversation cannot be read: an end that is never judged holds nothing back.
+      begun();
       let due: readonly RoomDelivery[] = [];
       await this.passing.pass(sessionId, "work_turn_unrecorded", async (context) => {
         due = await work(context);
@@ -409,6 +425,11 @@ export class WorkLink {
 
   private give(turns: readonly RoomDelivery[]): void {
     if (turns.length > 0) this.push?.(turns);
+  }
+
+  /** Whether an end of the session came and its judgment has not begun ({@link judged}). */
+  judging(sessionId: string): boolean {
+    return this.unjudged.judging(sessionId);
   }
 
   /**
