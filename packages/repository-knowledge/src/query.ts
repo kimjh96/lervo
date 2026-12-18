@@ -109,7 +109,6 @@ export class RepositoryKnowledgeQueryIndex {
         : new ConceptSidecarCache(await readPreparationCache(root, "concept-sidecars"));
     const storedConcepts = await loadStoredConcepts(root, conceptCache);
     signal?.throwIfAborted();
-    const entries: PreparedKnowledgeEntry[] = [];
     // A publication whose source text was not retained is not reread for the query either.
     const skippedPaths = new Set(scan.sources.filter(observedOnlySource).map((s) => s.path));
     const publications = await readKnowledgeQueryPublications(
@@ -120,44 +119,20 @@ export class RepositoryKnowledgeQueryIndex {
       Math.min(policy.limits.maxFileBytes, MAX_CONTEXT_SOURCE_BYTES),
     );
     signal?.throwIfAborted();
-    for (const { concept, content, contentHash } of publications) {
-      const linkedClaims = claimsByConcept.get(concept.conceptId) ?? [];
-      const assurance =
-        linkedClaims.length > 0 || concept.assurance === "human_reviewed"
-          ? "human_reviewed"
-          : "unreviewed";
-      const freshness =
-        conceptImpact.get(concept.conceptId) ??
-        citedFreshness(concept, {
-          currentUnits,
-          observedOnly: skippedPaths.size > 0,
-          compiledFrom: bundleSnapshots.get(concept.path),
-          currentPublication,
-        });
-      const searchText = `${content}\n${linkedClaims.map((claim) => claim.statement).join("\n")}`;
-      entries.push({
-        hit: {
-          conceptId: concept.conceptId,
-          title: concept.title,
-          path: concept.path,
-          ownership: concept.ownership,
-          assurance,
-          freshness,
-          contentHash,
-        },
-        titleTerms: textTerms(concept.title),
-        pathTerms: textTerms(concept.path),
-        bodyTerms: textTerms(searchText),
-        searchText,
-        historical:
-          concept.ownership === "user" &&
-          historicalDocumentMarker({
-            path: concept.path,
-            content,
-            archiveScopes: archiveScopePaths,
-          }) !== null,
-      });
-    }
+    const entries = publications.map((publication) =>
+      preparedKnowledgeEntry(publication, {
+        linkedClaims: claimsByConcept.get(publication.concept.conceptId) ?? [],
+        freshness:
+          conceptImpact.get(publication.concept.conceptId) ??
+          citedFreshness(publication.concept, {
+            currentUnits,
+            observedOnly: skippedPaths.size > 0,
+            compiledFrom: bundleSnapshots.get(publication.concept.path),
+            currentPublication,
+          }),
+        archiveScopes: archiveScopePaths,
+      }),
+    );
     const ranker = await input.ranker?.prepare(
       entries.map((entry) => ({
         conceptId: entry.hit.conceptId,
@@ -200,6 +175,48 @@ export class RepositoryKnowledgeQueryIndex {
   query(input: KnowledgeQueryInput): KnowledgeQueryResult {
     return evaluateKnowledgeQuery(this.data, input);
   }
+}
+
+/** One publication as the index holds it: its hit, its terms, its search text, and its history. */
+function preparedKnowledgeEntry(
+  {
+    concept,
+    content,
+    contentHash,
+  }: Awaited<ReturnType<typeof readKnowledgeQueryPublications>>[number],
+  context: {
+    linkedClaims: readonly StoredClaim[];
+    freshness: KnowledgeQueryResult["hits"][number]["freshness"];
+    archiveScopes: ReturnType<typeof archiveScopes>;
+  },
+): PreparedKnowledgeEntry {
+  const assurance =
+    context.linkedClaims.length > 0 || concept.assurance === "human_reviewed"
+      ? "human_reviewed"
+      : "unreviewed";
+  const searchText = `${content}\n${context.linkedClaims.map((claim) => claim.statement).join("\n")}`;
+  return {
+    hit: {
+      conceptId: concept.conceptId,
+      title: concept.title,
+      path: concept.path,
+      ownership: concept.ownership,
+      assurance,
+      freshness: context.freshness,
+      contentHash,
+    },
+    titleTerms: textTerms(concept.title),
+    pathTerms: textTerms(concept.path),
+    bodyTerms: textTerms(searchText),
+    searchText,
+    historical:
+      concept.ownership === "user" &&
+      historicalDocumentMarker({
+        path: concept.path,
+        content,
+        archiveScopes: context.archiveScopes,
+      }) !== null,
+  };
 }
 
 export async function queryRepositoryKnowledge(input: {
