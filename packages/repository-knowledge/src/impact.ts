@@ -35,23 +35,22 @@ function evaluateSubject(input: {
   /** Every unit of every source is present, so an absent unit is provably missing. */
   complete: boolean;
   subject: EvidenceSubject;
-  currentVersionIds: Set<string>;
-  currentByUnitId: Map<string, string>;
-  versionToUnitId: Map<string, string>;
+  current: CitedUnits;
 }): KnowledgeImpactItem {
   const evidence = { current: 0, stale: 0, unknown: 0 };
   const reasons = new Set<KnowledgeImpactReason>();
   input.subject.evidenceUnitVersionIds.forEach((versionId, index) => {
-    if (input.currentVersionIds.has(versionId)) {
+    if (input.current.versionIds.has(versionId)) {
       evidence.current += 1;
       return;
     }
-    const unitId = input.subject.evidenceUnitIds?.[index] ?? input.versionToUnitId.get(versionId);
+    // A version the scan does not hold names no current unit, so only the cited unit id can.
+    const unitId = input.subject.evidenceUnitIds?.[index];
     if (unitId === undefined) {
       evidence.unknown += 1;
       reasons.add("lineage_unavailable");
       if (!input.complete) reasons.add("scan_incomplete");
-    } else if (input.currentByUnitId.has(unitId)) {
+    } else if (input.current.unitIds.has(unitId)) {
       evidence.stale += 1;
       reasons.add("source_unit_changed");
     } else if (!input.complete) {
@@ -69,6 +68,32 @@ function evaluateSubject(input: {
     evidence,
     reasons: [...reasons].sort(),
   };
+}
+
+/** The cited unit versions and units the scan still holds. */
+interface CitedUnits {
+  versionIds: Set<string>;
+  unitIds: Set<string>;
+}
+
+/**
+ * Looks up only what the subjects cite. Every query runs this over the whole scan, which holds
+ * every unit of the repository (172,600 in this one), so an index of all units would cost the
+ * repository's size on each query; with no subject it reads no unit at all (rule_e340).
+ */
+function citedUnitsInScan(
+  subjects: readonly EvidenceSubject[],
+  scan: RepositoryKnowledgeScan,
+): CitedUnits {
+  const current: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
+  const citedVersionIds = new Set(subjects.flatMap((subject) => subject.evidenceUnitVersionIds));
+  const citedUnitIds = new Set(subjects.flatMap((subject) => subject.evidenceUnitIds ?? []));
+  if (citedVersionIds.size === 0 && citedUnitIds.size === 0) return current;
+  for (const unit of scan.units) {
+    if (citedVersionIds.has(unit.unitVersionId)) current.versionIds.add(unit.unitVersionId);
+    if (citedUnitIds.has(unit.unitId)) current.unitIds.add(unit.unitId);
+  }
+  return current;
 }
 
 function subjectForClaim(claim: StoredClaim): EvidenceSubject {
@@ -116,15 +141,10 @@ export async function analyzeRepositoryKnowledgeImpact(input: {
       item.value === null ? [] : [subjectForRelation(item.value)],
     ),
   ];
-  const currentVersionIds = new Set(input.scan.units.map((unit) => unit.unitVersionId));
-  const currentByUnitId = new Map(
-    input.scan.units.map((unit) => [unit.unitId, unit.unitVersionId]),
-  );
   // Historical source-unit snapshots are deliberately not retained. New semantic
   // records carry stable unit IDs; legacy version-only evidence becomes unknown
   // after state cleanup instead of making a rebuildable cache canonical.
-  const versionToUnitId = new Map<string, string>();
-  for (const unit of input.scan.units) versionToUnitId.set(unit.unitVersionId, unit.unitId);
+  const current = citedUnitsInScan(subjects, input.scan);
 
   // Unit ids are one-way digests, so an absent cited unit cannot be attributed to a source. Any
   // observed-only source (ADR-0544) may own it, so absence proves deletion only when every source
@@ -136,9 +156,7 @@ export async function analyzeRepositoryKnowledgeImpact(input: {
     item: evaluateSubject({
       complete: unitsComplete,
       subject,
-      currentVersionIds,
-      currentByUnitId,
-      versionToUnitId,
+      current,
     }),
   }));
   const conceptMembers = new Map<string, KnowledgeImpactItem[]>();

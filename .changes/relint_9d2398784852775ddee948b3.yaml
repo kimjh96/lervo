@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9d2398784852775ddee948b3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query with no claims or relations skips the impact pass over every scanned unit"
