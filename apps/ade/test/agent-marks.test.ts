@@ -7,9 +7,10 @@ import {
   chooseAgentMark,
   clearAgentMark,
 } from "../src/features/agents/model/marks";
+import { changeFailureCode } from "../src/features/agents/model/roles";
 import { useAgentStore } from "../src/features/agents/model/store";
 import { useProjectStore } from "../src/features/projects/model/store";
-import type { ApplicationCommands } from "../src/ports";
+import { type ApplicationCommands, ImageFailure } from "../src/ports";
 
 const sha = "a".repeat(64);
 const ciel: AgentSummary = {
@@ -67,6 +68,16 @@ describe("an agent's image", () => {
     expect(ran).toEqual(["agent.mark.set", "agents.list"]);
     expect(kept).toEqual([sha]);
     expect(useProjectStore.getState().marks[sha]).toBe("data:image/png;base64,dGh1bWI=");
+  });
+
+  it("shows the image's code when the chosen file could not be read (pli_03302797)", async () => {
+    const { value, ran } = dependencies({});
+    value.files.readImage = () => Promise.reject(new ImageFailure("image_unreadable"));
+    const failure = await chooseAgentMark(value, "prj_1", ciel, "Choose an image").catch(
+      (error: unknown) => error,
+    );
+    expect(changeFailureCode(failure)).toBe("image_unreadable");
+    expect(ran).toEqual([]);
   });
 
   it("reads each listed image it has not kept, and clears an image", async () => {
