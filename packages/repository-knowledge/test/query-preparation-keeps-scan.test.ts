@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -51,13 +51,15 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
+const NAMES = ["alpha", "beta", "gamma", "delta", "epsilon"];
+
 async function registeredRepository() {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-query-keeps-scan-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_querykeepsscan" }));
   await mkdir(resolve(root, "docs/specifications"), { recursive: true });
   await writeFile(resolve(root, "README.md"), "# Repository\n\nKeep cobaltkeep reused.\n");
-  for (const name of ["alpha", "beta", "gamma"]) {
+  for (const name of NAMES) {
     await writeFile(
       resolve(root, `docs/specifications/${name}.md`),
       `# ${name}\n\nThe ${name} section of cobaltkeep.\n`,
@@ -76,6 +78,20 @@ async function registeredRepository() {
 
 function pathsOf(mock: typeof readRepositoryFile | typeof readObservedSourceText) {
   return vi.mocked(mock).mock.calls.map((call) => call[1].path);
+}
+
+function extractedPaths() {
+  return vi.mocked(extractUnitsWithOutcome).mock.calls.map((call) => call[1].path);
+}
+
+/** Completes one query, then changes the named specifications, as the next query sees them. */
+async function changedAfterCompleteQuery(root: string, names: string[]) {
+  await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
+  for (const name of names) {
+    await appendFile(resolve(root, `docs/specifications/${name}.md`), `\nChanged ${name}.\n`);
+  }
+  nextQuery();
+  return names.map((name) => `docs/specifications/${name}.md`);
 }
 
 /** Clears what the stopped query did and moves the clock on, as the next query sees it. */
@@ -149,5 +165,47 @@ it("extracts again only the sources a scan that failed did not finish", async ()
   expect(extracted.length).toBeGreaterThan(0);
   expect(extracted.filter((path) => finished.includes(path))).toEqual([]);
   // The files were all read before extraction began, and those readings were kept as well.
+  expect(pathsOf(readRepositoryFile)).toEqual([]);
+});
+
+// A stopped attempt sees only part of what the stored caches hold; what it did not reach stays
+// stored, so a scan stopped after a complete one costs the next query only the changed files.
+it("keeps the readings a scan stopped while reading did not reach after a complete query", async () => {
+  const root = await registeredRepository();
+  const changed = await changedAfterCompleteQuery(root, ["alpha", "beta", "gamma"]);
+  const controller = new AbortController();
+  vi.mocked(readRepositoryFile).mockImplementation(async (...args) => {
+    const read = await originals.readRepositoryFile(...args);
+    if (vi.mocked(readRepositoryFile).mock.calls.length === 1) controller.abort();
+    return read;
+  });
+  await expect(
+    RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, signal: controller.signal }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(pathsOf(readRepositoryFile)).toHaveLength(1);
+  vi.mocked(readRepositoryFile).mockImplementation(originals.readRepositoryFile);
+  nextQuery();
+  await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
+  expect(pathsOf(readRepositoryFile).length).toBeGreaterThan(0);
+  expect(pathsOf(readRepositoryFile).filter((path) => !changed.includes(path))).toEqual([]);
+  expect(extractedPaths().filter((path) => !changed.includes(path))).toEqual([]);
+});
+
+it("keeps the extractions a scan stopped while extracting did not reach after a complete query", async () => {
+  const root = await registeredRepository();
+  const changed = await changedAfterCompleteQuery(root, ["alpha", "beta"]);
+  vi.mocked(extractUnitsWithOutcome).mockImplementation((...args) => {
+    if (vi.mocked(extractUnitsWithOutcome).mock.calls.length === 1) {
+      throw new Error("The first extraction fails.");
+    }
+    return originals.extractUnitsWithOutcome(...args);
+  });
+  await expect(RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root })).rejects.toThrow(
+    "The first extraction fails.",
+  );
+  vi.mocked(extractUnitsWithOutcome).mockImplementation(originals.extractUnitsWithOutcome);
+  nextQuery();
+  await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
+  expect([...extractedPaths()].sort()).toEqual([...changed].sort());
   expect(pathsOf(readRepositoryFile)).toEqual([]);
 });
