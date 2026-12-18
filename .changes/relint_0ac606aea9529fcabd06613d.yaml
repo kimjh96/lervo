@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0ac606aea9529fcabd06613d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query whose preparation passes its deadline now stops at the next stored concept or publication file it would read, instead of reading them all after it has printed."

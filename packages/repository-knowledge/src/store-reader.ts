@@ -76,6 +76,7 @@ export interface StoredValue<T> {
 export async function loadStoredConcepts(
   root: string,
   cache?: ConceptSidecarCache,
+  signal?: AbortSignal,
 ): Promise<Array<StoredValue<StoredConcept>>> {
   const inventories = await Promise.all(
     [structuralConceptDirectory, legacyStructuralConceptDirectory].map((directory) =>
@@ -136,6 +137,7 @@ export async function loadStoredConcepts(
         };
       }
     },
+    signal,
   );
   const results: Array<StoredValue<StoredConcept>> = [...heldEntries];
   const resultIndexById = new Map<string, number>();
