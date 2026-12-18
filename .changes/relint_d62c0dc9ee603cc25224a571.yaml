@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d62c0dc9ee603cc25224a571"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The knowledge resident's agent memory step reads only the deliveries since its oldest queued turn began, so its cost follows recent turns instead of growing with every delivery the store has kept."
