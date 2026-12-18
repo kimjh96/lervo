@@ -8,7 +8,7 @@ import {
   createCachedRepositorySnapshotCapture,
   defaultRepositorySnapshotPolicy,
 } from "../src/index.js";
-import { repositorySnapshotGitIgnoredPaths } from "../src/repository-snapshot-git.js";
+import { repositorySnapshotGitIgnoredPaths } from "../src/repository-snapshot-git-ignored.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -28,7 +28,10 @@ describe("snapshot failure boundaries", () => {
       paths: new Set(),
     });
     await writeFile(resolve(root, ".git"), "gitdir: missing-directory\n");
-    expect(await repositorySnapshotGitIgnoredPaths(root)).toEqual({ status: "unavailable" });
+    expect(await repositorySnapshotGitIgnoredPaths(root)).toMatchObject({
+      status: "unavailable",
+      miss: { cause: "git_failed", command: "work_tree_probe", exitCode: 128 },
+    });
   });
 
   it("never reads repository files after Git ignored paths become unavailable", async () => {
@@ -42,7 +45,13 @@ describe("snapshot failure boundaries", () => {
         return readRepositoryFile(directory, path);
       },
     });
-    await expect(capture(root)).rejects.toMatchObject({ code: "git_ignored_paths_unavailable" });
+    await expect(capture(root)).rejects.toMatchObject({
+      name: "RepositorySnapshotError",
+      code: "git_ignored_paths_unavailable",
+      message: expect.stringMatching(
+        /^Git ignored paths are unavailable: git rev-parse --is-inside-work-tree exited with 128 and wrote \d+ bytes to stderr\.$/u,
+      ),
+    });
     expect(reads).toBe(0);
   });
 

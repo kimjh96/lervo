@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { RepositorySnapshotError } from "@lervo/orchestrator";
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
 
 import { knowledgeWorkerFailureLine } from "../src/knowledge-worker-failure.js";
@@ -32,6 +33,21 @@ it("keeps typed detail on one bounded line", () => {
   ).toBe(true);
   expect(line.trimEnd()).not.toMatch(/[\r\n]/u);
   expect(line.length).toBeLessThan(400);
+});
+
+it("says why Git ignored paths were unavailable instead of the bare code", () => {
+  expect(
+    knowledgeWorkerFailureLine(
+      new RepositorySnapshotError(
+        "Git ignored paths are unavailable: git ls-files --others --ignored was stopped at its own 10000 ms limit.",
+        undefined,
+        "git_ignored_paths_unavailable",
+      ),
+      "/work/repo",
+    ),
+  ).toBe(
+    "Knowledge convergence failed in /work/repo: git_ignored_paths_unavailable (Git ignored paths are unavailable: git ls-files --others --ignored was stopped at its own 10000 ms limit.)\n",
+  );
 });
 
 it("keeps native errors and invalid codes code-only", () => {
