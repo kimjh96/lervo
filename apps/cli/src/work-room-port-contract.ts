@@ -15,7 +15,7 @@ import type { WorkLook } from "./work-look-cost.js";
 import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes, TurnPushesUnread } from "./work-pushed-marker.js";
 import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
-import type { HandedRunFiles, HandedRunReading } from "./work-wait-files.js";
+import type { HandedRunFiles, HandedRunnerStop, HandedRunReading } from "./work-wait-files.js";
 import type { WorkExchange } from "./work-words-store.js";
 import type { WorkOffers } from "./work-turn-offers.js";
 
@@ -65,8 +65,8 @@ export interface WorkRoomPorts {
   handedRun?(root: string, itemId: string, since: string): Promise<HandedRunReading>;
   /** The run waits whose files this host keeps; its files by default. */
   handedRuns?(root: string): Promise<readonly HandedRunFiles[]>;
-  /** Asks the runner of a wait nobody waits for to end its program; true when it was asked. */
-  stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
+  /** Asks the runner of a wait nobody waits for to end its program; what that did. */
+  stopRunner?(root: string, files: HandedRunFiles): Promise<HandedRunnerStop>;
   ledger(root: string): Promise<WorkLedger>;
   /**
    * Who the records the owner holds call (ADR-0768). Absent where no agents are read, so nobody is

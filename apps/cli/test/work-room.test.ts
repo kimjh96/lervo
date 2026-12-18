@@ -229,7 +229,7 @@ class Host {
       handedRuns: async () => this.runFiles,
       stopRunner: async (_root, { itemId, sinceMs }) => {
         this.stoppedRunners.push(`${itemId}@${sinceMs}`);
-        return true;
+        return "signalled" as const;
       },
       ...(this.mainHolds === null
         ? {}

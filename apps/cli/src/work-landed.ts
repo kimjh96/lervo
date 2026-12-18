@@ -3,6 +3,7 @@
 // port reads it and passes only the answer, with the reason for every merge it would not count.
 import { reviewsOf, type WorkLanded, type WorkLedger } from "@lervo/repository-knowledge";
 
+import type { DefaultBranchAnswers, RefAnswersAt } from "./work-default-branch-answers.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 const COMMIT = /^[a-f0-9]{40,64}$/u;
@@ -251,23 +252,51 @@ export interface DefaultBranchReading {
  * the last fetch, and for which Git gave no answer. No fetch runs: a merge made on the forge is
  * seen after some fetch. `merge-base --is-ancestor` exits 0 for held, 1 for not held, and anything
  * else, 128 for a commit it cannot read or a missing ref, when it cannot tell; only a ref that
- * answered 1 says a commit is not held (pli_20e2ba47).
+ * answered 1 says a commit is not held (pli_20e2ba47). With `kept`, each ref's tip is read once
+ * and Git is asked of that tip, and a definite answer is kept while the tip stays (pli_48ffcee4).
  */
 export async function onDefaultBranch(
   root: string,
   commits: readonly string[],
+  kept?: DefaultBranchAnswers,
 ): Promise<DefaultBranchReading> {
   const held = new Set<string>();
   const unknown = new Set<string>();
-  for (const commit of new Set(commits)) {
+  const asked = [...new Set(commits)];
+  const at =
+    kept === undefined || !asked.some((commit) => COMMIT.test(commit))
+      ? null
+      : await kept.at(root, DEFAULT_BRANCH_REFS);
+  for (const commit of asked) {
     const answers: (boolean | null)[] = [];
     if (COMMIT.test(commit))
       for (const ref of DEFAULT_BRANCH_REFS) {
-        answers.push(await within(root, commit, ref));
+        answers.push(
+          at === null ? await within(root, commit, ref) : await answerAt(at, root, commit, ref),
+        );
         if (answers.at(-1) === true) break;
       }
     if (answers.includes(true)) held.add(commit);
     else if (!answers.includes(false)) unknown.add(commit);
   }
   return { held, unknown };
+}
+
+/**
+ * Git's answer for the commit at the tip the ref named when it was read, kept or asked. A ref that
+ * was not there gets no answer, as `merge-base` exits 128 for it, without asking.
+ */
+async function answerAt(
+  at: RefAnswersAt,
+  root: string,
+  commit: string,
+  ref: string,
+): Promise<boolean | null> {
+  const known = at.known(ref, commit);
+  if (known !== undefined) return known;
+  const tip = at.tip(ref);
+  if (tip === undefined) return null;
+  const answer = await within(root, commit, tip);
+  at.keep(ref, commit, answer);
+  return answer;
 }
