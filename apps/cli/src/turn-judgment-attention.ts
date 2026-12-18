@@ -19,12 +19,14 @@ import {
   turnJudgmentUnjudgedAt,
   type TurnJudgmentEntry,
   type TurnJudgmentRecordUnreadableReason,
+  type TurnJudgmentSession,
 } from "@lervo/repository-knowledge-runtime";
 
 import { storeRecordedAuthority } from "./knowledge-host-authority.js";
 import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
 import { settledReads } from "./settled-reads.js";
 import { correctedRule, heldCorrection, uncheckedCorrections } from "./turn-judgment-correction.js";
+import { judgedTurnPlace } from "./turn-judgment-quote.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 
 export type OwnerRuleTurnAttentionItem =
@@ -49,11 +51,16 @@ const MAXIMUM_NAMED_CORRECTIONS = 16;
 /** What the item tells its agent; a promise with no record is Lervo's requirement (ADR-0747). */
 function violatedInstruction(
   who: string,
-  group: { agentId: string | null; ruleId: string; quote: string },
+  group: {
+    agentId: string | null;
+    ruleId: string;
+    quote: string;
+    session: TurnJudgmentSession | null;
+  },
   count: number,
   counts: boolean,
 ): string {
-  const times = `${count} time${count === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest: "${group.quote}"`;
+  const times = `${count} time${count === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest (${judgedTurnPlace(group.session)}): "${group.quote}"`;
   const judgments = `\`lervo knowledge rules violations${group.agentId === null ? "" : ` --agent ${group.agentId}`}\``;
   if (group.ruleId === TURN_PROMISE_REQUIREMENT_ID)
     return `${who} ended a turn promising work no open work record covered ${times}. Give each promise a record with \`lervo work assign\`, and read the judgments with ${judgments}.`;
@@ -80,6 +87,7 @@ export function ownerRuleViolatedItems(
       ruleId: string;
       at: string[];
       quote: string;
+      session: TurnJudgmentSession | null;
       sentBack: number;
       putRight: number;
       correctionUnchecked: number;
@@ -101,6 +109,7 @@ export function ownerRuleViolatedItems(
         ruleId,
         at: [],
         quote: "",
+        session: null,
         sentBack: 0,
         putRight: 0,
         correctionUnchecked: 0,
@@ -109,6 +118,7 @@ export function ownerRuleViolatedItems(
       for (let count = 0; count < ofRule.length; count += 1) group.at.push(entry.at);
       // Entries read oldest first, so the last one written is the newest.
       group.quote = ofRule.at(-1)!.quote;
+      group.session = entry.session ?? null;
       if (
         !counted.has(ruleId) &&
         entry.held === true &&

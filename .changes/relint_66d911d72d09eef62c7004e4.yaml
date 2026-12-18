@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_66d911d72d09eef62c7004e4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name the session and conversation of each turn a rule-violation notice quotes, so the turn is traced after its transcript is gone."
