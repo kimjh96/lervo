@@ -30,10 +30,17 @@ interface KeptBounds {
   readonly maximumBytes: number;
 }
 
-/** The positions of the oldest and the newest member; null for an empty window. */
+/**
+ * The positions of the oldest and the newest member; null for an empty window. SQLite reads a lone
+ * min() or max() from one end of the position index, but scans every member for the two together,
+ * so each end is its own subquery: 64,060 members took 282 ms in one query (pli_f741316a).
+ */
 function memberSpan(db: DatabaseSync): { oldest: number; newest: number } | null {
   const span = db
-    .prepare("SELECT min(position) AS oldest, max(position) AS newest FROM members")
+    .prepare(
+      `SELECT (SELECT min(position) FROM members) AS oldest,
+         (SELECT max(position) FROM members) AS newest`,
+    )
     .get() as { oldest: number | null; newest: number | null };
   return span.oldest === null || span.newest === null
     ? null
