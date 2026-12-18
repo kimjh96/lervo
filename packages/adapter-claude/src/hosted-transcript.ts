@@ -12,8 +12,8 @@ import {
 
 import { askedAndAnswered } from "./hosted-questions.js";
 import { compacted, peerMessage } from "./hosted-stream-items.js";
-import { MAX_LINE_CHARACTERS, type TranscriptLineSpan } from "./hosted-transcript-lines.js";
-import type { TranscriptCallPlace } from "./hosted-transcript-mark.js";
+import { MAX_LINE_CHARACTERS } from "./hosted-transcript-lines.js";
+import type { CheckedLine, LinePlace, TranscriptCallPlace } from "./hosted-transcript-mark.js";
 import {
   claudeShellOutput,
   claudeToolAddsLine,
@@ -59,7 +59,7 @@ type Line = Record<string, unknown>;
 
 /** A call whose result has not been read, with the line that made it when the reader said. */
 interface PendingCall extends ClaudeToolCall {
-  readonly line: TranscriptLineSpan | undefined;
+  readonly line: CheckedLine | undefined;
 }
 
 /** The tool Claude Code asks the person's choices with. */
@@ -107,9 +107,10 @@ export class ClaudeTranscriptDecoder {
    * held back until a later line decides: it leaves marked as the turn's end once Claude Code
    * records that its Stop hooks ran and none sent the agent on, and unmarked before anything
    * else the conversation shows. {@link end} releases one still held when the transcript ends.
-   * `place` is where the line lies, so a call it makes can be found again ({@link pending}).
+   * `place` gives where the line lies, with its check, so a call it makes can be found again
+   * ({@link pending}); it is asked only for a line that makes a call.
    */
-  line(source: string, place?: TranscriptLineSpan): HostedTranscriptItem[] {
+  line(source: string, place?: LinePlace): HostedTranscriptItem[] {
     if (source.length > MAX_LINE_CHARACTERS) return [];
     let line: Line | undefined;
     try {
@@ -155,7 +156,7 @@ export class ClaudeTranscriptDecoder {
    * Knows again the calls `ids` that the line `source` at `place` made, as a read that resumes
    * after that line needs them. False when the line makes no such call.
    */
-  recall(source: string, ids: readonly string[], place: TranscriptLineSpan): boolean {
+  recall(source: string, ids: readonly string[], place: CheckedLine): boolean {
     let line: Line | undefined;
     try {
       line = asRecord(JSON.parse(source));
@@ -181,10 +182,7 @@ export class ClaudeTranscriptDecoder {
     return held === undefined ? [] : [held];
   }
 
-  private items(
-    line: Line | undefined,
-    place: TranscriptLineSpan | undefined,
-  ): HostedTranscriptItem[] {
+  private items(line: Line | undefined, place: LinePlace | undefined): HostedTranscriptItem[] {
     // A message another session sent is a meta line with the sender in its origin.
     const peer = line === undefined ? undefined : peerMessage(asRecord(line.origin));
     if (peer !== undefined) {
@@ -313,7 +311,7 @@ export class ClaudeTranscriptDecoder {
   private assistant(
     content: unknown,
     createdAtMs: number,
-    place: TranscriptLineSpan | undefined,
+    place: LinePlace | undefined,
   ): HostedTranscriptItem[] {
     if (!Array.isArray(content)) return [];
     const items: HostedTranscriptItem[] = [];
@@ -323,7 +321,7 @@ export class ClaudeTranscriptDecoder {
         const id = text(block.id);
         const name = text(block.name);
         if (id !== undefined && name !== undefined)
-          this.tools.set(id, { name, input: block.input, line: place });
+          this.tools.set(id, { name, input: block.input, line: place?.() });
         // A question the agent asked with choices reads as its question, as it did live.
         const { asked } =
           name === ASK_USER_QUESTION ? askedAndAnswered(block.input, null) : { asked: null };

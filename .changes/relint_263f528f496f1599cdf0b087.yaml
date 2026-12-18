@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_263f528f496f1599cdf0b087"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A transcript read after a mark whose lines no longer end as they did finds it lost after reading at most the checked end of each line, and a whole read hashes only the lines a mark names."
