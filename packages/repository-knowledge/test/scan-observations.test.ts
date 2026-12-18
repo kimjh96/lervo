@@ -14,6 +14,7 @@ import {
 } from "../src/scan-fingerprint.js";
 import { RepositoryScanObservations } from "../src/scan-observations.js";
 import { scanRepositoryKnowledgeFingerprinted } from "../src/scanner.js";
+import { SourceUnitCache } from "../src/source-unit-cache.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -47,10 +48,13 @@ const scanned = (root: string, observations: RepositoryScanObservations) =>
       policy: defaultRepositoryKnowledgePolicy,
     },
     observations,
+    new SourceUnitCache(),
   );
 
-const paths = (scan: RepositoryKnowledgeScan) => scan.sources.map((source) => source.path);
-const contentHash = (scan: RepositoryKnowledgeScan, path: string) =>
+type ScannedSources = Pick<RepositoryKnowledgeScan, "sources">;
+
+const paths = (scan: ScannedSources) => scan.sources.map((source) => source.path);
+const contentHash = (scan: ScannedSources, path: string) =>
   scan.sources.find((source) => source.path === path)?.contentHash;
 
 it("scans with what a missed reuse check observed, and the next check sees what came after", async () => {

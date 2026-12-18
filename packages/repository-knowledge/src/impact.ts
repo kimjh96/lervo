@@ -13,6 +13,7 @@ import type {
   KnowledgeImpactReason,
   KnowledgeImpactReport,
   RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 import { observedOnlySource } from "./scan-retention.js";
@@ -89,7 +90,7 @@ export interface EvidenceOutsideScan {
  */
 function citedUnitsInScan(
   subjects: readonly EvidenceSubject[],
-  scan: RepositoryKnowledgeScan,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ): CitedUnits {
   const current: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
   const citedVersionIds = new Set(subjects.flatMap((subject) => subject.evidenceUnitVersionIds));
@@ -130,7 +131,7 @@ function subjectForRelation(relation: StoredRelation): EvidenceSubject {
  */
 function citedUnitsWithEvidence(
   subjects: readonly EvidenceSubject[],
-  scan: RepositoryKnowledgeScan,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
   evidence: EvidenceOutsideScan | undefined,
 ): CitedUnits {
   const current = citedUnitsInScan(subjects, scan);
@@ -157,7 +158,7 @@ function citedUnitsWithEvidence(
 
 export async function analyzeRepositoryKnowledgeImpact(input: {
   repositoryRoot: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   /** Evidence a citation may name apart from the scan; without it the scan holds all evidence. */
   evidence?: EvidenceOutsideScan;
 }): Promise<KnowledgeImpactReport> {

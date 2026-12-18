@@ -39,6 +39,7 @@ import type {
   KeyedPreparationProjection,
   PreparationCacheName,
   RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
   UnstoredPreparationCache,
 } from "./types.js";
 
@@ -207,15 +208,17 @@ async function scanKeepingFileCaches(
   store: PreparationCacheStore,
   observations: RepositoryScanObservations,
 ): Promise<{
-  scan: RepositoryKnowledgeScan;
+  /** Units the cache served hold only their identities (ADR-0841). */
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   fingerprint: RepositoryScanFingerprint | null;
   unstoredScanCaches: UnstoredPreparationCache[];
 }> {
   const sourceUnitCache = new SourceUnitCache(await store.read("source-units"));
   const fileReadCache = new RepositoryFileReadCache(await store.read("file-reads"), Date.now);
   const scanned = await scanRepositoryKnowledgeFingerprinted(
-    { ...input, sourceUnitCache, fileReadCache },
+    { ...input, fileReadCache },
     observations,
+    sourceUnitCache,
   ).catch(async (error: unknown) => {
     await store.write([
       ["file-reads", fileReadCache.abandonedSnapshot()],

@@ -12,6 +12,8 @@ import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import { scanRepositoryKnowledge } from "../src/scanner.js";
 import { SKILL_CONTRACT_SOURCE_UNIT_ADAPTER } from "../src/skill-contract-source-units.js";
 import { SourceUnitCache } from "../src/source-unit-cache.js";
+import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "../src/types.js";
+import { scanWithUnitCache, unitIdentities } from "./source-unit-cache-scan.js";
 
 const roots: string[] = [];
 
@@ -96,24 +98,26 @@ describe("project skill contract source units", () => {
         reason: "git_head_unavailable" as const,
       }),
     };
-    const skillUnits = (scan: Awaited<ReturnType<typeof scanRepositoryKnowledge>>) =>
-      scan.units.filter((unit) => unit.unitKind === "skill_contract");
+    const skillUnits = (scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>) =>
+      unitIdentities(scan).units.filter((unit) => unit.unitKind === "skill_contract");
     const full = await scanRepositoryKnowledge(input);
     // A clock past every fixture file's racy window, as a later query sees it.
     const later = () => Date.now() + 60_000;
     const readings = new RepositoryFileReadCache(null, later);
     const units = new SourceUnitCache();
-    await scanRepositoryKnowledge({ ...input, fileReadCache: readings, sourceUnitCache: units });
+    await scanWithUnitCache({ ...input, fileReadCache: readings }, units);
     const store = new PreparationCacheStore(root, later);
     expect(await store.write([["file-reads", readings.snapshot()]])).toEqual([]);
-    const reused = await scanRepositoryKnowledge({
-      ...input,
-      fileReadCache: new RepositoryFileReadCache(
-        await new PreparationCacheStore(root, later).read("file-reads"),
-        later,
-      ),
-      sourceUnitCache: new SourceUnitCache(units.snapshot()),
-    });
+    const reused = await scanWithUnitCache(
+      {
+        ...input,
+        fileReadCache: new RepositoryFileReadCache(
+          await new PreparationCacheStore(root, later).read("file-reads"),
+          later,
+        ),
+      },
+      new SourceUnitCache(units.snapshot()),
+    );
     // The contract's text stays on disk; its stored units alone would drop its skill units.
     expect(
       reused.sources.find((source) => source.path.endsWith("SKILL.md"))?.contentRetention,

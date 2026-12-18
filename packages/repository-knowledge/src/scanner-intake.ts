@@ -32,7 +32,6 @@ import {
 import { compareScanPaths, repositoryScanPriority } from "./scan-priority.js";
 import { admitRetainedContent, type ScanRetentionCandidate } from "./scan-retention.js";
 import type { RepositoryFileReadCache } from "./file-read-cache.js";
-import type { SourceUnitCache } from "./source-unit-cache.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { walkRepositoryScanTree } from "./scan-walk.js";
 import {
@@ -55,7 +54,6 @@ export interface RepositoryKnowledgeScanInput {
   observeIgnoredPaths?: ObserveGitIgnoredPaths;
   supplementalSources?: readonly RepositorySupplementalSource[];
   sourceUnitFailureMode?: "fail" | "file_only";
-  sourceUnitCache?: SourceUnitCache;
   /** Earlier readings of unchanged files; without it every admitted candidate is read. */
   fileReadCache?: RepositoryFileReadCache;
   /** Abandons the scan at its next directory entry or file read; see the scan options. */

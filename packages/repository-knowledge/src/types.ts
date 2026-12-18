@@ -160,6 +160,15 @@ export interface RepositorySourceUnit {
   title?: string;
 }
 
+/**
+ * What a scan whose units come from the query preparation cache holds of each unit (ADR-0841):
+ * its identity, version, source, and kind. A query reads nothing else of a unit.
+ */
+export type RepositorySourceUnitIdentity = Pick<
+  RepositorySourceUnit,
+  "unitId" | "unitVersionId" | "sourceId" | "unitKind"
+>;
+
 export type RepositoryScanPriorityClass =
   | "instructions"
   | "portable_skills"
@@ -168,7 +177,9 @@ export type RepositoryScanPriorityClass =
   | "source_and_configuration"
   | "execution_evidence";
 
-export interface RepositoryKnowledgeScan {
+export interface RepositoryKnowledgeScan<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+> {
   schemaVersion: 1;
   projectId: string;
   policyId: string;
@@ -189,7 +200,7 @@ export interface RepositoryKnowledgeScan {
     complete: boolean;
   };
   sources: RepositorySource[];
-  units: RepositorySourceUnit[];
+  units: Unit[];
 }
 
 export interface RepositoryKnowledgePreparedScanOptions {

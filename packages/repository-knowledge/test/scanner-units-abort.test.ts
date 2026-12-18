@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { sha256 } from "../src/integrity.js";
 import * as repositorySourceUnits from "../src/repository-source-units.js";
-import { extractScanUnits } from "../src/scanner-units.js";
+import { extractScanUnits, memoizedScanUnits } from "../src/scanner-units.js";
 import type { RepositoryKnowledgeScanInput } from "../src/scanner-intake.js";
 import { clearSourceUnitMemo } from "../src/source-unit-memo.js";
 import type { RepositorySource } from "../src/types.js";
@@ -54,6 +54,7 @@ it("lets a deadline that falls due during extraction stop it before the remainin
       sources: all,
       supplementalByPath: new Map(),
       fingerprint: undefined,
+      supply: memoizedScanUnits,
     }),
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(extracted.mock.calls.length).toBeGreaterThan(0);
@@ -67,6 +68,7 @@ it("extracts every source when nothing aborts", async () => {
     sources: all,
     supplementalByPath: new Map(),
     fingerprint: undefined,
+    supply: memoizedScanUnits,
   });
   expect(included).toHaveLength(all.length);
   expect(new Set(units.map((unit) => unit.sourceId)).size).toBe(all.length);
