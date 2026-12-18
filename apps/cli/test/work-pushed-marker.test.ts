@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readdir,
+  rename,
   rm,
   symlink,
   utimes,
@@ -456,6 +457,47 @@ describe("a turn's end whose pushed heads could not be read (pli_9fdc9c26)", () 
     expect(ledger().pushed.get(itemId)?.heads).toEqual([{ commit: a, ref }]);
     expect(await readdir(lervo)).toEqual([]);
   });
+
+  it.each([
+    ["000", 0o000, false],
+    ["500", 0o500, false],
+    ["600", 0o600, false],
+    ["600 with a claimed file left", 0o600, true],
+  ])(
+    "logs a marker its lervo directory at mode %s did not let it claim, and keeps it (pli_9d2785db)",
+    async (_named, mode, claimedBefore) => {
+      const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${pushedAt}`]);
+      if (claimedBefore)
+        await rename(
+          join(lervo, "pushed"),
+          join(lervo, `pushed.${"1".repeat(13)}.4242.${"a".repeat(16)}`),
+        );
+      const { ports, turnAt, ledger } = room(top);
+      const unread: TurnPushesUnread[] = [];
+      const logging = { ...ports, pushesUnknown: (each: TurnPushesUnread) => unread.push(each) };
+      const before = await readdir(lervo);
+      await chmod(lervo, mode);
+      try {
+        await saveTurnEnd(logging, turnAt, ended, "whole");
+      } finally {
+        await chmod(lervo, 0o700);
+      }
+      expect(unread).toEqual([
+        {
+          itemId,
+          agentId: "agt_juno",
+          session: null,
+          error: expect.objectContaining({ code: "EACCES" }),
+        },
+      ]);
+      expect(ledger().pushed.get(itemId)).toBeUndefined();
+      expect(await readdir(lervo)).toEqual(before);
+      await saveTurnEnd(logging, turnAt, ended, "whole");
+      expect(unread).toHaveLength(1);
+      expect(ledger().pushed.get(itemId)?.heads).toEqual([{ commit: a, ref }]);
+      expect(await readdir(lervo)).toEqual([]);
+    },
+  );
 
   it("logs the record, the agent, the session digest, and the error, never its message", () => {
     const failure = Object.assign(new Error("/Users/someone/repo"), { code: "ENOENT" });

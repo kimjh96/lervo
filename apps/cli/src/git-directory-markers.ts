@@ -45,13 +45,18 @@ const CLAIM_PLACE_DIGITS = 13;
  * claimed after it, so reading the files in this order reads the lines in the order they were
  * written. A claim from before places, `<name>.<pid>.<16 hex>`, reads first, by the time it was
  * last appended to, which is before every line of a later claim.
+ *
+ * Only a file that is gone reads as none: a directory that is not there holds no markers, and a
+ * marker another reader claimed first is its. Every other failure to list, stat, or rename rejects,
+ * since a marker that is there but could not be claimed is not a marker that was never left
+ * (pli_9d2785db); the caller decides what an unclaimed marker means.
  */
 export async function claimMarkerFiles(directory: string, name: string): Promise<string[]> {
   const pattern = new RegExp(
     `^${name}\\.(?:(\\d{${CLAIM_PLACE_DIGITS},15})\\.)?\\d+\\.[a-f0-9]{16}$`,
     "u",
   );
-  const names = await readdir(directory).catch(() => [] as string[]);
+  const names = (await readdir(directory).catch(markerGone)) ?? [];
   const left = await Promise.all(
     names.flatMap((found) => {
       const matched = pattern.exec(found);
@@ -59,10 +64,9 @@ export async function claimMarkerFiles(directory: string, name: string): Promise
       const place = matched[1] === undefined ? null : Number(matched[1]);
       const path = resolve(directory, found);
       return [
-        lstat(path).then(
-          (stats) => ({ path, place, appended: stats.mtimeMs }),
-          () => ({ path, place, appended: 0 }),
-        ),
+        lstat(path)
+          .catch(markerGone)
+          .then((stats) => ({ path, place, appended: stats?.mtimeMs ?? 0 })),
       ];
     }),
   );
@@ -80,9 +84,16 @@ export async function claimMarkerFiles(directory: string, name: string): Promise
     directory,
     `${name}.${String(place).padStart(CLAIM_PLACE_DIGITS, "0")}.${process.pid}.${randomBytes(8).toString("hex")}`,
   );
-  const renamed = await rename(resolve(directory, name), own).then(
-    () => true,
-    () => false,
-  );
-  return renamed ? [...claimed, own] : claimed;
+  const renamed = await rename(resolve(directory, name), own).then(() => true, markerGone);
+  return renamed === true ? [...claimed, own] : claimed;
+}
+
+/**
+ * `null` for a marker file or directory that is not there, such as a file another reader claimed or
+ * released first; any other failure is rethrown, since a marker that could not be read is not one
+ * that is gone.
+ */
+export function markerGone(error: unknown): null {
+  if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+  throw error;
 }
