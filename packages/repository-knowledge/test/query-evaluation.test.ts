@@ -37,7 +37,7 @@ function prepared(
 ): PreparedKnowledgeQueryData {
   return {
     coverage: {} as PreparedKnowledgeQueryData["coverage"],
-    skippedForBudget: [],
+    skippedForBudget: { count: 0, bytes: 0, classes: [] },
     retention: {} as PreparedKnowledgeQueryData["retention"],
     unstoredPreparationCaches: [],
     sourceSnapshotId: "snapshot",
