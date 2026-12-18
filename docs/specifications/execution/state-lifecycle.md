@@ -27,6 +27,8 @@ Read-only query preparation owns three current projections under `.lervo/state/k
 
 [ADR-0500](../../decisions/knowledge/maintenance/0500-avoid-duplicate-knowledge-cache-representations.md) changes the cache envelope to schema 2 binary serialization and native lexical frequency maps to avoid duplicate in-memory representations. Old JSON and incompatible binary state are misses and rebuild on successful preparation; stable paths, canonical authority, retention, and privacy are unchanged.
 
+[ADR-0829](../../decisions/knowledge/maintenance/preparation/0829-reuse-an-unchanged-files-reading-across-query-processes.md) adds a fourth projection, `file-reads.cache`, in the same directory and under the same rules. It holds each admitted file's stat stamp and reading, including its text, so an unchanged file is not reread; secret candidates are never read and never stored.
+
 ## Reset and reconstruction
 
 `lervo state status` counts paths and bytes without content hashing and never presents a reset plan ID. `lervo state reset` hashes files by stream to produce a content-bound plan. Under [ADR-0561](../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), `lervo state reset --apply` takes no plan ID: it plans and applies in one run, atomically moves the state tree into one backup under `.lervo/data/backups/`, and preserves `.lervo/data`. `lervo state restore <backup-id>` puts that tree back and discards the derived state rebuilt since; the next reset replaces the backup.

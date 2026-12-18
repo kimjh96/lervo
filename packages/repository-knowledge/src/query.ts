@@ -12,6 +12,7 @@ import { assertNoKnowledgeMaterializationTransaction } from "./materialization-o
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
 import { readPreparationCache, writePreparationCache } from "./preparation-cache-file.js";
+import { RepositoryFileReadCache } from "./file-read-cache.js";
 import { SourceUnitCache } from "./source-unit-cache.js";
 import { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 import { generatedKnowledgePaths } from "./repository-publication-files.js";
@@ -113,7 +114,10 @@ export class RepositoryKnowledgeQueryIndex {
     supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
     sourceUnitFailureMode?: RepositoryKnowledgeScanOptions["sourceUnitFailureMode"];
     ranker?: RepositoryKnowledgeQueryRanker;
-    /** Recompute all projections when disabled; source bytes are read freshly in both modes. */
+    /**
+     * Recompute all projections and read every source's bytes when disabled; when reused, a file
+     * whose stat stamp is unchanged keeps its earlier reading (ADR-0829).
+     */
     preparationCache?: "reuse" | "disabled";
     /** Stops preparation between stages, and stores no projection, once the caller gives up. */
     signal?: AbortSignal;
@@ -128,12 +132,17 @@ export class RepositoryKnowledgeQueryIndex {
       input.preparationCache === "disabled"
         ? undefined
         : new SourceUnitCache(await readPreparationCache(root, "source-units"));
+    const fileReadCache =
+      input.preparationCache === "disabled"
+        ? undefined
+        : new RepositoryFileReadCache(await readPreparationCache(root, "file-reads"), Date.now);
     const scan = await scanRepositoryKnowledge({
       repositoryRoot: root,
       projectId: project.projectId,
       policy,
       generatedPaths: generated,
       ...(sourceUnitCache === undefined ? {} : { sourceUnitCache }),
+      ...(fileReadCache === undefined ? {} : { fileReadCache }),
       ...(input.sourceUnitFailureMode === undefined
         ? {}
         : { sourceUnitFailureMode: input.sourceUnitFailureMode }),
@@ -143,8 +152,10 @@ export class RepositoryKnowledgeQueryIndex {
       ...(signal === undefined ? {} : { signal }),
     });
     const cacheSnapshot = sourceUnitCache?.snapshot();
+    const fileReadSnapshot = fileReadCache?.snapshot();
     // Unchanged packed units need not stay alive during impact analysis and index construction.
     sourceUnitCache?.release();
+    fileReadCache?.release();
     const currentUnits = new Set(scan.units.map((unit) => unit.unitVersionId));
     const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
     const bundleSnapshots = await loadStoredBundleSnapshots(root);
@@ -239,6 +250,7 @@ export class RepositoryKnowledgeQueryIndex {
           },
     );
     signal?.throwIfAborted();
+    if (fileReadSnapshot != null) await writePreparationCache(root, "file-reads", fileReadSnapshot);
     if (cacheSnapshot != null) await writePreparationCache(root, "source-units", cacheSnapshot);
     const conceptSnapshot = conceptCache?.snapshot();
     if (conceptSnapshot != null)

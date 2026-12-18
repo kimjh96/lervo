@@ -52,14 +52,15 @@ export async function withRepositoryKnowledgeScanReuse<T>(run: () => Promise<T>)
 }
 
 /**
- * The exact scan inputs. Injected observers or a source-unit cache describe a caller's own scan
- * and are never reused, so they have no key.
+ * The exact scan inputs. Injected observers or a source-unit or file-read cache describe a
+ * caller's own scan and are never reused, so they have no key.
  */
 function reuseKey(input: RepositoryKnowledgeScanInput): string | null {
   if (
     input.observeRevision !== undefined ||
     input.observeIgnoredPaths !== undefined ||
-    input.sourceUnitCache !== undefined
+    input.sourceUnitCache !== undefined ||
+    input.fileReadCache !== undefined
   )
     return null;
   const hash = createHash("sha256");

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b68ffbc4ed12eebe01ec98b4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge query no longer rereads files whose stat stamp is unchanged since the last query; it keeps each admitted file's reading in a rebuildable local cache."

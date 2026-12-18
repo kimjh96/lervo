@@ -6,6 +6,7 @@ import { defaultDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 import { hashSkillPackage } from "@lervo/skills";
 
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
+import { fileStamp, fileStampRacy } from "./file-stamp.js";
 import { isIgnorableFilesystemMetadata, isNestedGitWorkingTree } from "./filesystem-metadata.js";
 import type { GitIgnoredPaths } from "./git-ignored-paths.js";
 import type { GitRevisionObservation } from "./git-revision-source.js";
@@ -13,13 +14,6 @@ import { observeGitScanOpening } from "./git-scan-opening.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
 import type { RepositoryKnowledgeScan } from "./types.js";
-
-/**
- * A file whose last change is this close to its observation may change again within the same
- * filesystem timestamp tick, so its stat alone cannot prove its bytes unchanged (Git's "racy"
- * entries). Coarse kernel clocks tick in milliseconds; the bound leaves room for slower ones.
- */
-const RACY_WINDOW_NANOSECONDS = 2_000_000_000n;
 
 interface FileStamp {
   absolute: string;
@@ -68,10 +62,6 @@ function listingDigest(entries: readonly Dirent[]): string {
     hash.update(`${type}${entry.name}\0`);
   }
   return hash.digest("hex");
-}
-
-function fileStamp(stats: BigIntStats): string {
-  return [stats.dev, stats.ino, stats.mode, stats.size, stats.mtimeNs, stats.ctimeNs].join(":");
 }
 
 type DocumentMoveLineages = Awaited<ReturnType<typeof loadDocumentMoveLineages>>;
@@ -134,12 +124,10 @@ export class RepositoryScanFingerprintRecorder {
   }
 
   file(path: string, absolute: string, stats: BigIntStats): void {
-    const observedAt = BigInt(Date.now()) * 1_000_000n;
-    const lastChange = stats.ctimeNs > stats.mtimeNs ? stats.ctimeNs : stats.mtimeNs;
     this.files.set(path, {
       absolute,
       stamp: fileStamp(stats),
-      racy: lastChange + RACY_WINDOW_NANOSECONDS >= observedAt,
+      racy: fileStampRacy(stats, Date.now()),
     });
   }
 

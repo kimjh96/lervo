@@ -31,6 +31,7 @@ import {
 } from "./scan-fingerprint.js";
 import { compareScanPaths, repositoryScanPriority } from "./scan-priority.js";
 import { admitRetainedContent, type ScanRetentionCandidate } from "./scan-retention.js";
+import type { RepositoryFileReadCache } from "./file-read-cache.js";
 import type { SourceUnitCache } from "./source-unit-cache.js";
 
 import { concurrentSourceChange, readRepositoryFileSource } from "./scanner-file-source.js";
@@ -45,6 +46,8 @@ export interface RepositoryKnowledgeScanInput {
   supplementalSources?: readonly RepositorySupplementalSource[];
   sourceUnitFailureMode?: "fail" | "file_only";
   sourceUnitCache?: SourceUnitCache;
+  /** Earlier readings of unchanged files; without it every admitted candidate is read. */
+  fileReadCache?: RepositoryFileReadCache;
   /** Abandons the scan at its next directory entry or file read; see the scan options. */
   signal?: AbortSignal;
 }
@@ -68,6 +71,8 @@ export async function readRepositoryKnowledgeSources(
   fingerprint?: RepositoryScanFingerprintRecorder,
 ) {
   const root = resolve(input.repositoryRoot);
+  const fileReadCache = input.fileReadCache;
+  fileReadCache?.begin();
   const sourceLineages = await loadDocumentMoveLineages({
     repositoryRoot: root,
     projectId: input.projectId,
@@ -212,7 +217,11 @@ export async function readRepositoryKnowledgeSources(
         path,
         byteCount: stats.size,
         priority: repositoryScanPriority(path, taxonomy),
-        read: abandonable(input.signal, () => readRepositoryFileSource(absolute, source)),
+        read: abandonable(input.signal, () =>
+          fileReadCache === undefined
+            ? readRepositoryFileSource(absolute, source)
+            : fileReadCache.source(absolute, exactStats, source),
+        ),
       });
     }
   };
