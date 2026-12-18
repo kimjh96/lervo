@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d812320d5eb2c161002c6f83"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Log each work look's time, the repositories it read, and the calls it gave out"

@@ -28,6 +28,7 @@ import { TurnWords } from "./work-room-words.js";
 import { persistWorkWords } from "./work-words-store.js";
 import { lastWorked, nextRecordTime, readable, recordedSenders } from "./work-room-records.js";
 import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
+import { LookTimer } from "./work-look-cost.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
 export { deliveryIdOf } from "./work-room-deliveries.js";
@@ -246,15 +247,21 @@ export class WorkRoom {
   private async dueAfterCutOffs(): Promise<RoomDelivery[]> {
     const judge = (context: RoomContext, id: string, ended: EndedWorkTurn) =>
       this.judge(context, id, ended, "held");
+    // Each look says what it read and how long it took, a failed one too (pli_0f27aa00).
+    const timer = new LookTimer(() => this.ports.now());
     let held: ReadonlySet<string>;
     try {
       await judgeHeldEndsBehindCalls(this.ports, this.held, judge);
       held = await this.cutOffs.settle();
     } catch (error) {
       this.ports.lookFailed?.(error);
+      this.ports.looked?.(timer.ended());
       return [];
     }
-    return this.deliveries.due(held);
+    timer.settled();
+    const { calls, repositories } = await this.deliveries.due(held);
+    this.ports.looked?.(timer.ended(repositories, held.size, calls.length));
+    return calls;
   }
 
   /** Nothing the session's last turn started runs any more, and no new turn began. */
