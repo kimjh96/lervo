@@ -14,6 +14,7 @@ import { inProcessHookDelivery } from "./terminal-hook-delivery.js";
 import { prefetchTerminalPromptContext } from "./terminal-compact-context.js";
 import { settleTerminalTurns } from "./terminal-turn-settlement-worker.js";
 import { observeTerminalKnowledgeDeliveries } from "./terminal-knowledge-observation.js";
+import { runTerminalStep } from "./terminal-step-failures.js";
 import { serveTerminalContext, serveTerminalContextLaneProcess } from "./terminal-context-serve.js";
 import { TERMINAL_CONTEXT_LANE_FLAG } from "./terminal-context-lanes.js";
 
@@ -28,11 +29,21 @@ if (
   await prefetchTerminalPromptContext(process.cwd()).catch(() => undefined);
 } else if (process.argv[2] === "observe-knowledge") {
   // ADR-0687: records which delivered rules the transcript shows reached the model; a failure
-  // leaves them pending, and injection stays unknown.
-  await observeTerminalKnowledgeDeliveries(process.cwd()).catch(() => 0);
+  // leaves them pending, injection stays unknown, and the attention report shows the failure.
+  await runTerminalStep({
+    cwd: process.cwd(),
+    step: "observe_knowledge",
+    now: new Date(),
+    run: observeTerminalKnowledgeDeliveries,
+  });
 } else if (process.argv[2] === "settle-turns") {
   // Schema 12: records the turns that ended without a Stop hook, from their settlement requests.
-  await settleTerminalTurns(process.cwd()).catch(() => 0);
+  await runTerminalStep({
+    cwd: process.cwd(),
+    step: "settle_turns",
+    now: new Date(),
+    run: settleTerminalTurns,
+  });
 } else if (process.argv[2] === "context-server") {
   // Started and supervised by the host's knowledge resident (resident-context-socket.md).
   const entry = fileURLToPath(import.meta.url);

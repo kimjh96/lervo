@@ -9,6 +9,7 @@ export * from "./operating-attention.js";
 export * from "./agent-memory-attention.js";
 export * from "./git-push-attention.js";
 export * from "./repository-rule-set-attention.js";
+export * from "./terminal-step-attention.js";
 export * from "./session-block-attention.js";
 export * from "./every-reply-attention.js";
 export * from "./owner-rule-turn-attention.js";

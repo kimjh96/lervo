@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a76be2ce7b2a1a9f4a0c0f5b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A failed observe-knowledge or settle-turns run now appears in the attention report as terminal_step_failed with its error kind, until a later run succeeds."

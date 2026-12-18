@@ -15,6 +15,7 @@ import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
+import { terminalStepStep } from "./terminal-step-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { workStep } from "./work-attention-items.js";
 
@@ -73,6 +74,9 @@ export function attributeOperatingAttention(
       break;
     case "agent_memory_step_failed":
       ({ actor, waitingSince, recommendation } = agentMemoryStepStep(item));
+      break;
+    case "terminal_step_failed":
+      ({ actor, waitingSince, recommendation } = terminalStepStep(item));
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));

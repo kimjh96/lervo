@@ -2,6 +2,7 @@ import { readSkippedKnowledgeGitHooks } from "./knowledge-git-hook-attention.js"
 import { readStructuralConceptsNearBound } from "./structural-concept-attention.js";
 import { readGitPushVerifySkipped } from "./push-verify-skipped.js";
 import { readRepositoryRuleSetMisses } from "./repository-rule-set-misses.js";
+import { readTerminalStepFailures } from "./terminal-step-failures.js";
 import { readSessionBlockRecord } from "./session-block-size.js";
 import { readEveryReplyAttention } from "./every-reply-attention.js";
 import { readOwnerRuleTurnAttention } from "./turn-judgment-attention.js";
@@ -145,6 +146,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ownerRules,
       agentMemoryUnattributed,
       agentMemoryStepFailures,
+      terminalStepFailures,
       conversationCleanup,
       knowledgeProposals,
       work,
@@ -182,6 +184,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readAgentMemoryStepFailures(input.repositoryRoot).catch(() => null),
+      readTerminalStepFailures(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
@@ -247,6 +250,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ...ownerRules,
       agentMemoryUnattributed,
       agentMemoryStepFailures,
+      terminalStepFailures,
       conversationCleanup,
       cliResidents,
       checkSlots: readCheckSlotSnapshot(observedAt),

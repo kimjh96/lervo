@@ -39,6 +39,8 @@ import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
+import { terminalStepAttentionItems } from "./terminal-step-attention.js";
+import type { TerminalStepFailure } from "./terminal-step-failures.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
 import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
@@ -244,6 +246,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** Memory upkeep steps whose latest run failed; null when the record did not read. */
   agentMemoryStepFailures?: readonly AgentMemoryStepFailure[] | null;
+  /** Detached terminal hook steps whose latest run failed; null when the records did not read. */
+  terminalStepFailures?: readonly TerminalStepFailure[] | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
@@ -302,6 +306,7 @@ export function createOperatingAttentionReport(
         ...(input.denialEffects ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
+        ...terminalStepAttentionItems(input.terminalStepFailures, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,

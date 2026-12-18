@@ -74,9 +74,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:230b186401536b439ff758a3d5eb373d8f04aa4769a33231d37453f16da81478",
+      "contentHash": "sha256:a7aa58b14fdc244bdfca96beba187bd326402a313adcbab1c626fd30aca62a6d",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), agent memory's, and the work items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), agent memory's, the terminal hook's detached steps, and the work items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
