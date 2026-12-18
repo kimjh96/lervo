@@ -35,8 +35,15 @@ afterEach(async () => {
 const LANGUAGE = "rule_c57d";
 const now = new Date("2026-12-06T15:00:00.000Z");
 
-function turn(agentId: string, at: string, ruleId: string, quote: string): TurnJudgmentEntry {
+function turn(
+  agentId: string,
+  at: string,
+  ruleId: string,
+  quote: string,
+  session?: TurnJudgmentEntry["session"],
+): TurnJudgmentEntry {
   return {
+    ...(session === undefined ? {} : { session }),
     turnKey: `turn:${agentId}:${at}`,
     at,
     updatedAt: at,
@@ -65,9 +72,15 @@ const entries = [
   turn("agt_juno", "2026-12-06T13:50:53.902Z", LANGUAGE, "Reading the hook first."),
   turn("agt_juno", "2026-12-06T13:52:04.569Z", LANGUAGE, "Now the tests."),
   turn("agt_juno", "2026-12-06T14:16:15.385Z", LANGUAGE, "Pushing the fix."),
-  turn("agt_juno", "2026-12-06T14:26:16.842Z", LANGUAGE, "Next item."),
+  turn("agt_juno", "2026-12-06T14:26:16.842Z", LANGUAGE, "Next item.", {
+    id: "ses-juno-terminal",
+    conversationId: null,
+  }),
   turn("agt_mira", "2026-12-06T14:04:40.454Z", LANGUAGE, "Checking the layout."),
-  turn("agt_mira", "2026-12-06T14:16:22.505Z", LANGUAGE, "Sending the mock."),
+  turn("agt_mira", "2026-12-06T14:16:22.505Z", LANGUAGE, "Sending the mock.", {
+    id: "ses-mira-2",
+    conversationId: "wsp_room",
+  }),
   turn("agt_orin", "2026-12-06T14:29:25.614Z", LANGUAGE, "Approved."),
   turn("agt_sena", "2026-12-06T13:00:00.000Z", TURN_PROMISE_REQUIREMENT_ID, "I will watch CI."),
   turn("agt_sena", "2026-12-06T13:30:00.000Z", TURN_PROMISE_REQUIREMENT_ID, "Next I merge it."),
@@ -107,6 +120,13 @@ describe("owner_rule_repeated (ADR-0744)", () => {
       ),
     });
     expect(items[0]!.instruction).toContain("raises a normal rule to required");
+    // The newest quote names where its turn ran, from the turn's judgment entry.
+    expect(items[0]!.instruction).toContain(
+      'the newest, at 2026-12-06T14:26:16.842Z (session ses-juno-terminal, no Lervo conversation): "Next item."',
+    );
+    expect(items[1]!.instruction).toContain(
+      'the newest, at 2026-12-06T14:00:00.000Z (session and conversation not recorded): "Then I release."',
+    );
     // A turn's promise is Lervo's requirement, not an owner rule, so nothing raises it.
     expect(items[1]!.instruction).toContain("ended a turn promising work");
     expect(items[1]!.instruction).not.toContain("required");
@@ -223,7 +243,7 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
 
     const [mira] = await ownerRuleRepeatPromptLines(root, session("agt_mira"), now);
     expect(mira).toBe(
-      `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z "Sending the mock."; 2026-12-06T14:04:40.454Z "Checking the layout.". Keep it in this turn. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
+      `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z (session ses-mira-2, conversation wsp_room) "Sending the mock."; 2026-12-06T14:04:40.454Z (session and conversation not recorded) "Checking the layout.". Keep it in this turn. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
     );
     // Three quotes at most, the oldest left out.
     const [juno] = await ownerRuleRepeatPromptLines(root, session("agt_juno"), now);

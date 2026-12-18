@@ -81,6 +81,12 @@ export interface TurnJudgmentAfterHold {
   residentJudgeCalls?: number;
 }
 
+/** Where a judged turn ran: its provider session and its Lervo conversation. */
+export interface TurnJudgmentSession {
+  id: string;
+  conversationId: string | null;
+}
+
 export interface TurnJudgmentEntry {
   /** One turn of one session: the digest of its session and the start of its transcript range. */
   turnKey: string;
@@ -89,6 +95,12 @@ export interface TurnJudgmentEntry {
   updatedAt: string;
   agentId: string | null;
   sessionDigest: string;
+  /**
+   * The provider's session ID and the Lervo conversation the session ran in, as the first `Stop`
+   * knew them, so a quote names where its turn is after its transcript is gone. Absent on entries
+   * written before they were recorded; `conversationId` is null for a session no conversation ran.
+   */
+  session?: TurnJudgmentSession;
   turnDigest: string;
   /** The provider the agent ran on. */
   provider: string;
@@ -130,11 +142,17 @@ function entryOf(value: unknown): TurnJudgmentEntry | null {
     !STATUSES.has(value.status) ||
     !Array.isArray(value.rules) ||
     !Array.isArray(value.violations) ||
-    typeof value.sessionDigest !== "string"
+    typeof value.sessionDigest !== "string" ||
+    (value.session !== undefined && !isSession(value.session))
   )
     return null;
   return value as unknown as TurnJudgmentEntry;
 }
+
+const isSession = (value: unknown): value is TurnJudgmentSession =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  (value.conversationId === null || typeof value.conversationId === "string");
 
 /**
  * What `entry` reads as at `now`: an abandoned `pending` is unchecked, and an unchecked turn is
