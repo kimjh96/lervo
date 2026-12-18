@@ -1,4 +1,14 @@
-import { access, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -89,7 +99,11 @@ describe("persistent query preparation", () => {
         },
       }),
     ).rejects.toThrow("ranker failure");
-    await expect(access(resolve(root, cacheDirectory))).rejects.toThrow();
+    // ADR-0838: the finished scan's per-file caches are kept; nothing prepared after it is stored.
+    const stored = (await readdir(resolve(root, cacheDirectory))).filter((entry) =>
+      entry.endsWith(".cache"),
+    );
+    expect(stored.sort()).toEqual(["file-reads.cache", "source-units.cache"]);
     await results(root, "reuse");
     const cachePath = resolve(root, cacheDirectory, "source-units.cache");
     const previous = await readFile(cachePath);

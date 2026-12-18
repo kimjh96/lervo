@@ -28,13 +28,17 @@ import type {
   KeyedPreparationProjection,
   KnowledgeQueryResult,
   PreparationCacheName,
+  RepositoryKnowledgeScan,
+  UnstoredPreparationCache,
 } from "./types.js";
 
 /** A corpus prepared from the repository, with what it was read from and the caches it used. */
 export interface FreshPreparedCorpus {
   corpus: PreparedCorpus;
-  /** The per-file and per-concept caches this preparation read and extended, in storing order. */
+  /** The per-concept caches this preparation read and extended, in storing order. */
   caches: [PreparationCacheName, KeyedPreparationProjection | null | undefined][];
+  /** Why a per-file cache, stored as soon as the scan ended, was not stored. */
+  unstoredScanCaches: UnstoredPreparationCache[];
   /** Null when no store keeps the corpus, or when an input cannot be observed again exactly. */
   fingerprint: RepositoryScanFingerprint | null;
   /** Null when no store keeps the corpus. */
@@ -57,24 +61,14 @@ export async function prepareKnowledgeQueryCorpus(input: {
   // Without a store nothing is kept for another process, so nothing is observed for one.
   const recorder = store === undefined ? undefined : new QueryReadRecorder(root, Date.now);
   await recorder?.storedKnowledge(signal);
-  const sourceUnitCache =
-    store === undefined ? undefined : new SourceUnitCache(await store.read("source-units"));
-  const fileReadCache =
+  const { scan, fingerprint, unstoredScanCaches } =
     store === undefined
-      ? undefined
-      : new RepositoryFileReadCache(await store.read("file-reads"), Date.now);
-  const { scan, fingerprint } =
-    sourceUnitCache === undefined || fileReadCache === undefined
-      ? { scan: await scanRepositoryKnowledge(input.scan), fingerprint: null }
-      : await scanRepositoryKnowledgeFingerprinted(
-          { ...input.scan, sourceUnitCache, fileReadCache },
-          input.observations,
-        );
-  const cacheSnapshot = sourceUnitCache?.snapshot();
-  const fileReadSnapshot = fileReadCache?.snapshot();
-  // Unchanged packed units need not stay alive during impact analysis and index construction.
-  sourceUnitCache?.release();
-  fileReadCache?.release();
+      ? {
+          scan: await scanRepositoryKnowledge(input.scan),
+          fingerprint: null,
+          unstoredScanCaches: [],
+        }
+      : await scanKeepingFileCaches(input.scan, store, input.observations);
   const currentUnits = new Set(scan.units.map((unit) => unit.unitVersionId));
   const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
   const bundleSnapshots = await loadStoredBundleSnapshots(root);
@@ -141,14 +135,49 @@ export async function prepareKnowledgeQueryCorpus(input: {
       impactReportId: impact.reportId,
       entries,
     },
-    caches: [
-      ["file-reads", fileReadSnapshot],
-      ["source-units", cacheSnapshot],
-      ["concept-sidecars", conceptCache?.snapshot()],
-    ],
+    caches: [["concept-sidecars", conceptCache?.snapshot()]],
+    unstoredScanCaches,
     fingerprint,
     reads: recorder?.finish() ?? null,
   };
+}
+
+/**
+ * Scans with the per-file caches and stores them as soon as the scan ends (ADR-0838), so a deadline
+ * that passes in a later stage does not throw away the readings and extractions this scan paid
+ * for. A scan that fails or is abandoned stores what it finished and then fails as it would have;
+ * a write that fails on that path is reported by the next preparation that completes, which stores
+ * the same caches again.
+ */
+async function scanKeepingFileCaches(
+  input: RepositoryKnowledgeScanInput,
+  store: PreparationCacheStore,
+  observations: RepositoryScanObservations,
+): Promise<{
+  scan: RepositoryKnowledgeScan;
+  fingerprint: RepositoryScanFingerprint | null;
+  unstoredScanCaches: UnstoredPreparationCache[];
+}> {
+  const sourceUnitCache = new SourceUnitCache(await store.read("source-units"));
+  const fileReadCache = new RepositoryFileReadCache(await store.read("file-reads"), Date.now);
+  const scanned = await scanRepositoryKnowledgeFingerprinted(
+    { ...input, sourceUnitCache, fileReadCache },
+    observations,
+  ).catch(async (error: unknown) => {
+    await store.write([
+      ["file-reads", fileReadCache.abandonedSnapshot()],
+      ["source-units", sourceUnitCache.abandonedSnapshot()],
+    ]);
+    throw error;
+  });
+  const unstoredScanCaches = await store.write([
+    ["file-reads", fileReadCache.snapshot()],
+    ["source-units", sourceUnitCache.snapshot()],
+  ]);
+  // Unchanged packed units need not stay alive during impact analysis and index construction.
+  sourceUnitCache.release();
+  fileReadCache.release();
+  return { ...scanned, unstoredScanCaches };
 }
 
 /** One publication as the index holds it: its hit, its search text, and its history. */

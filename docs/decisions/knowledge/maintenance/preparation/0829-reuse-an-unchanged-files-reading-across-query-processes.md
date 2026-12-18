@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md)
-Amended by: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
+Amended by: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md)
 Related: [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md), [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md)
 
 ## Context
@@ -32,7 +32,7 @@ The file is `.lervo/state/knowledge/indexes/query-preparation/file-reads.cache`,
 
 The entries do hold the text of admitted files. These are files of the same checkout, under the ignored `.lervo/state/` directory, readable only by the owner. Secret candidates are never read, so they are never stored. The file is a local projection, not evidence, and nothing outside this host reads it.
 
-A missing, corrupt, foreign-schema, foreign-runtime, or malformed cache, including a duplicate path or a bad content hash in any entry, is a miss for every file: each file is read as it would be without the cache. A failed scan or failed preparation writes no snapshot.
+A missing, corrupt, foreign-schema, foreign-runtime, or malformed cache, including a duplicate path or a bad content hash in any entry, is a miss for every file: each file is read as it would be without the cache. A scan that fails or is abandoned keeps what it read without pruning, and a preparation stopped after its scan keeps that scan's readings; see [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md).
 
 `RepositoryFileReadCache.statistics` counts readings reused and files read in one preparation. It is a diagnostic counter, not an event or an evidence level.
 
