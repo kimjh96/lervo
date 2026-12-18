@@ -25,6 +25,7 @@ import { generatedKnowledgePaths } from "./repository-publication-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
+import { SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type {
   KnowledgeQueryResult,
   PreparedRepositoryKnowledgeQueryRanker,
@@ -58,6 +59,16 @@ export class RepositoryKnowledgeQueryIndex {
     await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
     const project = await loadProjectManifest(root);
     const policy = await loadRepositoryKnowledgePolicy(root);
+    // The evidence window moves whenever execution events are recorded, so it is read apart from
+    // the scan and its inputs; only a citation the repository does not hold asks it (ADR-0840).
+    const evidence =
+      input.supplementalSources === undefined
+        ? undefined
+        : new SupplementalEvidenceUnits(
+            project.projectId,
+            input.supplementalSources,
+            policy.limits.maxFileBytes,
+          );
     const scan: RepositoryKnowledgeScanInput = {
       repositoryRoot: root,
       projectId: project.projectId,
@@ -66,9 +77,6 @@ export class RepositoryKnowledgeQueryIndex {
       ...(input.sourceUnitFailureMode === undefined
         ? {}
         : { sourceUnitFailureMode: input.sourceUnitFailureMode }),
-      ...(input.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: input.supplementalSources }),
       ...(signal === undefined ? {} : { signal }),
     };
     const store =
@@ -87,6 +95,7 @@ export class RepositoryKnowledgeQueryIndex {
             key,
             policy,
             observations,
+            ...(evidence === undefined ? {} : { evidence }),
             ...(signal === undefined ? {} : { signal }),
           });
     let fresh: FreshPreparedCorpus | null = null;
@@ -95,6 +104,7 @@ export class RepositoryKnowledgeQueryIndex {
         scan,
         store: store === undefined || key === undefined ? undefined : { cache: store, key },
         observations,
+        ...(evidence === undefined ? {} : { evidence }),
         ...(signal === undefined ? {} : { signal }),
       });
       corpus = fresh.corpus;
@@ -166,6 +176,7 @@ async function storePreparation(input: {
           entries: fresh.witnessed,
           fingerprint: fresh.fingerprint,
           reads: fresh.reads,
+          evidence: fresh.evidence,
         });
   if (witness === null || unstored.some(({ cache }) => cache === "corpus")) return unstored;
   return [...unstored, ...(await store.write([witness]))];

@@ -113,3 +113,73 @@ it.each([
     reasons: row.reasons,
   });
 });
+
+// ADR-0840: the evidence window is read apart from the scan, so a citation the scan does not hold
+// is asked of it, and only then.
+it("asks the evidence only for what the scan does not hold and judges what it holds", async () => {
+  stored.claims = [
+    {
+      file: "claim.yaml",
+      value: {
+        claimId: "claim_evidence",
+        conceptId: "concept_one",
+        // In the scan; in the evidence; changed in the evidence; in neither.
+        evidenceUnitVersionIds: ["uver_a", "uver_event", "uver_check1", "uver_gone"],
+        evidenceUnitIds: ["unit_a", "unit_event", "unit_check", "unit_gone"],
+      },
+    },
+  ];
+  const { scan } = countedScan([{ unitId: "unit_a", unitVersionId: "uver_a" }]);
+  const held = vi.fn((asked: { versionIds: Set<string>; unitIds: Set<string> }) => ({
+    versionIds: new Set([...asked.versionIds].filter((id) => id === "uver_event")),
+    unitIds: new Set([...asked.unitIds].filter((id) => id === "unit_event" || id === "unit_check")),
+  }));
+
+  const report = await analyzeRepositoryKnowledgeImpact({
+    repositoryRoot: "/work/repo",
+    scan,
+    evidence: { held },
+  });
+
+  expect(held).toHaveBeenCalledTimes(1);
+  expect(held.mock.calls[0]![0]).toEqual({
+    versionIds: new Set(["uver_event", "uver_check1", "uver_gone"]),
+    unitIds: new Set(["unit_event", "unit_check", "unit_gone"]),
+  });
+  expect(report.items.find((item) => item.subjectId === "claim_evidence")).toEqual({
+    subjectKind: "claim",
+    subjectId: "claim_evidence",
+    freshness: "stale",
+    evidence: { current: 2, stale: 2, unknown: 0 },
+    reasons: ["source_unit_changed", "source_unit_missing"],
+  });
+});
+
+it("asks the evidence nothing when the scan holds every citation or nothing is cited", async () => {
+  const held = vi.fn();
+  const { scan } = countedScan([{ unitId: "unit_a", unitVersionId: "uver_a" }]);
+  await analyzeRepositoryKnowledgeImpact({
+    repositoryRoot: "/work/repo",
+    scan,
+    evidence: { held },
+  });
+  stored.claims = [
+    {
+      file: "claim.yaml",
+      value: {
+        claimId: "claim_scan",
+        conceptId: "concept_one",
+        evidenceUnitVersionIds: ["uver_a"],
+        evidenceUnitIds: ["unit_a"],
+      },
+    },
+  ];
+  const report = await analyzeRepositoryKnowledgeImpact({
+    repositoryRoot: "/work/repo",
+    scan,
+    evidence: { held },
+  });
+
+  expect(held).not.toHaveBeenCalled();
+  expect(report.status).toBe("current");
+});

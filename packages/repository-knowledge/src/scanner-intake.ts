@@ -35,6 +35,10 @@ import type { RepositoryFileReadCache } from "./file-read-cache.js";
 import type { SourceUnitCache } from "./source-unit-cache.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { walkRepositoryScanTree } from "./scan-walk.js";
+import {
+  supplementalRepositorySource,
+  supplementalSourceMalformed,
+} from "./supplemental-evidence-source.js";
 
 import {
   concurrentSourceChange,
@@ -64,21 +68,6 @@ function abandonable<T>(signal: AbortSignal | undefined, read: () => T): () => T
     signal?.throwIfAborted();
     return read();
   };
-}
-
-/** A supplemental evidence source breaks its contract, apart from colliding with another path. */
-function supplementalSourceMalformed(supplemental: RepositorySupplementalSource): boolean {
-  return (
-    !/^@(?:verification|event)\/[a-z][a-z0-9_]{2,150}$/u.test(supplemental.path) ||
-    supplemental.content.includes("\0") ||
-    !/^[a-z][a-z0-9._+-]{2,127}$/u.test(supplemental.adapter) ||
-    supplemental.locator.length === 0 ||
-    supplemental.locator.length > 300 ||
-    supplemental.title.length === 0 ||
-    supplemental.title.length > 300 ||
-    (supplemental.kind === "verification_result" && supplemental.unitKind !== "verification") ||
-    (supplemental.kind === "execution_event" && supplemental.unitKind !== "event")
-  );
 }
 
 export async function readRepositoryKnowledgeSources(
@@ -373,17 +362,7 @@ function supplementalCandidates(input: {
       );
     }
     byPath.set(supplemental.path, supplemental);
-    const source: RepositorySource = {
-      sourceId: stableId("src", { projectId: input.projectId, path: supplemental.path }),
-      path: supplemental.path,
-      kind: supplemental.kind,
-      status: "included",
-      classification: supplemental.classification,
-      byteCount,
-      contentHash: sha256(supplemental.content),
-      content: supplemental.content,
-      origin: supplemental.origin,
-    };
+    const source: RepositorySource = supplementalRepositorySource(input.projectId, supplemental);
     candidates.push({
       path: source.path,
       byteCount,

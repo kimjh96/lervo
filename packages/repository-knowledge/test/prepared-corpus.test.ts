@@ -22,7 +22,11 @@ import {
 } from "../src/index.js";
 import * as impact from "../src/impact.js";
 import * as preparationBuild from "../src/preparation-build.js";
+import { supplementalEvidenceUnit } from "../src/repository-source-units.js";
 import * as storeReader from "../src/store-reader.js";
+import type { StoredClaim } from "../src/store-reader.js";
+import { supplementalRepositorySource } from "../src/supplemental-evidence-source.js";
+import type { RepositorySupplementalSource } from "../src/types.js";
 
 const cacheDirectory = ".lervo/state/knowledge/indexes/query-preparation";
 const roots: string[] = [];
@@ -57,6 +61,20 @@ async function repository() {
     () => undefined,
   );
   return root;
+}
+
+function eventSource(name: string) {
+  return {
+    path: `@event/${name}`,
+    kind: "execution_event",
+    classification: "ordinary",
+    content: `{"eventId":"${name}"}\n`,
+    origin: "execution_event_store",
+    unitKind: "event",
+    locator: `event:${name}`,
+    title: name,
+    adapter: "lervo.event-store",
+  } satisfies RepositorySupplementalSource;
 }
 
 const queries = ["cobaltcorpus", "runtime observable", "qzxvnjkqzvnmqjkx"];
@@ -158,27 +176,14 @@ describe("prepared corpus reuse (ADR-0837)", () => {
     expect((await prepared(root)).reused).toBe(true);
   });
 
-  it("prepares the corpus again for other supplemental sources or another build", async () => {
+  // ADR-0840: the evidence window moves with every tool call, so it is not a scan input.
+  it("keeps the corpus across evidence windows that no claim cites, but not another build", async () => {
     const root = await repository();
     pastRacyWindow();
     await prepared(root);
-    const supplementalSources = [
-      {
-        path: "@event/evt_corpus",
-        kind: "execution_event" as const,
-        classification: "ordinary" as const,
-        content: "event",
-        origin: "execution_event_store" as const,
-        unitKind: "event" as const,
-        locator: "evt_corpus",
-        title: "Corpus event",
-        adapter: "lervo.event-store",
-      },
-    ];
-    const supplemented = await prepared(root, { supplementalSources });
-    expect(supplemented.reused).toBe(false);
-    expect(supplemented.results).toEqual(supplemented.expected);
-    await prepared(root);
+    const windowed = await prepared(root, { supplementalSources: [eventSource("evt_corpus")] });
+    expect(windowed.reused).toBe(true);
+    expect(windowed.results).toEqual(windowed.expected);
     expect((await prepared(root)).reused).toBe(true);
     // Only the build differs from the corpus stored last.
     vi.spyOn(preparationBuild, "queryPreparationBuild").mockResolvedValue("sha256:another-build");
@@ -186,6 +191,104 @@ describe("prepared corpus reuse (ADR-0837)", () => {
     expect(rebuilt.reused).toBe(false);
     expect(rebuilt.results).toEqual(rebuilt.expected);
     expect((await prepared(root)).reused).toBe(true);
+  });
+
+  it("prepares the corpus again once the window no longer holds what a claim cites", async () => {
+    const root = await repository();
+    const cited = eventSource("evt_cited");
+    const unit = supplementalEvidenceUnit(
+      "prj_preparedcorpus",
+      supplementalRepositorySource("prj_preparedcorpus", cited),
+      cited,
+    );
+    vi.spyOn(storeReader, "loadStoredClaims").mockResolvedValue([
+      {
+        file: ".lervo/knowledge/claims/claim_cited.json",
+        value: {
+          claimId: "claim_cited",
+          conceptId: "concept_cited",
+          evidenceUnitVersionIds: [unit.unitVersionId],
+          evidenceUnitIds: [unit.unitId],
+        } as StoredClaim,
+      },
+    ]);
+    const impactOf = vi.spyOn(impact, "analyzeRepositoryKnowledgeImpact");
+    // The cited claim's freshness in the last preparation with reuse and the one without.
+    const claimed = () =>
+      Promise.all(
+        impactOf.mock.results
+          .slice(-2)
+          .map(
+            async (result) =>
+              (await result.value).items.find(
+                (item: { subjectId: string }) => item.subjectId === "claim_cited",
+              )?.freshness,
+          ),
+      );
+    pastRacyWindow();
+    await prepared(root, { supplementalSources: [cited] });
+    expect(await claimed()).toEqual(["current", "current"]);
+    const kept = await prepared(root, {
+      supplementalSources: [cited, eventSource("evt_later")],
+    });
+    expect(kept.reused).toBe(true);
+    expect(kept.results).toEqual(kept.expected);
+
+    const moved = await prepared(root, { supplementalSources: [eventSource("evt_later")] });
+
+    expect(moved.reused).toBe(false);
+    expect(moved.results).toEqual(moved.expected);
+    expect(await claimed()).toEqual(["stale", "stale"]);
+    expect((await prepared(root, { supplementalSources: [eventSource("evt_later")] })).reused).toBe(
+      true,
+    );
+  });
+
+  it("reuses a corpus prepared without a window only for a query whose window holds nothing it asked", async () => {
+    const root = await repository();
+    const cited = eventSource("evt_cited");
+    const unit = supplementalEvidenceUnit(
+      "prj_preparedcorpus",
+      supplementalRepositorySource("prj_preparedcorpus", cited),
+      cited,
+    );
+    const index = await RepositoryKnowledgeQueryIndex.prepare({
+      repositoryRoot: root,
+      preparationCache: "disabled",
+    });
+    const readme = index
+      .query({ query: "cobaltcorpus" })
+      .hits.find((hit) => hit.path === "README.md");
+    // A claim on an answered concept, so its freshness shows in the answers themselves.
+    vi.spyOn(storeReader, "loadStoredClaims").mockResolvedValue([
+      {
+        file: ".lervo/knowledge/claims/claim_cited.json",
+        value: {
+          claimId: "claim_cited",
+          conceptId: readme!.conceptId,
+          evidenceUnitVersionIds: [unit.unitVersionId],
+          evidenceUnitIds: [unit.unitId],
+        } as StoredClaim,
+      },
+    ]);
+    const freshness = (results: Awaited<ReturnType<typeof answers>>) =>
+      results[0]!.hits.find((hit) => hit.path === "README.md")?.freshness;
+    pastRacyWindow();
+
+    const bare = await prepared(root);
+    expect(freshness(bare.results)).toBe("stale");
+    expect((await prepared(root, { supplementalSources: [eventSource("evt_later")] })).reused).toBe(
+      true,
+    );
+    const windowed = await prepared(root, { supplementalSources: [cited] });
+
+    expect(windowed.reused).toBe(false);
+    expect(windowed.results).toEqual(windowed.expected);
+    expect(freshness(windowed.results)).toBe("current");
+    const windowless = await prepared(root);
+    expect(windowless.reused).toBe(false);
+    expect(windowless.results).toEqual(windowless.expected);
+    expect(freshness(windowless.results)).toBe("stale");
   });
 
   it("records no corpus while a file read is still within the racy window", async () => {
