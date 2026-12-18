@@ -2,11 +2,12 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
+  WORK_LEDGER_FOLD_MODULES,
   type WorkLedger,
   type WorkLedgerEvent,
 } from "@lervo/repository-knowledge";
 
-import { refused, type KeptFoldWrite } from "./kept-fold-file.js";
+import { keptFoldCode, refused, type KeptFoldCode, type KeptFoldWrite } from "./kept-fold-file.js";
 import { noteWorkLedgerFold } from "./work-ledger-fold-file.js";
 import {
   KEPT_HEAD_READABLE_MS,
@@ -79,7 +80,11 @@ export class WorkLedgerRead {
   /** The fold's rows beside the store, or why there are none; opened by the first read. */
   private rows: WorkLedgerFoldRows | KeptFoldWrite | null = null;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    /** The code that folds, which names the file its rows are kept in. */
+    private readonly code: () => KeptFoldCode | null = () => keptFoldCode(WORK_LEDGER_FOLD_MODULES),
+  ) {}
 
   /**
    * Reads what is new, or all of it when the store is not the one that was read before: its head
@@ -144,6 +149,7 @@ export class WorkLedgerRead {
   /** Reads from the newest kept head when this read has none, or its own is old or replaced. */
   private start(storage: ReadStorage): void {
     if (this.base !== null && this.now() - this.base.at > READ_AGAIN_AFTER_MS) this.reset();
+    this.dropRowsIfReplaced();
     this.restartIfReplaced(storage);
     if (this.last !== null || this.seq !== 0 || storage.paths === undefined) return;
     const rows = this.rowsOf(storage);
@@ -167,18 +173,30 @@ export class WorkLedgerRead {
     this.rows ??= WorkLedgerFoldRows.open(storage.paths.data, {
       readOnly: storage.readOnly === true,
       now: this.now,
+      code: this.code(),
     });
     return this.rows;
   }
 
   /**
-   * The rows a keep writes: opened again when opening them was refused before, or when the file at
-   * the fold's path is no longer the one open, so a keep never says kept of a file no process reads.
-   * A head this read took from the replaced file is not in the new one, so its keep is `moved`.
+   * Closes the rows once the file at the fold's path is no longer the one open, so a keep never
+   * says kept of a file no process reads; true when the ledger went with them. A ledger read from
+   * kept rows looks its values up there by key, so it is folded again from the store instead of
+   * reading closed statements (Bora's review of #1783: the keep was `unencodable`, and every read
+   * threw until the read started again).
    */
+  private dropRowsIfReplaced(): boolean {
+    if (!(this.rows instanceof WorkLedgerFoldRows) || this.rows.inPlace()) return false;
+    const fromRows = this.base !== null;
+    if (fromRows) this.reset();
+    this.rows.close();
+    this.rows = null;
+    return fromRows;
+  }
+
+  /** The rows a keep writes: opened again when opening them was refused before. */
   private keptRowsOf(storage: ReadStorage): WorkLedgerFoldRows | KeptFoldWrite {
-    if (this.rows instanceof WorkLedgerFoldRows && this.rows.inPlace()) return this.rows;
-    if (this.rows instanceof WorkLedgerFoldRows) this.rows.close();
+    if (this.rows instanceof WorkLedgerFoldRows) return this.rows;
     this.rows = null;
     return this.rowsOf(storage);
   }
@@ -212,6 +230,8 @@ export class WorkLedgerRead {
   }
 
   private writeOnce(storage: ReadStorage): KeptFoldWrite | "moved" {
+    // A ledger that went with replaced rows is read again from the store, as a moved head is.
+    if (this.dropRowsIfReplaced()) return "moved";
     const rows = this.keptRowsOf(storage);
     if (!(rows instanceof WorkLedgerFoldRows)) return rows;
     const at = { seq: this.seq, ...this.last! };

@@ -7,7 +7,6 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
-  WORK_LEDGER_FOLD_MODULES,
   workLedgerChanges,
   workLedgerOver,
   type KeptLedgerRows,
@@ -17,7 +16,12 @@ import {
 } from "@lervo/repository-knowledge";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
-import { keptFoldCode, refused, refuseFlattened, type KeptFoldWrite } from "./kept-fold-file.js";
+import {
+  refused,
+  refuseFlattened,
+  type KeptFoldCode,
+  type KeptFoldWrite,
+} from "./kept-fold-file.js";
 import {
   failureCode,
   FOLD_SCHEMA,
@@ -118,11 +122,20 @@ export class WorkLedgerFoldRows {
    */
   static open(
     dataDirectory: string,
-    options: { readonly readOnly: boolean; readonly now: () => number },
+    options: {
+      readonly readOnly: boolean;
+      readonly now: () => number;
+      /** The code that folds; its rows are in a file of its own (pli_e601212c). */
+      readonly code: KeptFoldCode | null;
+    },
   ): WorkLedgerFoldRows | KeptFoldWrite {
-    const known = keptFoldCode(WORK_LEDGER_FOLD_MODULES);
+    const known = options.code;
     if (known === null) return refused("no_code_identity");
-    const opened = openFoldDatabase(dataDirectory, options.readOnly);
+    const opened = openFoldDatabase(dataDirectory, {
+      readOnly: options.readOnly,
+      code: known.code,
+      now: options.now,
+    });
     if ("refused" in opened) return opened.refused;
     return new WorkLedgerFoldRows(opened, known.code, known.superseded, options.now);
   }

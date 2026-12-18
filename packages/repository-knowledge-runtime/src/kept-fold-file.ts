@@ -63,14 +63,18 @@ function foldCodeIdentity(modules: readonly string[]): string | null {
   return identity;
 }
 
+/** The code that folds, and whether an install has since replaced it. */
+export interface KeptFoldCode {
+  readonly code: string;
+  readonly superseded: boolean;
+}
+
 /**
  * The code that folds, as this process first found it, and whether it is still what is installed:
  * a superseded process keeps no fold the installed code would only ignore (pli_d5b8519c). `null`
  * when a fold module is not a file, and no fold is kept.
  */
-export function keptFoldCode(
-  modules: readonly string[],
-): { readonly code: string; readonly superseded: boolean } | null {
+export function keptFoldCode(modules: readonly string[]): KeptFoldCode | null {
   const code = foldCodeIdentity(modules);
   if (code === null) return null;
   return { code, superseded: statIdentity(modules) !== code };

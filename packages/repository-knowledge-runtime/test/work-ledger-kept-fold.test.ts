@@ -6,6 +6,7 @@ import {
   readdirSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +41,9 @@ import {
 } from "../src/work-ledger-read.js";
 
 const PAGE = 500;
-const FOLD = join("work-ledger", "fold.sqlite");
+const FOLD_FILE = /^fold-[0-9a-f]{64}\.sqlite$/u;
+/** Another code than this process's, as a bundle installed beside it has. */
+const OTHER_CODE = { code: `sha256:${"0".repeat(64)}`, superseded: false };
 const directories: string[] = [];
 
 afterEach(() => {
@@ -58,14 +61,27 @@ function dataDirectory(): string {
   return directory;
 }
 
+/** The fold files in `data`'s fold folder, by name. */
+function foldFiles(data: string): string[] {
+  const folder = join(data, "work-ledger");
+  return existsSync(folder) ? readdirSync(folder).filter((name) => FOLD_FILE.test(name)) : [];
+}
+
+/** The file this process's code keeps its fold in, once a read made it. */
+function foldPath(data: string): string | null {
+  const [file, ...more] = foldFiles(data);
+  if (more.length > 0) throw new Error("More than one code kept a fold here.");
+  return file === undefined ? null : join(data, "work-ledger", file);
+}
+
 /** The fold's database, as another process sees it. */
 function folded(data: string): DatabaseSync {
-  return new DatabaseSync(join(data, FOLD));
+  return new DatabaseSync(foldPath(data)!);
 }
 
 /** The event the newest kept head folds to, or `null`. */
 function keptHead(data: string): { seq: number; eventHash: string } | null {
-  if (!existsSync(join(data, FOLD))) return null;
+  if (foldPath(data) === null) return null;
   const database = folded(data);
   try {
     const row = database
@@ -463,7 +479,11 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
     const records = (EMPTY_WORK_LEDGER.records as LayeredMap<unknown>).derive();
     records.set("pli_a", { nested: new Map([["k", 1]]) });
     const ledger = { ...EMPTY_WORK_LEDGER, records } as unknown as WorkLedger;
-    const rows = WorkLedgerFoldRows.open(data, { readOnly: false, now: () => 0 });
+    const rows = WorkLedgerFoldRows.open(data, {
+      readOnly: false,
+      now: () => 0,
+      code: OTHER_CODE,
+    });
     if (!(rows instanceof WorkLedgerFoldRows)) throw new Error("The fold did not open.");
     expect(
       rows.keep(ledger, null, { seq: 9, eventId: "evt_9", eventHash: "h_9" }, () => true),
@@ -559,10 +579,92 @@ it("reads from no head another code kept, and keeps its own in its place", () =>
   expect(listed).toEqual([1_200]);
 });
 
+it("leaves the rows a read takes from when a read of other code keeps its own (pli_e601212c)", () => {
+  // The CLI and the terminal hook runtime are two bundles of one release with two code identities.
+  // A keep of the hooks' read replaced every row the CLI's fold had kept, so the core's ledger, read
+  // by key from its head, held no called revision, and the core wrote each call reported again.
+  const data = dataDirectory();
+  const events = history(15, 300);
+  const before = events.slice(0, 200);
+  new WorkLedgerRead().keep(store(data, before));
+  const ledger = new WorkLedgerRead().of(store(data, before));
+  expect(new WorkLedgerRead(Date.now, () => OTHER_CODE).keep(store(data, events)).fold).toBe(
+    "kept",
+  );
+  expect(contents(ledger)).toEqual(contents(foldWorkLedger(before, EMPTY_WORK_LEDGER)));
+  // Each code reads on from the head it kept itself.
+  const listed: number[] = [];
+  new WorkLedgerRead().of(store(data, events, listed));
+  expect(listed[0]).toBe(before.length);
+  listed.length = 0;
+  new WorkLedgerRead(Date.now, () => OTHER_CODE).of(store(data, events, listed));
+  expect(listed).toEqual([events.length]);
+});
+
+it("removes another code's fold file once nothing has written it for a day", () => {
+  const data = dataDirectory();
+  const folder = join(data, "work-ledger");
+  mkdirSync(folder);
+  const now = Date.parse("2026-12-18T06:00:00.000Z");
+  const written = (name: string, hoursAgo: number) => {
+    const path = join(folder, name);
+    writeFileSync(path, "");
+    const at = (now - hoursAgo * 60 * 60 * 1000) / 1000;
+    utimesSync(path, at, at);
+  };
+  // The file every code shared before, with a log written since its last checkpoint.
+  written("fold.sqlite", 30);
+  written("fold.sqlite-wal", 25);
+  written(`fold-${"1".repeat(64)}.sqlite`, 25);
+  written(`fold-${"2".repeat(64)}.sqlite`, 30);
+  written(`fold-${"2".repeat(64)}.sqlite-wal`, 23);
+  written("fold-notes.sqlite", 30);
+  new WorkLedgerRead(() => now).of(store(data, PAGE - 1));
+  const left = readdirSync(folder);
+  for (const removed of ["fold.sqlite", "fold.sqlite-wal", `fold-${"1".repeat(64)}.sqlite`])
+    expect(left).not.toContain(removed);
+  // A file written within the day stays, and so does a file of no code's name.
+  expect(left).toEqual(
+    expect.arrayContaining([
+      `fold-${"2".repeat(64)}.sqlite`,
+      `fold-${"2".repeat(64)}.sqlite-wal`,
+      "fold-notes.sqlite",
+    ]),
+  );
+  expect(foldFiles(data).filter((name) => !name.startsWith("fold-2"))).toHaveLength(1);
+});
+
+it("removes no fold file a process holds, and a read whose file went folds again from the store", () => {
+  // Bora's review of #1783: a hook's open removed the fold of a long-lived core that had only read
+  // it for a day, and the core's next keep was `unencodable` and every read after it threw.
+  const data = dataDirectory();
+  const events = history(15, 300);
+  const held = new WorkLedgerRead();
+  expect(held.keep(store(data, events.slice(0, 200))).fold).toBe("kept");
+  const path = foldPath(data)!;
+  const aged = (Date.now() - 25 * 60 * 60 * 1000) / 1000;
+  const age = () => {
+    for (const suffix of ["", "-wal", "-shm"])
+      if (existsSync(path + suffix)) utimesSync(path + suffix, aged, aged);
+  };
+  age();
+  new WorkLedgerRead(Date.now, () => OTHER_CODE).of(store(data, events));
+  expect(existsSync(path)).toBe(true);
+  // A file removed anyway, as one opened between the check and the removal is, is folded again.
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
+  expect(held.keep(store(data, events.slice(0, 251))).fold).toBe("kept");
+  expect(contents(held.of(store(data, events.slice(0, 251))))).toEqual(
+    contents(foldWorkLedger(events.slice(0, 251), EMPTY_WORK_LEDGER)),
+  );
+  const kept = new DatabaseSync(path);
+  expect(kept.prepare("SELECT max(seq) AS seq FROM fold_heads").get()).toEqual({ seq: 251 });
+  kept.close();
+});
+
 it("makes the database again when the one beside the store is not one", () => {
   const data = dataDirectory();
-  mkdirSync(join(data, "work-ledger"));
-  writeFileSync(join(data, FOLD), "not a database, and longer than a database header is".repeat(4));
+  new WorkLedgerRead().of(store(data, PAGE - 1));
+  writeFileSync(foldPath(data)!, "not a database, and longer than a database header is".repeat(4));
   expect(new WorkLedgerRead().of(store(data, 1_200)).nextNamed.size).toBe(1_200);
   expect(keptHead(data)?.seq).toBe(1_200);
 });
