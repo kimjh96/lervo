@@ -80,7 +80,13 @@ export async function loadStoredConcepts(
 ): Promise<Array<StoredValue<StoredConcept>>> {
   const inventories = await Promise.all(
     [structuralConceptDirectory, legacyStructuralConceptDirectory].map((directory) =>
-      inventoryKnowledgeArtifactPaths({ root, directory, extension: "yaml", maximumFiles: 20_000 }),
+      inventoryKnowledgeArtifactPaths({
+        root,
+        directory,
+        extension: "yaml",
+        maximumFiles: 20_000,
+        signal,
+      }),
     ),
   );
   const files = inventories.flatMap((inventory) => inventory.paths);
