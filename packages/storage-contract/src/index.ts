@@ -153,6 +153,14 @@ export interface EventStore<TTransaction extends EventStoreTransaction = EventSt
   latestHashExcluding?(types: readonly string[]): string | null;
   list(options?: ListEventsOptions): EventEnvelope[];
   /**
+   * The lowest sequence of an event of `types` that occurred at or after the instant `occurredAt`,
+   * or null when none did. Times compare as instants, whatever offset each was written with. A
+   * reader of a recent window pages `list` from just below it, so its cost follows the window and
+   * not the history, and it still misses nothing where a later sequence carries an earlier time.
+   * Optional: without it, such a reader pages `list` from the start.
+   */
+  firstSeqOccurredFrom?(options: { types: readonly string[]; occurredAt: string }): number | null;
+  /**
    * Events of `types`, newest first, below `beforeSeq` when given. A reader that wants the latest
    * matching event stops at the first match instead of decoding the whole history. Each returned
    * event is proven like a `list` result. Optional: without it, a reader pages `list` forward.

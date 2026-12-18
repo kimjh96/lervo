@@ -21,8 +21,10 @@ const PAGE = 500;
  * its prompt and its `Stop`. The deliveries are read once for all the turns of a cycle: one read
  * per turn cost a full read of the store's deliveries each, 81 s under the resident's Background
  * priority on the axli store of 89,729 deliveries, so a cycle of 49 turns held its stage for over
- * an hour (pli_8eed97c4). A turn with no session digest reached nothing, and with no such turn
- * nothing is read.
+ * an hour (pli_8eed97c4). The read starts at the first delivery that occurred at or after the
+ * earliest turn's prompt, so its cost follows the turns' windows, not the store's history
+ * (pli_0411f564). A turn with no session digest reached nothing, and with no such turn or no
+ * delivery in any window nothing is read.
  */
 export function readReachedItems(
   store: KnowledgeStoreStorage,
@@ -38,7 +40,15 @@ export function readReachedItems(
     bySession.set(session, [...(bySession.get(session) ?? []), { turn, reached: items }]);
   }
   if (bySession.size === 0) return reached;
-  for (let afterSeq = 0; ;) {
+  const from = Math.min(
+    ...[...bySession.values()].flat().map(({ turn }) => Date.parse(turn.startedAt)),
+  );
+  const first = store.events.firstSeqOccurredFrom?.({
+    types: ["knowledge.delivery.recorded"],
+    occurredAt: new Date(from).toISOString(),
+  });
+  if (first === null) return reached;
+  for (let afterSeq = first === undefined ? 0 : first - 1; ;) {
     const page = store.events.list({
       afterSeq,
       limit: PAGE,

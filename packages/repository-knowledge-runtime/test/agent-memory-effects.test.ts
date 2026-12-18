@@ -185,7 +185,7 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
 });
 
 describe("which entries each queued turn reached (pli_8eed97c4)", () => {
-  it("reads the deliveries once for every turn and gives each turn only its own window", async () => {
+  it("reads the deliveries once, from the earliest window on, and gives each turn only its own window", async () => {
     const storage = await project();
     const other = `sha256:${"6".repeat(64)}`;
     const subject = `mem_${"9".repeat(24)}`;
@@ -218,7 +218,8 @@ describe("which entries each queued turn reached (pli_8eed97c4)", () => {
     const [first, second, elsewhere, before] = ["1", "2", "3", "4"].map(
       (digit) => `mem_${digit.repeat(24)}`,
     );
-    deliver(session, first!, "2026-12-01T11:10:00.000Z");
+    deliver(session, `mem_${"5".repeat(24)}`, "2026-11-01T11:10:00.000Z");
+    const firstInWindow = deliver(session, first!, "2026-12-01T11:10:00.000Z");
     deliver(session, second!, "2026-12-01T11:40:00.000Z");
     deliver(other, elsewhere!, "2026-12-01T11:10:00.000Z");
     deliver(session, before!, "2026-12-01T10:59:59.000Z");
@@ -236,11 +237,20 @@ describe("which entries each queued turn reached (pli_8eed97c4)", () => {
     const list = vi.spyOn(storage.events, "list");
     const reached = readReachedItems(storage, [turn, later, unsessioned]);
     expect(list).toHaveBeenCalledTimes(1);
+    // The read starts at the first delivery of the earliest window, not at the store's start.
+    expect(list.mock.calls[0]![0]!.afterSeq).toBe(storage.events.get(firstInWindow)!.seq - 1);
     expect([...reached.get(turn.contextEventId)!]).toEqual([first]);
     expect([...reached.get(later.contextEventId)!]).toEqual([second]);
     expect(reached.has(unsessioned.contextEventId)).toBe(false);
     list.mockClear();
     expect(readReachedItems(storage, [unsessioned]).size).toBe(0);
+    expect(list).not.toHaveBeenCalled();
+    const quiet = {
+      ...turn,
+      startedAt: "2026-12-02T11:00:00.000Z",
+      enqueuedAt: "2026-12-02T12:00:00.000Z",
+    };
+    expect([...readReachedItems(storage, [quiet]).get(turn.contextEventId)!]).toEqual([]);
     expect(list).not.toHaveBeenCalled();
   });
 });
