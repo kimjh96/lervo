@@ -1,8 +1,6 @@
-<!-- lervo-release package="@lervo/cli" version="0.102.6" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.102.7" schema="1" -->
 
 ## What's changed
 
-- A knowledge query stopped by its deadline or a failure keeps the file readings and source units its scan finished, so the next query does not start cold again.
-- A turn's end is judged with its own words before its session gets the next work call; a look meanwhile holds the call as end_unjudged.
-- A work look no longer reads the exit of every ended run wait or asks Git again about commits whose default-branch tips did not move, so its cost no longer grows with kept waits
-- The event store, interaction, and conversation deliberation stores read their iterated rows through the one statement holder in the SQLite connection package, so a garbage collection on Node 22.13 cannot finalize a statement mid-read through a separate copy
+- A knowledge query after an edit reads again only the concept files and publications whose stamps moved and stores again only the corpus shards the edit touched, instead of reading every concept and publication and storing the whole corpus.
+- The check that a turn changed paths without consulting the canon that names them is kept per provider session, so a prompt shows only its own session's last turn and another session's Stop no longer replaces or clears it
