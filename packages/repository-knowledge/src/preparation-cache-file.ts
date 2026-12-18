@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { lstat, lutimes, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { deserialize, serialize } from "node:v8";
 
@@ -192,6 +192,29 @@ export async function writePreparationShard(
     shardFileName(payload.digest),
     payload,
   );
+}
+
+/**
+ * Marks a stored shard as in use at `now`, so that a concurrent writer's sweep, which removes only
+ * shards older than its grace, leaves it. Returns false when the shard is no longer stored; any
+ * other failure is thrown for the write to report.
+ */
+export async function touchPreparationShard(
+  root: string,
+  name: CacheName,
+  digest: string,
+  now: number,
+): Promise<boolean> {
+  const directory = await cacheDirectory(root, shardDirectoryParts(name));
+  if (directory === null) return false;
+  const at = new Date(now);
+  try {
+    await lutimes(resolve(directory, shardFileName(digest)), at, at);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 /**

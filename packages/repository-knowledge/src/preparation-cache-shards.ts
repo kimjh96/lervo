@@ -8,6 +8,7 @@ import {
   readPreparationCache,
   readPreparationShard,
   sweepUnreferencedShards,
+  touchPreparationShard,
   writeFailureReason,
   writePreparationManifest,
   writePreparationShard,
@@ -23,7 +24,7 @@ import type {
 const PREPARATION_CACHE_SHARDS = 64;
 /**
  * How long a shard the manifest does not name is kept: long enough that a concurrent writer that
- * has stored its shards but not yet replaced the manifest keeps them.
+ * has stored or kept its shards but not yet replaced the manifest keeps them.
  */
 const UNREFERENCED_SHARD_GRACE_MS = 60_000;
 const MANIFEST_SCHEMA_VERSION = 1;
@@ -174,6 +175,7 @@ export class PreparationCacheStore {
     const loaded = this.loaded.get(name);
     const header = serialize(projection.header);
     const sameHeader = loaded !== undefined && header.equals(loaded.header);
+    const now = this.now();
     const written: LoadedProjection = { header, shards: [] };
     const pending: PreparationPayload[] = [];
     let bytes = 0;
@@ -184,7 +186,13 @@ export class PreparationCacheStore {
       }
       const keys = keyDigest(entries.map(([key]) => key));
       const kept = sameHeader ? loaded.shards[index] : null;
-      if (kept != null && kept.keys === keys) {
+      // A kept shard is marked in use before the manifest names it, so a concurrent writer's sweep
+      // leaves it; one that writer already removed is stored again like a moved shard.
+      if (
+        kept != null &&
+        kept.keys === keys &&
+        (await touchPreparationShard(this.root, name, kept.stored.digest, now))
+      ) {
         written.shards.push(kept);
         bytes += kept.stored.bytes;
         continue;
@@ -225,7 +233,7 @@ export class PreparationCacheStore {
       this.root,
       name,
       shards.flatMap((shard) => (shard === null ? [] : [shard.digest])),
-      this.now(),
+      now,
       UNREFERENCED_SHARD_GRACE_MS,
     );
     return null;

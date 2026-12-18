@@ -32,13 +32,17 @@ A projection is stored as a manifest, `<name>.cache`, and up to 64 shards in `<n
 
 A write keeps a stored shard without writing it again when the header serializes to the same bytes as the one read and the shard holds the same set of keys. Because a key determines its value, an unchanged key set means unchanged contents. Every other shard is written, and then the manifest replaces the old one. An edit to one document therefore stores again only the shards that hold its keys.
 
-After a manifest is written, shards it does not name are removed once they are more than 60 seconds old. A concurrent writer that has stored its shards but not yet replaced the manifest keeps them for that time.
+After a manifest is written, shards it does not name are removed once they are more than 60 seconds old. A concurrent writer that has stored its shards but not yet replaced the manifest keeps them for that time. A shard a write keeps is in the same position: another writer that no longer names it may find it old and remove it. So before its manifest names a kept shard, a write sets the shard's modification time to the present, and a shard that is already gone is stored again like a shard whose keys moved.
+
+One window remains: a sweep that has found a shard old and is about to remove it can still remove one that a writer has just marked. A read then loses that shard's entries, and the next write stores them again, as for a corrupt shard. Closing the window would need a lock between processes, which this cache does not otherwise need.
 
 The 128 MiB storage bound covers the manifest and every shard it names. A projection over the bound is not stored and is reported as `preparation_cache_oversize`, as before.
 
 ### Reads and failures
 
 A missing, corrupt, or foreign manifest is a miss for the whole projection. A shard that is missing, fails its checksum, or holds an entry that does not belong to it loses only its own entries. The next write stores them again. A failed scan or preparation writes nothing.
+
+A release from before this decision reads the new manifest as a foreign file, a miss, and prepares as if no cache existed. It does not remove the `.shards` directories, which stay until a release with this decision writes again.
 
 ### File readings hold no text
 
@@ -70,13 +74,17 @@ These are recorded as one bounded follow-up.
   - a header change stores every shard again;
   - a corrupt shard loses only its own entries, and the next write stores them again;
   - an unreferenced shard is removed only after its grace period;
+  - every kept shard is marked as in use at the writer's time;
+  - a kept shard that an overlapping writer's sweep removed is stored again, so the last manifest names only stored shards;
+  - kept shards count toward the bound;
   - a manifest of another shape is a miss.
-- Mutations of the store are each caught by one of these tests: always keeping a shard, keeping one across a header change, never keeping one, sweeping without the grace period, and never sweeping.
+- Mutations of the store are each caught by one of these tests: always keeping a shard, keeping one across a header change, never keeping one, sweeping without the grace period, never sweeping, not marking a kept shard, checking a kept shard without marking it, treating a removed shard as kept, and leaving kept shards out of the bound.
 - `packages/repository-knowledge/test/file-read-cache.test.ts` shows:
   - a scan with reused readings equals a full read;
   - no file text is read when the unit cache holds every unchanged source;
   - a wrong stored hash makes the scan read the file again;
   - a deferred source spends the retention budget as a held one does. Counting only held text in the budget fails this test.
+- `packages/repository-knowledge/test/skill-contract-source-units.test.ts` shows that a skill contract whose readings and units the next process reuses keeps its skill units. Reusing the stored units of a deferred source that has skill descriptors fails this test.
 - `packages/repository-knowledge/test/store-reader.test.ts` shows that sidecars the cache cannot keep cause no write.
 
 Before and after are measured in one session with the built packages, on APFS clones of this repository, under the load of other agents at work. The clones hold 9,377 tracked files. Runs alternate between the two builds, and the measurement covers three cases:
