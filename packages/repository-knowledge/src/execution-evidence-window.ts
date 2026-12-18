@@ -185,7 +185,7 @@ function windowHeadStands(
  * snapshot. Read apart, a collection that moves the window between the two reads would pair the
  * header through one head with members through a later head, and the events between them would be
  * appended twice. The members are read newest first and the read stops at the first member that
- * would leave `bounds`, the suffix `newestWithin` keeps, so a reader with smaller bounds than the
+ * would leave `bounds`, the suffix the collector keeps, so a reader with smaller bounds than the
  * window reads only what it can use.
  */
 function readSnapshot(
@@ -374,7 +374,7 @@ function heldTotals(db: DatabaseSync, through: CarriedWindowHead): WindowTotals 
 
 /**
  * Drops the oldest members until the window is within `bounds`, reading only the members it
- * drops. What stays is the longest suffix within both bounds, as `newestWithin` keeps.
+ * drops. What stays is the longest suffix within both bounds, as the collector keeps.
  */
 function dropOldestBeyond(
   db: DatabaseSync,
@@ -396,23 +396,4 @@ function dropOldestBeyond(
     if (within()) break;
   }
   if (last !== undefined) db.prepare("DELETE FROM members WHERE position <= ?").run(last);
-}
-
-/**
- * The longest suffix of `sources` within both bounds. A source too large for the byte bound ends
- * it, as it ends the window of a full walk.
- */
-export function newestWithin(
-  sources: readonly RepositorySupplementalSource[],
-  bounds: ExecutionWindowBounds,
-): RepositorySupplementalSource[] {
-  let bytes = 0;
-  let start = sources.length;
-  while (start > 0 && sources.length - start < bounds.maximumEvents) {
-    const size = Buffer.byteLength(sources[start - 1]!.content);
-    if (bytes + size > bounds.maximumBytes) break;
-    bytes += size;
-    start -= 1;
-  }
-  return sources.slice(start);
 }

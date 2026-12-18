@@ -17,7 +17,6 @@ import {
   type CarriedExecutionWindow,
   type CarriedWindowChange,
   type ExecutionWindowBounds,
-  newestWithin,
   readCarriedExecutionWindow,
   writeCarriedExecutionWindow,
 } from "./execution-evidence-window.js";
@@ -190,4 +189,23 @@ function keptWindow(input: {
       input.bounds.maximumBytes,
     ),
   );
+}
+
+/**
+ * The longest suffix of `sources` within both bounds. A source too large for the byte bound ends
+ * it, as it ends the window of a full walk.
+ */
+function newestWithin(
+  sources: readonly RepositorySupplementalSource[],
+  bounds: ExecutionWindowBounds,
+): RepositorySupplementalSource[] {
+  let bytes = 0;
+  let start = sources.length;
+  while (start > 0 && sources.length - start < bounds.maximumEvents) {
+    const size = Buffer.byteLength(sources[start - 1]!.content);
+    if (bytes + size > bounds.maximumBytes) break;
+    bytes += size;
+    start -= 1;
+  }
+  return sources.slice(start);
 }
