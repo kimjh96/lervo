@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_eb82303f6f256193609d5e63"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The checkout's knowledge observer slot is now a lock the system releases when its holder stops, so a process stopped mid-start no longer blocks it and two observers never hold it at once."

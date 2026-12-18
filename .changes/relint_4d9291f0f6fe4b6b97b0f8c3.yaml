@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4d9291f0f6fe4b6b97b0f8c3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A Git-directory marker that is there but could not be listed or renamed no longer reads as none: a turn end logs work_turn_pushes_unknown and keeps it, and the Git and claim gates still decide the action and say the failed-open replay failed."

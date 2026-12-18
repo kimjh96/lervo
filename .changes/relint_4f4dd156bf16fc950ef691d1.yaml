@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4f4dd156bf16fc950ef691d1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A waiting lervo upgrade no longer expires behind a resident knowledge cycle's freshness preparation or terminal skill observation; both now yield to it."
