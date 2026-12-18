@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_265b586d67facf785c1b8f84"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A call judged at a turn end now goes out in the same ordered step, so a stop the owner presses after that end can no longer hold the agent between the judgment and the hand-out"

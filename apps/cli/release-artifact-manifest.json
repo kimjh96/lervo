@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.101.1",
+    "version": "0.102.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -189,32 +189,32 @@
       },
       {
         "path": "dist/repository-runtime-validators.cjs",
-        "size": 8421686,
-        "sha256": "sha256:d9fc2ec43360127d3c208277a2181086a202ef92a589ffe51feabc07a22746d0"
+        "size": 8421696,
+        "sha256": "sha256:17b79b33377ad68160a25c050b0c300879217c3ab54500b0ec8e54c975974931"
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 15217834,
-        "sha256": "sha256:86f0ffa03fbbd73ca3b1781f949d6cf0a10e523af11e7dbc457d4647c411562c"
+        "size": 15316407,
+        "sha256": "sha256:3691d7bf683d975ad0472322b934ce571a31f26416f9ac2c84871d17bcbc6ef2"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 421,
-        "sha256": "sha256:3f13a4a685fa2753e0275fe6208ba916527fe9c3f54a3701bf46d963e2be418d"
+        "sha256": "sha256:9e2dd622d4477923e0b5f23190495548d1e958b79162a383a38b692c36338521"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
-        "size": 16383,
-        "sha256": "sha256:dcdc768290541677d6451340c10d4e787d4c2561b6b17220b3224520a5fd37dd"
+        "size": 16314,
+        "sha256": "sha256:1766dcc7e20cf65e0b43cca63839ea91baf14cc0eff92bfd36b807707f1e6a8f"
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 8204626,
-        "sha256": "sha256:6a7daeca13ead66e010407bad982c39ecff8c6f4d070fea6a6541660388a1467"
+        "size": 8228347,
+        "sha256": "sha256:8209c32f3a2ef4521b0d43de19fa68efb3356ef48d80a856917755428a57e6ff"
       }
     ],
     "fileCount": 14,
-    "contentDigest": "sha256:a31a6694ad7cdd179caccb90e4a4143c542e1ec94fabd6b3d34e458ee44ff6b9"
+    "contentDigest": "sha256:e3857e94b8733bb5317ffc34bd9b022b739289a617178a4e28c2e949ab0c7329"
   },
   "dependencies": {
     "portable": [
@@ -327,5 +327,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:72ddd5058daa3f3d335efd745c4d024c36eb7c757a402fb4ea23cf1c1e60bc77"
+  "artifactDigest": "sha256:012e97b1c3be51c83a814f9627eb533f0bd06a888cb401843aec897c7afae969"
 }

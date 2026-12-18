@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bcbf661d1be51d6a57a46a82"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tell a work call at the turn's next tool call when the hook that took it answered without it, instead of only after the turn."

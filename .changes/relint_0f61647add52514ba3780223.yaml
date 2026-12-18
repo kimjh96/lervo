@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0f61647add52514ba3780223"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A transcript read from a time finds its start by halving byte offsets, so finding a start days back no longer decodes every later line of a large Claude transcript."
