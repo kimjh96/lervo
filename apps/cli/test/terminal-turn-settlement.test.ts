@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
@@ -17,6 +26,8 @@ import {
   readTerminalTurnSettlementDrops,
 } from "../src/terminal-turn-settlement-lease.js";
 import { settleTerminalTurns } from "../src/terminal-turn-settlement-worker.js";
+import { terminalTurnSettlementFailures } from "../src/terminal-turn-settlement-failures.js";
+import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import {
   terminalCachedBaseDirectory,
   terminalCachedBaseNameDigest,
@@ -266,16 +277,94 @@ describe("turns that end without a Stop hook", () => {
     expect(release).not.toBeNull();
     expect(await settleTerminalTurns(root)).toBe(0);
     expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 0 }]);
+    // A held lease is no failure: the holder settles the requests.
+    expect(await terminalTurnSettlementFailures.read(root)).toEqual([]);
     await release!();
 
     expect(await settleTerminalTurns(root)).toBe(0);
     expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 1 }]);
+    // pli_47954897: the request's failure is kept, and the run itself did not fail.
+    expect(await terminalTurnSettlementFailures.read(root)).toMatchObject([
+      {
+        step: "request",
+        failures: 1,
+        code: expect.stringContaining("git_ignored_paths_unavailable"),
+      },
+    ]);
     await settleTerminalTurns(root);
     expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 2 }]);
     await settleTerminalTurns(root);
     expect(await listTerminalTurnSettlements(root)).toEqual([]);
     expect(await readTerminalTurnSettlementDrops(root)).toMatchObject({ attempts_exhausted: 1 });
     expect(await events(root, ["terminal.turn.observed"])).toHaveLength(0);
+    expect(await terminalTurnSettlementFailures.read(root)).toMatchObject([
+      { step: "request", failures: 3 },
+    ]);
+    // With no request waiting, no kept failure holds a turn back any more.
+    expect(await settleTerminalTurns(root)).toBe(0);
+    expect(await terminalTurnSettlementFailures.read(root)).toEqual([]);
+  }, 60_000);
+
+  it("keeps a run that could not open the store for the attention report, until one settles", async () => {
+    const root = await repository(12);
+    await prompt(root, "turn-1");
+    const [context] = await events(root, ["terminal.context.prepared"]);
+    expect(await writeTerminalTurnSettlement(root, request(context!.eventId, root))).toBe(true);
+    const database = resolve(root, ".lervo/data/events.sqlite");
+    const kept = `${database}.kept`;
+    await copyFile(database, kept);
+    await writeFile(database, "not a database, so the store cannot be opened\n".repeat(200));
+
+    await expect(settleTerminalTurns(root)).rejects.toThrow();
+    // The run failed before any request, so none used an attempt.
+    expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 0 }]);
+    const [failure] = await terminalTurnSettlementFailures.read(root);
+    expect(failure).toMatchObject({ step: "worker", failures: 1 });
+    await expect(settleTerminalTurns(root)).rejects.toThrow();
+    expect(await terminalTurnSettlementFailures.read(root)).toMatchObject([
+      { step: "worker", failures: 2, firstAt: failure!.firstAt, code: failure!.code },
+    ]);
+    // The report itself reads the store, so it reads the kept failure once the store opens again.
+    await copyFile(kept, database);
+    const shown = (await inspectOperatingAttention({ repositoryRoot: root })).items.filter(
+      (item) => item.kind === "turn_settlement_failed",
+    );
+    expect(shown).toMatchObject([
+      {
+        itemId: "turn_settlement_failed:worker",
+        step: "worker",
+        code: failure!.code,
+        failures: 2,
+        requiresUserAction: false,
+      },
+    ]);
+
+    expect(await settleTerminalTurns(root)).toBe(1);
+    expect(await terminalTurnSettlementFailures.read(root)).toEqual([]);
+    expect(
+      (await inspectOperatingAttention({ repositoryRoot: root })).items.filter(
+        (item) => item.kind === "turn_settlement_failed",
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  it("keeps a lease it cannot write as a failure, never as a lease another worker holds", async () => {
+    const root = await repository(12);
+    await prompt(root, "turn-1");
+    const [context] = await events(root, ["terminal.context.prepared"]);
+    expect(await writeTerminalTurnSettlement(root, request(context!.eventId, root))).toBe(true);
+    const directory = resolve(root, ".lervo/state/terminal-integration/turn-settlements");
+    await chmod(directory, 0o500);
+    try {
+      await expect(settleTerminalTurns(root)).rejects.toMatchObject({ code: "EACCES" });
+    } finally {
+      await chmod(directory, 0o700);
+    }
+    expect(await terminalTurnSettlementFailures.read(root)).toMatchObject([
+      { step: "worker", failures: 1, code: expect.stringContaining("EACCES") },
+    ]);
+    expect(await settleTerminalTurns(root)).toBe(1);
+    expect(await terminalTurnSettlementFailures.read(root)).toEqual([]);
   }, 60_000);
 
   it("settles the session's open turn when the session starts again", async () => {

@@ -4,6 +4,7 @@ import type {
 } from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
 import type { KnowledgeObserverFailedAttentionItemV1 } from "./knowledge-observer-attention.js";
+import type { TurnSettlementFailedAttentionItemV1 } from "./turn-settlement-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
   SessionBlockLargeAttentionItemV1,
@@ -502,6 +503,7 @@ export type OperatingAttentionItemV1 =
   | AgentMemoryUnattributedAttentionItemV1
   | AgentMemoryStepFailedAttentionItemV1
   | KnowledgeObserverFailedAttentionItemV1
+  | TurnSettlementFailedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e970be9deffc920a44a33dcd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a failed turn settlement run for the attention report instead of swallowing it"

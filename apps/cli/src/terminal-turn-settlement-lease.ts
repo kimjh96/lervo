@@ -80,37 +80,45 @@ async function liveSettlementLease(root: string, now: Date): Promise<boolean> {
 
 /**
  * Takes the single-flight lease for this process, or returns null when a live worker holds it. A
- * stale lease is replaced; of two workers replacing it at once, the exclusive create admits one.
- * The returned function releases the lease if it is still this process's.
+ * stale lease is replaced; of two workers replacing it at once, the exclusive create admits one,
+ * and the other finds it held. Any other failure, such as a directory it cannot create or a lease
+ * it cannot write, is thrown: the worker keeps it for the attention report (pli_47954897), where
+ * reading it as held would leave every request unsettled with no sign why. The returned function
+ * releases the lease if it is still this process's.
  */
 export async function acquireTerminalTurnSettlementLease(
   root: string,
   now = new Date(),
 ): Promise<(() => Promise<void>) | null> {
+  const directory = await terminalTurnSettlementDirectory(root, true);
+  const path = resolve(directory, LEASE);
+  if (await liveSettlementLease(root, now)) return null;
+  const stale = await readLease(directory);
+  if (stale !== null) await rm(path, { force: true });
+  let handle;
   try {
-    const directory = await terminalTurnSettlementDirectory(root, true);
-    const path = resolve(directory, LEASE);
-    if (await liveSettlementLease(root, now)) return null;
-    const stale = await readLease(directory);
-    if (stale !== null) await rm(path, { force: true });
-    const handle = await open(
+    handle = await open(
       path,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
       0o600,
     );
-    try {
-      await handle.writeFile(
-        `${JSON.stringify({ pid: process.pid, startedAt: now.toISOString() })}\n`,
-      );
-    } finally {
-      await handle.close();
-    }
-    return async () => {
-      if ((await readLease(directory))?.pid === process.pid) await rm(path, { force: true });
-    };
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return null;
+    throw error;
   }
+  try {
+    await handle.writeFile(
+      `${JSON.stringify({ pid: process.pid, startedAt: now.toISOString() })}\n`,
+    );
+  } catch (error) {
+    await rm(path, { force: true });
+    throw error;
+  } finally {
+    await handle.close();
+  }
+  return async () => {
+    if ((await readLease(directory))?.pid === process.pid) await rm(path, { force: true });
+  };
 }
 
 /** Replaces `request` with one more failed attempt, or drops and counts it at the limit. */

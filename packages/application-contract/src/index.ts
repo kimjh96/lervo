@@ -8,6 +8,7 @@ export * from "./managed-resource-observation.js";
 export * from "./operating-attention.js";
 export * from "./agent-memory-attention.js";
 export * from "./knowledge-observer-attention.js";
+export * from "./turn-settlement-attention.js";
 export * from "./git-push-attention.js";
 export * from "./repository-rule-set-attention.js";
 export * from "./session-block-attention.js";

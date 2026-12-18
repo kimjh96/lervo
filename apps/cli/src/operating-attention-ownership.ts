@@ -16,6 +16,7 @@ import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
+import { turnSettlementStep } from "./turn-settlement-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { workStep } from "./work-attention-items.js";
 
@@ -73,10 +74,9 @@ export function attributeOperatingAttention(
       ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
       break;
     case "agent_memory_step_failed":
-      ({ actor, waitingSince, recommendation } = agentMemoryStepStep(item));
-      break;
     case "knowledge_observer_failed":
-      ({ actor, waitingSince, recommendation } = knowledgeObserverStep(item));
+    case "turn_settlement_failed":
+      ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
@@ -175,6 +175,23 @@ export function attributeOperatingAttention(
     { actor, consequence, recommendation, inspectCommand, waitingSince },
     now,
   );
+}
+
+/** A background step that failed runs again on its own next run; nothing waits on anyone. */
+function failedBackgroundStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    { kind: "agent_memory_step_failed" | "knowledge_observer_failed" | "turn_settlement_failed" }
+  >,
+) {
+  switch (item.kind) {
+    case "agent_memory_step_failed":
+      return agentMemoryStepStep(item);
+    case "knowledge_observer_failed":
+      return knowledgeObserverStep(item);
+    case "turn_settlement_failed":
+      return turnSettlementStep(item);
+  }
 }
 
 /** ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt. */
