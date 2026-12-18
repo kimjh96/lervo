@@ -30,6 +30,8 @@ A preparation after an edit reads the stored records before it reads stored know
 
 Freshness, assurance, claims, and the historical marker are judged again by every preparation, because they depend on claims, the decision taxonomy, and impact analysis, which these records do not hold.
 
+Records are kept only under the build and scan inputs they were read with. A change to either, such as a smaller file byte limit, keeps none of them. A preparation stopped by its deadline or a failure stores only its scan's per-file caches, as ADR-0838 decides, and no records.
+
 ### The concept sidecar cache is retired from the query
 
 Queries no longer read or store `concept-sidecars`. Each write to the preparation store removes its manifest and its shard directory, and a link left in place of the directory is removed without following it. Repository layout migration still decodes concepts with `ConceptSidecarCache` in memory.
@@ -56,11 +58,12 @@ A reused corpus now deserializes each record's concept, which an ADR-0837 entry 
 
 ## Verification
 
-- `packages/repository-knowledge/test/prepared-concept-reads.test.ts` shows that after one publication is edited a query reads only that publication and stores one corpus shard again; that a concept whose title changed is decoded again alone and the next query reuses the whole corpus with the same answers; that neither a racy publication read nor a racy concept read is kept; and that a publication directory replaced by a link is read again and leaves the answer.
+- `packages/repository-knowledge/test/prepared-concept-reads.test.ts` shows that after one publication is edited a query reads only that publication and stores one corpus shard again; that a concept whose title changed is decoded again alone and the next query reuses the whole corpus with the same answers; that neither a racy publication read nor a racy concept read is kept; that a publication directory replaced by a link is read again and leaves the answer; and that after the file byte limit is lowered a query gives the answers of a preparation without caches.
+- `packages/repository-knowledge/test/query-preparation-abort.test.ts` and `query-preparation-keeps-scan.test.ts` from ADR-0838 pass with the corpus keeping reads: a stopped preparation leaves only `file-reads` and `source-units`.
 - `packages/repository-knowledge/test/preparation-cache-shards.test.ts` shows that a write removes the retired `concept-sidecars` manifest and shards, and removes a link in place of its shard directory without touching what it points to.
 - `packages/repository-context/test/repository-knowledge-cache.test.ts` now corrupts each cache a query keeps, `file-reads`, `source-units`, `corpus`, `corpus-witness`, and `ranker`, and shows that each still gives the answers of a preparation without caches.
 - The ADR-0837 tests in `packages/repository-knowledge/test/prepared-corpus.test.ts`, `query-read-observation.test.ts`, `query-publications.test.ts`, `store-reader.test.ts`, `query-preparation-abort.test.ts`, and `historical-publication.test.ts` pass.
-- Each of these 8 mutations fails a test: vouching for a racy stored-knowledge stamp; using kept publication text when the walk did not reach the publication; leaving the concept stamp or the publication stamp out of a record's key; using a kept concept without comparing its stamp; vouching for a racy walked stamp; using kept text without comparing the publication stamp; and keeping a publication read that no stamp vouched for. A ninth, keeping a concept read whose stamp was racy, changes no result: such a record has no stamp, so the reader leaves it out.
+- Each of these 9 mutations fails a test: vouching for a racy stored-knowledge stamp; using kept publication text when the walk did not reach the publication; leaving the concept stamp or the publication stamp out of a record's key; using a kept concept without comparing its stamp; vouching for a racy walked stamp; using kept text without comparing the publication stamp; keeping a publication read that no stamp vouched for; and keeping records whose scan inputs differ. A tenth, keeping a concept read whose stamp was racy, changes no result: such a record has no stamp, so the reader leaves it out.
 
 [The measurement page](../../../../evidence/quality/knowledge-query-kept-concept-reads.md) records the method and [the evidence](../../../../evidence/quality/knowledge-query-kept-concept-reads.json) each run. Over 16 alternating pairs in each case:
 
