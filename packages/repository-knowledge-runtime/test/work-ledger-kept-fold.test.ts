@@ -634,6 +634,33 @@ it("removes another code's fold file once nothing has written it for a day", () 
   expect(foldFiles(data).filter((name) => !name.startsWith("fold-2"))).toHaveLength(1);
 });
 
+it("removes no fold file a process holds, and a read whose file went folds again from the store", () => {
+  // Bora's review of #1783: a hook's open removed the fold of a long-lived core that had only read
+  // it for a day, and the core's next keep was `unencodable` and every read after it threw.
+  const data = dataDirectory();
+  const events = history(15, 300);
+  const held = new WorkLedgerRead();
+  expect(held.keep(store(data, events.slice(0, 200))).fold).toBe("kept");
+  const path = foldPath(data)!;
+  const aged = (Date.now() - 25 * 60 * 60 * 1000) / 1000;
+  const age = () => {
+    for (const suffix of ["", "-wal", "-shm"])
+      if (existsSync(path + suffix)) utimesSync(path + suffix, aged, aged);
+  };
+  age();
+  new WorkLedgerRead(Date.now, () => OTHER_CODE).of(store(data, events));
+  expect(existsSync(path)).toBe(true);
+  // A file removed anyway, as one opened between the check and the removal is, is folded again.
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
+  expect(held.keep(store(data, events.slice(0, 251))).fold).toBe("kept");
+  expect(contents(held.of(store(data, events.slice(0, 251))))).toEqual(
+    contents(foldWorkLedger(events.slice(0, 251), EMPTY_WORK_LEDGER)),
+  );
+  const kept = new DatabaseSync(path);
+  expect(kept.prepare("SELECT max(seq) AS seq FROM fold_heads").get()).toEqual({ seq: 251 });
+  kept.close();
+});
+
 it("makes the database again when the one beside the store is not one", () => {
   const data = dataDirectory();
   new WorkLedgerRead().of(store(data, PAGE - 1));

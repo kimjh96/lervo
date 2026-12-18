@@ -24,8 +24,9 @@ const SHARED_FOLD_FILE = "fold.sqlite";
 const REPLACED_FOLD_FILE = "fold.json";
 /**
  * Another code's fold file that nothing has written for this long is removed when a process opens
- * its own (rule_018e7ae8): one is left by each install. A process of that code still reading it
- * reads on from the file it holds open, and its next keep makes the file again.
+ * its own (rule_018e7ae8): one is left by each install. A write is the only use a file's time
+ * shows, and a process that only reads writes nothing, so a file is removed only when no
+ * connection holds it either (`heldOpen`).
  */
 const UNUSED_FOLD_MS = 24 * 60 * 60 * 1000;
 const FOLD_FILE_PARTS = ["", "-wal", "-shm"] as const;
@@ -158,16 +159,37 @@ function openDatabase(
 
 /**
  * Removes each other code's fold file, with its log and shared memory, that nothing has written for
- * `UNUSED_FOLD_MS`. A failed removal refuses the open, so the keep notes why instead of the files
- * growing unseen.
+ * `UNUSED_FOLD_MS` and no connection holds. A failed removal refuses the open, so the keep notes
+ * why instead of the files growing unseen.
  */
 function removeUnusedFolds(directory: string, own: string, now: number): void {
   for (const name of readdirSync(directory)) {
     if (name === own || !(name === SHARED_FOLD_FILE || FOLD_FILE.test(name))) continue;
     const written = FOLD_FILE_PARTS.map((suffix) => fileAt(join(directory, name + suffix)));
     const last = Math.max(...written.map((stat) => stat?.mtimeMs ?? 0));
-    if (now - last <= UNUSED_FOLD_MS) continue;
+    if (now - last <= UNUSED_FOLD_MS || heldOpen(join(directory, name))) continue;
     for (const suffix of FOLD_FILE_PARTS) rmSync(join(directory, name + suffix), { force: true });
+  }
+}
+
+/**
+ * Whether a connection holds the fold database at `path`. A connection to a database in write-ahead
+ * log mode holds a shared lock on it for as long as it is open, even while idle, so the exclusive
+ * lock tried here, without waiting, is refused while any process holds the file (Bora's review of
+ * #1783: a long-lived core that only read its fold lost it to a hook's removal). A file that does
+ * not open as a database is no fold a process reads. One that opens after this check and before
+ * the removal finds its file replaced, and folds again from the store (`WorkLedgerRead`).
+ */
+function heldOpen(path: string): boolean {
+  let probe: DatabaseSync | null = null;
+  try {
+    probe = openSqliteDatabase(path, { busyTimeoutMs: 0, readOnly: false });
+    probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; ROLLBACK;");
+    return false;
+  } catch (error) {
+    return isSqliteLockContention(error);
+  } finally {
+    probe?.close();
   }
 }
 

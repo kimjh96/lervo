@@ -23,8 +23,10 @@ On 2026-12-18 the owner's store showed this:
 ## Decision
 
 1. Each code keeps its own file, `<data directory>/work-ledger/fold-<code>.sqlite`, where `<code>` is the 64 hexadecimal digits of its identity. A keep never touches the rows another code reads.
-2. A process that may write removes another code's file, its `-wal` log, and its `-shm` file when none of the three was written for 24 hours. It removes the `fold.sqlite` that every code shared before in the same way. A file name that names no code identity is never removed.
-3. A process still holding a removed file reads on from it. POSIX keeps an unlinked open file readable. The process's next keep finds the path gone and makes its file again (ADR-0826, section 6).
+2. A process that may write removes another code's file, its `-wal` log, and its `-shm` file when none of the three was written for 24 hours and no connection holds the file. It removes the `fold.sqlite` that every code shared before in the same way. A file name that names no code identity is never removed.
+   - A file's time shows only writes, and a process that only reads writes nothing, so the time alone is no evidence that the file is unused. A connection to a database in write-ahead log mode holds a shared lock on it while it is open, even when idle. Before removing a file, the process tries an exclusive lock on it without waiting. A refused lock means a process holds the file, and the file stays.
+   - Bora's review of #1783 found the earlier rule removing the file of a long-lived core that had only read for a day.
+3. A process can still lose its file, for example one that opens it between the lock check and the removal. Such a process finds the path gone at its next read or keep and closes its rows. A ledger it read from those rows looks values up there by key, so it folds that ledger again from the store before it keeps (ADR-0826, section 6). Before this, its keep was `unencodable`, and every read threw `statement has been finalized` for up to 30 minutes.
 4. `fold_meta` still names the code, so a file whose name and identity disagree is read from the start, as before.
 5. A process with no code identity keeps no fold and notes `no_code_identity`, as before.
 
@@ -37,10 +39,11 @@ On 2026-12-18 the owner's store showed this:
 
 - One release keeps two folds, one per bundle, so the store's events are folded twice. Each fold costs what it did before.
 - After an install, the old release's files stay for 24 hours, then the first process that may write removes them.
-- A core that runs across an install reads from a file the new code may remove after 24 hours, and makes it again on its next keep.
+- A core that runs across an install keeps its file while it runs, whatever the file's age. A file it loses anyway costs it one read of the store.
 
 ## Verification
 
 - `leaves the rows a read takes from when a read of other code keeps its own (pli_e601212c)` in `work-ledger-kept-fold.test.ts`. With one shared file it fails: the read's `called` map is empty.
 - `removes another code's fold file once nothing has written it for a day` checks the 24-hour bound on each part and that a name with no code identity stays.
+- `removes no fold file a process holds, and a read whose file went folds again from the store` repeats Bora's steps. Without the lock check, the held file is removed. Without the refold, the keep is `unencodable`.
 - After the release, a restart of the installed core writes 0 repeat `plan.work.called` rows (`pli_e601212c`).
