@@ -13,7 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
@@ -59,32 +59,42 @@ async function stop(child: ChildProcess) {
   await exited;
 }
 
-async function startOwner(root: string, path: string) {
-  // Execute the source under test in a separate process without using stale build output.
-  const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-  const sources: Record<string, string> = {
-    "supervision-owner-lease": local("../src/supervision-owner-lease.ts"),
-    "supervision-process-lock": local("../src/supervision-process-lock.ts"),
-  };
-  // Every module of the connection package, by its own relative name, so whatever its index
-  // re-exports is there; the index itself stands for the package.
-  const connection = local("../../sqlite-connection/src/");
-  for (const file of await readdir(connection))
-    if (file.endsWith(".ts"))
-      sources[file === "index.ts" ? "sqlite-connection" : file.slice(0, -3)] = resolve(
-        connection,
-        file,
-      );
-  for (const [name, path] of Object.entries(sources)) {
-    const source = await readFile(path, "utf8");
-    const compiled = transpileModule(source, {
-      compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.ES2022 },
-    });
-    await writeFile(
-      resolve(root, `${name}.js`),
-      compiled.outputText.replaceAll('"@lervo/sqlite-connection"', '"./sqlite-connection.js"'),
-    );
+const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+async function compile(source: string, target: string) {
+  const compiled = transpileModule(await readFile(source, "utf8"), {
+    compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.ES2022 },
+  });
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, compiled.outputText);
+}
+
+/** Compiles every source module under `from` to the same relative path under `to`, but `without`. */
+async function compileTree(from: string, to: string, without: string | undefined) {
+  for (const entry of await readdir(from, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
+    const source = resolve(entry.parentPath, entry.name);
+    const target = resolve(to, relative(from, source)).replace(/\.ts$/, ".js");
+    if (relative(to, target) !== without) await compile(source, target);
   }
+}
+
+/**
+ * Runs the source under test in a separate process without using stale build output. The
+ * connection package is compiled into its own `dist` beside its real `package.json`, under
+ * `node_modules`, so the owner imports it as Node resolves it: every module its index
+ * re-exports, nested or not, is where the index names it. `without` leaves one compiled module
+ * of the package out, by its path under `dist`.
+ */
+async function startOwner(root: string, path: string, without?: string) {
+  for (const name of ["supervision-owner-lease", "supervision-process-lock"])
+    await compile(local(`../src/${name}.ts`), resolve(root, `${name}.js`));
+  const connection = resolve(root, "node_modules/@lervo/sqlite-connection");
+  await compileTree(local("../../sqlite-connection/src/"), resolve(connection, "dist"), without);
+  await writeFile(
+    resolve(connection, "package.json"),
+    await readFile(local("../../sqlite-connection/package.json")),
+  );
   await writeFile(resolve(root, "package.json"), JSON.stringify({ type: "module" }));
   const entry = resolve(root, "owner.mjs");
   await writeFile(
@@ -99,9 +109,13 @@ async function startOwner(root: string, path: string) {
   );
   const child = fork(entry, [path], { execArgv: [], stdio: ["ignore", "ignore", "pipe", "ipc"] });
   children.push(child);
+  // What the owner printed, so a failure says why it never acquired.
+  let stderr = "";
+  child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
   const lease = await new Promise<SupervisionOwnerLease>((accept, reject) => {
     const timer = setTimeout(
-      () => reject(new Error("The fixture owner did not acquire its lease.")),
+      () =>
+        reject(new Error(`The fixture owner did not acquire its lease. Its stderr:\n${stderr}`)),
       5000,
     );
     child.once("message", (message) => {
@@ -112,9 +126,16 @@ async function startOwner(root: string, path: string) {
       clearTimeout(timer);
       reject(error);
     });
-    child.once("exit", () => {
+    child.once("exit", (code, signal) => {
       clearTimeout(timer);
-      reject(new Error("The fixture owner exited early."));
+      // The pipe can still hold output when the process has exited; close ends it.
+      child.once("close", () =>
+        reject(
+          new Error(
+            `The fixture owner exited early (${signal ?? `code ${code}`}). Its stderr:\n${stderr}`,
+          ),
+        ),
+      );
     });
   });
   return { child, lease };
@@ -164,6 +185,14 @@ describe("supervision owner process recovery", () => {
     expect(() => next.renew(lease, 1501, 1000)).toThrow();
     expect(next.commit(recovered!, 1501, () => "recovered")).toBe("recovered");
     expect(await readFile(evidencePath, "utf8")).toBe(evidence);
+  });
+
+  it("names a connection module the fixture owner cannot load, with what the owner printed", async () => {
+    const { root, path } = await fixture();
+    // The index re-exports this module; without it the owner fails at import, before acquiring.
+    await expect(startOwner(root, path, "statement-rows.js")).rejects.toThrow(
+      /exited early \(code 1\)\. Its stderr:\n[\s\S]*ERR_MODULE_NOT_FOUND[\s\S]*statement-rows\.js/,
+    );
   });
 
   it("keeps a live owner's process lock after failed same-process contenders close", async () => {
