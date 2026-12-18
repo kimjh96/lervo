@@ -150,12 +150,12 @@ it("lets a lane finish only once its parked work ended", async () => {
   await finishing;
 });
 
-it("answers {} when the waiting answer fails", async () => {
+it("answers with nothing when the waiting answer fails", async () => {
   const failed = Promise.reject(new Error("store"));
   failed.catch(() => undefined);
   const { socketPath } = await serverWith(stopWithLater(failed));
   expect(JSON.parse((await exchange(socketPath, request("stop"))).slice(1))).toMatchObject({
     ok: true,
-    stdout: "{}\n",
+    stdout: "",
   });
 });

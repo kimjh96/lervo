@@ -158,9 +158,9 @@ it("answers a failed claim as no answer, so the launcher decides it in process",
   });
   const received = await exchange(socketPath, JSON.stringify(claim));
   expect(JSON.parse(received.slice(1))).toEqual({ ok: false });
-  // Any other failed hook still answers with an empty context.
+  // Any other failed hook still answers with no answer.
   const prompted = await exchange(socketPath, JSON.stringify(request()));
-  expect(JSON.parse(prompted.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
+  expect(JSON.parse(prompted.slice(1))).toMatchObject({ ok: true, stdout: "" });
 });
 
 it("declines before anything runs, with a closed reason", async () => {
@@ -661,12 +661,12 @@ it("times a hook whose run failed, since the provider waited for its answer too"
     throw new Error("failed");
   });
   const { socketPath, timed } = await timedServer(run);
-  // A failed prompt answers with an empty context, which the provider waited for.
+  // A failed prompt answers with no answer, which the provider waited for.
   const received = await exchange(
     socketPath,
     JSON.stringify(request({ startedAt: Date.now() - 300 })),
   );
-  expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
+  expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "" });
   expect(run).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(timed).toHaveLength(1));
   expect(timed[0]![1]).toBeGreaterThanOrEqual(300);

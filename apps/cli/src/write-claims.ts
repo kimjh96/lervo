@@ -5,7 +5,11 @@ import { lstat } from "node:fs/promises";
 import { dirname, relative, sep } from "node:path";
 
 import { claudeClaims } from "@lervo/adapter-claude/claims";
-import type { HostedClaimAnswering, HostedClaimDecision } from "@lervo/adapter-contract";
+import {
+  HOOK_NO_ANSWER,
+  type HostedClaimAnswering,
+  type HostedClaimDecision,
+} from "@lervo/adapter-contract";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
@@ -200,7 +204,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
   readonly hookStartedAt?: number;
 }): Promise<string> {
   const { hook, answering } = input;
-  if (answering === null) return "{}\n";
+  if (answering === null) return HOOK_NO_ANSWER;
   const workingDirectory = hook.workingDirectory ?? input.fallbackDirectory;
   const intent = answering.writeIntent(hook.toolName, hook.toolInput, workingDirectory);
   const claims = claimsAnything(intent);
@@ -355,6 +359,6 @@ export function answerClaimHook(
 export function unverifiedClaimAnswer(provider: string, cause: string): string {
   const answering = claimReading(provider);
   return answering === null
-    ? "{}\n"
+    ? HOOK_NO_ANSWER
     : answering.claimAnswer(hookDecision(unverifiedClaim(cause, [])));
 }

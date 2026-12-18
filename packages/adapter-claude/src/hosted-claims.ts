@@ -7,6 +7,7 @@ import { readdirSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 
 import {
+  HOOK_NO_ANSWER,
   type HostedBranchTarget,
   type HostedClaimAnswering,
   type HostedClaimDecision,
@@ -304,7 +305,7 @@ export function claudeWriteIntent(
  */
 export function claudeClaimAnswer(decision: HostedClaimDecision): string {
   if (decision.decision !== "deny") {
-    if (decision.notice === undefined || decision.notice === "") return "{}\n";
+    if (decision.notice === undefined || decision.notice === "") return HOOK_NO_ANSWER;
     return `${JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",

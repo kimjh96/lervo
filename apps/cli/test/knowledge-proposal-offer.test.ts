@@ -847,8 +847,8 @@ describe("the proposal gate", () => {
     expect(await hook("UserPromptSubmit")).not.toContain(proposalId);
     await writeFile(join(root, "docs/guide.md"), STAGED);
     git(root, "add", "docs/guide.md");
-    expect(JSON.parse(await hook("Stop"))).toEqual({});
-    expect(JSON.parse(await hook("Stop", true))).toEqual({});
+    expect(await hook("Stop")).toBe("");
+    expect(await hook("Stop", true)).toBe("");
     expect(await proposalEvents(root)).toEqual([]);
     // A prompt whose context could not be made shows nothing, so it does not count as an offer.
     const degraded = await hook("UserPromptSubmit");

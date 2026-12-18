@@ -1,6 +1,6 @@
 // The knowledge pre-tool hook's part in capping heavy checks (ADR-0717): it decides the rewrite
 // before any deadline, from the call alone, and every answer that lets the call run carries it.
-import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import { HOOK_NO_ANSWER, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 
 import {
   type CheckSlotRuntime,
@@ -95,5 +95,5 @@ export function answerWithHeavyCheck(
       context,
       rewrite.waitSeconds * 1000,
     );
-  return context === null ? "{}\n" : reading.contextAnswer(context);
+  return context === null ? HOOK_NO_ANSWER : reading.contextAnswer(context);
 }
