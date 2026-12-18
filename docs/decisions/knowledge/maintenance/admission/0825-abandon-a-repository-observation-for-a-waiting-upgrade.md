@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-17
+Amended by: [ADR-0832](0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md) (freshness preparation and terminal skill observation yield too)
 Amends: [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (a read-only discovery is abandoned like a provider call)
 Related: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (upgrades go ahead at stage boundaries), [ADR-0486](../../semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md) (cycle-scoped observation), [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (scan reuse), [ADR-0715](../../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (observation kept across cycles)
 
