@@ -10,6 +10,7 @@ import {
   preparationCachePath,
   readPreparationCache,
   writePreparationCache,
+  writePreparationCaches,
 } from "../src/preparation-cache-file.js";
 import { RepositoryKnowledgeQueryIndex } from "../src/query.js";
 
@@ -80,6 +81,29 @@ describe("a preparation cache that is not stored", () => {
       cache: "concept-sidecars",
       code: "preparation_cache_directory_unsafe",
     });
+  });
+
+  it("keeps every unstored projection in write order and skips one that was not computed", async () => {
+    const path = await root();
+    reported.byteLength = BOUND;
+    expect(
+      await writePreparationCaches(path, [
+        ["source-units", { first: true }],
+        ["concept-sidecars", undefined],
+        ["ranker", { last: true }],
+      ]),
+    ).toEqual([
+      expect.objectContaining({ cache: "source-units", code: "preparation_cache_oversize" }),
+      expect.objectContaining({ cache: "ranker", code: "preparation_cache_oversize" }),
+    ]);
+    reported.byteLength = undefined;
+    expect(
+      await writePreparationCaches(path, [
+        ["source-units", { first: true }],
+        ["ranker", null],
+      ]),
+    ).toEqual([]);
+    expect(await readPreparationCache(path, "source-units")).toEqual({ first: true });
   });
 
   it("names every oversize projection in the query result and none once they are stored", async () => {
