@@ -218,7 +218,7 @@ describe("a keyed preparation projection", () => {
     });
     const store = new PreparationCacheStore(path, Date.now);
     const loaded = (await store.read("source-units"))!;
-    const moved = { ...loaded, entries: [...loaded.entries, ["key-new", { value: -1 }]] };
+    const moved = { ...loaded, entries: [...loaded.entries, ["key-new", { value: -1 }] as const] };
     const [unstored] = await store.write([["source-units", moved]]);
     expect(unstored).toMatchObject({
       cache: "source-units",
