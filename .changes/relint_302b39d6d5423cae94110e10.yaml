@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_302b39d6d5423cae94110e10"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge query prints its usage only for refused arguments; a failure after that is printed as itself, and a locked SQLite store ends with knowledge_query_store_busy, SQLite's extended code, and a retry step"

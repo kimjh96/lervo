@@ -16,6 +16,8 @@ import {
   productDefaultRepositoryKnowledgeRanker,
 } from "@lervo/repository-context";
 import { knowledgeUsage } from "./knowledge-usage.js";
+import { writeCommandError } from "./command-error-output.js";
+import { knowledgeQueryFailure } from "./knowledge-query-failure.js";
 import type { CliIo } from "./types.js";
 import { queryOpenTerminalTurn } from "./terminal-open-turns.js";
 import {
@@ -97,40 +99,53 @@ function queryQualityInput(input: {
   };
 }
 
+/** The query's arguments; a refusal here is a usage error, answered with the command's usage. */
+function parseQueryArguments(args: string[]) {
+  const parsed = parseArgs({
+    args,
+    strict: true,
+    allowPositionals: true,
+    options: {
+      root: { type: "string" },
+      json: { type: "boolean" },
+      record: { type: "boolean" },
+      "verify-artifact": { type: "string" },
+      "expected-plan": { type: "string" },
+      baseline: { type: "string" },
+      "verification-definition": { type: "string" },
+      path: { type: "string", multiple: true },
+      artifact: { type: "string", multiple: true },
+      action: { type: "string", multiple: true },
+      continuation: { type: "string" },
+    },
+  });
+  const query = parsed.positionals.join(" ").trim();
+  if (query === "") throw new Error("A query sentence is required.");
+  if ((parsed.values.path?.length ?? 0) > 64)
+    throw new Error("At most 64 target paths are supported.");
+  if ((parsed.values.artifact?.length ?? 0) > 32 || (parsed.values.action?.length ?? 0) > 32)
+    throw new Error("At most 32 artifact kinds and requested actions are supported.");
+  if (
+    Boolean(parsed.values["verify-artifact"]) !== Boolean(parsed.values["expected-plan"]) ||
+    ((parsed.values.baseline || parsed.values["verification-definition"]) &&
+      !parsed.values["verify-artifact"])
+  )
+    throw new Error(
+      "Artifact verification requires --verify-artifact and --expected-plan together.",
+    );
+  return { parsed, query };
+}
+
 export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<number> {
+  let parsed: ReturnType<typeof parseQueryArguments>["parsed"];
+  let query: string;
   try {
-    const parsed = parseArgs({
-      args,
-      strict: true,
-      allowPositionals: true,
-      options: {
-        root: { type: "string" },
-        json: { type: "boolean" },
-        record: { type: "boolean" },
-        "verify-artifact": { type: "string" },
-        "expected-plan": { type: "string" },
-        baseline: { type: "string" },
-        "verification-definition": { type: "string" },
-        path: { type: "string", multiple: true },
-        artifact: { type: "string", multiple: true },
-        action: { type: "string", multiple: true },
-        continuation: { type: "string" },
-      },
-    });
-    const query = parsed.positionals.join(" ").trim();
-    if (query === "") throw new Error("A query sentence is required.");
-    if ((parsed.values.path?.length ?? 0) > 64)
-      throw new Error("At most 64 target paths are supported.");
-    if ((parsed.values.artifact?.length ?? 0) > 32 || (parsed.values.action?.length ?? 0) > 32)
-      throw new Error("At most 32 artifact kinds and requested actions are supported.");
-    if (
-      Boolean(parsed.values["verify-artifact"]) !== Boolean(parsed.values["expected-plan"]) ||
-      ((parsed.values.baseline || parsed.values["verification-definition"]) &&
-        !parsed.values["verify-artifact"])
-    )
-      throw new Error(
-        "Artifact verification requires --verify-artifact and --expected-plan together.",
-      );
+    ({ parsed, query } = parseQueryArguments(args));
+  } catch (error) {
+    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+    return 1;
+  }
+  try {
     // In a linked worktree the query ranks against the registered repository's projection and
     // binds to the session's turn there; selections still name the worktree's own bytes.
     const roots = await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? "."));
@@ -239,7 +254,8 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
     if (result === null) return RECOMMENDATIONS_NOT_PREPARED_EXIT;
     return verification && verification.disposition !== "passed" ? 2 : 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+    // Arguments were accepted, so the usage would not help: the failure is named as itself.
+    writeCommandError(io, knowledgeQueryFailure(error), { json: parsed.values.json === true });
     return 1;
   }
 }
