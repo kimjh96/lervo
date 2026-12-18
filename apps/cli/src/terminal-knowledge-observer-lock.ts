@@ -12,7 +12,7 @@ import { knowledgeDeliveryStateDirectory } from "./terminal-knowledge-session.js
  * writing its process ID. Past it, the lock is one a process left when it stopped between creating
  * the file and writing to it, and the slot is taken over (pli_7619f36d).
  */
-export const UNNAMED_OBSERVER_LOCK_GRACE_MS = 60_000;
+const UNNAMED_OBSERVER_LOCK_GRACE_MS = 60_000;
 
 function processIsAlive(processId: number): boolean {
   try {
