@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_00bfc70c47ed490c67c8daed"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The knowledge resident's agent memory step reads the store's deliveries once per cycle instead of once per queued turn, so a repository upgrade is no longer kept past its 15-minute wait behind a step that took hours."
