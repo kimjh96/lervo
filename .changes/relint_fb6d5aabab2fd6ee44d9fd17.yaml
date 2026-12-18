@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fb6d5aabab2fd6ee44d9fd17"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A left owner message the app reports as written is judged by its transcript once the app says which turns run; with no turn of its session running and no words in the transcript, its record calls nobody and the owner sees the words."
