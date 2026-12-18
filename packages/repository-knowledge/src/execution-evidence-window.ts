@@ -3,7 +3,11 @@ import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventEnvelope } from "@lervo/schemas";
-import { isSqliteLockContention, openSqliteDatabase } from "@lervo/sqlite-connection";
+import {
+  isSqliteLockContention,
+  iterateStatement,
+  openSqliteDatabase,
+} from "@lervo/sqlite-connection";
 import type { EventStore } from "@lervo/storage-contract";
 
 import {
@@ -190,7 +194,9 @@ function readSnapshot(
     if (!headerHolds(header, projectId, bounds)) return null;
     const members: MemberRow[] = [];
     let bytes = 0;
-    for (const row of db.prepare("SELECT * FROM members ORDER BY position DESC").iterate()) {
+    for (const row of iterateStatement(
+      db.prepare("SELECT * FROM members ORDER BY position DESC"),
+    )) {
       const member = row as unknown as MemberRow;
       const size = Buffer.byteLength(member.content);
       if (members.length >= bounds.maximumEvents || bytes + size > bounds.maximumBytes) break;

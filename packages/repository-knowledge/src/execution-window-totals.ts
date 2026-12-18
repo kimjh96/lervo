@@ -2,6 +2,8 @@
 // them so an append trims the oldest members without reading the window it keeps.
 import type { DatabaseSync } from "node:sqlite";
 
+import { iterateStatement } from "@lervo/sqlite-connection";
+
 /** The table that holds the totals, and the members they count by their oldest and newest position. */
 export const WINDOW_TOTALS_TABLE = `
   CREATE TABLE IF NOT EXISTS window_totals (
@@ -88,11 +90,11 @@ export function dropOldestBeyond(db: DatabaseSync, totals: WindowTotals, bounds:
   const within = () => totals.count <= bounds.maximumEvents && totals.bytes <= bounds.maximumBytes;
   if (within()) return;
   let last: number | undefined;
-  for (const row of db
-    .prepare(
+  for (const row of iterateStatement(
+    db.prepare(
       "SELECT position, length(CAST(content AS BLOB)) AS bytes FROM members ORDER BY position",
-    )
-    .iterate()) {
+    ),
+  )) {
     const { position, bytes } = row as { position: number; bytes: number };
     totals.count -= 1;
     totals.bytes -= Number(bytes);
