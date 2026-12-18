@@ -302,9 +302,9 @@ describe("file readings reused across processes", () => {
     const first = new RepositoryFileReadCache(null, later);
     await scanRepositoryKnowledge({ ...input, fileReadCache: first });
     const snapshot = first.snapshot()!;
-    const damaged = {
+    const damaged: KeyedPreparationProjection = {
       ...snapshot,
-      entries: snapshot.entries.map(([key, stored]) => {
+      entries: snapshot.entries.map(([key, stored]): readonly [string, unknown] => {
         const [byteCount, ...rest] = stored as [number, ...unknown[]];
         return key.startsWith("src/main.ts\0") ? [key, [byteCount + 1, ...rest]] : [key, stored];
       }),

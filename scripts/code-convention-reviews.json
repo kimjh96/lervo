@@ -186,9 +186,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:fee4f95ed041840bf2ee5144ad256074665166e22d2d0d38704ae2da7c85405f",
+      "contentHash": "sha256:ad9de4093ba9b4fb953492c4fe102afcdeb3bac746554880ab6ef5152c7b08e5",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative repository knowledge contracts for scan, source, projection, query, lint, impact, and migration: coverage summaries, the scan-incomplete reason, retention marker, the ranker's withheld-concept exclusion, ADR-0687 knowledge authority, optional conversation language (ADR-0726), the scan's abort signal (ADR-0825), and unstored preparation caches with fixed codes. No runtime decisions or effects; evaluation, admission, storage, and rendering stay in their owners.",
+      "rationale": "Declarative repository knowledge contracts for scan, source, projection, query, lint, impact, and migration: coverage, the scan-incomplete reason, retention markers (ADR-0544, ADR-0831), the ranker's withheld-concept exclusion, knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), and stored or unstored preparation caches (ADR-0831). No runtime decisions or effects; evaluation, admission, storage, and rendering stay in their owners.",
       "disposition": "cohesive"
     },
     {
