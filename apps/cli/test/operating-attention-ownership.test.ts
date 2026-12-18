@@ -243,6 +243,18 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 600,
       failures: 2,
     },
+    knowledge_observer_failed: {
+      ...base,
+      kind: "knowledge_observer_failed",
+      state: "observed",
+      itemId: "knowledge_observer_failed:observer",
+      step: "observer",
+      code: "EACCES: unable to open database file",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      failures: 2,
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -664,6 +676,8 @@ describe("attention authority at consequential effects", () => {
     ["agent_memory_unattributed", "owner", true],
     // The resident runs a failed memory step again when it is next due; nobody waits on it.
     ["agent_memory_step_failed", "knowledge resident", false],
+    // pli_85ab3e21: the next Stop runs the observer again; nobody waits on it.
+    ["knowledge_observer_failed", "knowledge observer", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.
