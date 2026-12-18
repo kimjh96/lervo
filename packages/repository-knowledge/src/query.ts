@@ -115,7 +115,10 @@ export class RepositoryKnowledgeQueryIndex {
     ranker?: RepositoryKnowledgeQueryRanker;
     /** Recompute all projections when disabled; source bytes are read freshly in both modes. */
     preparationCache?: "reuse" | "disabled";
+    /** Stops preparation between stages, and stores no projection, once the caller gives up. */
+    signal?: AbortSignal;
   }): Promise<RepositoryKnowledgeQueryIndex> {
+    const signal = input.signal;
     const root = resolve(input.repositoryRoot);
     await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
     const project = await loadProjectManifest(root);
@@ -137,6 +140,7 @@ export class RepositoryKnowledgeQueryIndex {
       ...(input.supplementalSources === undefined
         ? {}
         : { supplementalSources: input.supplementalSources }),
+      ...(signal === undefined ? {} : { signal }),
     });
     const cacheSnapshot = sourceUnitCache?.snapshot();
     // Unchanged packed units need not stay alive during impact analysis and index construction.
@@ -145,6 +149,7 @@ export class RepositoryKnowledgeQueryIndex {
     const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
     const bundleSnapshots = await loadStoredBundleSnapshots(root);
     const impact = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
+    signal?.throwIfAborted();
     const conceptImpact = new Map(
       impact.items
         .filter((item) => item.subjectKind === "concept")
@@ -163,6 +168,7 @@ export class RepositoryKnowledgeQueryIndex {
         ? undefined
         : new ConceptSidecarCache(await readPreparationCache(root, "concept-sidecars"));
     const storedConcepts = await loadStoredConcepts(root, conceptCache);
+    signal?.throwIfAborted();
     const entries: PreparedKnowledgeEntry[] = [];
     // A publication whose source text was not retained is not reread for the query either.
     const skippedPaths = new Set(scan.sources.filter(observedOnlySource).map((s) => s.path));
@@ -173,6 +179,7 @@ export class RepositoryKnowledgeQueryIndex {
       ),
       Math.min(policy.limits.maxFileBytes, MAX_CONTEXT_SOURCE_BYTES),
     );
+    signal?.throwIfAborted();
     for (const { concept, content, contentHash } of publications) {
       const linkedClaims = claimsByConcept.get(concept.conceptId) ?? [];
       const assurance =
@@ -231,6 +238,7 @@ export class RepositoryKnowledgeQueryIndex {
             previousProjection: await readPreparationCache(root, "ranker"),
           },
     );
+    signal?.throwIfAborted();
     if (cacheSnapshot != null) await writePreparationCache(root, "source-units", cacheSnapshot);
     const conceptSnapshot = conceptCache?.snapshot();
     if (conceptSnapshot != null)
@@ -372,9 +380,11 @@ export async function queryRepositoryKnowledge(input: {
   preferred?: readonly { path: string; weight: number }[];
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   ranker?: RepositoryKnowledgeQueryRanker;
+  signal?: AbortSignal;
 }): Promise<KnowledgeQueryResult> {
   const index = await RepositoryKnowledgeQueryIndex.prepare({
     repositoryRoot: input.repositoryRoot,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
     ...(input.supplementalSources === undefined
       ? {}
       : { supplementalSources: input.supplementalSources }),
