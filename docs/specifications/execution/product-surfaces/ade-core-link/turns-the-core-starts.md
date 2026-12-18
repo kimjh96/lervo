@@ -22,6 +22,7 @@ A turn for an agent used to ride the answer to something a session wrote. While 
 | `message.read`    | session host | `id`, `messageId`                                                                                              | The whole of a kept message. Answer: `core.result` with `text`       |
 | `session.stopped` | session host | `id`, `sessionId`                                                                                              | The owner pressed stop there. Answer: `core.result` once it is saved |
 | `turns.ended`     | session host | `id`, `sessionId`                                                                                              | That session's turn ended on a process this one replaced (rule 12)   |
+| `turns.unwatch`   | session host | `id`                                                                                                           | Another process is asked for the turns now (rule 13)                 |
 
 A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`, `sessionId` (null: the agent joins), and `text`.
 
@@ -66,6 +67,12 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
     - It sends it after the session stopped counting the turn as running, and queues it under the lock `turns.watch` is made under. A watch made later does not name the turn, and one made earlier reaches the process first.
     - The core then stops counting the turn it was only told of. What it gave that session itself stays, since it follows that turn's end on its own. It does not judge the ended turn, which the process that decoded the end judged, and it gives what is due. It answers `core.result`.
     - Only a session host built with this rule sends `turns.ended`, and the core cannot ask the session host for it. On 2026-12-08 the session host running was one ADE 0.26.2 started before this rule existed, and no ADE release carried the rule yet. Calls from Sena and Haru waited about ten minutes after their turns ended on the replaced core (pli_331a52c4). The fix takes effect once an ADE release with this rule is installed and the owner restarts the session host.
+13. **A process that no longer sends turns stops giving them out.** The session host takes `core.turns` only from the process it asked last. A replaced process that keeps running to finish a turn it holds still watched the records, looked at what was due, and logged `work_call_given` for calls the session host dropped. On 2026-12-18 between 13:57Z and 14:19Z two such processes logged 30 of those lines, so the log claimed calls no agent received (pli_3c8d04bb).
+    - When the session host asks a new process for the turns, it first sends `turns.unwatch` to the process it asked before, current or draining, only when that one advertises the request. It queues the request under the lock `turns.watch` is made under and does not wait for the answer before it asks the new process.
+    - The core then stops watching the records and stops its reset timer, and gives nothing out from then on: no look, no `work_call_given` or other call trace line, no record moved by a look, and no offer. It still judges every turn that ends on it, and still takes `turns.report`. The session host tells the new process of such an end with `turns.ended` (rule 12). The core logs `work_calls_unwatched` once and answers `core.result`.
+    - The session host never asks a process older than the one it asked last: process generations only grow, so an older one drains. Before this, a base command answered late by the draining process made the session host ask it again and send `turns.unwatch` to the newer one. The newer one was then asked again but gave nothing out until it ended (Orin, #1842).
+    - A core that hears `turns.watch` after `turns.unwatch` gives calls out again, so being asked always means handing out, whatever came before.
+    - Limit: a look that had already started when `turns.unwatch` arrived finishes, and the call it gives may still be logged as given once. A session host built before this rule never sends `turns.unwatch`, so a replaced process keeps looking until it ends.
 
 ## In the session host
 
@@ -134,6 +141,7 @@ A session without an agent's conversation has no records. That is only a readabl
 - `command_unsupported`: this core starts no turns by itself.
 - `work_stop_unsaved`, for `session.stopped`: the stop holds in this core and could not be saved.
 - No answer to `turns.ended`: the core counts the turn until the session's process ends, as a core that does not advertise it does.
+- No answer to `turns.unwatch`: the process keeps looking and logging calls as a core that does not advertise it does. The session host does not hear its turns either way, so no call is started twice.
 - `turn_unknown`, for `turns.report`: the core has no such turn, or the message's session is in no conversation. The session host forgets it.
 
 ## Privacy

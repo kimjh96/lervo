@@ -71,6 +71,7 @@ class Host {
     runs: (sessionId) => this.running.has(sessionId),
     judging: () => false,
     stopUnsaved: () => false,
+    handsOut: () => true,
     changedFiles: async () => false,
     lastMessage: async (sessionId) => `(read back) ${sessionId}`,
     mentioned: () => undefined,

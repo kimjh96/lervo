@@ -184,6 +184,16 @@ export class CoreLinkWork {
     this.link?.exited(sessionId);
   }
 
+  /**
+   * The app asked another process for the turns (`turns.unwatch`, pli_3c8d04bb): this one gives no
+   * call from now on and says so once in its log, so a call it held is traced to the process asked.
+   */
+  unwatch(): object {
+    this.link?.unwatch();
+    this.handlers.report?.("work_calls_unwatched");
+    return {};
+  }
+
   /** A turn of the session ended on the core this one replaced; answered once it is passed on. */
   async turnEnded(sessionId: string): Promise<object> {
     await this.link?.endedElsewhere(sessionId);

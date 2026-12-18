@@ -291,6 +291,7 @@ describe("moving a host's old records at start (ADR-0700)", () => {
     const room = new WorkRoom({
       roots: async () => (order.push("due"), []),
       now: () => new Date(0).toISOString(),
+      handsOut: () => true,
     } as never);
     const moved = room.first(
       () =>

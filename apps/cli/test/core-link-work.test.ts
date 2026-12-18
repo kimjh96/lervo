@@ -44,6 +44,7 @@ async function serve(
   written: Record<string, unknown>[] = [],
 ) {
   const did: string[] = [];
+  const logged: string[] = [];
   const kept_: object[] = [];
   const settled: object[] = [];
   const left = [...outputs];
@@ -89,6 +90,7 @@ async function serve(
     },
     exited: (sessionId: string) => did.push(`exited ${sessionId}`),
     endedElsewhere: async (sessionId: string) => void did.push(`ended elsewhere ${sessionId}`),
+    unwatch: () => void did.push("unwatch"),
     reported: async ({ deliveryId, outcome }: { deliveryId: string; outcome: string }) =>
       Boolean(did.push(`reported ${deliveryId} ${outcome}`)),
     message: async (id: string) => (id.startsWith("msg_a") ? "The whole." : null),
@@ -128,6 +130,7 @@ async function serve(
     }),
     recordSessionExit: async () => ({}),
     recordTurnUsage: async () => "recorded",
+    report: (line: string) => void logged.push(line),
     workLink: (notice: (sessionId: string, code: string) => void) => {
       tell = notice;
       if (notices) notice("s1", "work_message_unrecorded");
@@ -154,6 +157,7 @@ async function serve(
   );
   return {
     did,
+    logged,
     written,
     settled,
     words: kept_,
@@ -288,6 +292,15 @@ describe("the core link and work records (ADR-0700)", () => {
       kind: "core.failed",
       code: "work_stop_unsaved",
     });
+  });
+
+  it("stops giving calls out once the app asks another process for the turns, and says so once (pli_3c8d04bb)", async () => {
+    const { did, logged, written } = await serve([{ kind: "turns.unwatch" }]);
+    expect(did).toEqual(["unwatch"]);
+    expect(logged.filter((line) => line.startsWith("work_calls_unwatched"))).toEqual([
+      "work_calls_unwatched",
+    ]);
+    expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
   });
 
   it("passes on a turn that ended on the core it replaced, and answers once it is passed on (pli_18bc49f9)", async () => {

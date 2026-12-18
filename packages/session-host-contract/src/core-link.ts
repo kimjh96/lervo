@@ -29,6 +29,7 @@ import {
   sessionStoppedRequestSchema,
   turnsEndedRequestSchema,
   turnsReportRequestSchema,
+  turnsUnwatchRequestSchema,
   turnsWatchRequestSchema,
 } from "./core-link-turns.js";
 import {
@@ -207,6 +208,7 @@ export const advertisedCoreRequestNames = [
   "turns.watch",
   "session.stopped",
   "turns.ended",
+  "turns.unwatch",
   "room.running",
   "room.interrupted",
   "session.background",
@@ -233,6 +235,7 @@ export const coreLinkRequestSchemas = [
   turnsReportRequestSchema,
   sessionStoppedRequestSchema,
   turnsEndedRequestSchema,
+  turnsUnwatchRequestSchema,
   decoderOpenRequestSchema,
   decoderSendRequestSchema,
   decoderInterruptRequestSchema,

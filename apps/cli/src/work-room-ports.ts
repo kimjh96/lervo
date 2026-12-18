@@ -87,7 +87,7 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
  * The ports of the resident process; `runs` says whether a turn of a session runs now, or with a
  * time, whether one that may have run then still runs, `judging` whether an end of a session waits
  * to be judged, `stopUnsaved` whether an agent's stop could
- * not be saved, `unreadable` takes a repository whose
+ * not be saved, `handsOut` whether this process gives calls out, `unreadable` takes a repository whose
  * records could not be read, `mentioned` what a turn's end said of its names, `unrecorded` a held
  * end judged before a call that was not saved, `nextNamed` the next steps a turn named,
  * `delegateUnreadable` a repository whose owner's delegate could not be read, `offerFailed` an
@@ -97,6 +97,7 @@ export function workRoomPorts(
   runs: WorkRoomPorts["runs"],
   judging: WorkRoomPorts["judging"],
   stopUnsaved: WorkRoomPorts["stopUnsaved"],
+  handsOut: WorkRoomPorts["handsOut"],
   unreadable: WorkRoomPorts["unreadable"],
   mentioned: WorkRoomPorts["mentioned"],
   unrecorded: WorkRoomPorts["unrecorded"],
@@ -163,6 +164,7 @@ export function workRoomPorts(
     runs,
     judging,
     stopUnsaved,
+    handsOut,
     handedRuns: (root) => runners.live(root),
     stopRunner: (root, files) => runners.stop(root, files),
     offers: {

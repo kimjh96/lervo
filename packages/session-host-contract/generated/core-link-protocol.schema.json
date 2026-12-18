@@ -143,6 +143,9 @@
           "$ref": "#/$defs/TurnsEndedRequest"
         },
         {
+          "$ref": "#/$defs/TurnsUnwatchRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -2272,6 +2275,27 @@
         },
         "sessionId": {
           "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
+    "TurnsUnwatchRequest": {
+      "title": "TurnsUnwatchRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "turns.unwatch"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },

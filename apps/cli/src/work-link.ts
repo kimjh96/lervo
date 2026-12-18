@@ -47,6 +47,11 @@ export class WorkLink {
    */
   private waitingLook: Promise<void> | null = null;
   private push: Push | null = null;
+  /**
+   * False once the app asked another process for the turns (`turns.unwatch`, pli_3c8d04bb): the
+   * session host drops what this one would give, so it gives nothing and looks no more.
+   */
+  private handing = true;
   private stopWatch: (() => void) | null = null;
   private stopTimer: (() => void) | null = null;
   private readonly messages: OwnerMessages;
@@ -365,6 +370,8 @@ export class WorkLink {
 
   /** The app asks for the turns the core starts by itself. */
   watch(push: Push, sessions: WatchedSessions): TurnWatch {
+    // The app asks this process for the turns again, also after it asked another (Orin, #1842).
+    this.handing = true;
     this.push = push;
     this.numbered ||= sessions.messageIds === true;
     // The sessions the app says run are known to run before anything can fail, so their ends and
@@ -388,16 +395,30 @@ export class WorkLink {
       this.stopWatch = await this.ports.watchRecords(() => void this.look().catch(() => undefined));
       await this.arm();
     }).catch(() => undefined);
-    return {
-      reported: (report) => this.reported(report),
-      stop: () => {
-        this.push = null;
-        this.stopWatch?.();
-        this.stopTimer?.();
-        this.stopWatch = null;
-        this.stopTimer = null;
-      },
-    };
+    return { reported: (report) => this.reported(report), stop: () => this.stopWatching() };
+  }
+
+  private stopWatching(): void {
+    this.push = null;
+    this.stopWatch?.();
+    this.stopTimer?.();
+    this.stopWatch = null;
+    this.stopTimer = null;
+  }
+
+  /**
+   * The app asked another process for the turns (`turns.unwatch`). From now on this one gives no
+   * call, by itself or on an answer, and no longer looks at the records; it still judges the ends of
+   * the turns it hears, which the app tells the process it asked (`turns.ended`).
+   */
+  unwatch(): void {
+    this.handing = false;
+    this.stopWatching();
+  }
+
+  /** Whether this process gives calls out: false once the app asked another ({@link unwatch}). */
+  handsOut(): boolean {
+    return this.handing;
   }
 
   /** The records changed, or a limit was reset: what is due now goes to the app. */
