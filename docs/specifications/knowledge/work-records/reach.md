@@ -101,6 +101,12 @@ A look reads every repository's records on every record change, and nothing said
 
 Whether a look should read only the repositories whose records changed is decided from a day of these lines on the installed build.
 
+On 0.102.3 these lines showed where the time went (pli_d9f2fa68). A look took 7.7 to 23.6 seconds, about 11 seconds most of the time, while settling took 0.2 to 0.5 seconds. Calls waited behind it, with a median of 66 ahead. The records themselves read in milliseconds once warm. The rest went to the calls. A look loaded the conversation of each call it looked at, once or more for each call, and loading one reads the project's team: 20 to 300 milliseconds. A call held back, for example because its agent's turn runs, stays due and does not take its agent's place, so each look loaded the conversation again for every call still waiting. On 12-19, 124 waiting calls in 5 conversations took 6.4 to 10.5 seconds to load this way, and loading each of the 5 conversations once took 0.3 to 1.2 seconds, at a load average of 23.5 on this Mac.
+
+A look now loads each conversation once and uses it for every call it looks at (`apps/cli/src/work-look-contexts.ts`). The next look loads it again, so a change to the team or the sessions is seen at the next look, as before. A load that fails is not kept: that call is held back as `failed`, and the next call of the same look loads the conversation again.
+
+- Test: `apps/cli/test/work-room-look-cost.test.ts` holds three calls behind a running turn and checks that a look loads their conversation once and the next look once more. It fails a load once and checks that the next call loads it again and goes out. Loading for every call, keeping the loads across looks, and keeping a failed load each fail at least one test.
+
 ## A question for the owner is a record
 
 `lervo work ask --to owner` by the worker of a record now makes a question record of its own. Work that waits for the owner's answer is assigned in the same turn with `--after` that question, so it starts by itself when the owner answers.
