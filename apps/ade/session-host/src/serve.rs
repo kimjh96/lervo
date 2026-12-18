@@ -77,10 +77,7 @@ pub async fn run<C: Core>(
         &[("pid", Field::Number(u64::from(std::process::id())))],
     );
     core.report_to(reports::into_log(diagnostics.clone()));
-    core.errors_to(core_errors::into_log(
-        layout.core_errors.clone(),
-        core_errors::LOG_FILE_BYTES,
-    ));
+    core.errors_to(core_errors::into_log(layout.core_errors.clone()));
     let turns = layout.turns.clone();
     let (turns, unreadable) = tokio::task::spawn_blocking(move || Turns::open(turns))
         .await
