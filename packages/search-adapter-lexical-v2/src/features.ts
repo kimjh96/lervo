@@ -4,7 +4,8 @@ export type LexicalV2FieldName = SearchHit["matchedFields"][number];
 
 export interface LexicalV2IndexedField {
   name: LexicalV2FieldName;
-  normalized: string;
+  /** The field as given; a search normalizes it only when the field's source is a candidate. */
+  value: string;
   exactFrequencies: ReadonlyMap<string, number>;
   identifierFrequencies: ReadonlyMap<string, number>;
   weight: number;
@@ -54,7 +55,7 @@ export function analyzeLexicalV2Field(
   const exactTermSet = new Set(exactTerms);
   return {
     name,
-    normalized,
+    value,
     exactFrequencies: frequencyMap(exactTerms),
     identifierFrequencies: frequencyMap(identifierTerms(canonical, exactTermSet)),
     weight,

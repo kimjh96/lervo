@@ -2,7 +2,7 @@ import { conversationOrder, MAXIMUM_OWNER_TITLE_CHARACTERS } from "@lervo/sessio
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
-  enteringMs,
+  dropAfterShown,
   InlineAlert,
   Kbd,
   ListRow,
@@ -19,12 +19,13 @@ import {
   useMoved,
   usePlaceKeys,
   useScrollEdges,
+  Waiting,
 } from "@lervo/ui";
 
 import { commandModifier } from "../../../platform/keyboard";
 import { useApplicationCommands, useListCache, useMenus } from "../../../ports";
 import { changesConversations, renameConversation } from "../model/changes";
-import { groupByRepository, workspaceStatus } from "../model/decisions";
+import { awaitsFirstLists, groupByRepository, workspaceStatus } from "../model/decisions";
 import { nestedRows, type NestedRow, revealedRows } from "../model/nesting";
 import { useWorkspaceStore } from "../model/store";
 import type { Workspace } from "../model/types";
@@ -211,8 +212,8 @@ function WorkspaceRows(props: {
 
 /**
  * The rows the latest unfold showed, found in the render that unfolds, so they mount as arrivals,
- * and forgotten once they have entered, so a row that mounts later for another reason, such as a
- * project switch, does not open its space again.
+ * and forgotten once that render is shown, so a row that mounts later for another reason, such as
+ * a project switch, does not open its space again. Each row reads it once, when it mounts.
  */
 function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): ReadonlySet<string> {
   const [seen, setSeen] = useState(folded);
@@ -223,11 +224,7 @@ function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): R
     setSeen(folded);
     setRevealed(current);
   }
-  useEffect(() => {
-    if (revealed.size === 0) return;
-    const timer = setTimeout(() => setRevealed(new Set()), enteringMs());
-    return () => clearTimeout(timer);
-  }, [revealed]);
+  useEffect(() => dropAfterShown(revealed, setRevealed), [revealed]);
   return current;
 }
 
@@ -266,6 +263,22 @@ function NewWork() {
   );
 }
 
+/**
+ * The wait for the first lists, where they and their failure appear: until the core answers, or
+ * the lists kept from the last launch stand in, the sidebar names what it waits for instead of
+ * showing nothing (ADE design patterns, "Waiting"). A core busy with other work can take this
+ * long.
+ */
+function ListsWait(props: { connected: boolean }) {
+  const intl = useIntl();
+  const waiting = useWorkspaceStore((store) => awaitsFirstLists(store, props.connected));
+  return (
+    <Presence dwell={false} className={styles.wait}>
+      {waiting ? <Waiting label={intl.formatMessage({ id: "workspaces.opening" })} /> : null}
+    </Presence>
+  );
+}
+
 /** A failed reload, or a refused rename or pin, as one line. */
 function Failures() {
   const listFailure = useWorkspaceStore((store) => store.listFailure);
@@ -300,6 +313,8 @@ function Failures() {
  */
 export function WorkspaceList(props: {
   projectId: string | null;
+  /** Whether the session host is connected; until it is, the footer names the wait instead. */
+  connected: boolean;
   /** What sits between "New work" and the conversations, such as the project's agents. */
   beforeRows?: ReactNode;
   /** What a row shows at its end before its pin, such as the marks of the agents working in it. */
@@ -339,6 +354,7 @@ export function WorkspaceList(props: {
       aria-label={intl.formatMessage({ id: "workspaces.label" })}
     >
       <NewWork />
+      <ListsWait connected={props.connected} />
       <Failures />
       {props.beforeRows}
       <Presence>

@@ -1,0 +1,5553 @@
+{
+  "base": "07d8a0387",
+  "candidate": "the change recorded by ADR-0835, with the sequential walk past the file limit, built on 07d8a0387",
+  "repository": {
+    "revision": "2e02e9df5",
+    "sources": 9351,
+    "fingerprintFiles": 9349
+  },
+  "conditions": {
+    "loadAverage": "load averages (1, 5, 15 minutes) 23.18 23.59 24.54 before the runs and 32.71 28.38 26.07 after them",
+    "nice": 10,
+    "processPerRun": true,
+    "order": "odd pairs ran the base build first and even pairs the candidate first"
+  },
+  "median": "the mean of the two middle runs of 32",
+  "p95": "nearest rank, the 31st of 32 runs in ascending order",
+  "summary": {
+    "base": {
+      "runs": 32,
+      "walkMs": {
+        "p50": 3390,
+        "p95": 6742
+      },
+      "readSourcesMs": {
+        "p50": 4736,
+        "p95": 9702
+      },
+      "cpuMs": {
+        "p50": 1123,
+        "p95": 1356
+      }
+    },
+    "candidate": {
+      "runs": 32,
+      "walkMs": {
+        "p50": 2039.5,
+        "p95": 3256
+      },
+      "readSourcesMs": {
+        "p50": 3275,
+        "p95": 8154
+      },
+      "cpuMs": {
+        "p50": 785.5,
+        "p95": 875
+      }
+    }
+  },
+  "pairsLower": {
+    "walkMs": 28,
+    "readSourcesMs": 22,
+    "cpuMs": 31,
+    "of": 32
+  },
+  "identicalResults": true,
+  "runs": [
+    {
+      "pair": 1,
+      "order": 1,
+      "build": "base",
+      "walkMs": 2645,
+      "readSourcesMs": 3086,
+      "cpuMs": 1038,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 1,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 2119,
+      "readSourcesMs": 2949,
+      "cpuMs": 784,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 2,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 3240,
+      "readSourcesMs": 4317,
+      "cpuMs": 725,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 2,
+      "order": 2,
+      "build": "base",
+      "walkMs": 3795,
+      "readSourcesMs": 4682,
+      "cpuMs": 1118,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 3,
+      "order": 1,
+      "build": "base",
+      "walkMs": 3412,
+      "readSourcesMs": 4034,
+      "cpuMs": 1018,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 3,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 1974,
+      "readSourcesMs": 2736,
+      "cpuMs": 758,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 4,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 1942,
+      "readSourcesMs": 2468,
+      "cpuMs": 738,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 4,
+      "order": 2,
+      "build": "base",
+      "walkMs": 3385,
+      "readSourcesMs": 4224,
+      "cpuMs": 999,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 5,
+      "order": 1,
+      "build": "base",
+      "walkMs": 2926,
+      "readSourcesMs": 4250,
+      "cpuMs": 1128,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 5,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 3256,
+      "readSourcesMs": 8154,
+      "cpuMs": 784,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 6,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 1462,
+      "readSourcesMs": 3176,
+      "cpuMs": 781,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 6,
+      "order": 2,
+      "build": "base",
+      "walkMs": 1925,
+      "readSourcesMs": 5558,
+      "cpuMs": 1039,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 7,
+      "order": 1,
+      "build": "base",
+      "walkMs": 2837,
+      "readSourcesMs": 4670,
+      "cpuMs": 1143,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 7,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 1388,
+      "readSourcesMs": 5655,
+      "cpuMs": 792,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 8,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 1027,
+      "readSourcesMs": 4467,
+      "cpuMs": 802,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 8,
+      "order": 2,
+      "build": "base",
+      "walkMs": 2884,
+      "readSourcesMs": 4790,
+      "cpuMs": 1085,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 9,
+      "order": 1,
+      "build": "base",
+      "walkMs": 2248,
+      "readSourcesMs": 2686,
+      "cpuMs": 962,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 9,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 563,
+      "readSourcesMs": 2301,
+      "cpuMs": 777,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 10,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 1487,
+      "readSourcesMs": 3179,
+      "cpuMs": 770,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 10,
+      "order": 2,
+      "build": "base",
+      "walkMs": 2114,
+      "readSourcesMs": 4531,
+      "cpuMs": 968,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 11,
+      "order": 1,
+      "build": "base",
+      "walkMs": 1092,
+      "readSourcesMs": 2098,
+      "cpuMs": 796,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 11,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 1956,
+      "readSourcesMs": 4647,
+      "cpuMs": 797,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 12,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 383,
+      "readSourcesMs": 8201,
+      "cpuMs": 697,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 12,
+      "order": 2,
+      "build": "base",
+      "walkMs": 1432,
+      "readSourcesMs": 2526,
+      "cpuMs": 944,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 13,
+      "order": 1,
+      "build": "base",
+      "walkMs": 3969,
+      "readSourcesMs": 6710,
+      "cpuMs": 1132,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 13,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 1851,
+      "readSourcesMs": 3580,
+      "cpuMs": 875,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 14,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 1011,
+      "readSourcesMs": 5540,
+      "cpuMs": 817,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 14,
+      "order": 2,
+      "build": "base",
+      "walkMs": 3187,
+      "readSourcesMs": 4817,
+      "cpuMs": 1164,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 15,
+      "order": 1,
+      "build": "base",
+      "walkMs": 2408,
+      "readSourcesMs": 4381,
+      "cpuMs": 955,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 15,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 996,
+      "readSourcesMs": 1550,
+      "cpuMs": 768,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 16,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 1160,
+      "readSourcesMs": 4562,
+      "cpuMs": 726,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 16,
+      "order": 2,
+      "build": "base",
+      "walkMs": 3767,
+      "readSourcesMs": 4503,
+      "cpuMs": 1230,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 17,
+      "order": 1,
+      "build": "base",
+      "walkMs": 3395,
+      "readSourcesMs": 9702,
+      "cpuMs": 1073,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 17,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 1354,
+      "readSourcesMs": 1892,
+      "cpuMs": 786,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 18,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 2848,
+      "readSourcesMs": 3399,
+      "cpuMs": 819,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 18,
+      "order": 2,
+      "build": "base",
+      "walkMs": 4759,
+      "readSourcesMs": 5645,
+      "cpuMs": 1325,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 19,
+      "order": 1,
+      "build": "base",
+      "walkMs": 673,
+      "readSourcesMs": 1250,
+      "cpuMs": 839,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 19,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 2497,
+      "readSourcesMs": 3107,
+      "cpuMs": 816,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 20,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 2640,
+      "readSourcesMs": 3363,
+      "cpuMs": 889,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 20,
+      "order": 2,
+      "build": "base",
+      "walkMs": 5638,
+      "readSourcesMs": 6230,
+      "cpuMs": 1184,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 21,
+      "order": 1,
+      "build": "base",
+      "walkMs": 2469,
+      "readSourcesMs": 2867,
+      "cpuMs": 962,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 21,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 2212,
+      "readSourcesMs": 2882,
+      "cpuMs": 785,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 22,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 746,
+      "readSourcesMs": 1092,
+      "cpuMs": 754,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 22,
+      "order": 2,
+      "build": "base",
+      "walkMs": 6643,
+      "readSourcesMs": 7463,
+      "cpuMs": 1308,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 23,
+      "order": 1,
+      "build": "base",
+      "walkMs": 6742,
+      "readSourcesMs": 7519,
+      "cpuMs": 1315,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 23,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 3305,
+      "readSourcesMs": 4677,
+      "cpuMs": 839,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 24,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 2157,
+      "readSourcesMs": 3233,
+      "cpuMs": 761,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 24,
+      "order": 2,
+      "build": "base",
+      "walkMs": 4333,
+      "readSourcesMs": 5012,
+      "cpuMs": 1210,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 25,
+      "order": 1,
+      "build": "base",
+      "walkMs": 6101,
+      "readSourcesMs": 6785,
+      "cpuMs": 1356,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 25,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 2249,
+      "readSourcesMs": 3211,
+      "cpuMs": 811,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 26,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 2059,
+      "readSourcesMs": 2784,
+      "cpuMs": 735,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 26,
+      "order": 2,
+      "build": "base",
+      "walkMs": 10190,
+      "readSourcesMs": 10756,
+      "cpuMs": 1374,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 27,
+      "order": 1,
+      "build": "base",
+      "walkMs": 4430,
+      "readSourcesMs": 4993,
+      "cpuMs": 1137,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 27,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 2020,
+      "readSourcesMs": 3317,
+      "cpuMs": 835,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 28,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 2950,
+      "readSourcesMs": 3755,
+      "cpuMs": 811,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 28,
+      "order": 2,
+      "build": "base",
+      "walkMs": 5659,
+      "readSourcesMs": 6478,
+      "cpuMs": 1228,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 29,
+      "order": 1,
+      "build": "base",
+      "walkMs": 2090,
+      "readSourcesMs": 2473,
+      "cpuMs": 1036,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 29,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 2460,
+      "readSourcesMs": 3323,
+      "cpuMs": 831,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 30,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 2898,
+      "readSourcesMs": 4034,
+      "cpuMs": 801,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 30,
+      "order": 2,
+      "build": "base",
+      "walkMs": 3196,
+      "readSourcesMs": 4030,
+      "cpuMs": 998,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 31,
+      "order": 1,
+      "build": "base",
+      "walkMs": 5658,
+      "readSourcesMs": 6405,
+      "cpuMs": 1240,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 31,
+      "order": 2,
+      "build": "candidate",
+      "walkMs": 2453,
+      "readSourcesMs": 2914,
+      "cpuMs": 679,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 32,
+      "order": 1,
+      "build": "candidate",
+      "walkMs": 2063,
+      "readSourcesMs": 2792,
+      "cpuMs": 825,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 32,
+      "order": 2,
+      "build": "base",
+      "walkMs": 4406,
+      "readSourcesMs": 5080,
+      "cpuMs": 1148,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    }
+  ],
+  "afterWalkAttribution": {
+    "base": "07d8a0387",
+    "candidate": "the change recorded by ADR-0835, with the sequential walk past the file limit, built on 07d8a0387",
+    "conditions": {
+      "loadAverage": "load averages (1, 5, 15 minutes) 30.69 28.05 26.87 before the runs and 37.43 34.70 30.82 after them",
+      "nice": 10,
+      "processPerRun": true,
+      "order": "odd pairs ran the base build first and even pairs the candidate first"
+    },
+    "phases": {
+      "lineages": "document move lineages",
+      "opening": "Git revision and status at the start",
+      "ignored": "Git-ignored paths",
+      "prewalk": "taxonomy and fingerprint layout",
+      "walk": "the walk; in the base build it includes the per-entry work",
+      "loop": "the replay of the walk's steps (candidate only)",
+      "supplemental": "the revision source and supplemental candidates",
+      "admit": "retained content reads",
+      "revision": "Git revision at the end"
+    },
+    "restOfTheCall": "every phase except walk and loop",
+    "callLessWalkOnly": "the call less the walk alone, so it includes the replay of the walk's steps; it is not the rest the first set measured, whose timer covered the walk and the replay together",
+    "median": "the mean of the two middle runs of 32",
+    "p95": "nearest rank, the 31st of 32 runs in ascending order",
+    "summary": {
+      "call": {
+        "before": {
+          "p50": 4356,
+          "p95": 8115
+        },
+        "after": {
+          "p50": 3040.5,
+          "p95": 5039
+        },
+        "afterHigherInPairs": 7,
+        "medianPairDiff": -1017.5
+      },
+      "walkWithEntryWork": {
+        "before": {
+          "p50": 3821.4,
+          "p95": 7399.4
+        },
+        "after": {
+          "p50": 2403.4,
+          "p95": 3782.7
+        },
+        "afterHigherInPairs": 4,
+        "medianPairDiff": -912.2
+      },
+      "walkOnly": {
+        "before": {
+          "p50": 3821.4,
+          "p95": 7399.4
+        },
+        "after": {
+          "p50": 1488.5,
+          "p95": 2250
+        },
+        "afterHigherInPairs": 0,
+        "medianPairDiff": -2135.7
+      },
+      "entryLoop": {
+        "before": {
+          "p50": 0,
+          "p95": 0.1
+        },
+        "after": {
+          "p50": 1129.3,
+          "p95": 1631.7
+        },
+        "afterHigherInPairs": 32,
+        "medianPairDiff": 1129.3
+      },
+      "callLessWalkOnly": {
+        "before": {
+          "p50": 740,
+          "p95": 1503.2
+        },
+        "after": {
+          "p50": 1886,
+          "p95": 3219.1
+        },
+        "afterHigherInPairs": 32,
+        "medianPairDiff": 1098.6
+      },
+      "restWithoutEntryWork": {
+        "before": {
+          "p50": 739.6,
+          "p95": 1502.8
+        },
+        "after": {
+          "p50": 752.8,
+          "p95": 1820.5
+        },
+        "afterHigherInPairs": 19,
+        "medianPairDiff": 67.5
+      },
+      "lineages": {
+        "before": {
+          "p50": 0.3,
+          "p95": 2.3
+        },
+        "after": {
+          "p50": 0.3,
+          "p95": 5.2
+        },
+        "afterHigherInPairs": 12,
+        "medianPairDiff": 0
+      },
+      "opening": {
+        "before": {
+          "p50": 40.5,
+          "p95": 148.5
+        },
+        "after": {
+          "p50": 72.8,
+          "p95": 197.1
+        },
+        "afterHigherInPairs": 22,
+        "medianPairDiff": 16.3
+      },
+      "ignored": {
+        "before": {
+          "p50": 85.8,
+          "p95": 302.3
+        },
+        "after": {
+          "p50": 104.2,
+          "p95": 356.9
+        },
+        "afterHigherInPairs": 19,
+        "medianPairDiff": 8.1
+      },
+      "prewalk": {
+        "before": {
+          "p50": 36.4,
+          "p95": 209.9
+        },
+        "after": {
+          "p50": 33.8,
+          "p95": 107.6
+        },
+        "afterHigherInPairs": 13,
+        "medianPairDiff": -3.4
+      },
+      "supplemental": {
+        "before": {
+          "p50": 2.3,
+          "p95": 7.8
+        },
+        "after": {
+          "p50": 2.5,
+          "p95": 50.4
+        },
+        "afterHigherInPairs": 16,
+        "medianPairDiff": 0
+      },
+      "admit": {
+        "before": {
+          "p50": 336.8,
+          "p95": 820.5
+        },
+        "after": {
+          "p50": 409.2,
+          "p95": 856.5
+        },
+        "afterHigherInPairs": 18,
+        "medianPairDiff": 20.1
+      },
+      "revision": {
+        "before": {
+          "p50": 95.3,
+          "p95": 355.2
+        },
+        "after": {
+          "p50": 73.6,
+          "p95": 412.4
+        },
+        "afterHigherInPairs": 13,
+        "medianPairDiff": -20.5
+      },
+      "walkWithEntryWorkCpu": {
+        "before": {
+          "p50": 880,
+          "p95": 1112.2
+        },
+        "after": {
+          "p50": 690.5,
+          "p95": 756.5
+        },
+        "afterHigherInPairs": 1,
+        "medianPairDiff": -198.7
+      },
+      "entryLoopCpu": {
+        "before": {
+          "p50": 0,
+          "p95": 0.1
+        },
+        "after": {
+          "p50": 326.4,
+          "p95": 368.1
+        },
+        "afterHigherInPairs": 32,
+        "medianPairDiff": 326.4
+      },
+      "restWithoutEntryWorkCpu": {
+        "before": {
+          "p50": 157.6,
+          "p95": 189.4
+        },
+        "after": {
+          "p50": 155.2,
+          "p95": 199.3
+        },
+        "afterHigherInPairs": 16,
+        "medianPairDiff": -0.7
+      },
+      "admitGc": {
+        "before": {
+          "p50": 6.3,
+          "p95": 198.1
+        },
+        "after": {
+          "p50": 5.3,
+          "p95": 70.6
+        },
+        "afterHigherInPairs": 14,
+        "medianPairDiff": -2.2
+      },
+      "gcTotal": {
+        "before": {
+          "p50": 86.7,
+          "p95": 352.9
+        },
+        "after": {
+          "p50": 133.8,
+          "p95": 431.4
+        },
+        "afterHigherInPairs": 21,
+        "medianPairDiff": 20.7
+      }
+    },
+    "identicalResults": true,
+    "identicalDigests": "sources, directories, files, coverage, and skippedForBudget, each equal in all 64 runs and to the first set; this set did not record nestedWorkingTrees",
+    "runs": [
+      {
+        "pair": 1,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 31.11,
+        "readSourcesMs": 6579,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 125.3,
+            "cpuMs": 4.8,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 144.7,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 23.7,
+            "cpuMs": 31.1,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 5438.5,
+            "cpuMs": 908.2,
+            "gcMs": 68.8
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 7.8,
+            "cpuMs": 3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 678.7,
+            "cpuMs": 121.4,
+            "gcMs": 4.8
+          },
+          "revision": {
+            "ms": 159.1,
+            "cpuMs": 5.1,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 73.5,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 1,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 31.1,
+        "readSourcesMs": 2660,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 107.5,
+            "cpuMs": 5.6,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 75.9,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 31.5,
+            "cpuMs": 37.7,
+            "gcMs": 1.4
+          },
+          "walk": {
+            "ms": 889.2,
+            "cpuMs": 329.6,
+            "gcMs": 17.9
+          },
+          "loop": {
+            "ms": 990.2,
+            "cpuMs": 339.3,
+            "gcMs": 55.7
+          },
+          "supplemental": {
+            "ms": 48,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 379.2,
+            "cpuMs": 101.2,
+            "gcMs": 15.6
+          },
+          "revision": {
+            "ms": 137.9,
+            "cpuMs": 14.9,
+            "gcMs": 0.7
+          }
+        },
+        "gcMs": 94,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 2,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 30.54,
+        "readSourcesMs": 2631,
+        "phases": {
+          "lineages": {
+            "ms": 10.7,
+            "cpuMs": 9.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 37.9,
+            "cpuMs": 12.3,
+            "gcMs": 2.7
+          },
+          "ignored": {
+            "ms": 65.4,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 18,
+            "cpuMs": 26.3,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 782.7,
+            "cpuMs": 328.4,
+            "gcMs": 11.2
+          },
+          "loop": {
+            "ms": 1202.5,
+            "cpuMs": 321,
+            "gcMs": 158.4
+          },
+          "supplemental": {
+            "ms": 4,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 281,
+            "cpuMs": 87.4,
+            "gcMs": 1.8
+          },
+          "revision": {
+            "ms": 227.6,
+            "cpuMs": 10.2,
+            "gcMs": 2.7
+          }
+        },
+        "gcMs": 176.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 2,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 32.09,
+        "readSourcesMs": 2900,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 60.6,
+            "cpuMs": 5.9,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 53.1,
+            "cpuMs": 1.7,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 25.6,
+            "cpuMs": 33.3,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2462.6,
+            "cpuMs": 834.5,
+            "gcMs": 75.4
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.6,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 272.2,
+            "cpuMs": 92.2,
+            "gcMs": 4.3
+          },
+          "revision": {
+            "ms": 22.8,
+            "cpuMs": 5.4,
+            "gcMs": 0.9
+          }
+        },
+        "gcMs": 80.6,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 3,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 31.21,
+        "readSourcesMs": 2851,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 15.3,
+            "cpuMs": 21.1,
+            "gcMs": 2.1
+          },
+          "ignored": {
+            "ms": 118.4,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 34.9,
+            "cpuMs": 36.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2287.6,
+            "cpuMs": 777.4,
+            "gcMs": 18.7
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 3.8,
+            "cpuMs": 3.8,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 332,
+            "cpuMs": 117.9,
+            "gcMs": 4.2
+          },
+          "revision": {
+            "ms": 58.3,
+            "cpuMs": 6.4,
+            "gcMs": 1.2
+          }
+        },
+        "gcMs": 26.2,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 3,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 30.39,
+        "readSourcesMs": 2047,
+        "phases": {
+          "lineages": {
+            "ms": 0.4,
+            "cpuMs": 0.7,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 42.9,
+            "cpuMs": 13.4,
+            "gcMs": 2.9
+          },
+          "ignored": {
+            "ms": 80.6,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 38.5,
+            "cpuMs": 34.6,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 643.9,
+            "cpuMs": 332.5,
+            "gcMs": 16
+          },
+          "loop": {
+            "ms": 885.3,
+            "cpuMs": 324.8,
+            "gcMs": 90.5
+          },
+          "supplemental": {
+            "ms": 5.6,
+            "cpuMs": 1.5,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 281.1,
+            "cpuMs": 97.6,
+            "gcMs": 2.4
+          },
+          "revision": {
+            "ms": 62.2,
+            "cpuMs": 7.6,
+            "gcMs": 4
+          }
+        },
+        "gcMs": 115.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 4,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 30.28,
+        "readSourcesMs": 2406,
+        "phases": {
+          "lineages": {
+            "ms": 0.5,
+            "cpuMs": 2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 52.2,
+            "cpuMs": 25.1,
+            "gcMs": 2
+          },
+          "ignored": {
+            "ms": 78.5,
+            "cpuMs": 1.9,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 19.5,
+            "cpuMs": 29.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 940.8,
+            "cpuMs": 389,
+            "gcMs": 21.3
+          },
+          "loop": {
+            "ms": 764,
+            "cpuMs": 318,
+            "gcMs": 11
+          },
+          "supplemental": {
+            "ms": 1.7,
+            "cpuMs": 1.6,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 531.1,
+            "cpuMs": 89.3,
+            "gcMs": 6.4
+          },
+          "revision": {
+            "ms": 17.9,
+            "cpuMs": 2.8,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 40.7,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 4,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 30.28,
+        "readSourcesMs": 2608,
+        "phases": {
+          "lineages": {
+            "ms": 2.5,
+            "cpuMs": 0.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 27.1,
+            "cpuMs": 5.5,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 69.8,
+            "cpuMs": 1.9,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 20,
+            "cpuMs": 31.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2046.6,
+            "cpuMs": 767.8,
+            "gcMs": 36.5
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 328.3,
+            "cpuMs": 111.4,
+            "gcMs": 2.6
+          },
+          "revision": {
+            "ms": 111,
+            "cpuMs": 6.7,
+            "gcMs": 1.1
+          }
+        },
+        "gcMs": 40.2,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 5,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 30.17,
+        "readSourcesMs": 2671,
+        "phases": {
+          "lineages": {
+            "ms": 2.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 43.6,
+            "cpuMs": 4.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 66.6,
+            "cpuMs": 2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 23.3,
+            "cpuMs": 32.5,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2216.9,
+            "cpuMs": 808.4,
+            "gcMs": 33.7
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.1,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 252.8,
+            "cpuMs": 95.3,
+            "gcMs": 25.7
+          },
+          "revision": {
+            "ms": 62.8,
+            "cpuMs": 6.5,
+            "gcMs": 1.9
+          }
+        },
+        "gcMs": 61.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 5,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 31.04,
+        "readSourcesMs": 3010,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 83.1,
+            "cpuMs": 7.5,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 75.1,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 30.9,
+            "cpuMs": 35.5,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1533.8,
+            "cpuMs": 367.8,
+            "gcMs": 65.5
+          },
+          "loop": {
+            "ms": 872.8,
+            "cpuMs": 337.2,
+            "gcMs": 57.9
+          },
+          "supplemental": {
+            "ms": 3.5,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 375.9,
+            "cpuMs": 101.1,
+            "gcMs": 2.4
+          },
+          "revision": {
+            "ms": 34.2,
+            "cpuMs": 4.6,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 125.8,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 6,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 30.8,
+        "readSourcesMs": 2846,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.9,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 60.9,
+            "cpuMs": 7.1,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 108.2,
+            "cpuMs": 2.7,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 35.2,
+            "cpuMs": 37.9,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1136.9,
+            "cpuMs": 400.2,
+            "gcMs": 93.5
+          },
+          "loop": {
+            "ms": 1002.5,
+            "cpuMs": 344.7,
+            "gcMs": 235.6
+          },
+          "supplemental": {
+            "ms": 1.2,
+            "cpuMs": 1.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 460.8,
+            "cpuMs": 99,
+            "gcMs": 6.2
+          },
+          "revision": {
+            "ms": 40.4,
+            "cpuMs": 3.8,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 335.4,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 6,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 31.13,
+        "readSourcesMs": 2685,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 104.3,
+            "cpuMs": 4.6,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 157.7,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 88.6,
+            "cpuMs": 34.4,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2209.5,
+            "cpuMs": 794.1,
+            "gcMs": 133.8
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.6,
+            "cpuMs": 1.8,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 103.8,
+            "cpuMs": 82.7,
+            "gcMs": 1
+          },
+          "revision": {
+            "ms": 19,
+            "cpuMs": 2.8,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 134.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 7,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 32.4,
+        "readSourcesMs": 4026,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 40.4,
+            "cpuMs": 5.5,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 302.3,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 20.5,
+            "cpuMs": 32.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2873,
+            "cpuMs": 888.4,
+            "gcMs": 133.1
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.8,
+            "cpuMs": 1.7,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 641.8,
+            "cpuMs": 109.8,
+            "gcMs": 91.4
+          },
+          "revision": {
+            "ms": 145.9,
+            "cpuMs": 3.9,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 224.5,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 7,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 32.21,
+        "readSourcesMs": 2952,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 54.4,
+            "cpuMs": 4.6,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 180.6,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 20.9,
+            "cpuMs": 33.6,
+            "gcMs": 0.9
+          },
+          "walk": {
+            "ms": 1027.3,
+            "cpuMs": 322,
+            "gcMs": 22
+          },
+          "loop": {
+            "ms": 1176.9,
+            "cpuMs": 368.1,
+            "gcMs": 105.4
+          },
+          "supplemental": {
+            "ms": 1.5,
+            "cpuMs": 1.4,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 413.7,
+            "cpuMs": 105.8,
+            "gcMs": 7.6
+          },
+          "revision": {
+            "ms": 76.3,
+            "cpuMs": 37.2,
+            "gcMs": 3
+          }
+        },
+        "gcMs": 139,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 8,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 31.55,
+        "readSourcesMs": 2844,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 89.9,
+            "cpuMs": 4.1,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 61.4,
+            "cpuMs": 2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 27,
+            "cpuMs": 32.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 814.4,
+            "cpuMs": 317.1,
+            "gcMs": 30.1
+          },
+          "loop": {
+            "ms": 1215.9,
+            "cpuMs": 355.5,
+            "gcMs": 84.5
+          },
+          "supplemental": {
+            "ms": 10.5,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 581.8,
+            "cpuMs": 120.1,
+            "gcMs": 2.7
+          },
+          "revision": {
+            "ms": 43,
+            "cpuMs": 7.2,
+            "gcMs": 2.8
+          }
+        },
+        "gcMs": 120.2,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 8,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 31.58,
+        "readSourcesMs": 3358,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 77.7,
+            "cpuMs": 5.3,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 86.6,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 53.5,
+            "cpuMs": 35.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2149.3,
+            "cpuMs": 774.3,
+            "gcMs": 28.6
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.1,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 820.5,
+            "cpuMs": 114.5,
+            "gcMs": 39.4
+          },
+          "revision": {
+            "ms": 167,
+            "cpuMs": 5.8,
+            "gcMs": 100
+          }
+        },
+        "gcMs": 168,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 9,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 33.46,
+        "readSourcesMs": 2580,
+        "phases": {
+          "lineages": {
+            "ms": 0.9,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 82.3,
+            "cpuMs": 5.3,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 109.1,
+            "cpuMs": 1.6,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 23.1,
+            "cpuMs": 30.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1869.6,
+            "cpuMs": 694,
+            "gcMs": 21.4
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.3,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 137.4,
+            "cpuMs": 81.7,
+            "gcMs": 1.5
+          },
+          "revision": {
+            "ms": 355.2,
+            "cpuMs": 8.1,
+            "gcMs": 1.4
+          }
+        },
+        "gcMs": 24.4,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 9,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 33.44,
+        "readSourcesMs": 3033,
+        "phases": {
+          "lineages": {
+            "ms": 1.4,
+            "cpuMs": 3.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 25.6,
+            "cpuMs": 23.3,
+            "gcMs": 5.8
+          },
+          "ignored": {
+            "ms": 124.2,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 41.8,
+            "cpuMs": 30.4,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1459.1,
+            "cpuMs": 385.4,
+            "gcMs": 27.8
+          },
+          "loop": {
+            "ms": 931.4,
+            "cpuMs": 332.6,
+            "gcMs": 85.9
+          },
+          "supplemental": {
+            "ms": 2.7,
+            "cpuMs": 1.9,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 350.1,
+            "cpuMs": 108.2,
+            "gcMs": 7.1
+          },
+          "revision": {
+            "ms": 96.5,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 126.6,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 10,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 33.44,
+        "readSourcesMs": 2421,
+        "phases": {
+          "lineages": {
+            "ms": 0.4,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 76,
+            "cpuMs": 7.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 88,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 107.6,
+            "cpuMs": 42.4,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 981.2,
+            "cpuMs": 383.4,
+            "gcMs": 53.1
+          },
+          "loop": {
+            "ms": 649.3,
+            "cpuMs": 291.1,
+            "gcMs": 81.4
+          },
+          "supplemental": {
+            "ms": 50.4,
+            "cpuMs": 2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 353.5,
+            "cpuMs": 99,
+            "gcMs": 15.4
+          },
+          "revision": {
+            "ms": 114.7,
+            "cpuMs": 3.9,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 149.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 10,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 33.77,
+        "readSourcesMs": 5327,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 81.2,
+            "cpuMs": 6.2,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 80.2,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 134.4,
+            "cpuMs": 37.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 4562.7,
+            "cpuMs": 958.4,
+            "gcMs": 155.5
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.9,
+            "cpuMs": 2.8,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 271.3,
+            "cpuMs": 100.7,
+            "gcMs": 39.5
+          },
+          "revision": {
+            "ms": 193.8,
+            "cpuMs": 5.4,
+            "gcMs": 1.5
+          }
+        },
+        "gcMs": 196.5,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 11,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 33.15,
+        "readSourcesMs": 4265,
+        "phases": {
+          "lineages": {
+            "ms": 0.4,
+            "cpuMs": 1.7,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 30.5,
+            "cpuMs": 27.1,
+            "gcMs": 5.2
+          },
+          "ignored": {
+            "ms": 171.5,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 21,
+            "cpuMs": 32,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 3641,
+            "cpuMs": 974.1,
+            "gcMs": 27.6
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.8,
+            "cpuMs": 2.9,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 339.1,
+            "cpuMs": 110.9,
+            "gcMs": 4.5
+          },
+          "revision": {
+            "ms": 56.6,
+            "cpuMs": 2.8,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 37.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 11,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 32.33,
+        "readSourcesMs": 3857,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 134.2,
+            "cpuMs": 5.3,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 103.8,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 82.6,
+            "cpuMs": 33.9,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1718.3,
+            "cpuMs": 401.3,
+            "gcMs": 38.1
+          },
+          "loop": {
+            "ms": 1343.5,
+            "cpuMs": 337.3,
+            "gcMs": 228.4
+          },
+          "supplemental": {
+            "ms": 17.8,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 404.7,
+            "cpuMs": 112.2,
+            "gcMs": 6.6
+          },
+          "revision": {
+            "ms": 51.5,
+            "cpuMs": 4.3,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 273.1,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 12,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 32.89,
+        "readSourcesMs": 2938,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 84.2,
+            "cpuMs": 4.9,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 119.7,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 31.3,
+            "cpuMs": 39.4,
+            "gcMs": 2
+          },
+          "walk": {
+            "ms": 1060.5,
+            "cpuMs": 382.3,
+            "gcMs": 69.3
+          },
+          "loop": {
+            "ms": 1273.2,
+            "cpuMs": 327.9,
+            "gcMs": 9.6
+          },
+          "supplemental": {
+            "ms": 1.4,
+            "cpuMs": 1.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 289.1,
+            "cpuMs": 88.9,
+            "gcMs": 2
+          },
+          "revision": {
+            "ms": 78,
+            "cpuMs": 5.8,
+            "gcMs": 5.8
+          }
+        },
+        "gcMs": 88.8,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 12,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 42.67,
+        "readSourcesMs": 7862,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.8,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 96,
+            "cpuMs": 24.2,
+            "gcMs": 57.3
+          },
+          "ignored": {
+            "ms": 147.1,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 34.9,
+            "cpuMs": 28.4,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 6840.3,
+            "cpuMs": 864.5,
+            "gcMs": 114.3
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.4,
+            "cpuMs": 1.7,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 675,
+            "cpuMs": 92.6,
+            "gcMs": 23.4
+          },
+          "revision": {
+            "ms": 66.9,
+            "cpuMs": 6.6,
+            "gcMs": 3.3
+          }
+        },
+        "gcMs": 198.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 13,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 41.56,
+        "readSourcesMs": 6053,
+        "phases": {
+          "lineages": {
+            "ms": 0.9,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 149.7,
+            "cpuMs": 6.1,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 143,
+            "cpuMs": 2.9,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 33,
+            "cpuMs": 33.1,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 5269.6,
+            "cpuMs": 957.6,
+            "gcMs": 37.4
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.3,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 229.9,
+            "cpuMs": 94.7,
+            "gcMs": 2.5
+          },
+          "revision": {
+            "ms": 224.6,
+            "cpuMs": 4,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 39.8,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 13,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 39.99,
+        "readSourcesMs": 2757,
+        "phases": {
+          "lineages": {
+            "ms": 0.8,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 39.9,
+            "cpuMs": 5,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 94.3,
+            "cpuMs": 1.8,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 52.5,
+            "cpuMs": 31.3,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 600.5,
+            "cpuMs": 350.3,
+            "gcMs": 16.4
+          },
+          "loop": {
+            "ms": 969,
+            "cpuMs": 300.3,
+            "gcMs": 19.7
+          },
+          "supplemental": {
+            "ms": 2.3,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 856.5,
+            "cpuMs": 98.2,
+            "gcMs": 16.4
+          },
+          "revision": {
+            "ms": 141.4,
+            "cpuMs": 7.5,
+            "gcMs": 1.6
+          }
+        },
+        "gcMs": 54.1,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 14,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 44.64,
+        "readSourcesMs": 4557,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 1.7,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 152,
+            "cpuMs": 5.2,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 103.9,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 53.7,
+            "cpuMs": 33.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2455.7,
+            "cpuMs": 355.2,
+            "gcMs": 172.9
+          },
+          "loop": {
+            "ms": 1221.5,
+            "cpuMs": 306.3,
+            "gcMs": 18
+          },
+          "supplemental": {
+            "ms": 1.2,
+            "cpuMs": 1.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 548,
+            "cpuMs": 92.8,
+            "gcMs": 2.6
+          },
+          "revision": {
+            "ms": 20.3,
+            "cpuMs": 44.2,
+            "gcMs": 4.9
+          }
+        },
+        "gcMs": 198.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 14,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 44.99,
+        "readSourcesMs": 5738,
+        "phases": {
+          "lineages": {
+            "ms": 0.8,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 116,
+            "cpuMs": 5.4,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 82.3,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 40.5,
+            "cpuMs": 29.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 4742.9,
+            "cpuMs": 860.6,
+            "gcMs": 34.1
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 3.4,
+            "cpuMs": 3.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 696.9,
+            "cpuMs": 113.6,
+            "gcMs": 198.1
+          },
+          "revision": {
+            "ms": 54.6,
+            "cpuMs": 4,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 232.2,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 15,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 46.28,
+        "readSourcesMs": 9365,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 30.6,
+            "cpuMs": 30.5,
+            "gcMs": 4.8
+          },
+          "ignored": {
+            "ms": 107.4,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 143.6,
+            "cpuMs": 33.9,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 8264,
+            "cpuMs": 1067.5,
+            "gcMs": 245.7
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.9,
+            "cpuMs": 2.9,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 645.4,
+            "cpuMs": 92.6,
+            "gcMs": 102.4
+          },
+          "revision": {
+            "ms": 170.1,
+            "cpuMs": 2.9,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 352.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 15,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 44.57,
+        "readSourcesMs": 4700,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 197.1,
+            "cpuMs": 5.3,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 152.3,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 16,
+            "cpuMs": 26.1,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2244.9,
+            "cpuMs": 391.6,
+            "gcMs": 184.9
+          },
+          "loop": {
+            "ms": 1275.2,
+            "cpuMs": 287.5,
+            "gcMs": 68.1
+          },
+          "supplemental": {
+            "ms": 6,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 613,
+            "cpuMs": 93.7,
+            "gcMs": 18.1
+          },
+          "revision": {
+            "ms": 195.2,
+            "cpuMs": 7.5,
+            "gcMs": 1.3
+          }
+        },
+        "gcMs": 272.4,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 16,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 43.16,
+        "readSourcesMs": 4454,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 69.6,
+            "cpuMs": 5,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 126.9,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 33.1,
+            "cpuMs": 41,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2250,
+            "cpuMs": 422.4,
+            "gcMs": 71.3
+          },
+          "loop": {
+            "ms": 1446,
+            "cpuMs": 334.1,
+            "gcMs": 304.5
+          },
+          "supplemental": {
+            "ms": 4.5,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 464.8,
+            "cpuMs": 100.4,
+            "gcMs": 1.8
+          },
+          "revision": {
+            "ms": 59,
+            "cpuMs": 6.6,
+            "gcMs": 53.8
+          }
+        },
+        "gcMs": 431.4,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 16,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 41.68,
+        "readSourcesMs": 8115,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 32.4,
+            "cpuMs": 4.6,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 78.8,
+            "cpuMs": 1.9,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 55.2,
+            "cpuMs": 34.9,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 7399.4,
+            "cpuMs": 1132.8,
+            "gcMs": 172
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.9,
+            "cpuMs": 2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 437.3,
+            "cpuMs": 97.8,
+            "gcMs": 10.5
+          },
+          "revision": {
+            "ms": 109.4,
+            "cpuMs": 6.8,
+            "gcMs": 1.1
+          }
+        },
+        "gcMs": 183.5,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 17,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 42.71,
+        "readSourcesMs": 6158,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 27.3,
+            "cpuMs": 4.9,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 68.6,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 53,
+            "cpuMs": 34.1,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 5370,
+            "cpuMs": 1076.6,
+            "gcMs": 85.2
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 6.6,
+            "cpuMs": 4.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 485.1,
+            "cpuMs": 121.6,
+            "gcMs": 3.8
+          },
+          "revision": {
+            "ms": 146.5,
+            "cpuMs": 3.6,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 89,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 17,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 41.18,
+        "readSourcesMs": 3048,
+        "phases": {
+          "lineages": {
+            "ms": 0.6,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 45.8,
+            "cpuMs": 5.2,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 113.4,
+            "cpuMs": 9.6,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 22.8,
+            "cpuMs": 32.1,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 904.6,
+            "cpuMs": 343.9,
+            "gcMs": 67.5
+          },
+          "loop": {
+            "ms": 957.5,
+            "cpuMs": 366.3,
+            "gcMs": 31.2
+          },
+          "supplemental": {
+            "ms": 2.6,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 587.4,
+            "cpuMs": 98.9,
+            "gcMs": 4.3
+          },
+          "revision": {
+            "ms": 412.4,
+            "cpuMs": 8.3,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 103,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 18,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 40.28,
+        "readSourcesMs": 5810,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 79.3,
+            "cpuMs": 4.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 396.3,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 59,
+            "cpuMs": 33.9,
+            "gcMs": 18.5
+          },
+          "walk": {
+            "ms": 1945.9,
+            "cpuMs": 387.7,
+            "gcMs": 42.7
+          },
+          "loop": {
+            "ms": 1909.4,
+            "cpuMs": 418.6,
+            "gcMs": 631.5
+          },
+          "supplemental": {
+            "ms": 3.1,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 600.6,
+            "cpuMs": 136.1,
+            "gcMs": 17.7
+          },
+          "revision": {
+            "ms": 815.2,
+            "cpuMs": 70.2,
+            "gcMs": 17.3
+          }
+        },
+        "gcMs": 727.8,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 18,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 40.08,
+        "readSourcesMs": 8045,
+        "phases": {
+          "lineages": {
+            "ms": 0.7,
+            "cpuMs": 0.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 40.6,
+            "cpuMs": 4.6,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 517.9,
+            "cpuMs": 2.9,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 41.5,
+            "cpuMs": 40.4,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 6541.8,
+            "cpuMs": 1112.2,
+            "gcMs": 117.7
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 5,
+            "cpuMs": 3.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 627.7,
+            "cpuMs": 126.3,
+            "gcMs": 3.7
+          },
+          "revision": {
+            "ms": 269.4,
+            "cpuMs": 11.1,
+            "gcMs": 3.5
+          }
+        },
+        "gcMs": 124.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 19,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 38.07,
+        "readSourcesMs": 2500,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 55,
+            "cpuMs": 5.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 98.8,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 37.9,
+            "cpuMs": 30.5,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1716.8,
+            "cpuMs": 825.1,
+            "gcMs": 22.6
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.5,
+            "cpuMs": 1.7,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 60.5,
+            "cpuMs": 70.6,
+            "gcMs": 2
+          },
+          "revision": {
+            "ms": 528.5,
+            "cpuMs": 3.1,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 24.6,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 19,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 37.43,
+        "readSourcesMs": 2832,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 49.4,
+            "cpuMs": 5.5,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 66.9,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 31.4,
+            "cpuMs": 30.6,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 863.5,
+            "cpuMs": 351.9,
+            "gcMs": 21.6
+          },
+          "loop": {
+            "ms": 1188,
+            "cpuMs": 349.7,
+            "gcMs": 11.6
+          },
+          "supplemental": {
+            "ms": 50.2,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 546.3,
+            "cpuMs": 96.5,
+            "gcMs": 3.6
+          },
+          "revision": {
+            "ms": 35.7,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 36.8,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 20,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 36.43,
+        "readSourcesMs": 3393,
+        "phases": {
+          "lineages": {
+            "ms": 0.4,
+            "cpuMs": 0.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 34.3,
+            "cpuMs": 5.6,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 279.8,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 19.8,
+            "cpuMs": 28.9,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1656.3,
+            "cpuMs": 364.5,
+            "gcMs": 35.7
+          },
+          "loop": {
+            "ms": 1054.6,
+            "cpuMs": 356.4,
+            "gcMs": 26.3
+          },
+          "supplemental": {
+            "ms": 1.3,
+            "cpuMs": 1.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 173.4,
+            "cpuMs": 89.3,
+            "gcMs": 38.8
+          },
+          "revision": {
+            "ms": 171.3,
+            "cpuMs": 4.9,
+            "gcMs": 1.2
+          }
+        },
+        "gcMs": 102.1,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 20,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 36.16,
+        "readSourcesMs": 3155,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 29.9,
+            "cpuMs": 4.3,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 62.5,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 23,
+            "cpuMs": 30.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2764,
+            "cpuMs": 807.5,
+            "gcMs": 39.7
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.7,
+            "cpuMs": 1.5,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 221.6,
+            "cpuMs": 94.8,
+            "gcMs": 3.7
+          },
+          "revision": {
+            "ms": 51.4,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 43.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 21,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 36.22,
+        "readSourcesMs": 4783,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 63.3,
+            "cpuMs": 4.8,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 81,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 26.3,
+            "cpuMs": 30.3,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 4098.3,
+            "cpuMs": 1055.2,
+            "gcMs": 76.3
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.6,
+            "cpuMs": 1.8,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 474.1,
+            "cpuMs": 96,
+            "gcMs": 8
+          },
+          "revision": {
+            "ms": 38.1,
+            "cpuMs": 3.3,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 84.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 21,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 35.81,
+        "readSourcesMs": 3325,
+        "phases": {
+          "lineages": {
+            "ms": 2.1,
+            "cpuMs": 4.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 69.7,
+            "cpuMs": 20.7,
+            "gcMs": 12.2
+          },
+          "ignored": {
+            "ms": 154.2,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 152.2,
+            "cpuMs": 30.1,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1496.8,
+            "cpuMs": 336.3,
+            "gcMs": 20.4
+          },
+          "loop": {
+            "ms": 942.6,
+            "cpuMs": 295.4,
+            "gcMs": 14.9
+          },
+          "supplemental": {
+            "ms": 1.7,
+            "cpuMs": 1.5,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 486.9,
+            "cpuMs": 72.5,
+            "gcMs": 2.1
+          },
+          "revision": {
+            "ms": 18.3,
+            "cpuMs": 2.6,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 49.5,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 22,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 35.34,
+        "readSourcesMs": 2798,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 74.5,
+            "cpuMs": 5.4,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 287,
+            "cpuMs": 2.9,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 41,
+            "cpuMs": 35.6,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 825.9,
+            "cpuMs": 361.7,
+            "gcMs": 47.2
+          },
+          "loop": {
+            "ms": 1189.8,
+            "cpuMs": 312,
+            "gcMs": 29.5
+          },
+          "supplemental": {
+            "ms": 2.9,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 299.6,
+            "cpuMs": 104.2,
+            "gcMs": 2
+          },
+          "revision": {
+            "ms": 76.7,
+            "cpuMs": 6.5,
+            "gcMs": 1.5
+          }
+        },
+        "gcMs": 80.2,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 22,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 38.28,
+        "readSourcesMs": 4386,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 28.3,
+            "cpuMs": 3.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 80.4,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 49.4,
+            "cpuMs": 32.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 3591.6,
+            "cpuMs": 925,
+            "gcMs": 43.4
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.2,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 482.5,
+            "cpuMs": 96.1,
+            "gcMs": 157
+          },
+          "revision": {
+            "ms": 151.1,
+            "cpuMs": 40.9,
+            "gcMs": 127.1
+          }
+        },
+        "gcMs": 327.5,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 23,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 36.15,
+        "readSourcesMs": 4806,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 26.6,
+            "cpuMs": 5.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 80.8,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 87.7,
+            "cpuMs": 30.4,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 4312.7,
+            "cpuMs": 871.5,
+            "gcMs": 122.6
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.8,
+            "cpuMs": 2.8,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 263.8,
+            "cpuMs": 100.7,
+            "gcMs": 2
+          },
+          "revision": {
+            "ms": 30.6,
+            "cpuMs": 6.3,
+            "gcMs": 1.6
+          }
+        },
+        "gcMs": 126.2,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 23,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 35.98,
+        "readSourcesMs": 4590,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 179,
+            "cpuMs": 6.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 70.8,
+            "cpuMs": 24,
+            "gcMs": 4.2
+          },
+          "prewalk": {
+            "ms": 20.8,
+            "cpuMs": 29.9,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2151,
+            "cpuMs": 350.8,
+            "gcMs": 50.5
+          },
+          "loop": {
+            "ms": 1631.7,
+            "cpuMs": 340.1,
+            "gcMs": 199.6
+          },
+          "supplemental": {
+            "ms": 1.8,
+            "cpuMs": 1.7,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 460,
+            "cpuMs": 100.8,
+            "gcMs": 70.6
+          },
+          "revision": {
+            "ms": 74.2,
+            "cpuMs": 5.2,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 324.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 24,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 35.82,
+        "readSourcesMs": 3029,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 71,
+            "cpuMs": 4.6,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 85.5,
+            "cpuMs": 1.9,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 19.5,
+            "cpuMs": 22.3,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1480.3,
+            "cpuMs": 394,
+            "gcMs": 92.7
+          },
+          "loop": {
+            "ms": 920,
+            "cpuMs": 312,
+            "gcMs": 19
+          },
+          "supplemental": {
+            "ms": 1,
+            "cpuMs": 1.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 337.6,
+            "cpuMs": 95.7,
+            "gcMs": 7.8
+          },
+          "revision": {
+            "ms": 113.5,
+            "cpuMs": 7.2,
+            "gcMs": 9.1
+          }
+        },
+        "gcMs": 128.5,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 24,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 34.23,
+        "readSourcesMs": 4326,
+        "phases": {
+          "lineages": {
+            "ms": 1.3,
+            "cpuMs": 4.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 36,
+            "cpuMs": 20.3,
+            "gcMs": 10.5
+          },
+          "ignored": {
+            "ms": 110.5,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 14.2,
+            "cpuMs": 26.4,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 3868.3,
+            "cpuMs": 859.5,
+            "gcMs": 47.5
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 4.3,
+            "cpuMs": 3.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 271,
+            "cpuMs": 96.8,
+            "gcMs": 4.5
+          },
+          "revision": {
+            "ms": 20.4,
+            "cpuMs": 5.7,
+            "gcMs": 1.2
+          }
+        },
+        "gcMs": 63.7,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 25,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 33.81,
+        "readSourcesMs": 4806,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 20.7,
+            "cpuMs": 4.9,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 84.9,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 52.4,
+            "cpuMs": 35,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 3929.6,
+            "cpuMs": 805.3,
+            "gcMs": 27.5
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.4,
+            "cpuMs": 2.7,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 692.2,
+            "cpuMs": 114.7,
+            "gcMs": 156.5
+          },
+          "revision": {
+            "ms": 23.3,
+            "cpuMs": 3.4,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 184,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 25,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 33.35,
+        "readSourcesMs": 5039,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 98.9,
+            "cpuMs": 5.5,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 134.5,
+            "cpuMs": 2.8,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 34.5,
+            "cpuMs": 36.9,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1819.9,
+            "cpuMs": 389.2,
+            "gcMs": 45.3
+          },
+          "loop": {
+            "ms": 1398,
+            "cpuMs": 311.4,
+            "gcMs": 11.9
+          },
+          "supplemental": {
+            "ms": 2,
+            "cpuMs": 1.6,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 1323.8,
+            "cpuMs": 119.9,
+            "gcMs": 83
+          },
+          "revision": {
+            "ms": 226.6,
+            "cpuMs": 10.5,
+            "gcMs": 3.4
+          }
+        },
+        "gcMs": 143.6,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 26,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 32.44,
+        "readSourcesMs": 3714,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 74.9,
+            "cpuMs": 6.2,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 104.4,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 49.2,
+            "cpuMs": 32.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2029.4,
+            "cpuMs": 359.9,
+            "gcMs": 76
+          },
+          "loop": {
+            "ms": 1012.2,
+            "cpuMs": 319.2,
+            "gcMs": 96.5
+          },
+          "supplemental": {
+            "ms": 1.7,
+            "cpuMs": 1.7,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 369,
+            "cpuMs": 93.3,
+            "gcMs": 1.8
+          },
+          "revision": {
+            "ms": 72.9,
+            "cpuMs": 3.6,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 174.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 26,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 32.65,
+        "readSourcesMs": 4212,
+        "phases": {
+          "lineages": {
+            "ms": 0.4,
+            "cpuMs": 0.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 22.5,
+            "cpuMs": 5.2,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 62.7,
+            "cpuMs": 2.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 242.1,
+            "cpuMs": 36.9,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 3594.8,
+            "cpuMs": 934.3,
+            "gcMs": 224.5
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.6,
+            "cpuMs": 1.9,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 206.4,
+            "cpuMs": 99.8,
+            "gcMs": 21.1
+          },
+          "revision": {
+            "ms": 81.2,
+            "cpuMs": 53.4,
+            "gcMs": 6.3
+          }
+        },
+        "gcMs": 251.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 27,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 33.07,
+        "readSourcesMs": 6231,
+        "phases": {
+          "lineages": {
+            "ms": 1.1,
+            "cpuMs": 0.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 148.5,
+            "cpuMs": 6.1,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 104.7,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 69.5,
+            "cpuMs": 33.6,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 5188.8,
+            "cpuMs": 936.1,
+            "gcMs": 43.8
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 9.1,
+            "cpuMs": 5,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 687.4,
+            "cpuMs": 114,
+            "gcMs": 9.6
+          },
+          "revision": {
+            "ms": 19.6,
+            "cpuMs": 3.3,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 53.4,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 27,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 34.42,
+        "readSourcesMs": 3912,
+        "phases": {
+          "lineages": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 136.3,
+            "cpuMs": 3.6,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 100,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 26.9,
+            "cpuMs": 32.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1784,
+            "cpuMs": 360.2,
+            "gcMs": 54.8
+          },
+          "loop": {
+            "ms": 1472.7,
+            "cpuMs": 343.2,
+            "gcMs": 17.6
+          },
+          "supplemental": {
+            "ms": 1.9,
+            "cpuMs": 1.8,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 365.5,
+            "cpuMs": 105,
+            "gcMs": 1.7
+          },
+          "revision": {
+            "ms": 24,
+            "cpuMs": 3.9,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 74.2,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 28,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 34.07,
+        "readSourcesMs": 3428,
+        "phases": {
+          "lineages": {
+            "ms": 0.8,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 25.6,
+            "cpuMs": 5.8,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 248.4,
+            "cpuMs": 3.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 34.8,
+            "cpuMs": 35.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1662.6,
+            "cpuMs": 388.8,
+            "gcMs": 53.9
+          },
+          "loop": {
+            "ms": 1085.7,
+            "cpuMs": 289.1,
+            "gcMs": 18.1
+          },
+          "supplemental": {
+            "ms": 1.6,
+            "cpuMs": 1.6,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 323.6,
+            "cpuMs": 88.1,
+            "gcMs": 3.5
+          },
+          "revision": {
+            "ms": 44.8,
+            "cpuMs": 6.4,
+            "gcMs": 1.5
+          }
+        },
+        "gcMs": 77.1,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 28,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 33.66,
+        "readSourcesMs": 3211,
+        "phases": {
+          "lineages": {
+            "ms": 0.2,
+            "cpuMs": 0.2,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 29.5,
+            "cpuMs": 3.5,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 65.7,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 15.8,
+            "cpuMs": 27.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2370.5,
+            "cpuMs": 783,
+            "gcMs": 21.7
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 4.6,
+            "cpuMs": 3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 452.5,
+            "cpuMs": 111.8,
+            "gcMs": 14.8
+          },
+          "revision": {
+            "ms": 271.7,
+            "cpuMs": 5.7,
+            "gcMs": 0.9
+          }
+        },
+        "gcMs": 37.4,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 29,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 32.81,
+        "readSourcesMs": 3514,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 47.3,
+            "cpuMs": 4.8,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 83.9,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 27.4,
+            "cpuMs": 38.6,
+            "gcMs": 2.4
+          },
+          "walk": {
+            "ms": 3174.5,
+            "cpuMs": 801.7,
+            "gcMs": 23.7
+          },
+          "loop": {
+            "ms": 0.1,
+            "cpuMs": 0.1,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 1.5,
+            "cpuMs": 1.8,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 142.7,
+            "cpuMs": 97.9,
+            "gcMs": 7.1
+          },
+          "revision": {
+            "ms": 36.5,
+            "cpuMs": 4.6,
+            "gcMs": 0.8
+          }
+        },
+        "gcMs": 34,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 29,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 32.5,
+        "readSourcesMs": 2553,
+        "phases": {
+          "lineages": {
+            "ms": 3.9,
+            "cpuMs": 3.6,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 78.9,
+            "cpuMs": 28.9,
+            "gcMs": 3
+          },
+          "ignored": {
+            "ms": 88.2,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 36.2,
+            "cpuMs": 30.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1252.8,
+            "cpuMs": 369,
+            "gcMs": 31.6
+          },
+          "loop": {
+            "ms": 642,
+            "cpuMs": 300.1,
+            "gcMs": 59.6
+          },
+          "supplemental": {
+            "ms": 1,
+            "cpuMs": 1.1,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 343.3,
+            "cpuMs": 90.5,
+            "gcMs": 66.9
+          },
+          "revision": {
+            "ms": 105.6,
+            "cpuMs": 6.6,
+            "gcMs": 6.8
+          }
+        },
+        "gcMs": 167.8,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 30,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 31.98,
+        "readSourcesMs": 3201,
+        "phases": {
+          "lineages": {
+            "ms": 0.6,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 27.9,
+            "cpuMs": 4.9,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 102.8,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 23.2,
+            "cpuMs": 36.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1533.6,
+            "cpuMs": 367.8,
+            "gcMs": 23
+          },
+          "loop": {
+            "ms": 1162.1,
+            "cpuMs": 335.3,
+            "gcMs": 133.2
+          },
+          "supplemental": {
+            "ms": 60.3,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 236.4,
+            "cpuMs": 105.7,
+            "gcMs": 4.1
+          },
+          "revision": {
+            "ms": 53.3,
+            "cpuMs": 47.3,
+            "gcMs": 30.6
+          }
+        },
+        "gcMs": 190.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 30,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 33.86,
+        "readSourcesMs": 7164,
+        "phases": {
+          "lineages": {
+            "ms": 0.4,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 19.6,
+            "cpuMs": 4.1,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 66.8,
+            "cpuMs": 1.8,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 23.9,
+            "cpuMs": 31.1,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 6567.2,
+            "cpuMs": 1002.1,
+            "gcMs": 76.2
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.3,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 334.5,
+            "cpuMs": 113.4,
+            "gcMs": 5.6
+          },
+          "revision": {
+            "ms": 148.9,
+            "cpuMs": 3.3,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 81.8,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 31,
+        "order": 1,
+        "build": "base",
+        "loadAverage1m": 34.62,
+        "readSourcesMs": 6794,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 96.3,
+            "cpuMs": 4.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 126,
+            "cpuMs": 2.5,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 209.9,
+            "cpuMs": 37.9,
+            "gcMs": 2.2
+          },
+          "walk": {
+            "ms": 5119.5,
+            "cpuMs": 899.8,
+            "gcMs": 171.2
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.1,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 1094,
+            "cpuMs": 114.1,
+            "gcMs": 209.9
+          },
+          "revision": {
+            "ms": 145,
+            "cpuMs": 3.3,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 383.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 31,
+        "order": 2,
+        "build": "candidate",
+        "loadAverage1m": 37.86,
+        "readSourcesMs": 4574,
+        "phases": {
+          "lineages": {
+            "ms": 5.2,
+            "cpuMs": 0.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 316.3,
+            "cpuMs": 7.8,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 356.9,
+            "cpuMs": 3.4,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 39.7,
+            "cpuMs": 37.8,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 2192.5,
+            "cpuMs": 351.3,
+            "gcMs": 24.2
+          },
+          "loop": {
+            "ms": 1096.4,
+            "cpuMs": 279.3,
+            "gcMs": 104.3
+          },
+          "supplemental": {
+            "ms": 4.9,
+            "cpuMs": 2.8,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 529.5,
+            "cpuMs": 84.3,
+            "gcMs": 22.4
+          },
+          "revision": {
+            "ms": 31.3,
+            "cpuMs": 4.4,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 150.9,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 32,
+        "order": 1,
+        "build": "candidate",
+        "loadAverage1m": 37.47,
+        "readSourcesMs": 3882,
+        "phases": {
+          "lineages": {
+            "ms": 0.3,
+            "cpuMs": 0.3,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 48.8,
+            "cpuMs": 5.7,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 122.2,
+            "cpuMs": 2.3,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 42.2,
+            "cpuMs": 28,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 1987.5,
+            "cpuMs": 337.9,
+            "gcMs": 49.6
+          },
+          "loop": {
+            "ms": 1184.9,
+            "cpuMs": 288.4,
+            "gcMs": 170.1
+          },
+          "supplemental": {
+            "ms": 1.6,
+            "cpuMs": 1.5,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 464.5,
+            "cpuMs": 86.1,
+            "gcMs": 3.3
+          },
+          "revision": {
+            "ms": 29.6,
+            "cpuMs": 3.3,
+            "gcMs": 0
+          }
+        },
+        "gcMs": 223,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      },
+      {
+        "pair": 32,
+        "order": 2,
+        "build": "base",
+        "loadAverage1m": 37.43,
+        "readSourcesMs": 4218,
+        "phases": {
+          "lineages": {
+            "ms": 1.1,
+            "cpuMs": 0.4,
+            "gcMs": 0
+          },
+          "opening": {
+            "ms": 35.2,
+            "cpuMs": 5.8,
+            "gcMs": 0
+          },
+          "ignored": {
+            "ms": 115.1,
+            "cpuMs": 2.2,
+            "gcMs": 0
+          },
+          "prewalk": {
+            "ms": 73.3,
+            "cpuMs": 32.7,
+            "gcMs": 0
+          },
+          "walk": {
+            "ms": 3774.5,
+            "cpuMs": 975.3,
+            "gcMs": 106.9
+          },
+          "loop": {
+            "ms": 0,
+            "cpuMs": 0,
+            "gcMs": 0
+          },
+          "supplemental": {
+            "ms": 2.5,
+            "cpuMs": 2.1,
+            "gcMs": 0
+          },
+          "admit": {
+            "ms": 154.3,
+            "cpuMs": 89.4,
+            "gcMs": 1.5
+          },
+          "revision": {
+            "ms": 61.9,
+            "cpuMs": 45,
+            "gcMs": 5.9
+          }
+        },
+        "gcMs": 114.3,
+        "sources": 9351,
+        "fingerprintFiles": 9349,
+        "digests": {
+          "sources": "3873723f1dcef890",
+          "directories": "6b508ce5517eace0",
+          "files": "ae1e12286ec271c3",
+          "coverage": "575951db5c63b1e7",
+          "skippedForBudget": "7e6e956259c5e1e7"
+        }
+      }
+    ]
+  }
+}

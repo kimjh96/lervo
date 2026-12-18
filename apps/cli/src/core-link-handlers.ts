@@ -1,7 +1,6 @@
 import type {
   HostedDecodedContent,
   HostedStreamDecoder,
-  HostedTranscriptItem,
   HostedTurnUsage,
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
@@ -15,7 +14,9 @@ import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-servi
 import type { WorkspaceStartResult } from "./workspace-start.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-open-service.js";
-import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
+import type { TranscriptPage, TranscriptRead } from "./workspace-transcript-service.js";
+import type { RoomJoinKnowledge } from "./room-session-choice.js";
+import type { RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { RelationOf } from "./room-crossed-relation.js";
 import type { RoomAnswersResult, WorkReadResult } from "@lervo/session-host-contract";
@@ -29,13 +30,15 @@ export interface CoreLinkHandlers {
   listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[] }>;
   listRepositories(): Promise<{ repositories: RepositorySummary[] }>;
   listProviders(): Promise<{ providers: HostedProviderSummary[]; defaultProvider: string }>;
-  openWorkspace(workspaceId: string, mode?: "native" | "cli"): Promise<WorkspaceOpenResult>;
-  createDecoder(provider: string): HostedStreamDecoder;
-  readTranscript(
+  /** `carried`: the session host carries the conversation to a session that continues another. */
+  openWorkspace(
     workspaceId: string,
-    offset: number,
-    limit: number,
-  ): Promise<{ items: HostedTranscriptItem[]; complete: boolean }>;
+    mode: "native" | "cli" | undefined,
+    carried: boolean,
+  ): Promise<WorkspaceOpenResult>;
+  createDecoder(provider: string): HostedStreamDecoder;
+  /** A page of the transcript of the workspace's session, or of `read.sessionId`, one it ran before. */
+  readTranscript(workspaceId: string, read: TranscriptRead): Promise<TranscriptPage>;
   /** Retires a hosted workspace without discarding work. */
   retireWorkspace(
     workspaceId: string,
@@ -82,8 +85,6 @@ export interface CoreLinkHandlers {
   roomAnswers?(arguments_: Record<string, unknown>): Promise<RoomAnswersResult>;
   /** The work a backed `@Name` went with (`work.read`). */
   readWork?(arguments_: Record<string, unknown>): Promise<WorkReadResult>;
-  /** What the core recorded about turns of a workspace's hosted session. */
-  summarizeTurns?(arguments_: Record<string, unknown>): Promise<object>;
   /**
    * Watches what the interface's lists read and reports each list that changes outside the link,
    * until stopped (`changes.watch`).
@@ -101,6 +102,8 @@ export interface CoreLinkHandlers {
    * sub-conversation links say when a transcript is read back (ADR-0763); none without it.
    */
   crossedRelations?(workspaceId: string): Promise<RelationOf>;
+  /** Writes one line to the core's error log, which the session host keeps (`core-stderr.log`). */
+  report?(line: string): void;
   /** Records the usage a hosted session's decoder reported for its finished turns. */
   recordTurnUsage(
     sessionId: string,

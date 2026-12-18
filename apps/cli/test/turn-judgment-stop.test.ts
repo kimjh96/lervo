@@ -52,10 +52,22 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       status: "judged",
       held: true,
       agentId: "agt_noel",
+      // Where the turn ran, so a notice quoting it can name it after the transcript is gone.
+      session: { id: "session-1", conversationId: "wsp_1" },
       basis: "turn",
       judge: { provider: "claude", model: "haiku" },
       rules: [{ ruleId: RULE.ruleId, result: "violated", contentHash: RULE.contentHash }],
       violations: [{ ruleId: RULE.ruleId, kind: "message", index: 0, quote: "Now the diffs." }],
+    });
+  });
+
+  it("records a session no Lervo agent runs with no conversation", async () => {
+    const { root, ports, input } = await setUp({ lines: [assistant("m1", "Now the diffs.")] });
+    await turnJudgmentAtStop(input, { ...ports, agent: async () => null });
+    const [entry] = await record(root);
+    expect(entry).toMatchObject({
+      agentId: null,
+      session: { id: "session-1", conversationId: null },
     });
   });
 
@@ -403,6 +415,36 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect(kept).toEqual(unchecked);
     expect(own).toMatchObject({ status: "pending" });
     expect(own!.held).toBeUndefined();
+  });
+
+  it("selects rules from the turn's calls: every narrower rule after a command, paths from file tools (ADR-0808)", async () => {
+    const call = (id: string, name: string, input: unknown) =>
+      JSON.stringify({
+        type: "assistant",
+        message: { id, model: "m", content: [{ type: "tool_use", name, input }] },
+      });
+    const { root, ports, input } = await setUp({
+      lines: [
+        call("b1", "Bash", { command: "./post-review.sh 7" }),
+        assistant("m1", "변경을 마쳤어요."),
+      ],
+    });
+    const asked: Parameters<typeof ports.rules>[0][] = [];
+    const rules = ports.rules;
+    transcripts
+      .get(resolve(root, "session.jsonl"))!
+      .splice(1, 0, call("w1", "Write", { file_path: resolve(root, "docs/a.md"), content: "x" }));
+    await turnJudgmentAtStop(input, {
+      ...ports,
+      rules: async (selection, given) => {
+        asked.push(selection);
+        return rules(selection, given);
+      },
+    });
+    expect(asked[0]).toMatchObject({
+      everyRule: true,
+      triggers: [{ kind: "write", paths: ["docs/a.md"] }],
+    });
   });
 
   it("judges a provider without a transcript reading on its last message alone", async () => {

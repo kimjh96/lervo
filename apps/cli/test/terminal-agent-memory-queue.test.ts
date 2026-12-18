@@ -1,11 +1,13 @@
 import { appendFile, writeFile } from "node:fs/promises";
 
+import { sha256 } from "@lervo/repository-knowledge";
 import { listAgentMemoryTurns } from "@lervo/repository-knowledge-runtime";
 import { expect, it } from "vitest";
 
 import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unattributed-attention.js";
 import { memorySessionAgent, readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
+import { openTerminalTurn, sessionOpenTerminalTurn } from "../src/terminal-open-turns.js";
 import { fixture, now, skillLine } from "./terminal-native-skill-fixture.js";
 
 // ADR-0693: an agent's Stop queues its turn for memory capture as the agent its session's launch
@@ -14,6 +16,8 @@ import { fixture, now, skillLine } from "./terminal-native-skill-fixture.js";
 const juno = `agt_${"a".repeat(24)}`;
 const orin = `agt_${"c".repeat(24)}`;
 const orinConversation = `wsp_${"b".repeat(24)}`;
+/** The provider session digest of the fixture's session `session`. */
+const digest = sha256("claude\0session");
 
 /** Records the hosted launch of the fixture's session (`session`), for `agentId` or for none. */
 async function launch(userState: string, agentId?: string): Promise<void> {
@@ -58,6 +62,27 @@ it("queues a served Stop as the session's own agent, whatever agent the server n
       }),
     ]);
     expect(await readAgentMemoryUnattributed(f.root)).toBeNull();
+  }
+});
+
+it("queues the store sequence its own prompt's marker kept, and none from another prompt's (pli_0411f564)", async () => {
+  for (const own of [true, false]) {
+    const f = await fixture(false, "claude", true, true, 21);
+    await launch(f.userState, orin);
+    const marker = (await sessionOpenTerminalTurn(f.root, digest, now))!;
+    await openTerminalTurn(f.root, {
+      ...marker,
+      ...(own ? {} : { contextEventId: `evt_${"9".repeat(24)}` }),
+      knowledgeSeqAtPrompt: 41,
+    });
+    await f.stop();
+    const { turns } = await listAgentMemoryTurns(f.root, now);
+    expect(turns).toEqual([
+      expect.objectContaining({
+        contextEventId: f.contextEventId,
+        knowledgeSeqAtPrompt: own ? 41 : null,
+      }),
+    ]);
   }
 });
 

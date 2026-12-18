@@ -1,31 +1,17 @@
 import { resolve } from "node:path";
 
 import { canonicalJson, sha256, stableId } from "./integrity.js";
-import { supplementalEvidenceUnit, unit } from "./repository-source-units.js";
-import { beginMemoizedSourceUnits } from "./source-unit-memo.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
-import { observedOnlySource } from "./scan-retention.js";
-import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
-import { RepositoryScanFingerprintRecorder } from "./scan-fingerprint.js";
+import { RepositoryScanFingerprintRecorder, repositoryScanWalkable } from "./scan-fingerprint.js";
+import { repositoryScanSignal } from "./scan-abandonment.js";
+import { RepositoryScanObservations } from "./scan-observations.js";
 import { reuseRepositoryKnowledgeScan, type FingerprintedScan } from "./scan-reuse.js";
-import {
-  extractSkillContractUnitDescriptors,
-  SKILL_CONTRACT_SOURCE_UNIT_ADAPTER,
-} from "./skill-contract-source-units.js";
+import { extractScanUnits } from "./scanner-units.js";
 import {
   readRepositoryKnowledgeSources,
   type RepositoryKnowledgeScanInput,
 } from "./scanner-intake.js";
-import {
-  RepositoryKnowledgeError,
-  type RepositoryKnowledgeScan,
-  type RepositorySource,
-} from "./types.js";
-
-const negate =
-  (excluded: (path: string) => boolean) =>
-  (path: string): boolean =>
-    !excluded(path);
+import { RepositoryKnowledgeError, type RepositoryKnowledgeScan } from "./types.js";
 
 /** Attempts per scan when another writer moves the revision or a file under it. */
 const REPOSITORY_KNOWLEDGE_SCAN_ATTEMPTS = 3;
@@ -37,26 +23,51 @@ const REPOSITORY_KNOWLEDGE_SCAN_ATTEMPTS = 3;
 export async function scanRepositoryKnowledge(
   input: RepositoryKnowledgeScanInput,
 ): Promise<RepositoryKnowledgeScan> {
-  return reuseRepositoryKnowledgeScan(input, (recordFingerprint) =>
-    scanRepositoryKnowledgeWithRetries(input, recordFingerprint),
+  // ADR-0832: a scan inside a run that abandons its scans listens to that run's signal too.
+  const signal = repositoryScanSignal(input.signal);
+  const scanned = signal === undefined || signal === input.signal ? input : { ...input, signal };
+  const observations = new RepositoryScanObservations(Date.now);
+  return reuseRepositoryKnowledgeScan(scanned, observations, (recordFingerprint) =>
+    scanRepositoryKnowledgeWithRetries(scanned, recordFingerprint, observations),
+  );
+}
+
+/**
+ * A fresh scan and its fingerprint, for a caller that keeps what it derives from the scan beyond
+ * this process (ADR-0837). The fingerprint is null when an input cannot be observed again exactly.
+ * The scan reads what `observations` already holds, such as a missed reuse check's listings.
+ */
+export async function scanRepositoryKnowledgeFingerprinted(
+  input: RepositoryKnowledgeScanInput,
+  observations: RepositoryScanObservations,
+): Promise<FingerprintedScan> {
+  const signal = repositoryScanSignal(input.signal);
+  return scanRepositoryKnowledgeWithRetries(
+    signal === undefined || signal === input.signal ? input : { ...input, signal },
+    true,
+    observations,
   );
 }
 
 async function scanRepositoryKnowledgeWithRetries(
   input: RepositoryKnowledgeScanInput,
   recordFingerprint: boolean,
+  observations: RepositoryScanObservations,
 ): Promise<FingerprintedScan> {
   for (let attempt = 1; ; attempt += 1) {
+    // A repeated attempt follows a change under the scan, so it observes the repository anew.
+    const observed = attempt === 1 ? observations : observations.again();
+    input.signal?.throwIfAborted();
     const fingerprint = recordFingerprint
       ? new RepositoryScanFingerprintRecorder(
           resolve(input.repositoryRoot),
           input.projectId,
-          negate(compileKnowledgeScannerExclusion(input.policy)),
+          repositoryScanWalkable(input.policy),
         )
       : undefined;
     try {
       const scan = await withProcessCostScope("scan", () =>
-        scanRepositoryKnowledgeOnce(input, fingerprint),
+        scanRepositoryKnowledgeOnce(input, observed, fingerprint),
       );
       return { scan, fingerprint: fingerprint?.finish() ?? null };
     } catch (error) {
@@ -72,6 +83,7 @@ async function scanRepositoryKnowledgeWithRetries(
 
 async function scanRepositoryKnowledgeOnce(
   input: RepositoryKnowledgeScanInput,
+  observations: RepositoryScanObservations,
   fingerprint: RepositoryScanFingerprintRecorder | undefined,
 ): Promise<RepositoryKnowledgeScan> {
   const {
@@ -82,11 +94,8 @@ async function scanRepositoryKnowledgeOnce(
     coverage,
     skippedForBudget,
     retention,
-  } = await readRepositoryKnowledgeSources(input, fingerprint);
-  const root = input.repositoryRoot;
-  const extractSourceUnits =
-    input.sourceUnitCache?.begin(input) ??
-    beginMemoizedSourceUnits(input.projectId, input.sourceUnitFailureMode);
+  } = await readRepositoryKnowledgeSources(input, observations, fingerprint);
+  input.signal?.throwIfAborted();
   sources.sort((left, right) => left.path.localeCompare(right.path));
   if (new Set(sources.map((source) => source.sourceId)).size !== sources.length) {
     throw new RepositoryKnowledgeError(
@@ -94,50 +103,11 @@ async function scanRepositoryKnowledgeOnce(
       "Document move lineage and the current source path conflict under the same source identity.",
     );
   }
-  // Observed-only sources never reach the source-unit cache: it maps exact retained bytes to their
-  // complete extraction, so its entries never cross between retained and observed-only reads.
-  const included = sources.filter(
-    (source): source is RepositorySource & { content: string; contentHash: string } =>
-      source.status === "included" && source.content !== undefined && source.contentHash !== null,
-  );
-  const skillDescriptors = await extractSkillContractUnitDescriptors({
-    repositoryRoot: root,
-    sources: included,
-    budgetSkippedPaths: sources.filter(observedOnlySource).map((source) => source.path),
-    ...(fingerprint === undefined
-      ? {}
-      : { onPackageHashed: fingerprint.skillPackage.bind(fingerprint) }),
-  });
-  const skillDescriptorByPath = new Map<string, typeof skillDescriptors>();
-  for (const descriptor of skillDescriptors) {
-    const values = skillDescriptorByPath.get(descriptor.path) ?? [];
-    values.push(descriptor);
-    skillDescriptorByPath.set(descriptor.path, values);
-  }
-  const units = included.flatMap((source) => {
-    const supplemental = supplementalByPath.get(source.path);
-    if (supplemental === undefined)
-      return [
-        ...extractSourceUnits(source),
-        ...(skillDescriptorByPath.get(source.path) ?? []).map((descriptor) =>
-          unit({
-            projectId: input.projectId,
-            source,
-            unitKind: "skill_contract",
-            locator: descriptor.locator,
-            startCharacter: 0,
-            endCharacter: source.content.length,
-            startByte: 0,
-            endByte: source.byteCount,
-            startLine: 1,
-            endLine: source.content.split("\n").length,
-            title: descriptor.title,
-            adapter: SKILL_CONTRACT_SOURCE_UNIT_ADAPTER,
-            versionBinding: "unit",
-          }),
-        ),
-      ];
-    return [supplementalEvidenceUnit(input.projectId, source, supplemental)];
+  const { included, units } = await extractScanUnits({
+    scan: input,
+    sources,
+    supplementalByPath,
+    fingerprint,
   });
   units.push(...observedUnits);
   units.sort(
@@ -163,7 +133,12 @@ async function scanRepositoryKnowledgeOnce(
       );
     }
   }
-  const snapshotMaterials = sources.map(({ content: _content, ...source }) => source);
+  // A deferred source names the same bytes as a held one (ADR-0831), so identities ignore the mark.
+  const snapshotMaterials = sources.map(({ content: _content, ...source }) => {
+    if (source.contentRetention !== "deferred") return source;
+    const { contentRetention: _deferred, ...held } = source;
+    return held;
+  });
   const contentSnapshotMaterials = snapshotMaterials.filter(
     (source) =>
       source.kind !== "revision_metadata" &&

@@ -6,7 +6,7 @@
 /** The scenarios the gate runs, over the scripted core's 100,000-item conversation. */
 export const GATE_SCENARIOS = ["long-conversation-light", "long-conversation-dark"];
 
-/** The measurement's verdicts the gate reads, by the name `measure-webview.mjs` gives them. */
+/** The measurement's verdicts the gate reads, by the name `measure-verdicts.mjs` gives them. */
 const GATE_MEASURES = [
   "Long conversation out of place, light (misses)",
   "Long conversation out of place, dark (misses)",

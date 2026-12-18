@@ -22,13 +22,17 @@ import {
   holdText,
   mainMovedHolds,
   newestPullRequestRun,
+  openedByCancel,
   runPredatesSettle,
   settleDecision,
   sharedInput,
   sweepDecision,
   verificationJob,
   verificationMayHaveSettled,
+  verifiedSinceBaseChange,
 } from "../lib/ci-main-moved.mjs";
+import { baseChanges } from "../lib/ci-main-moved-base-changes.mjs";
+import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const repository = "kimjh96/lervo";
@@ -110,6 +114,8 @@ function holdRoutes({
   files = {},
   run = prRun(),
   jobs = settledJobs,
+  pullRequests = [],
+  baseChangeRuns = [],
 }) {
   const routes = {
     [`GET repos/${repository}/compare/${before}...${after}`]: compare,
@@ -126,12 +132,29 @@ function holdRoutes({
     [`POST repos/${repository}/actions/runs/${run.id}/rerun`]: null,
     // The sweep after the holds finds no hold left open by an earlier push.
     [`GET repos/${repository}/commits/`]: { check_runs: [] },
+    // Pull requests and their timelines, read the way the query asks (pli_57ba1bc5).
+    "POST graphql": pullRequestTimelines(pullRequests),
+    [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: {
+      workflow_runs: baseChangeRuns,
+    },
   };
   for (const [number, paths] of Object.entries(files))
     routes[`GET repos/${repository}/pulls/${number}/files`] = paths.map((filename) => ({
       filename,
     }));
   return routes;
+}
+
+/** A fixed GraphQL page, for answers that do not depend on the query: an empty list, or no end. */
+function baseChangePage(nodes, pageInfo = { hasNextPage: false, endCursor: null }) {
+  return { data: { repository: { pullRequests: { pageInfo, nodes } } } };
+}
+
+/** The calls that change something, as `METHOD path`; a GraphQL query is a POST that only reads. */
+function writesOf(calls) {
+  return calls
+    .map(({ method, path }) => `${method} ${path}`)
+    .filter((call) => !call.startsWith("GET ") && call !== "POST graphql");
 }
 
 const quiet = () => {};
@@ -297,10 +320,71 @@ describe("what a verification does with the holds", () => {
       conclusion: "failure",
       holds: [held[0]],
     });
+  });
+
+  // Run 48164090332 attempt 3 on f748c3684 (#1583): a person cancelled it to free runners after its
+  // plan passed, and the settle step failed both holds of the approved head (pli_1517b970).
+  it("keeps the holds open and names the run again when it was cancelled before a verdict", () => {
+    const open = (id, text) => ({
+      id,
+      status: "in_progress",
+      started_at: `2026-12-09T00:0${id}:00Z`,
+      external_id: "e".repeat(40),
+      output: { title: MAIN_MOVED_HOLD_TITLE, text },
+    });
+    const holds = [open(1, holdText(48164090332)), open(2, holdText(48164090332)), held[1]];
+    const covered = new Map(holds.map(({ id }) => [id, true]));
+    // Whatever the base covered or could not read, a cancelled run fails nothing.
+    for (const value of [true, false, null])
+      for (const untested of [false, true])
+        assert.deepEqual(
+          settleDecision({
+            holds,
+            covered: new Map(holds.map(({ id }) => [id, value])),
+            verification: "cancelled",
+            untested,
+          }),
+          { action: "cancelled", reopen: holds[1], rerun: true },
+          `${value} ${untested}`,
+        );
+    // A run cancelled again after such a hold reruns nothing, since a job past its time limit also
+    // ends cancelled and would rerun forever.
+    const again = [...holds, open(3, holdText(48164090332, { cancelled: true }))];
+    assert.deepEqual(settleDecision({ holds: again, covered, verification: "cancelled" }), {
+      action: "cancelled",
+      reopen: again[3],
+      rerun: false,
+    });
+    // A verdict after it settles that hold like any other.
     assert.equal(
-      settleDecision({ holds: held, covered: all(true), verification: "cancelled" }).conclusion,
-      "failure",
+      settleDecision({
+        holds: again,
+        covered: new Map(again.map(({ id }) => [id, true])),
+        verification: "success",
+      }).action,
+      "settle",
     );
+    // With every hold already completed there is nothing to keep open.
+    assert.deepEqual(settleDecision({ holds: [held[1]], covered, verification: "cancelled" }), {
+      action: "none",
+    });
+    // A run that gave way to a base change still settles nothing.
+    assert.equal(
+      settleDecision({ holds, covered, verification: "cancelled", superseded: "base_change" })
+        .action,
+      "superseded",
+    );
+  });
+
+  it("marks a hold a cancelled run opened, and still names the run to rerun", () => {
+    const text = holdText(77, { cancelled: true });
+    assert.deepEqual(holdRequest({ output: { text } }), { runId: 77 });
+    assert.equal(openedByCancel({ output: { text } }), true);
+    assert.equal(openedByCancel({ output: { text: holdText(77) } }), false);
+    assert.equal(openedByCancel({ output: {} }), false);
+    assert.deepEqual(holdRequest({ output: { text: holdText(null, { cancelled: true }) } }), {
+      stays: true,
+    });
   });
 
   it("asks for a rerun when the tested base lacks a hold's main, and leaves unreadable ones open", () => {
@@ -330,13 +414,18 @@ describe("what a verification does with the holds", () => {
       settleDecision({ holds: held, covered: unread, verification: "failure", untested: true }),
       { action: "untested", conclusion: "failure", holds: [held[0]] },
     );
-    // A cancelled or passing run without a base gave no verdict on any main, so the holds stay open.
-    for (const verification of ["cancelled", "success"])
-      assert.equal(
-        settleDecision({ holds: held, covered: unread, verification, untested: true }).action,
-        "unknown",
-        verification,
-      );
+    // A passing run without a base gave no verdict on any main, so the holds stay open; a cancelled
+    // one keeps them open too, and names this run for the sweep.
+    assert.equal(
+      settleDecision({ holds: held, covered: unread, verification: "success", untested: true })
+        .action,
+      "unknown",
+    );
+    assert.equal(
+      settleDecision({ holds: held, covered: unread, verification: "cancelled", untested: true })
+        .action,
+      "cancelled",
+    );
     // A run that had a base but could not read a hold's main still leaves it open.
     assert.equal(
       settleDecision({ holds: held, covered: unread, verification: "failure" }).action,
@@ -494,9 +583,7 @@ describe("#1391 replayed on the main that took e6831f286", () => {
     );
     // The rerun is asked for first and the hold opened last, so no call can fail between a hold
     // and what settles it.
-    const order = calls.map(({ method, path }) => `${method} ${path}`);
-    const writes = order.filter((call) => !call.startsWith("GET "));
-    assert.deepEqual(writes, [
+    assert.deepEqual(writesOf(calls), [
       `POST repos/${repository}/actions/runs/501/rerun`,
       `POST repos/${repository}/check-runs`,
     ]);
@@ -654,10 +741,7 @@ describe("holding on a push", () => {
       ],
       files: { 7: ["docs/a.md"], 8: ["docs/b.md"] },
     });
-    assert.equal(
-      calls.some(({ method }) => method === "POST"),
-      false,
-    );
+    assert.deepEqual(writesOf(calls), []);
     assert.deepEqual(
       calls.filter(({ path }) => path.includes("/commits/")).map(({ path }) => path.split("/")[4]),
       [head1391, otherHead],
@@ -667,9 +751,7 @@ describe("holding on a push", () => {
   it("opens the hold only after the rerun is asked for", async () => {
     // A budget that ends between the two must not leave a hold nothing settles (Orin, #1528).
     const held = await holdWith({});
-    const order = held.calls
-      .filter(({ method }) => method === "POST")
-      .map(({ path }) => path.split("/").at(-1));
+    const order = writesOf(held.calls).map((call) => call.split("/").at(-1));
     assert.deepEqual(order, ["rerun", "check-runs"]);
   });
 
@@ -716,10 +798,7 @@ describe("holding on a push", () => {
       run: prRun({ pull_requests: [{ number: 7, head: { sha: otherHead } }] }),
     });
     assert.equal(moved.outcomes[0].outcome, "superseded");
-    assert.equal(
-      moved.calls.some(({ method }) => method !== "GET"),
-      false,
-    );
+    assert.deepEqual(writesOf(moved.calls), []);
     const current = await holdWith({
       run: prRun({ pull_requests: [{ number: 7, head: { sha: head1391 } }] }),
     });
@@ -767,6 +846,355 @@ describe("holding on a push", () => {
       hold({ api: fakeApi({}).api, repository, before, after: "main", runUrl, log: quiet }),
       /ci_main_moved_after_invalid/u,
     );
+  });
+});
+
+describe("a base change no event reported (pli_57ba1bc5)", () => {
+  // #1753 merged as fde09179b at 2026-12-17T21:42:53Z, and GitHub moved #1765 from
+  // `juno/work-ledger-upgrade-fold` to `main` at 21:42:55Z, its head ec7bea56c. No
+  // code-quality-base-change.yml run started. Run 50160102641 had tested that head on the old base
+  // at 21:19:02Z.
+  const head1765 = "ec7bea56c59d9f825e075ac771117c61befcf6fb";
+  const main1753 = "fde09179b5a70ab580eea7f34c59fcbf7b22d1d9";
+  const changedAt = "2026-12-17T21:42:55Z";
+  // GitHub records the move as an AutomaticBaseChangeSucceededEvent, not a BaseRefChangedEvent:
+  // each of the 9 base changes among the newest 100 pull requests on 2026-12-18 was one. A comment
+  // came after it.
+  const pr1765 = {
+    number: 1765,
+    headRefOid: head1765,
+    baseRefOid: main1753,
+    timeline: [
+      { __typename: "PullRequestCommit", commit: { oid: head1765 } },
+      {
+        __typename: "AutomaticBaseChangeSucceededEvent",
+        createdAt: changedAt,
+        oldBase: "juno/work-ledger-upgrade-fold",
+        newBase: "main",
+      },
+      { __typename: "IssueComment", createdAt: "2026-12-17T22:05:00Z" },
+    ],
+  };
+  // A pull request stacked on #1765, into its branch; its own base changed, but not to `main`.
+  const stackedOn1765 = {
+    number: 1766,
+    baseRefName: "juno/work-ledger-upgrade-fold-next",
+    headRefOid: otherHead,
+    baseRefOid: main1753,
+    timeline: [
+      {
+        __typename: "BaseRefChangedEvent",
+        createdAt: "2026-12-17T21:30:00Z",
+        previousRefName: "main",
+        currentRefName: "juno/work-ledger-upgrade-fold-next",
+      },
+    ],
+  };
+  const run1765 = prRun({ id: 50160102641, created_at: "2026-12-17T21:19:02Z" });
+  const before = "e".repeat(40);
+  const after = "f".repeat(40);
+
+  describe("whether something verified the head since its base changed", () => {
+    const run = (overrides) => ({
+      head_sha: head1765,
+      event: "pull_request",
+      conclusion: "success",
+      created_at: "2026-12-17T22:00:00Z",
+      ...overrides,
+    });
+    const verified = (evidence) =>
+      verifiedSinceBaseChange({ headSha: head1765, changedAt, ...evidence });
+
+    it("counts a run or a hold that started at or after the change", () => {
+      assert.equal(verified({ runs: [run()] }), true);
+      assert.equal(verified({ runs: [run({ created_at: changedAt })] }), true);
+      // A rerun keeps its creation time; it starts again, and its plan reads the base it has now.
+      assert.equal(
+        verified({
+          runs: [
+            run({ created_at: "2026-12-17T21:19:02Z", run_started_at: "2026-12-18T00:20:20Z" }),
+          ],
+        }),
+        true,
+      );
+      assert.equal(verified({ holds: [{ started_at: "2026-12-17T23:00:00Z" }] }), true);
+    });
+
+    it("counts nothing from before the change, another head, a push, or a skipped edit run", () => {
+      assert.equal(verified({ runs: [run({ created_at: "2026-12-17T21:19:02Z" })] }), false);
+      assert.equal(verified({ runs: [run({ head_sha: otherHead })] }), false);
+      assert.equal(verified({ runs: [run({ event: "push" })] }), false);
+      // An edit of the title alone ends code-quality-base-change.yml as skipped.
+      assert.equal(verified({ runs: [run({ conclusion: "skipped" })] }), false);
+      assert.equal(verified({ holds: [{ started_at: "2026-12-17T21:00:00Z" }] }), false);
+      assert.equal(verified({ runs: [], holds: [] }), false);
+    });
+
+    it("verifies nothing when the change's time is unknown", () => {
+      assert.equal(
+        verifiedSinceBaseChange({ headSha: head1765, changedAt: undefined, runs: [run()] }),
+        false,
+      );
+      assert.equal(
+        verifiedSinceBaseChange({ headSha: head1765, changedAt: "soon", runs: [run()] }),
+        false,
+      );
+    });
+  });
+
+  describe("reading the base changes", () => {
+    it("reads the newest base change of each open pull request into main, on every page", async () => {
+      // Moved by hand twice: from `main` to a parent branch, then back to `main`.
+      const movedTwice = {
+        number: 1501,
+        headRefOid: head1391,
+        baseRefOid: main1753,
+        timeline: [
+          {
+            __typename: "BaseRefChangedEvent",
+            createdAt: "2026-12-07T10:00:00Z",
+            previousRefName: "main",
+            currentRefName: "lervo/parent",
+          },
+          {
+            __typename: "BaseRefChangedEvent",
+            createdAt: "2026-12-08T04:13:47Z",
+            previousRefName: "lervo/parent",
+            currentRefName: "main",
+          },
+        ],
+      };
+      const closed = { ...movedTwice, number: 1400, state: "CLOSED" };
+      const unchanged = Array.from({ length: 150 }, (_, index) => ({
+        number: 2000 + index,
+        headRefOid: head1391,
+        baseRefOid: main1753,
+        timeline: [{ __typename: "IssueComment", createdAt: "2026-12-10T00:00:00Z" }],
+      }));
+      const { api, calls } = fakeApi({
+        "POST graphql": pullRequestTimelines([
+          movedTwice,
+          closed,
+          stackedOn1765,
+          ...unchanged,
+          pr1765,
+        ]),
+      });
+      assert.deepEqual(await baseChanges(api, repository), [
+        {
+          number: 1501,
+          head: head1391,
+          base: main1753,
+          changedAt: "2026-12-08T04:13:47Z",
+          from: "lervo/parent",
+        },
+        {
+          number: 1765,
+          head: head1765,
+          base: main1753,
+          changedAt,
+          from: "juno/work-ledger-upgrade-fold",
+        },
+      ]);
+      assert.deepEqual(
+        calls.map(({ body }) => body.variables),
+        [
+          { owner: "kimjh96", name: "lervo", after: null },
+          { owner: "kimjh96", name: "lervo", after: "cursor:100" },
+        ],
+      );
+    });
+
+    it("fails on an answer with errors, without its list, or past the page limit", async () => {
+      await assert.rejects(
+        baseChanges(
+          fakeApi({ "POST graphql": { errors: [{ message: "timeout" }] } }).api,
+          repository,
+        ),
+        /^Error: ci_main_moved_base_changes_unread: timeout$/u,
+      );
+      await assert.rejects(
+        baseChanges(fakeApi({ "POST graphql": { data: { repository: null } } }).api, repository),
+        /ci_main_moved_base_changes_unread: no pull request list/u,
+      );
+      const endless = fakeApi({
+        "POST graphql": baseChangePage([], { hasNextPage: true, endCursor: "next" }),
+      });
+      await assert.rejects(
+        baseChanges(endless.api, repository),
+        /ci_main_moved_base_changes_unread: more than 1000 open pull requests/u,
+      );
+      assert.equal(endless.calls.length, 10);
+    });
+  });
+
+  describe("holding on a push to main", () => {
+    // A later push to `main` changed only a document #1765 does not touch.
+    async function holdAfterChange(overrides = {}) {
+      const { routes, ...rest } = overrides;
+      const lines = [];
+      const { api, calls } = fakeApi({
+        ...holdRoutes({
+          before,
+          after,
+          compare: { status: "ahead", files: [{ filename: "README.md" }] },
+          open: [{ number: 1765, head: { sha: head1765 } }],
+          files: { 1765: ["packages/core/src/work-ledger.ts"] },
+          run: run1765,
+          pullRequests: [pr1765, stackedOn1765],
+          ...rest,
+        }),
+        ...routes,
+      });
+      const outcomes = await hold({
+        api,
+        repository,
+        before,
+        after,
+        runUrl,
+        log: (line) => lines.push(line),
+      });
+      const holds = calls.filter(
+        ({ method, path }) => method === "POST" && path.endsWith("/check-runs"),
+      );
+      return { outcomes, calls, holds, lines };
+    }
+
+    it("reruns #1765's run and holds its head on the main its base moved to", async () => {
+      const { outcomes, calls, holds } = await holdAfterChange();
+      assert.deepEqual(outcomes, [{ number: 1765, reason: "base_change", outcome: "rerun" }]);
+      assert.equal(holds.length, 1);
+      assert.equal(holds[0].body.head_sha, head1765);
+      assert.equal(holds[0].body.external_id, main1753);
+      assert.equal(holds[0].body.output.text, holdText(50160102641));
+      assert.equal(
+        holds[0].body.output.summary,
+        "GitHub changed this pull request's base from `juno/work-ledger-upgrade-fold` to `main` at 2026-12-17T21:42:55Z, and no Code quality run started on the new base.\n\nCode quality verifies this head again on `main` at fde09179b5a70ab580eea7f34c59fcbf7b22d1d9 (ADR-0828).",
+      );
+      assert.deepEqual(writesOf(calls), [
+        `POST repos/${repository}/actions/runs/50160102641/rerun`,
+        `POST repos/${repository}/check-runs`,
+      ]);
+    });
+
+    it("holds a head whose only run since the change is a skipped edit run", async () => {
+      const { outcomes } = await holdAfterChange({
+        baseChangeRuns: [
+          {
+            head_sha: head1765,
+            event: "pull_request",
+            conclusion: "skipped",
+            created_at: "2026-12-17T22:10:00Z",
+          },
+        ],
+      });
+      assert.deepEqual(outcomes, [{ number: 1765, reason: "base_change", outcome: "rerun" }]);
+    });
+
+    it("holds nothing a run or a hold already verified since the change", async () => {
+      const covered = [
+        // A push after the change started a Code quality run on the new base.
+        { run: prRun({ id: 50160102641, created_at: "2026-12-17T22:00:00Z" }) },
+        // The edit event came, and code-quality-base-change.yml verified the head.
+        {
+          baseChangeRuns: [
+            {
+              head_sha: head1765,
+              event: "pull_request",
+              conclusion: "success",
+              created_at: "2026-12-17T21:43:10Z",
+            },
+          ],
+        },
+        // An earlier sweep held it already.
+        {
+          routes: {
+            [`GET repos/${repository}/commits/${head1765}/check-runs`]: {
+              check_runs: [
+                {
+                  id: 9002,
+                  name: REQUIRED_CHECK,
+                  status: "completed",
+                  conclusion: "success",
+                  started_at: "2026-12-17T21:50:00Z",
+                  external_id: main1753,
+                  output: { title: MAIN_MOVED_HOLD_TITLE },
+                },
+              ],
+            },
+          },
+        },
+      ];
+      for (const overrides of covered) {
+        const { outcomes, holds } = await holdAfterChange(overrides);
+        assert.deepEqual(outcomes, [], JSON.stringify(overrides));
+        assert.equal(holds.length, 0, JSON.stringify(overrides));
+      }
+    });
+
+    it("holds nothing on a base that is not a commit", async () => {
+      const { outcomes, holds } = await holdAfterChange({
+        pullRequests: [{ ...pr1765, baseRefOid: null }],
+      });
+      assert.deepEqual(outcomes, []);
+      assert.equal(holds.length, 0);
+    });
+
+    it("holds a pull request this push already held only once", async () => {
+      const { outcomes, holds } = await holdAfterChange({
+        compare: { status: "ahead", files: [{ filename: "packages/core/src/work-ledger.ts" }] },
+      });
+      assert.deepEqual(outcomes, [{ number: 1765, reason: "same_path", outcome: "rerun" }]);
+      assert.equal(holds.length, 1);
+    });
+
+    it("reports base changes it could not read, and keeps the push's own holds", async () => {
+      const { outcomes, lines } = await holdAfterChange({
+        compare: { status: "ahead", files: [{ filename: "packages/core/src/work-ledger.ts" }] },
+        routes: { "POST graphql": { errors: [{ message: "timeout" }] } },
+      });
+      assert.deepEqual(outcomes, [
+        { number: 1765, reason: "same_path", outcome: "rerun" },
+        { number: "every", reason: "base_change", outcome: "error" },
+      ]);
+      assert.ok(lines.some((line) => line.startsWith("::warning::Base changes were not read")));
+    });
+
+    it("reports a head it could not check and holds the others", async () => {
+      const pr1428 = {
+        ...pr1765,
+        number: 1428,
+        headRefOid: otherHead,
+        timeline: [
+          {
+            __typename: "AutomaticBaseChangeSucceededEvent",
+            createdAt: changedAt,
+            oldBase: "lervo/parent",
+          },
+        ],
+      };
+      const { outcomes } = await holdAfterChange({
+        open: [
+          { number: 1765, head: { sha: head1765 } },
+          { number: 1428, head: { sha: otherHead } },
+        ],
+        files: { 1765: ["a.ts"], 1428: ["b.ts"] },
+        pullRequests: [pr1765, pr1428],
+        routes: {
+          [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: ({
+            path,
+          }) => {
+            if (path.includes(head1765))
+              throw new GitHubCallError("github_call_failed: HTTP 502", 502);
+            return { workflow_runs: [] };
+          },
+        },
+      });
+      assert.deepEqual(outcomes, [
+        { number: 1765, reason: "base_change", outcome: "error" },
+        { number: 1428, reason: "base_change", outcome: "rerun" },
+      ]);
+    });
   });
 });
 
@@ -1015,12 +1443,53 @@ describe("settling in the verification job", () => {
     assert.match(body.output.summary, new RegExp(`for \`main\` at ${mainSha} fails`, "u"));
     assert.match(body.output.summary, /does not merge cleanly into `main`/u);
     assert.match(logs.at(-1), /^Failed 1 of 1 holds/u);
-    // A cancelled one reopens the hold and names that it tested no main, not an empty base.
-    const cancelled = await settleWith({}, { testedBase: "", verification: "cancelled" });
-    assert.equal(cancelled.action, "unknown");
-    const summary = cancelled.calls.find(({ method }) => method === "POST").body.output.summary;
-    assert.match(summary, /^This run \(cancelled\) tested this head on no `main`/u);
+    // A passing one reopens the hold and names that it tested no main, not an empty base.
+    const passed = await settleWith({}, { testedBase: "" });
+    assert.equal(passed.action, "unknown");
+    const summary = passed.calls.find(({ method }) => method === "POST").body.output.summary;
+    assert.match(summary, /^This run \(success\) tested this head on no `main`/u);
     assert.doesNotMatch(summary, /at {2}/u);
+  });
+
+  it("keeps the holds of a run cancelled before its verdict open, and names this run", async () => {
+    for (const testedBase of ["d".repeat(40), ""]) {
+      const { action, calls, logs } = await settleWith(
+        { [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "ahead" } },
+        { testedBase, verification: "cancelled" },
+      );
+      assert.equal(action, "cancelled", testedBase);
+      // Nothing fails, and no sweep is asked for: whoever cancelled may want the runners free.
+      assert.deepEqual(
+        calls
+          .filter(({ method }) => method !== "GET")
+          .map(({ method, path }) => `${method} ${path}`),
+        [`POST repos/${repository}/check-runs`],
+      );
+      const { body } = calls.at(-1);
+      assert.deepEqual(
+        [body.status, body.external_id, body.details_url, body.output.text],
+        ["in_progress", mainSha, runUrl, holdText(77, { cancelled: true })],
+      );
+      assert.match(body.output.summary, /cancelled before it gave a verdict/u);
+      assert.match(body.output.summary, /the sweep runs this run again/u);
+      assert.match(logs.at(-1), /the sweep reruns this run$/u);
+    }
+    // Cancelled again after such a hold: it stays open and names no run.
+    const reopened = {
+      ...holdRun,
+      output: { title: MAIN_MOVED_HOLD_TITLE, text: holdText(77, { cancelled: true }) },
+    };
+    const { action, calls } = await settleWith(
+      {
+        [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: [reopened] },
+        [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "ahead" },
+      },
+      { verification: "cancelled" },
+    );
+    assert.equal(action, "cancelled");
+    const { body } = calls.at(-1);
+    assert.equal(body.output.text, holdText(null, { cancelled: true }));
+    assert.match(body.output.summary, /nothing reruns this hold on its own/u);
   });
 
   it("settles nothing for a run that gave way to a base change", async () => {
@@ -1309,12 +1778,14 @@ describe("GitHub calls", () => {
 
   // The sweep job's check run shows a head it could not read only through the exit code.
   it("fails the sweep's process only when a head could not be read", async () => {
-    async function sweepProcess(holdsStatus) {
+    async function sweepProcess(holdsStatus, baseChangesStatus = 200) {
       const server = createServer((request, response) => {
         const reply = (status, body) =>
           response.writeHead(status, { "content-type": "application/json" }).end(body);
         if (request.url.endsWith("/rate_limit"))
           reply(200, JSON.stringify({ resources: { core: { remaining: 5000, limit: 5000 } } }));
+        else if (request.method === "POST" && request.url === "/graphql")
+          reply(baseChangesStatus, JSON.stringify(baseChangePage([])));
         else if (request.url.includes("/pulls?"))
           reply(200, JSON.stringify([{ number: 7, head: { sha: head1391 } }]));
         else if (request.url.includes("/check-runs?"))
@@ -1349,6 +1820,55 @@ describe("GitHub calls", () => {
     }
     assert.equal(await sweepProcess(200), 0);
     assert.equal(await sweepProcess(403), 1);
+    // Base changes that could not be read may hide a head nothing verified (pli_57ba1bc5).
+    assert.equal(await sweepProcess(200, 422), 1);
+  });
+
+  // The hold job's run shows base changes it could not read only through the exit code.
+  it("fails the hold's process only when base changes could not be read", async () => {
+    async function holdProcess(baseChangesStatus) {
+      const server = createServer((request, response) => {
+        const reply = (status, body) =>
+          response.writeHead(status, { "content-type": "application/json" }).end(body);
+        if (request.url.endsWith("/rate_limit"))
+          reply(200, JSON.stringify({ resources: { core: { remaining: 5000, limit: 5000 } } }));
+        else if (request.url.includes("/compare/"))
+          reply(200, JSON.stringify({ status: "ahead", files: [{ filename: "README.md" }] }));
+        else if (request.url.includes("/pulls?")) reply(200, "[]");
+        else if (request.method === "POST" && request.url === "/graphql")
+          reply(baseChangesStatus, JSON.stringify(baseChangePage([])));
+        else reply(404, "{}");
+      });
+      await new Promise((done) => server.listen(0, "127.0.0.1", done));
+      let child;
+      try {
+        child = spawn(
+          process.execPath,
+          [resolve(import.meta.dirname, "../ci-main-moved.mjs"), "hold"],
+          {
+            env: {
+              ...process.env,
+              GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+              GITHUB_REPOSITORY: repository,
+              GH_TOKEN: "t",
+              GITHUB_STEP_SUMMARY: "",
+              BEFORE: "e".repeat(40),
+              AFTER: "f".repeat(40),
+            },
+            stdio: "ignore",
+          },
+        );
+        return await new Promise((done) => {
+          child.on("exit", done);
+          setTimeout(() => done("running"), 10_000).unref();
+        });
+      } finally {
+        child?.kill();
+        await new Promise((done) => server.close(done));
+      }
+    }
+    assert.equal(await holdProcess(200), 0);
+    assert.equal(await holdProcess(422), 1);
   });
 
   // Orin F1 (pli_8fa8c151): only the process exit code fails the job's own check run, so the
@@ -1478,6 +1998,15 @@ describe("GitHub calls", () => {
     assert.equal(cancelled.code, 0, cancelled.stdout);
     assert.deepEqual(cancelled.seen, [holdsPath, openHoldPath]);
     assert.equal(cancelled.output, "hold-open=true\n");
+    // So does one cancelled with a base that covers the hold (run 48164090332, pli_1517b970): the
+    // hold is never failed, and the base-change caller hears it held.
+    const cancelledOnBase = await settleProcess(200, {
+      holds: [hold(mainSha)],
+      verification: "cancelled",
+    });
+    assert.equal(cancelledOnBase.code, 0, cancelledOnBase.stdout);
+    assert.deepEqual(cancelledOnBase.seen, [holdsPath, comparePath, openHoldPath]);
+    assert.equal(cancelledOnBase.output, "hold-open=true\n");
   });
 });
 
@@ -1541,7 +2070,8 @@ describe("workflow wiring", () => {
       [
         "${{ github.event.pull_request.head.sha }}",
         "${{ needs.plan.outputs.testedBase }}",
-        "${{ steps.outcome.outputs.result }}",
+        // A run cancelled before any job failed fails its job, but settles as no verdict.
+        "${{ steps.disposition.outputs.cancelled == 'true' && 'cancelled' || steps.outcome.outputs.result }}",
         "${{ steps.disposition.outputs.superseded-by }}",
       ],
     );

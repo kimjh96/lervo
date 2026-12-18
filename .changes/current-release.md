@@ -1,7 +1,8 @@
-<!-- lervo-release package="@lervo/cli" version="0.97.2" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.102.6" schema="1" -->
 
 ## What's changed
 
-- A fresh context server reads the work history page by page at a tool call, stops at the 500 ms budget, and goes on at the next call, so a busy host no longer kills it at the run limit; its exit line names recent event-loop stalls.
-- Document freshness asks and reviews a finding whose pages cost more than a day budget over several days, keeping answered and agreed pages.
-- The denial effect audit reads a Codex agent turn from its rollout file, so a review or comment a Codex agent posted despite a denial is recorded as a miss instead of the turn staying unaudited.
+- A knowledge query stopped by its deadline or a failure keeps the file readings and source units its scan finished, so the next query does not start cold again.
+- A turn's end is judged with its own words before its session gets the next work call; a look meanwhile holds the call as end_unjudged.
+- A work look no longer reads the exit of every ended run wait or asks Git again about commits whose default-branch tips did not move, so its cost no longer grows with kept waits
+- The event store, interaction, and conversation deliberation stores read their iterated rows through the one statement holder in the SQLite connection package, so a garbage collection on Node 22.13 cannot finalize a statement mid-read through a separate copy

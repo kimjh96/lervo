@@ -113,8 +113,13 @@ export interface RepositorySource {
   byteCount: number;
   contentHash: string | null;
   reason?: string;
-  /** ADR-0544: hashed and change-tracked, but its text was released after the read. */
-  contentRetention?: "observed_only";
+  /**
+   * ADR-0544 `observed_only`: hashed and change-tracked, but its text was released after the read.
+   * ADR-0831 `deferred`: a query-preparation scan recalled this unchanged file's reading by its
+   * stat stamp and left its text on disk; the text is read, and checked against `contentHash`, only
+   * where the scan needs it. Units and snapshot identities equal those of a full read.
+   */
+  contentRetention?: "observed_only" | "deferred";
   content?: string;
   origin?: "git_revision_adapter" | "verification_event_cas" | "execution_event_store";
   agentArtifact?: RepositoryAgentArtifact;
@@ -135,6 +140,11 @@ export interface RepositorySupplementalSource {
 export interface RepositoryKnowledgeScanOptions {
   supplementalSources?: readonly RepositorySupplementalSource[];
   sourceUnitFailureMode?: "fail" | "file_only";
+  /**
+   * A scan only reads, so a caller may abandon it: once aborted, the scan stops at its next file,
+   * directory, or fingerprint check and rejects with the signal's reason.
+   */
+  signal?: AbortSignal;
 }
 
 export interface RepositorySourceUnit {
@@ -374,7 +384,7 @@ export interface PreparedRepositoryKnowledgeQueryRanker {
   engine: { id: string; version: number };
   adapterBuildId: string;
   /** Optional rebuildable adapter projection. Never evidence or a replacement for current inputs. */
-  preparationProjection?: unknown;
+  preparationProjection?: KeyedPreparationProjection;
   /**
    * At most `limit` results, never more than the engine allows. `exclude` names concepts the
    * caller withholds; an adapter that honors it fills the page with the rest.
@@ -390,9 +400,37 @@ export interface RepositoryKnowledgeQueryRanker {
   prepare(
     entries: readonly RepositoryKnowledgeRankerEntry[],
     /** Adapters validate their own format and fall back to analyzing all current entries. */
-    reuse?: { previousProjection: unknown },
+    reuse?: { previousProjection: KeyedPreparationProjection | null },
   ): PreparedRepositoryKnowledgeQueryRanker | Promise<PreparedRepositoryKnowledgeQueryRanker>;
 }
+
+/**
+ * A rebuildable query-preparation projection as it is stored (ADR-0831). Each key determines its
+ * value under `header`, so an entry whose key is unchanged never needs storing again; a changed
+ * header replaces every entry. Readers validate both and treat anything else as a miss.
+ */
+export interface KeyedPreparationProjection {
+  header: unknown;
+  entries: readonly (readonly [key: string, value: unknown])[];
+}
+
+/** The rebuildable projections a query preparation keeps between processes. */
+export type PreparationCacheName =
+  "file-reads" | "source-units" | "ranker" | "corpus" | "corpus-witness";
+
+/**
+ * A projection this preparation computed but did not store. The answer is unaffected; the next
+ * query computes the projection again, so a repeated entry means every query pays that cost.
+ */
+export type UnstoredPreparationCache =
+  | {
+      cache: PreparationCacheName;
+      code: "preparation_cache_oversize";
+      bytes: number;
+      maximumBytes: number;
+    }
+  | { cache: PreparationCacheName; code: "preparation_cache_directory_unsafe" }
+  | { cache: PreparationCacheName; code: "preparation_cache_write_failed"; reason: string };
 
 export interface KnowledgeQueryResult {
   schemaVersion: 1;
@@ -405,6 +443,8 @@ export interface KnowledgeQueryResult {
   coverage: RepositoryKnowledgeScan["coverage"];
   skippedForBudget: RepositoryKnowledgeScan["skippedForBudget"];
   retention: RepositoryKnowledgeScan["retention"];
+  /** Empty when every projection this preparation computed was stored. */
+  unstoredPreparationCaches: UnstoredPreparationCache[];
   sourceSnapshotId: string;
   impactReportId: string;
   hits: KnowledgeQueryHit[];

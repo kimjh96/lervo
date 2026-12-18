@@ -6,19 +6,23 @@ export {
   PLAN_LEDGER_EVENT_SCHEMA_VERSION,
   PlanLedgerError,
   readPlanLedger,
+  readPlanLedgerWithin,
   updatePlanItem,
   type PlanLedgerErrorCode,
 } from "./plan-ledger-store.js";
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export {
-  moveWork,
+  keepWorkLedgerFold,
   readWorkLedger,
   readWorkLedgerWithin,
-  recordWorkCalled,
   WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,
-  WorkRecordsInactiveError,
-} from "./work-record-store.js";
+  type WorkLedgerKeep,
+} from "./work-ledger-read.js";
+export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
+export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
+export type { KeptFoldNote } from "./kept-fold-file.js";
+export { moveWork, recordWorkCalled, WorkRecordsInactiveError } from "./work-record-store.js";
 export {
   workClosedSince,
   workOpenAtTurnEnd,
@@ -193,7 +197,8 @@ export {
   TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
+  type TurnJudgmentScope,
   type TurnTranscript,
 } from "./owner-rule-turn-evidence.js";
 export {
@@ -230,6 +235,7 @@ export {
   writeTurnJudgments,
   type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,
+  type TurnJudgmentSession,
   type TurnJudgmentRecord,
   type TurnJudgmentRecordUnreadableReason,
   type TurnJudgmentStatus,
@@ -325,6 +331,13 @@ export {
   type UnreadTerminalTexts,
 } from "./instruction-capture-terminal.js";
 export {
+  countLongOwnerTurn,
+  readLongOwnerTurns,
+  type LongOwnerTurnCount,
+  type LongOwnerTurnKind,
+  type LongOwnerTurns,
+} from "./instruction-capture-long-turns.js";
+export {
   clearHeldOwnerRule,
   dismissHeldCapture,
   heldOwnerRuleClosure,
@@ -339,10 +352,12 @@ export {
 export {
   findOwnerTurnByDigest,
   findOwnerTurns,
+  MAXIMUM_OWNER_TURN_RECORD_BYTES,
   recordOwnerTurn,
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
 export {
+  citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
@@ -350,10 +365,22 @@ export {
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
+  writeRuleSourceCitations,
   type RuleSentenceLabel,
   type RuleSource,
+  type RuleSourceCitedSection,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
+export {
+  CITED_SECTION_MISSING,
+  citedRuleJudgmentDue,
+  divergedCitedRules,
+  MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE,
+  rejudgeCitedRules,
+  residentRestatesDivergedRule,
+  type CitedRuleJudgment,
+  type CitedRuleOutcome,
+} from "./instruction-capture-cited-rejudge.js";
 export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
@@ -591,10 +618,11 @@ export {
   withOwnerRuleWatchLock,
 } from "./owner-rule-restore.js";
 export {
+  advanceRepositoryRuleSetPosition,
   buildRepositoryRuleSetFromStore,
   readRepositoryRuleSetFile,
+  repositoryRuleSetFreshness,
   repositoryRuleSetPath,
-  repositoryRuleSetStale,
   type RepositoryRuleSetFile,
 } from "./repository-rule-set-file.js";
 export {

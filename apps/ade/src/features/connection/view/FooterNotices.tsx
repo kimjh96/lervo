@@ -17,7 +17,7 @@ import { restartForUpdates } from "../model/restart";
 import { useConnectionStore } from "../model/store";
 import { settleHostUpdate } from "../model/update";
 import styles from "./FooterNotices.module.css";
-import { NoticeDetail } from "./NoticeDetail";
+import { loadNoticeDetails, NoticeDetail } from "./LazyNoticeDetail";
 import { NoticeLine } from "./NoticeLine";
 
 /**
@@ -57,7 +57,13 @@ export function FooterNotices(props: {
   const top = line?.top;
   const openable = top !== undefined && counts(top);
   const open = openable && openFor === top.kind;
-  const toggle = openable ? () => setOpenFor(open ? null : top.kind) : undefined;
+  // A line that opens loads its details as it shows; a press opens them once they are in.
+  useEffect(() => {
+    if (openable) void loadNoticeDetails();
+  }, [openable]);
+  const toggle = openable
+    ? () => (open ? setOpenFor(null) : void loadNoticeDetails().then(() => setOpenFor(top.kind)))
+    : undefined;
   const act = (notice: Notice) => {
     if (notice.kind === "startFailed" && notice.code === CORE_FAILED_CODE) retryCore(commands);
     else if (notice.kind === "startFailed") replacement.reconnect();

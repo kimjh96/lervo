@@ -172,6 +172,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "terminal coverage": { id: "lervo.command.terminal.coverage" },
   "terminal declare": { id: "lervo.command.terminal.declare" },
   "terminal hook": { id: "lervo.command.terminal.hook" },
+  "terminal hook-times": { id: "lervo.command.terminal.hook_times" },
   "terminal status": { id: "lervo.command.terminal.status" },
   trace: { id: "lervo.command.trace" },
   upgrade: { id: "lervo.command.upgrade" },

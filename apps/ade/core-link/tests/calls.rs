@@ -228,6 +228,7 @@ fn launch(session: &str) -> Launch {
         initial_images: Vec::new(),
         environment_remove: Vec::new(),
         transcript: false,
+        continues: None,
     }
 }
 
@@ -442,11 +443,8 @@ async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
             "{watch:?}"
         );
         assert_eq!(watch[0].contains(r#""notices":true"#), extras, "{watch:?}");
-        assert_eq!(
-            watch[0].contains(r#""nextSteps":true"#),
-            extras,
-            "{watch:?}"
-        );
+        // The core advertises `core.work_next`, and the watch still never asks for its line.
+        assert!(!watch[0].contains("nextSteps"), "{watch:?}");
         let answered = collected(&reports, "decoder.answer");
         assert_eq!(answered.len(), usize::from(extras), "{release}");
         assert!(answered.iter().all(|line| line.contains(number)));

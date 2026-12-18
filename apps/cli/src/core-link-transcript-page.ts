@@ -1,18 +1,16 @@
 // A `transcript.page` answer (core-link protocol): each item as a conversation shows it, a delivered
 // turn as its sender's message with what the reader asked to read of it.
-import type { HostedDecodedContent, HostedTranscriptItem } from "@lervo/adapter-contract";
+import type { HostedDecodedContent } from "@lervo/adapter-contract";
 
 import { shownContent } from "./core-link-decoded-answer.js";
 import type { RelationOf } from "./room-crossed-relation.js";
 import type { DeliverySenders } from "./room-link.js";
 import { deliveredText, peerReads, roomTranscriptContent } from "./room-transcript-content.js";
+import type { TranscriptPage } from "./workspace-transcript-service.js";
 
 export async function transcriptPage(
   request: { readonly id: number } & Readonly<Record<string, unknown>>,
-  {
-    items,
-    complete,
-  }: { readonly items: readonly HostedTranscriptItem[]; readonly complete: boolean },
+  { items, complete, resume, afterLost }: TranscriptPage,
   senders: DeliverySenders["readBack"],
   annotate: ((content: HostedDecodedContent) => HostedDecodedContent) | undefined,
   relations?: (workspaceId: string) => Promise<RelationOf>,
@@ -31,6 +29,9 @@ export async function transcriptPage(
     kind: "transcript.page",
     id: request.id,
     complete,
+    // Only to a session host that asked: an older one refuses a field it does not know.
+    ...(request.resume === true && resume !== undefined ? { resume } : {}),
+    ...(afterLost === true ? { afterLost } : {}),
     items: items.map((item, at) => ({
       // Only what the contract names: an item's turn-end mark stays in the core.
       createdAtMs: item.createdAtMs,

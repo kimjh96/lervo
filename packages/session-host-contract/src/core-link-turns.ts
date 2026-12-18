@@ -99,6 +99,15 @@ export const turnsEndedRequestSchema = request(
 );
 
 /**
+ * The session host asked another core for its turns (pli_3c8d04bb). From the answer on, this core
+ * gives no turn, neither in a `core.turns` message nor on a decoder's answer, and does not look at
+ * the records for calls: what it would give the session host drops. It still judges the ends of the
+ * turns it decodes, so the core asked now hears of them with `turns.ended`. The session host sends
+ * it only to a core that advertised `turns.unwatch`, and at most once to each.
+ */
+export const turnsUnwatchRequestSchema = request("TurnsUnwatchRequest", "turns.unwatch", {}, []);
+
+/**
  * Lines for conversations, for a session host that asked with `turns.watch`: each goes to its session
  * at once, as one a decoder's answer carries. A silent session has no answer to carry it, and a
  * stopped agent is silent.

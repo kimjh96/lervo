@@ -131,7 +131,7 @@ The report computes the correction measures and lessons used, and ends each line
 - **Store size** counts each agent's live entries (not at rest, at agent level) and their stored bytes at `--since` and at the end of each full week after it, replaying the store's versions. A memory version is dated when its entry was said, so each week's end replays every version dated before it. Week 4's net growth in bytes must be at most a quarter of week 1's (none, if week 1 shrank), and any `agent_memory_growing` notice in the window misses the target on its own.
 - **Flatness** compares week 4 with week 1, counted from `--since`, for memory characters per delivery and wall and CPU time per hook: each week 4 p95 must be at most 10% above week 1's, with at least 30 samples in each week. Under four full weeks it is not judged.
 
-Whole hook p95 against its baseline stays not measured, in text and in JSON: no event records how long a whole hook ran. Until a writer selects schema 24, deliveries carry neither field, and the four measures say not judged.
+Whole hook p95 against its baseline stays not measured by this report, in text and in JSON: no event records how long a whole hook ran, and how the 814 ms baseline was taken is unknown. `lervo terminal hook-times` reports each UTC day of whole hook times from the context server, with the tool hook p95 judged against the owner's 200 ms target ([hook times](../../execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md#hook-times)); it times served hooks from launcher version 11 only, and reports every count as a lower bound with no judgment while a server file is unreadable. Until a writer selects schema 24, deliveries carry neither field, and the four measures say not judged.
 
 The report runs 14 days after install for every measure but store size, and again at 28 days for all of them. Corrections need at least 30 works with a lesson; with fewer, the window extends until there are 30 and the report says so. A target missed is a finding to fix, not a reason to close.
 
@@ -170,6 +170,7 @@ The times at the CI rate are the range of three runs after pli_95283bb6. The cou
 **Hook cost (pli_95283bb6).** Before it, memory selection's wall time missed the 20 ms target: 28 to 45 ms at the CI rate and 26 to 64 ms at the full rate. The context server opens the store for every hook it serves, and the store's ledger fold and parsed entries were kept per open store, so each hook read and verified the store's whole history again. The simulation hid this, because it kept one store open for the whole run. Two smaller costs came with it. `readSessionMemory` listed and verified the whole team to read one agent's role. A session that sets `GIT_EDITOR`, as provider sessions do, disabled the reuse of the checkout's coordinates, so each call spawned `git`. The fixes:
 
 - The fold and the entries are kept per store directory across opens, at most 16 stores, and the fold is checked against the store's ledger before it is used (`knowledge-store-memo.ts`).
+- A fold more than 256 events past the last one kept is also written beside the store, so a new process starts from it ([the Git hook gate](#the-git-hook-gate)).
 - The role is read alone (`readAgentRoleId`).
 - Git variables that repository discovery never reads, such as editors, pagers, and identity, no longer disable reuse.
 
@@ -183,7 +184,27 @@ The simulation now opens and closes the store in every hook, as the context serv
 | Whole session-start hook, wall         | 42 to 96 ms | 11 to 18 ms   |
 | The test file's run (both tests)       | 606 s       | 147 s         |
 
-Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process still folds the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does; [a fresh process's first read](#a-fresh-processs-first-read) names each part of that cost.
+Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process then still folded the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does; [a fresh process's first read](#a-fresh-processs-first-read) names each part of that cost, and [the Git hook gate](#the-git-hook-gate) how a new process now starts from a kept fold.
+
+**Linked worktrees (pli_6c6bca77).** Coordinates were reused only for plain checkouts. Agents work in linked worktrees, so each hook the context server served there spawned `git rev-parse` twice: once to find the coordination home and once to find the terminal's evidence root. Both now use one implementation (`coordination-git-coordinates.ts`). It also reuses a linked worktree's coordinates while these inputs are unchanged (`coordination-git-checkout-inputs.ts`):
+
+- the worktree's `.git` file and the `commondir` file of the directory it names, both exact;
+- the real Git and common directories they lead to, owned by the user;
+- the shared `config` and the worktree's `config.worktree`;
+- a HEAD that Git accepts.
+
+Git's answer is kept only when it names the directories those inputs lead to. The terminal's lookup still finds the repository from the path alone, without `GIT_DIR`, `GIT_WORK_TREE`, or `GIT_COMMON_DIR`. Each of the two lookups keeps its own answer. A fresh process still asks Git once.
+
+The same 160 replayed tool calls were profiled in a linked worktree on 2026-12-18, with this change, without it, and with it again, at load 14 to 16:
+
+| Measure                                     | Without     | With (two runs)      |
+| ------------------------------------------- | ----------- | -------------------- |
+| Sampled time in those two Git processes     | 1,381 ms    | none                 |
+| Sampled time resolving the terminal's roots | 784 ms      | 29 and 43 ms         |
+| Total sampled time of the run               | 21.7 s      | 12.9 and 30.5 s      |
+| Call latency, p50 and p95                   | 111, 247 ms | 56, 174; 114, 614 ms |
+
+The latencies follow the whole run's sampled time, which moved with the host's load, so they do not isolate this change. The Git processes left on this path belong to the knowledge store view, knowledge proposals, and the Git hook installer: 66 and 179 sampled ms in the two runs with the change.
 
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
@@ -228,9 +249,27 @@ Both read the same version, items, and memory entries, with none unreadable. `st
 
 - The schema check and the hash of each event are ADR-0602's proof at use. The schema check's first call compiles its validators: about 10 ms of its 17 ms, which later decoding in the same process does not pay again.
 - Reading memory entries is 841 reads, each hashed against its address. Reading them 4 to 32 at a time took 17 to 33 ms against 16 to 37 ms one by one in the same runs, so the cost is the reads and their hashes, not their order.
-- A fold saved to disk between processes would skip the ledger read, but it is a second copy of the store's state with its own way to go stale, and a process would still need to verify it against the ledger before trusting it. It is not built; the per-directory fold kept by a long-lived process (pli_95283bb6) already serves every hook the context server answers.
+- A fold saved to disk between processes skips most of the ledger read. It was first left out, because the per-directory fold kept by a long-lived process (pli_95283bb6) serves every hook the context server answers. A Git hook is not one of them: every commit and push starts a new process, and under load that process ran past the hook's watchdog. [The Git hook gate](#the-git-hook-gate) describes the fold now kept beside the store and how a process checks it before use.
 
 Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than this read and is not part of it; it is measured with the released CLI's process costs (pli_97862789).
+
+## The Git hook gate
+
+Lervo's Git hooks run `lervo knowledge gate` in a new process at every commit and push, under a 2-second watchdog. Past it, the hook lets the action run and records `failed_open` (pli_6867c925). On a loaded host the gate often ran past it. A profile of that process put about 30% of its time in compiling the CLI, 24% in folding the ledger from its first event, and 23% in loading every event validator. Three changes address the first two and a defect found while measuring them:
+
+- **A kept fold.** When a read folds more than 256 events past the last kept fold, the store writes the fold to `ledger/fold.json` in its directory (`knowledge-store-fold-file.ts`). The file holds the fold, the sequence and hash of its last event, and the identity of the code that made it. A new process starts from that fold and folds only later events. Before using it, the process reads the fold's last event from the store and compares its hash, as it does for a fold kept in memory. Each event's hash chains every earlier one, so a store with another history, a shorter one, or a restored copy fails the comparison and is folded from the start. ADR-0602 proves each event at use. The process that made the fold proved the events in it, and this process proves the event that anchors it again. The code identity is the path, size, inode, and modification time of the modules whose rules make a fold, so another release or build never reads a fold it did not make; its first read after an install folds from the start and keeps a new file. The file is a rebuildable projection: a process ignores it when it is unreadable, malformed, or written by other code, and a failed write changes nothing. A refused write is noted in `ledger-fold-unkept.json` in the store's directory, with its reason, the fold's bytes or the file system's code, and the event the fold had read to; a kept fold removes the note. Until then every new process folds the store's whole ledger again, so the operating attention report names it as the knowledge lifecycle issue `knowledge_store_fold_<reason>`, or `knowledge_store_fold_unknown` when the note does not read (`knowledge-store-fold-attention.ts`, pli_6fd8ab2c).
+- **A compile cache.** The CLI's entry enables Node's module compile cache before it loads the rest, so a new process reuses V8's compiled code. V8 rejects a cache entry whose source differs, and `NODE_DISABLE_COMPILE_CACHE=1` turns the cache off.
+- **Staged paths with less than a second left.** The commit's freshness check (ADR-0716) lists the staged paths with `git`, within the time left before the gate's own bound. That time comes from `performance.now()`, so it is almost never a whole number of milliseconds, and `execFile` refuses a timeout that is not one. Whenever less than a second was left, which is whenever the gate spent more than half a second before the check, the listing failed before `git` started, and the commit was recorded as `staged_paths_unavailable`. The time left is now rounded down before it reaches `git`.
+
+Measured on a copy of the owner's store on the owner's Mac on 2026-12-09, with the same build, while the load average stayed near 30 on 10 cores. CPU time is user plus system time of the whole `lervo knowledge gate --action commit` process:
+
+| Condition                                | Runs | CPU time       |
+| ---------------------------------------- | ---- | -------------- |
+| No kept fold, compile cache off (before) | 3    | 0.97 to 1.01 s |
+| Compile cache only                       | 2    | 0.84 to 0.85 s |
+| Kept fold and compile cache (after)      | 3    | 0.58 to 0.61 s |
+
+Wall time in the same runs was 4.0 to 4.8 s before and 1.8 to 3.4 s after, moving with the host's load, so at this load the gate still often runs past its watchdog. The kept fold for this store is 2.9 MB. In a profile of the gate after both changes, folding the events after the kept fold took 9 ms. Loading every event validator is now the largest remaining part, and replacing it is the next change of pli_6867c925.
 
 ## Two live sessions of one agent
 

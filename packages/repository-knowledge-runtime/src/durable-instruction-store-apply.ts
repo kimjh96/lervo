@@ -149,7 +149,11 @@ export async function applyCandidateByRoute(
     applyDurableInstructionByRoute({ storage, ...input, candidate }),
   );
   if (stored === null) return null;
-  await resolveAppliedCandidate({ ...input, candidate });
+  await resolveAppliedCandidate({
+    repositoryRoot: input.repositoryRoot,
+    candidate,
+    replacedPaths: stored.replacedPaths,
+  });
   return {
     schemaVersion: 1,
     status: stored.status,

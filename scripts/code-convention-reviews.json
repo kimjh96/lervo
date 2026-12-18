@@ -3,6 +3,13 @@
   "reviewLineThreshold": 400,
   "reviews": [
     {
+      "path": "apps/cli/src/core-link-server.ts",
+      "contentHash": "sha256:0916ebb2e87092559800204cb706a58991569cfa61ea19e19debd2a26ac2fc70",
+      "responsibility": "The resident process's reader of the core link: one validation, one dispatch, and one write order for every request.",
+      "rationale": "Each method dispatches a validated request to its owner or keeps the link's order: commands run concurrently, decoder requests run at once and in order, and every answer goes through one write. Commands, decoded answers, the decoder table, rooms, list changes, turn pushes, work records, pages, waits, and usage live in their own modules; splitting out the decoder requests would split the ordering they share with that one write.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/cli/src/managed-deliberation.ts",
       "contentHash": "sha256:a46b1dc939a9c3c0ef44ac1f69e9412620568b16c8d639133172d9acc0214bce",
       "responsibility": "Managed deliberation execution orchestration",
@@ -18,9 +25,23 @@
     },
     {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
-      "contentHash": "sha256:dcdc768290541677d6451340c10d4e787d4c2561b6b17220b3224520a5fd37dd",
+      "contentHash": "sha256:1766dcc7e20cf65e0b43cca63839ea91baf14cc0eff92bfd36b807707f1e6a8f",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
       "rationale": "Repositories commit this file alone as .lervo/generated/terminal-hooks/runtime-v2.mjs and run it before any runtime exists, so it cannot import sibling modules; its verification, delegation, socket client for each served hook event, launch relay, the offer outcome it leaves the runtime, the cached-base answer it prints when the server cannot take a prompt (ADR-0645), and the claim it decides in process when no server takes it (ADR-0652) share the store checks and must ship as one file.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "apps/cli/src/work-link.ts",
+      "contentHash": "sha256:7fb6095cbcec2587feb0fc0b08105e967f0b5fa0b5b902d050d0515e02c0e0c5",
+      "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its look coalescing, the watch, and whether the process still gives calls out (cleared by turns.unwatch, which stops the watch and its timer, and set again by turns.watch) share the one order, so splitting them would split that invariant.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "apps/cli/src/work-room.ts",
+      "contentHash": "sha256:effa0c77b2160ee9a58e85135978ed08fce0e211231ec30931ff81c193f8bb65",
+      "responsibility": "Ordering a conversation's arrivals into work ledger moves",
+      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, look timing, waits, words, and record reads are in their own modules.",
       "disposition": "cohesive"
     },
     {
@@ -66,17 +87,10 @@
       "disposition": "cohesive"
     },
     {
-      "path": "packages/adapter-contract/src/shell-execution.ts",
-      "contentHash": "sha256:c29821165635d1160d22ba3b6013f52e53b81c1f858e5a0eb801333eea493f85",
-      "responsibility": "Recursive reading of what one shell command runs",
-      "rationale": "The read functions call each other through every way one command runs another and share one Reading state and one depth bound, so splitting them would make modules import each other. Options, fixed files, assignments, wrappers, statements, substitutions, GitHub commands, program kinds, and written files are in the shell-* modules; this one keeps the recursive dispatch, the interpreter reading, and the reading of a file an earlier call wrote, which add to the same state.",
-      "disposition": "cohesive"
-    },
-    {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:28c01e2f993cec6bcf1ff7999fed7cd81d914ae0def9ce539e975645c8a322f8",
+      "contentHash": "sha256:e45f5617b05b9fe8eb6fd97c83d808c9404449bcdf9f6bf88a3845934273ff9f",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), and the agent memory items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', and the work items live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -116,7 +130,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:d952e617d0e91404f604cc42bddc5dc8257e3f4e843ccf2a54b0d1e265d414f3",
+      "contentHash": "sha256:b0cab126216b6959233715dd2133ed686e8a758204856f80b733422b92620b64",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -186,16 +200,16 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:177a76b676301a27e8291d58a317de86ffb26fc52926fa5dec6540d4f20fac79",
+      "contentHash": "sha256:9bccf601ffa73d5726e951de7a2d3110e718b84bfaa6c62619f6e2ce455fcab0",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative repository knowledge contracts share scan, source, projection, query, lint, impact, and migration coordinates without runtime decisions or effects, including coverage summaries, the scan-incomplete reason, the retention marker, the ranker's withheld-concept exclusion, the policy's ADR-0687 knowledge authority, and the policy's optional conversation language (ADR-0726). Evaluation, admission, storage, and rendering stay in their owning modules.",
+      "rationale": "Declarative repository knowledge contracts for scan, source, projection, query, lint, impact, and migration: coverage, the scan-incomplete reason, retention markers (ADR-0544, ADR-0831), the ranker's withheld-concept exclusion, knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), and stored or unstored preparation caches, the corpus among them (ADR-0831, ADR-0837, ADR-0839). No runtime decisions or effects; those stay in their owners.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:01c30d7d80acaa5bbae107643672fa94a6995ab195125d9d4ba50ace22480759",
+      "contentHash": "sha256:2eb06a25b3ea2d656e48bdabdfac861b7395d6c4824d536c3068d197683c4fd1",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold. Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, and closed reviews are decided in their own work-record modules.",
       "disposition": "cohesive"
     },
     {
@@ -256,7 +270,7 @@
     },
     {
       "path": "packages/schemas/src/work-record-event.ts",
-      "contentHash": "sha256:e453dd53a7e32eecedec9ca20200eb70b392c1dfb19d481266d191359f6b60ee",
+      "contentHash": "sha256:8e74d8037d4541175ad5c7f00daad54439857db79274728bfac8b2c414070bb5",
       "responsibility": "Declarative work record event payload schemas",
       "rationale": "The module declares the payload schema of each plan.work event type, one constant per type, over shared field fragments such as item, agent, revision, and commit. A new event type, such as plan.work.pushed (ADR-0789), adds one constant beside the others. Folding, deciding, persistence, and catalog registration remain in repository-knowledge and schema-catalog.ts.",
       "disposition": "cohesive"

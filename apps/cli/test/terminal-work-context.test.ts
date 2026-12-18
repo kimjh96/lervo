@@ -8,6 +8,7 @@ import {
   assignWork,
   dropWork,
   finishWork,
+  LayeredMap,
   OWNER,
   ownerStopped,
   ownerWrote,
@@ -24,7 +25,7 @@ import {
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { OWNER_RULE_REPEATS_UNREAD } from "../src/owner-rule-repeat-attention.js";
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
@@ -474,11 +475,20 @@ describe("the work a turn is shown (ADR-0700)", () => {
       expect(await shown(async () => true)).toEqual([]);
       expect(reads).toEqual([]);
       moveWork(storage, (ledger) => askWork(ledger, { itemId, by, to: OWNER }), { now });
-      expect(await shown(async () => true)).toEqual([
-        "Lervo work: 1 held by the owner (`lervo work list`).",
-        "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return`, or `lervo work drop`:",
-        `- ${itemId} "Pick a launch date": it asks the owner`,
-      ]);
+      readWorkLedger(storage);
+      // Each prompt asks it, so it reads the open records, never every record made (ADR-0826).
+      const whole = vi.spyOn(LayeredMap.prototype, "entries").mockImplementation(() => {
+        throw new Error("A whole read of a work ledger map.");
+      });
+      try {
+        expect(await shown(async () => true)).toEqual([
+          "Lervo work: 1 held by the owner (`lervo work list`).",
+          "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return`, or `lervo work drop`:",
+          `- ${itemId} "Pick a launch date": it asks the owner`,
+        ]);
+      } finally {
+        whole.mockRestore();
+      }
       expect(reads).toEqual([juno]);
       // An agent that is not the delegate is shown none of it.
       expect(await shown(async () => false)).toEqual([]);

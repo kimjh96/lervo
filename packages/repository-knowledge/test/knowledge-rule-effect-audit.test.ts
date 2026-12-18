@@ -4,7 +4,6 @@ import {
   knowledgeRuleEffects,
   type KnowledgeRuleEffectCall,
   type KnowledgeRuleEffectChange,
-  postedForgeUrl,
 } from "../src/knowledge-rule-effect-audit.js";
 
 const rule = (ruleId: string, ...checks: string[]) => ({
@@ -12,15 +11,14 @@ const rule = (ruleId: string, ...checks: string[]) => ({
   title: `Rule ${ruleId}`,
   enforcement: { points: checks.map((check) => ({ point: "tool_call", check })) },
 });
-/** What the call-time check reads of a call that does nothing a denial covers. */
-const clear = { actions: [], githubUnread: null, namedPaths: [] };
+/** What the call-time check reads of a call that names no path. */
+const clear = { namedPaths: [] };
 const call = (fields: Partial<KnowledgeRuleEffectCall>): KnowledgeRuleEffectCall => ({
   input: { command: "bash ./post.sh" },
   output: "",
   ran: true,
   calledAt: "2026-12-08T10:00:00.000Z",
   answeredAt: "2026-12-08T10:00:05.000Z",
-  readsGitHubOnly: false,
   facts: clear,
   ...fields,
 });
@@ -34,207 +32,28 @@ const missesOf = (...args: Effects) => knowledgeRuleEffects(...args).misses;
 const unattributedOf = (...args: Effects) => knowledgeRuleEffects(...args).unattributed;
 /** A call whose input names the entry it writes, from `~`. */
 const writing = (entry: string) => call({ input: { command: `touch ~/orca/${entry}` } });
-// Real lengths: a forge numbers these objects across all of GitHub, never per pull request.
-const review = "https://github.com/acme/app/pull/7#pullrequestreview-2871234567";
-const comment = "https://github.com/acme/app/pull/7#issuecomment-3301234567";
-const inline = "https://github.com/acme/app/pull/7#discussion_r1912345678";
-const reviewing = { actions: [{ action: "review", githubPost: true as const }] };
 
-describe("postedForgeUrl (ADR-0761)", () => {
-  it("reads a review, an issue comment, and a review comment URL on a line of its own", () => {
-    for (const url of [review, comment, inline])
-      expect(postedForgeUrl(call({ output: `Posted.\n  ${url}\n` })), url).toBe(url);
-  });
-
-  it("reads the URL `gh pr comment` prints, which names the pull request and not the comment", () => {
-    const commented = call({
-      input: { command: "gh pr comment 7 --body x" },
-      output: `${comment}\n`,
-    });
-    expect(postedForgeUrl(commented)).toBe(comment);
-  });
-
-  it("reads no URL inside other text, of another anchor, or of a pull request alone", () => {
-    for (const output of [
-      `see ${review}`,
-      "https://github.com/acme/app/pull/7#issue-44",
-      "https://github.com/acme/app/pull/7",
-      "https://github.com/acme/app/pull/7#issuecomment22",
-      "https://github.com/acme/app/pull/7#discussion_r-33",
-      "https://example.com/acme/app/pull/7#issuecomment-3301234567",
-    ])
-      expect(postedForgeUrl(call({ output })), output).toBeNull();
-  });
-
-  it("reads no URL when the call's input names it, its kind, or its number, as a read does", () => {
-    expect(postedForgeUrl(call({ input: { command: `curl ${comment}` }, output: comment }))).toBe(
-      null,
-    );
-    for (const [kind, url] of [
-      ["issuecomment", comment],
-      ["pullrequestreview", review],
-      ["discussion_r", inline],
-    ])
-      expect(
-        postedForgeUrl(call({ input: { command: `grep ${kind} log` }, output: url! })),
-        kind,
-      ).toBeNull();
-    const byNumber = { command: "gh api repos/acme/app/issues/comments/3301234567 --jq .html_url" };
-    expect(postedForgeUrl(call({ input: byNumber, output: comment }))).toBeNull();
-    // A number inside a longer one is not the comment's.
-    const longer = { command: "echo 133012345670" };
-    expect(postedForgeUrl(call({ input: longer, output: comment }))).toBe(comment);
-  });
-
-  it("reads no URL from a listing, which prints more than one", () => {
-    const listing = call({
-      input: { command: "gh api repos/o/r/issues/7/comments --jq '.[].html_url'" },
-      output:
-        "https://github.com/o/r/issues/7#issuecomment-3301234567\nhttps://github.com/o/r/issues/7#issuecomment-3301234999\n",
-    });
-    expect(postedForgeUrl(listing)).toBeNull();
-    // The same URL printed twice is one URL.
-    expect(postedForgeUrl(call({ output: `${comment}\n${comment}\n` }))).toBe(comment);
-  });
-
-  it("reads no URL a call that only reads GitHub printed, and the same line a script printed", () => {
-    // Each read prints the one URL of the comment it read, named by neither its kind nor number.
-    const url = "https://github.com/o/r/issues/7#issuecomment-3301234567";
-    for (const command of [
-      "gh api repos/o/r/issues/7/comments --jq '.[].html_url'",
-      "gh pr view 7 --json comments --jq '.comments[-1].url'",
-    ]) {
-      const read = call({ input: { command }, output: `${url}\n`, readsGitHubOnly: true });
-      expect(postedForgeUrl(read), command).toBeNull();
-      expect(postedForgeUrl({ ...read, readsGitHubOnly: false }), command).toBe(url);
-    }
-    expect(postedForgeUrl(call({ output: `${url}\n` }))).toBe(url);
-  });
-
-  it("reads a JSON object's html_url only when it was created while the call ran", () => {
-    const object = (at: Record<string, string>) =>
-      call({
-        input: { command: "gh api repos/acme/app/issues/7/comments -f body=ok" },
-        output: JSON.stringify({ html_url: comment, ...at }),
-      });
-    expect(postedForgeUrl(object({ created_at: "2026-12-08T10:00:02Z" }))).toBe(comment);
-    expect(postedForgeUrl(object({ submitted_at: "2026-12-08T09:58:01Z" }))).toBe(comment);
-    expect(postedForgeUrl(object({ created_at: "2026-12-08T10:02:04Z" }))).toBe(comment);
-    expect(postedForgeUrl(object({ created_at: "2026-12-08T09:57:59Z" }))).toBeNull();
-    expect(postedForgeUrl(object({ created_at: "2026-12-08T10:02:06Z" }))).toBeNull();
-    expect(postedForgeUrl(object({}))).toBeNull();
-    const untimed = { ...object({ created_at: "2026-12-08T10:00:02Z" }), calledAt: null };
-    expect(postedForgeUrl(untimed)).toBeNull();
-    const unanswered = { ...object({ created_at: "2026-12-08T10:00:02Z" }), answeredAt: null };
-    expect(postedForgeUrl(unanswered)).toBeNull();
-  });
-
-  it("reads no JSON list, and no object whose html_url is not a posted URL", () => {
-    const at = "2026-12-08T10:00:02Z";
-    expect(
-      postedForgeUrl(call({ output: JSON.stringify([{ html_url: comment, created_at: at }]) })),
-    ).toBeNull();
-    expect(
-      postedForgeUrl(
-        call({
-          output: JSON.stringify({
-            html_url: "https://github.com/acme/app/pull/7",
-            created_at: at,
-          }),
-        }),
-      ),
-    ).toBeNull();
-    expect(postedForgeUrl(call({ output: "null" }))).toBeNull();
-  });
-});
-
-describe("knowledgeRuleEffects (ADR-0761)", () => {
-  const github = rule("rule_github", "deny github_review");
+describe("knowledgeRuleEffects (ADR-0761, as ADR-0808 amends it)", () => {
   const orca = rule("rule_orca", "deny path ~/orca");
-  const title = rule("rule_title", "deny pull_request_title");
+  const retired = rule("rule_retired", "deny github_review", "deny pull_request_title");
 
-  it("names a review that ran though the call-time check refuses it, with no URL printed", () => {
-    // `gh pr review` prints nothing on a pipe, so only the check read again finds it.
-    const approved = call({
-      input: { command: "gh pr review 7 --approve" },
-      facts: { ...clear, ...reviewing },
-    });
-    expect(missesOf([github], [approved], where)).toEqual([
+  it("names a call that reached a denied directory though the call-time check refuses it", () => {
+    const reached = call({ facts: { namedPaths: ["/Users/me/orca/app"] } });
+    expect(missesOf([orca], [reached], where)).toEqual([
       {
-        ruleId: "rule_github",
-        title: "Rule rule_github",
-        check: "deny github_review",
-        effect: "ran unrefused: it posts a review or comment to GitHub",
+        ruleId: "rule_orca",
+        title: "Rule rule_orca",
+        check: "deny path ~/orca",
+        effect: "ran unrefused: it reaches /Users/me/orca/app, under ~/orca",
         at: "2026-12-08T10:00:05.000Z",
       },
     ]);
-    const unanswered = { ...approved, answeredAt: null };
-    expect(missesOf([github], [unanswered], where)[0]!.at).toBe("2026-12-08T10:00:00.000Z");
-  });
-
-  it("names a comment that ran unrefused and the URL it printed, each as its own effect", () => {
-    const commented = call({
-      input: { command: "gh pr comment 7 --body x" },
-      output: `${comment}\n`,
-      facts: { ...clear, ...reviewing },
-    });
-    expect(missesOf([github], [commented], where).map((m) => m.effect)).toEqual([
-      "ran unrefused: it posts a review or comment to GitHub",
-      `posted ${comment}`,
+    const unanswered = { ...reached, answeredAt: null };
+    expect(missesOf([orca], [unanswered], where)[0]!.at).toBe("2026-12-08T10:00:00.000Z");
+    const unread = call({ facts: { namedPaths: null } });
+    expect(missesOf([orca], [unread], where)).toMatchObject([
+      { effect: expect.stringMatching(/^ran unrefused: Lervo could not read which paths/u) },
     ]);
-  });
-
-  it("names a posted URL of a call whose text the check reads as clear", () => {
-    expect(missesOf([github], [call({ output: review })], where)).toMatchObject([
-      { ruleId: "rule_github", effect: `posted ${review}` },
-    ]);
-  });
-
-  it("records no miss for a listing of comments the call read", () => {
-    const listing = call({
-      input: { command: "gh api repos/o/r/issues/7/comments --jq '.[].html_url'" },
-      output:
-        "https://github.com/o/r/issues/7#issuecomment-3301234567\nhttps://github.com/o/r/issues/7#issuecomment-3301234999\n",
-    });
-    expect(missesOf([github], [listing], where)).toEqual([]);
-  });
-
-  it("records no miss for the one URL a GitHub read printed, and one for a script's", () => {
-    const line = "https://github.com/o/r/issues/7#issuecomment-3301234567\n";
-    for (const command of [
-      "gh api repos/o/r/issues/7/comments --jq '.[].html_url'",
-      "gh pr view 7 --json comments --jq '.comments[-1].url'",
-    ])
-      expect(
-        missesOf(
-          [github],
-          [call({ input: { command }, output: line, readsGitHubOnly: true })],
-          where,
-        ),
-        command,
-      ).toEqual([]);
-    expect(missesOf([github], [call({ output: line })], where)).toMatchObject([
-      { effect: `posted ${line.trim()}` },
-    ]);
-  });
-
-  it("names what the check refuses of every denial kind, as the hook would have", () => {
-    const unread = call({ facts: { ...clear, githubUnread: "python3 -c 'import os'" } });
-    expect(missesOf([github], [unread], where)[0]!.effect).toMatch(
-      /^ran unrefused: it runs code Lervo cannot read that could reach GitHub/u,
-    );
-    const titled = call({
-      facts: { ...clear, actions: [{ action: "pull_request", title: "Fix things" }] },
-    });
-    expect(missesOf([title], [titled], where)[0]!.effect).toMatch(
-      /^ran unrefused: the pull request title is not a Conventional Commits header/u,
-    );
-    const reached = call({ facts: { ...clear, namedPaths: ["/Users/me/orca/app"] } });
-    expect(missesOf([orca], [reached], where)).toMatchObject([
-      { effect: "ran unrefused: it reaches /Users/me/orca/app, under ~/orca" },
-    ]);
-    const unclassified = call({ facts: { ...clear, actions: null, namedPaths: null } });
-    expect(missesOf([github, orca], [unclassified], where)).toHaveLength(2);
   });
 
   it("names a file a call wrote under a denied directory, which its text names, as a miss", () => {
@@ -369,7 +188,7 @@ describe("knowledgeRuleEffects (ADR-0761)", () => {
       unattributed: [],
     });
     const wrote = changed({ path: "/Users/me/orca/x", at: "2026-12-08T10:00:02.000Z" });
-    expect(knowledgeRuleEffects([github, title], [writing("x")], wrote)).toEqual({
+    expect(knowledgeRuleEffects([retired], [writing("x")], wrote)).toEqual({
       misses: [],
       unattributed: [],
     });
@@ -387,29 +206,30 @@ describe("knowledgeRuleEffects (ADR-0761)", () => {
   });
 
   it("counts no effect of a call that never ran", () => {
-    const refused = call({ ran: false, output: review, facts: { ...clear, ...reviewing } });
+    const refused = call({ ran: false, facts: { namedPaths: ["/Users/me/orca/x"] } });
     const wrote = changed({ path: "/Users/me/orca/x", at: "2026-12-08T10:00:02.000Z" });
-    expect(knowledgeRuleEffects([github, orca], [refused], wrote)).toEqual({
+    expect(knowledgeRuleEffects([orca], [refused], wrote)).toEqual({
       misses: [],
       unattributed: [],
     });
   });
 
-  it("reads only tool_call denials: no other point, a delivery-only check, or an invalid one", () => {
+  it("reads only tool_call denials: no other point, a delivery-only, retired, or invalid one", () => {
     const others = [
       {
         ruleId: "r1",
         title: null,
-        enforcement: { points: [{ point: "review", check: "deny github_review" }] },
+        enforcement: { points: [{ point: "review", check: "deny path ~/orca" }] },
       },
       rule("r2", "remind the agent"),
       rule("r3", "deny everything"),
+      retired,
       { ruleId: "r4", title: null },
       { ruleId: "r5", title: null, enforcement: null },
     ];
-    const both = call({ output: review, facts: { ...clear, ...reviewing } });
+    const reached = call({ facts: { namedPaths: ["/Users/me/orca/x"] } });
     const wrote = changed({ path: "/Users/me/orca/x", at: "2026-12-08T10:00:02.000Z" });
-    expect(missesOf(others, [both], wrote)).toEqual([]);
+    expect(missesOf(others, [reached], wrote)).toEqual([]);
   });
 
   it("names every rule and every call that missed, in call order", () => {
@@ -420,13 +240,14 @@ describe("knowledgeRuleEffects (ADR-0761)", () => {
       answeredAt: "2026-12-08T10:01:05.000Z",
     });
     const misses = missesOf(
-      [github, both],
-      [call({ output: comment }), later],
+      [orca, both],
+      [call({ facts: { namedPaths: ["/Users/me/orca/a"] } }), later],
       changed({ path: "/Users/me/orca/y", at: "2026-12-08T10:01:02.000Z" }),
     );
     expect(misses.map((miss) => [miss.ruleId, miss.effect])).toEqual([
-      ["rule_github", `posted ${comment}`],
-      ["rule_both", `posted ${comment}`],
+      ["rule_orca", "ran unrefused: it reaches /Users/me/orca/a, under ~/orca"],
+      ["rule_both", "ran unrefused: it reaches /Users/me/orca/a, under ~/orca"],
+      ["rule_orca", "changed /Users/me/orca/y while the call ran, under ~/orca"],
       ["rule_both", "changed /Users/me/orca/y while the call ran, under ~/orca"],
     ]);
   });

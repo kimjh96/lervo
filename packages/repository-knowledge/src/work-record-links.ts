@@ -1,6 +1,12 @@
 // ADR-0700: how records stand to each other and who stands above a worker, read from the records.
 // It decides nothing.
 import {
+  OPEN_RECORDS,
+  PARENT_LINK,
+  REVIEWS_LINK,
+  WORKER_CONVERSATION_LINK,
+} from "./work-ledger-kept.js";
+import {
   OWNER,
   partyKey,
   sameAgent,
@@ -16,9 +22,27 @@ export function workEnded(record: WorkRecord | undefined): boolean {
   return record === undefined || record.state !== "open" || record.result !== null;
 }
 
+/**
+ * The open records, in the ledger's order, read from the kept index: a list costs the open work,
+ * never every record made (ADR-0826).
+ */
+export function openRecords(ledger: WorkLedger): WorkRecord[] {
+  return ledger.records.indexed(OPEN_RECORDS).map(([, record]) => record);
+}
+
 /** The records assigned while this one was worked on. */
 export function childrenOf(ledger: WorkLedger, itemId: string): WorkRecord[] {
-  return [...ledger.records.values()].filter((item) => item.parentId === itemId);
+  return ledger.records.linked(PARENT_LINK, itemId).map(([, record]) => record);
+}
+
+/** The reviews of the records, in the ledger's order. */
+export function reviewsOf(ledger: WorkLedger, ...itemIds: string[]): WorkRecord[] {
+  return ledger.records.linked(REVIEWS_LINK, ...itemIds).map(([, record]) => record);
+}
+
+/** The records whose worker works in the conversation, in the ledger's order. */
+export function workedIn(ledger: WorkLedger, workspaceId: string): WorkRecord[] {
+  return ledger.records.linked(WORKER_CONVERSATION_LINK, workspaceId).map(([, record]) => record);
 }
 
 /** The work under the record, the reviews of that work, and what must end before the record. */
@@ -30,10 +54,10 @@ export function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
   const reviewed = new Set(
     under.filter(({ state }) => state === "open").map((item) => item.itemId),
   );
-  const reviews = [...ledger.records.values()].filter(
-    (item) => item.reviews !== null && reviewed.has(item.reviews),
-  );
-  return [...new Set([...under, ...reviews, ...first])];
+  const reviews = reviewsOf(ledger, ...reviewed);
+  // One record read twice may be two values: a kept fold parses a row at each read.
+  const byId = new Map([...under, ...reviews, ...first].map((item) => [item.itemId, item]));
+  return [...byId.values()];
 }
 
 /** What the record still waits for. */

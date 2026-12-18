@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { DisclosureCaret, InlineAlert, ListRow, Presence, StatusDot } from "@lervo/ui";
 
+import {
+  ChunkFailure,
+  type ChunkState,
+  useViewChunk,
+  VIEW_UNAVAILABLE,
+  viewChunk,
+} from "../../../chunks";
 import { withMessages } from "../../../i18n/catalog";
 import { isCommandKey } from "../../../platform/keyboard";
 import { useFiles, useMenus } from "../../../ports";
@@ -13,6 +20,7 @@ import {
   projectsNeedingYou,
   shortcutProject,
 } from "../model/decisions";
+import { useAddStore } from "../model/add";
 import { useCurrentProject, useProjectDependencies } from "../model/hooks";
 import { useProjectStore } from "../model/store";
 import type { ProjectMenuContext } from "./project-menu";
@@ -23,8 +31,10 @@ import styles from "./ProjectSwitcher.module.css";
 
 // The list, the menu, and the name field load when the row is first pointed at or focused, so the
 // start screen's bundle carries only the row (ADE performance, bundle budget). The list shows only
-// once its module is loaded, so its space opens to its full size (ADE motion, "Space").
-const load = () => withMessages("project-switcher", () => import("./surface"));
+// once its module is loaded, so its space opens to its full size (ADE motion, "Space"). A module
+// that could not load says so in the switcher's failure line, which offers Restart, since in
+// headless WebKit a module that could not load failed again in the same page.
+const surfaceChunk = viewChunk(() => withMessages("project-switcher", () => import("./surface")));
 
 /**
  * The sidebar's first row (Lervo ADE projects, "The switcher"): the selected project's mark and
@@ -43,17 +53,16 @@ export function ProjectSwitcher() {
   const advertised = useWorkspaceStore((store) => store.advertisedCommands);
   const expanded = useProjectStore((store) => store.expanded);
   const renaming = useProjectStore((store) => store.renaming);
-  const failure = useProjectStore((store) => store.failure);
 
   const current = useCurrentProject();
   const { memory } = dependencies;
-  const [surface, setSurface] = useState<typeof Surface | null>(null);
-  const ensure = () =>
-    load().then((module) => {
-      setSurface(module);
-      return module;
+  const surfaceState = useViewChunk(surfaceChunk, false);
+  const surface = surfaceState.kind === "loaded" ? surfaceState.view : null;
+  const ensure = (then: (module: typeof Surface) => void = () => undefined) =>
+    void surfaceChunk.load().then((module) => {
+      if (module !== null) then(module);
     });
-  const preload = () => void ensure();
+  const preload = () => ensure();
   const context: ProjectMenuContext = {
     intl,
     menus,
@@ -123,17 +132,17 @@ export function ProjectSwitcher() {
           // The second click of a double-click edits the name instead of closing the list.
           onClick={(event) => {
             if (event.detail > 1) return;
-            void ensure().then(() => useProjectStore.setState({ expanded: !expanded }));
+            ensure(() => useProjectStore.setState({ expanded: !expanded }));
           }}
           onDoubleClick={() => {
             if (context.managed)
-              void ensure().then(() =>
+              ensure(() =>
                 useProjectStore.setState({ renaming: current.projectId, expanded: false }),
               );
           }}
           onContextMenu={(event) => {
             event.preventDefault();
-            void ensure().then((module) => module.showProjectMenu(context, current));
+            ensure((module) => module.showProjectMenu(context, current));
           }}
           // Switching projects crossfades the mark and name in place, as the lists below do.
           leading={
@@ -154,7 +163,7 @@ export function ProjectSwitcher() {
                 ) : null}
               </Presence>
               <span className={styles.chevron}>
-                <DisclosureCaret open={expanded} closed="down" />
+                <DisclosureCaret open={expanded} turn="down-up" />
               </span>
             </span>
           }
@@ -165,14 +174,38 @@ export function ProjectSwitcher() {
           <surface.ProjectList context={context} current={current} />
         ) : null}
       </Presence>
-      <Presence dwell={false} className={styles.failure}>
-        {failure === null ? null : (
-          <InlineAlert size="caption">
-            <FormattedMessage id="projects.failed" values={{ code: failure }} />
-          </InlineAlert>
-        )}
-      </Presence>
+      <SwitcherFailure surface={surfaceState} />
     </section>
+  );
+}
+
+/**
+ * The switcher's one failure line: a project change that failed, the list's module that could not
+ * load, or an add the switcher started, while no sheet shows its own. A module that could not load,
+ * the add's sheet's included, offers Restart, since in headless WebKit a module that could not load
+ * failed again in the same page.
+ */
+function SwitcherFailure(props: { surface: ChunkState<typeof Surface> }) {
+  const failure = useProjectStore((store) => store.failure);
+  const sheet = useProjectStore((store) => store.sheet);
+  const addFailure = useAddStore((store) => store.failure);
+  const { surface } = props;
+  return (
+    <Presence dwell={false} className={styles.failure}>
+      {failure !== null ? (
+        <InlineAlert size="caption">
+          <FormattedMessage id="projects.failed" values={{ code: failure }} />
+        </InlineAlert>
+      ) : surface.kind === "failed" ? (
+        <ChunkFailure code={surface.code} size="caption" place="inline" />
+      ) : sheet === null && addFailure === VIEW_UNAVAILABLE ? (
+        <ChunkFailure code={addFailure} size="caption" place="inline" />
+      ) : sheet === null && addFailure !== null ? (
+        <InlineAlert size="caption">
+          <FormattedMessage id="projects.addFailed" values={{ code: addFailure }} />
+        </InlineAlert>
+      ) : null}
+    </Presence>
   );
 }
 

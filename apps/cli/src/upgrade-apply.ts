@@ -37,6 +37,7 @@ import type { UpgradeStageClock } from "./upgrade-stage-timing.js";
 import type { CliServices } from "./types.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
 import { applyWorkforceUpkeep } from "./upgrade-workforce-upkeep.js";
+import { applyWorkLedgerFoldStep } from "./upgrade-work-ledger-stage.js";
 
 // The receipt's view of the plan recreated last; ADR-0561: under a hold only host stages applied.
 const finalPlanFields = (final: RepositoryUpgradePlan) => ({
@@ -80,6 +81,49 @@ async function applyRetentionStages(
   await confirmExclusion(null);
   clock.lap("runtime_retention");
   return backups.removed.length || backups.failure !== undefined ? backups : null;
+}
+
+/**
+ * The stages over the repository's stores, after knowledge and the Node stage: the event writer,
+ * the knowledge store step, and the work ledger fold the installed code keeps (pli_d5b8519c).
+ */
+async function applyStoreStages(
+  approved: RepositoryUpgradePlan,
+  host: UpgradeHost,
+  run: {
+    held: boolean;
+    confirmExclusion: (nextStage: UpgradeStageName) => Promise<void>;
+    clock: UpgradeStageClock;
+    receipt: Pick<UpgradeReceipt, "appliedStages" | "skippedStages" | "notices">;
+  },
+): Promise<void> {
+  const { confirmExclusion, clock } = run;
+  const { appliedStages, skippedStages, notices } = run.receipt;
+  const root = approved.repositoryRoot;
+  // The event writer stage re-observes the hook reader and the Node and Hub readers itself, so a
+  // stage deferred behind them applies once they are current and is skipped otherwise.
+  const eventWriter = approved.stages.eventWriter;
+  if (eventWriter.disposition === "safe_apply" || eventWriter.disposition === "deferred") {
+    await confirmExclusion("event_writer");
+    const outcome = await applyEventWriterStage(root, eventWriter, host.eventWriter);
+    if (outcome.status === "activated") appliedStages.push("event_writer");
+    else if (outcome.status === "skipped")
+      skippedStages.push({
+        stage: "event_writer",
+        reason: outcome.stage.blockers[0]?.code ?? outcome.stage.reason,
+      });
+  }
+  clock.lap("event_writer");
+  await applyKnowledgeStoreStep(approved, {
+    confirmExclusion,
+    appliedStages,
+    skippedStages,
+    notices,
+  });
+  clock.lap("knowledge_store");
+  // Before the host services restart, so a resident the new release starts reads on from the fold.
+  if (!run.held) await applyWorkLedgerFoldStep(root, { appliedStages, skippedStages });
+  clock.lap("work_ledger_fold");
 }
 
 /** The host resident and replica services, after every repository stage (ADR-0483). */
@@ -258,27 +302,12 @@ export async function applyRepositoryUpgrade(
     lintSkip === null ? await materialization.run(() => lintKnowledge(root)) : null;
   clock.lap("knowledge_lint");
 
-  // The event writer stage re-observes the hook reader and the Node and Hub readers itself, so a
-  // stage deferred behind them applies once they are current and is skipped otherwise.
-  const eventWriter = approved.stages.eventWriter;
-  if (eventWriter.disposition === "safe_apply" || eventWriter.disposition === "deferred") {
-    await confirmExclusion("event_writer");
-    const outcome = await applyEventWriterStage(root, eventWriter, host.eventWriter);
-    if (outcome.status === "activated") appliedStages.push("event_writer");
-    else if (outcome.status === "skipped")
-      skippedStages.push({
-        stage: "event_writer",
-        reason: outcome.stage.blockers[0]?.code ?? outcome.stage.reason,
-      });
-  }
-  clock.lap("event_writer");
-  await applyKnowledgeStoreStep(approved, {
+  await applyStoreStages(approved, host, {
+    held,
     confirmExclusion,
-    appliedStages,
-    skippedStages,
-    notices,
+    clock,
+    receipt: { appliedStages, skippedStages, notices },
   });
-  clock.lap("knowledge_store");
 
   await applyHostServiceStages(approved, host, { confirmExclusion, clock, appliedStages });
 

@@ -16,7 +16,12 @@ import {
   tellKnowledgeChange,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
-import { leaveFailedOpenMarker, replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import {
+  failedOpenReplayKind,
+  failedOpenReplayNotice,
+  leaveFailedOpenMarker,
+  replayFailedOpenMarker,
+} from "./knowledge-failed-open-marker.js";
 import type { SessionAgentLookup } from "./session-agent.js";
 import { recordFailedOpenCheck } from "./knowledge-gate-check.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
@@ -37,6 +42,11 @@ export interface KnowledgeEnforcement {
   held: KnowledgeChangeTold | null;
   /** The change told with this call's context, or null. */
   change: KnowledgeChangeTold | null;
+  /**
+   * Why the failed-open replay could not finish, or null when it ran. It never decides the call:
+   * the call is checked all the same, and the session is told once (pli_376ccf8b).
+   */
+  replayFailure: { error: unknown } | null;
   session: TerminalKnowledgeSession;
 }
 
@@ -82,13 +92,16 @@ export async function enforceBeforeToolCall(input: {
   answering: () => boolean;
   now: Date;
 }): Promise<KnowledgeEnforcement> {
-  await replayFailedOpenMarker(
+  const replayFailure = await replayFailedOpenMarker(
     input.storage,
     input.executionRoot,
     knowledgeCheckoutDigest(input.executionRoot),
-  ).catch(() => 0);
+  ).then(
+    () => null,
+    (error: unknown) => ({ error }),
+  );
   const actor = input.agent.status === "agent" ? "agent" : "unmanaged";
-  let session = input.session;
+  let session = replayFailure === null ? forgettingReplayFailure(input.session) : input.session;
   for (const trigger of input.triggers) {
     if (trigger.kind !== "action" || !knowledgeGateAction(trigger.action)) continue;
     // Records that do not read leave the session unknown: the action runs unchecked, recorded as
@@ -134,6 +147,7 @@ export async function enforceBeforeToolCall(input: {
       return {
         held: { text: gated.reason, shownRuleIds: gated.shownRuleIds },
         change: null,
+        replayFailure,
         session,
       };
   }
@@ -143,7 +157,7 @@ export async function enforceBeforeToolCall(input: {
     sessionGateDigest(input.rules, session) === current ||
     session.changeToldDigest === current
   )
-    return { held: null, change: null, session };
+    return { held: null, change: null, replayFailure, session };
   const told = await tellKnowledgeChange({
     storage: input.storage,
     rules: input.rules,
@@ -155,8 +169,35 @@ export async function enforceBeforeToolCall(input: {
   return {
     held: null,
     change: { text: told.text, shownRuleIds: told.shownRuleIds },
+    replayFailure,
     session: told.session,
   };
+}
+
+/**
+ * The notice of a failed replay with the session that remembers its kind, or null when the replay
+ * ran or this session was told that kind already, so a marker that stays unreadable is told once
+ * (pli_376ccf8b).
+ */
+export function tellReplayFailure(
+  session: TerminalKnowledgeSession,
+  replayFailure: { error: unknown } | null,
+): { notice: string; session: TerminalKnowledgeSession } | null {
+  if (replayFailure === null) return null;
+  const kind = failedOpenReplayKind(replayFailure.error);
+  if (session.replayFailureTold === kind) return null;
+  return {
+    notice: failedOpenReplayNotice(replayFailure.error),
+    session: { ...session, replayFailureTold: kind },
+  };
+}
+
+/** The session without a replay failure it was told, once a replay ran, so a later one is told. */
+function forgettingReplayFailure(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
+  if (session.replayFailureTold === undefined) return session;
+  const forgotten = { ...session };
+  delete forgotten.replayFailureTold;
+  return forgotten;
 }
 
 /**

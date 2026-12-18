@@ -14,6 +14,7 @@ mod decoder;
 mod events;
 mod exit;
 mod failures;
+mod launches;
 mod link;
 mod lists;
 mod names;
@@ -33,8 +34,7 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
-    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, RunningTurns, StopHeard,
-    TranscriptPage, TurnReport,
+    CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard, TranscriptPage, TurnReport,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -47,7 +47,7 @@ pub use link::LinkError;
 use link::{Followed, Link, Route};
 use names::{
     BASE_COMMANDS, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT, DECODER_QUESTIONS,
-    DECODER_SESSION, ROOM_RUNNING, SESSION_ACTIVITY, SESSION_BACKGROUND,
+    DECODER_SESSION, SESSION_ACTIVITY, SESSION_BACKGROUND,
 };
 use reviving::Reviving;
 use sinks::Sinks;
@@ -131,12 +131,6 @@ impl CoreLink {
             return Err(LinkError::Unavailable);
         };
         self.link.request(request, deadline, route, refresh).await
-    }
-
-    async fn launch(&self, request: Value) -> Result<CommandOutcome, Failure> {
-        self.launch_current(request, false)
-            .await
-            .map(|(outcome, _)| outcome)
     }
 
     /// Sends `request` to the current resident process, started first when none runs, and
@@ -233,14 +227,7 @@ impl Core for CoreLink {
         workspace_id: &str,
         mode: Option<ConversationMode>,
     ) -> Result<Launch, Failure> {
-        let mut request = json!({"kind": "core.open", "workspaceId": workspace_id});
-        if let (Some(mode), Value::Object(object)) = (mode, &mut request) {
-            object.insert("mode".to_owned(), Value::from(mode.code()));
-        }
-        let outcome = self.launch(request).await?;
-        outcome
-            .launch
-            .ok_or_else(|| Failure::new(FailureCode::ApplicationFailed))
+        self.open_workspace(workspace_id, mode).await
     }
 
     /// Sends a base command to any resident process and any other command only to the process
@@ -262,8 +249,8 @@ impl Core for CoreLink {
             self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
         }
         let mut arguments = arguments;
-        if command == "room.join" && self.advertiser_of(ROOM_RUNNING).is_none() {
-            arguments.remove(RUNNING_SESSIONS);
+        if command == "room.join" {
+            self.joining(&mut arguments);
         }
         if command == "workspace.start" && self.advertiser_of(DECODER_QUESTIONS).is_some() {
             // This session host shows the agents' questions with choices (Lervo ADE sessions,
@@ -378,9 +365,12 @@ impl Core for CoreLink {
     async fn transcript(
         &self,
         workspace_id: &str,
+        session_id: Option<&str>,
+        after: Option<&str>,
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        self.read_transcript(workspace_id, offset, limit).await
+        self.read_transcript(workspace_id, session_id, after, offset, limit)
+            .await
     }
 }

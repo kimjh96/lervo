@@ -114,6 +114,23 @@ describe("checking again after a turn that ended unchecked", () => {
     ]);
   });
 
+  it("ends the wait quietly when a deferred check lists nothing uncommitted (pli_da176abc)", async () => {
+    // A suspended agent's claim always fails after the listing. Each check still tries to narrow
+    // the lease; when the last one is deferred too, the wait ends and no turn reaches the agent.
+    const clean: TurnReconciliation = {
+      blockReason: null,
+      reconciliation: { status: "deferred", code: "agent_state_conflict", uncommittedPaths: [] },
+    };
+    const { retries, timers, delivered, fire, waiting } = harness(
+      TURN_CHECK_DELAYS_MS.map(() => clean),
+    );
+    await retries.ended("s-ciel");
+    for (const _delay of TURN_CHECK_DELAYS_MS) await fire();
+    expect(timers.map((timer) => timer.delayMs)).toEqual([...TURN_CHECK_DELAYS_MS]);
+    expect(delivered).toEqual([]);
+    expect(waiting()).toBeNull();
+  });
+
   it("says the work waits on Lervo and names its files when the check still cannot run", async () => {
     const { retries, timers, delivered, fire, waiting } = harness([]);
     await retries.ended("s-ciel");
@@ -257,7 +274,7 @@ describe("a resident check against the real claim log (Orin, #823)", () => {
   beforeEach(async () => {
     app = await claimFixture();
     // Arin's lease holds `src/a.ts`; Ciel changes it without a claim, and its turn ends unchecked.
-    expect(await writeAt(app.first.sessionId, app.first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await writeAt(app.first.sessionId, app.first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(app.second.worktree, "src/a.ts"), "export const a = 2;\n");
   }, 60_000);
   afterEach(async () => {

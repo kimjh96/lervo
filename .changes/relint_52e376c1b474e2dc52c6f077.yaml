@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_52e376c1b474e2dc52c6f077"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The check that a turn changed paths without consulting the canon that names them is kept per provider session, so a prompt shows only its own session's last turn and another session's Stop no longer replaces or clears it"

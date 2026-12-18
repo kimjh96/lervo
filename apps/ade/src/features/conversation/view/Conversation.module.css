@@ -8,11 +8,20 @@
 
 /* The conversation runs under the dock and fades out at the bottom edge of the window. The working
    line stands where the agent's next item would, so the room above it is the room between a
-   message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation"). */
+   message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
+   It lays out from its end, as the owner's reference chat list does: its scroll is 0 at the end,
+   so rows that are measured and pages that land above the reader move nothing they read, and the
+   virtual list keeps what changes below them (conversation-list.ts). Scroll anchoring is off: the
+   WebKit the app runs on has none (`CSS.supports("overflow-anchor", "auto")` is false in the
+   installed app), while the WebKit of the headless checks anchors, so the checks would pass on a
+   keeper the app lacks. */
 .scroller {
+  display: flex;
+  flex-direction: column-reverse;
   height: 100%;
-  padding-block: var(--space-24) calc(var(--dock-height) + var(--space-20));
+  padding-block: var(--space-24) 0;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   box-sizing: border-box;
   mask-image: linear-gradient(to top, transparent 0, #000 var(--space-24));
@@ -39,14 +48,58 @@
   display: none;
 }
 
+/* The virtual list: as tall as its rows measure (`getTotalSize`), its rows at its end like the
+   scroller's. Its children stand in reading order, so the eye, assistive technology, and the focus
+   meet them in one order. A conversation shorter than its view starts at the top. */
 .list {
   position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-end;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
   margin-inline: auto;
+  margin-block-end: auto;
 }
 
-.list:not([data-placed]) {
-  visibility: hidden;
+/* The room under the newest row, which the dock covers; the virtual list counts it as its start
+   padding, so the end it scrolls to lies on the dock. */
+.endRoom {
+  flex: none;
+  block-size: calc(var(--dock-room) + var(--space-20));
+}
+
+.rows {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+/* Why the earlier page could not be read stands above the first row, with the room between
+   messages under it; its height is the room the rows start below. Its "Try again" follows the
+   sentence on the same line, in its type. */
+.earlier {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+/* While earlier pages remain, the list's earlier end keeps the line's place. The list keeps the
+   reader's distance from its end, so a place that opened only when the read failed opened above a
+   reader resting at that end, and they never saw the line (44 px above the view in the real
+   window; pli_f95bf0dc). Kept, the line comes into a place that reader already sees. */
+.earlier[data-earlier] {
+  min-block-size: calc(var(--type-meta-size) * var(--type-meta-line-height) + var(--space-20));
+}
+
+.earlierLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+  padding-block-end: var(--space-20);
 }
 
 /* A conversation placed after its view arrived fades in on its own; one placed while its view
@@ -59,9 +112,6 @@
 /* One column that never grows past the row: a code block's long lines scroll inside the block
    instead of widening the conversation past the window (2026-11-28). */
 .row {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
@@ -74,12 +124,6 @@
    hugging the run above it and the run below it far away). */
 .row[data-kind="tool_activity"] {
   padding-block: var(--space-6) 0;
-}
-
-/* A finished turn's summary keeps one line's room while the core answers, so it never moves the
-   conversation when it arrives. */
-.turnEnd {
-  min-height: calc(var(--type-meta-size) * var(--type-meta-line-height) + var(--space-14));
 }
 
 /* A reply that waits for the agent's next step says so, quietly, under its bubble. */
@@ -195,4 +239,18 @@
 
 .jump button {
   pointer-events: auto;
+}
+
+/* A jump that could not show the newest page says why just above the button, which stays where it
+   is: the stack hangs from its bottom edge, so the card opens upward. */
+.jumpStack {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-8);
+}
+
+.latestFailure {
+  max-width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  padding-block: var(--space-8);
+  padding-inline: var(--space-16);
 }

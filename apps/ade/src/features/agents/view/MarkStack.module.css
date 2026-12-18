@@ -16,16 +16,48 @@
   margin-inline: calc(var(--space-4) / -2);
 }
 
+/* A place's face, its mark or its count, as a block as tall as the face. The place crosses from one
+   face to the other in layers that set their content on a line, and a face on a line sat on the
+   row text's baseline in a taller line, lower than the middle of its place, so the group stood low
+   in its working ring, with a wider gap above it than below (pli_27f0f3ef). */
+.face {
+  display: grid;
+}
+
+/* The radius of the cut around the mark after this one, registered so it can move. */
+@property --mark-cut {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* A mark is cut away around the mark after it, a transparent gap rather than a painted ring, so
    the marks part cleanly on any surface, the glass included. It is cut while any mark after it
    stays, not only the next one: when the marks in between leave, the cut holds where the staying
    mark comes to stand, so the leaving ones fade inside it and no gap fills or appears in one
-   frame. Only a mark with nothing staying after it is whole: the last mark fades out over it. */
-.mark:has(~ .mark:not([data-leaving])) {
+   frame. Only a mark with nothing staying after it is whole. The cut opens as the mark after it
+   fades in and closes as that mark fades out, on the clock of that mark's place, so neither the
+   gap nor the mark's edge changes in one frame (pli_5b07fe70). `MarkStack` marks a cut mark
+   `data-cut` and moves the radius itself, from where it is, as the place moves.
+
+   The radius moves the gradient's stops, never the size of its circle, which stays the default
+   farthest corner. A whole mark has a cut of 0, and WebKit paints a radial gradient whose circle
+   has no size as transparent everywhere instead of as its last color, so the last place of every
+   group, its mark or its count alike, painted nothing in the app (pli_f78f7541). At 0 the stops
+   leave the whole mark.
+
+   The mark turns opaque over one pixel past the cut, so the cut's edge blends into the surface.
+   Two stops at one length were a hard edge, which WebKit samples once per pixel and so painted
+   the cut around the next mark as stair steps (owner, 2026-12-16; pli_b74b87eb). The transparent
+   stop stays at the cut, where the motion frames read it. */
+.mark {
   mask-image: radial-gradient(
-    circle calc(var(--size-mark-sm) / 2 + var(--border-width-strong)) at
-      calc(var(--size-mark-sm) * 1.5 - var(--space-4)) 50%,
-    transparent 99%,
-    currentcolor 100%
+    circle at calc(var(--size-mark-sm) * 1.5 - var(--space-4)) 50%,
+    transparent var(--mark-cut),
+    currentcolor calc(var(--mark-cut) + 1px)
   );
+}
+
+.mark[data-cut] {
+  --mark-cut: calc(var(--size-mark-sm) / 2 + var(--border-width-strong));
 }

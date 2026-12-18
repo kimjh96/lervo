@@ -9,7 +9,7 @@ import { SQLITE_FILE_LOCK_WAIT_MS } from "@lervo/sqlite-connection";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   judgedTurnEntry,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -119,6 +119,7 @@ function pendingEntry(
     updatedAt: now.toISOString(),
     agentId: turn.agent?.agentId ?? null,
     sessionDigest: turn.sessionDigest,
+    session: { id: input.providerSessionId, conversationId: turn.agent?.conversationId ?? null },
     turnDigest: turn.turnDigest,
     provider: input.provider,
     judge: null,
@@ -251,11 +252,7 @@ export async function judgeWholeTurn(
   const [rules, work] = await Promise.all([
     ports.rules({
       ...selection,
-      triggers: turnJudgmentTriggers({
-        reading,
-        transcript: read,
-        executionRoot: input.executionRoot,
-      }),
+      ...turnJudgmentScope({ reading, transcript: read, executionRoot: input.executionRoot }),
       include: candidates.flatMap((item) => [
         ...item.violations.map((violation) => violation.ruleId),
         ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),

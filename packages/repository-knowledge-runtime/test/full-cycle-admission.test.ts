@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -376,18 +377,28 @@ it("names the admission database in a SQLite failure (ADR-0576)", async () => {
 });
 
 /**
- * A resident in another process, of any release: it takes the slot once the holder's lease has
- * expired or its process is gone, and then keeps it while it lives.
+ * A resident in another process, of any release: once `takeOver()` lets it, it takes the slot
+ * when the holder's lease has expired or its process is gone, and then keeps it while it lives.
+ * Until then it takes nothing, so a lease that lapses while this process starts the resident on
+ * a busy host is not lost before the test blocks its renewal (pli_216b9548). `takeOver()` blocks
+ * this process's event loop until the resident has committed its row, so the holder's renewal
+ * timer cannot run first however late the resident is scheduled. It exits when its stdin closes,
+ * so it cannot outlive a test runner that dies before `stop()` runs.
  */
 async function residentTakingOverLapsedLeases(admission: string) {
   const path = resolve(admission, "full-cycle-admission.sqlite");
+  const allowed = resolve(admission, "resident-may-take-over");
+  const took = resolve(admission, "resident-took-over");
   const resident = spawn(process.execPath, [
     "-e",
-    `const { DatabaseSync } = require("node:sqlite");
+    `const { existsSync, writeFileSync } = require("node:fs");
+     const { DatabaseSync } = require("node:sqlite");
      const database = new DatabaseSync(${JSON.stringify(path)});
      database.exec("PRAGMA busy_timeout = 5000;");
+     process.stdin.on("end", () => process.exit(0)).resume();
      process.stdout.write("polling\\n");
      const poll = setInterval(() => {
+       if (!existsSync(${JSON.stringify(allowed)})) return;
        const now = Date.now();
        database.exec("BEGIN IMMEDIATE");
        const holder = database.prepare("SELECT * FROM holder WHERE slot=1").get();
@@ -396,7 +407,7 @@ async function residentTakingOverLapsedLeases(admission: string) {
          database.prepare("INSERT OR REPLACE INTO holder VALUES(1,?,?,?,?,?)")
            .run(process.pid, "resident", "sha256:resident", now, now + 600000);
        database.exec("COMMIT");
-       if (free) { clearInterval(poll); process.stdout.write("admitted\\n"); setInterval(() => {}, 1000); }
+       if (free) { clearInterval(poll); writeFileSync(${JSON.stringify(took)}, ""); setInterval(() => {}, 1000); }
      }, 10);`,
   ]);
   let output = "";
@@ -416,12 +427,32 @@ async function residentTakingOverLapsedLeases(admission: string) {
       check();
     });
   await seen("polling");
-  return { pid: resident.pid, admitted: () => seen("admitted"), stop: () => resident.kill() };
+  return {
+    pid: resident.pid,
+    takeOver: () => {
+      writeFileSync(allowed, "");
+      blockEventLoopUntil(() => existsSync(took), RESIDENT_TAKEOVER_LIMIT_MILLISECONDS);
+    },
+    stop: () => resident.kill(),
+  };
 }
 
 /** A long synchronous task, such as an upgrade's plan recompute on a starved host. */
 function blockEventLoop(milliseconds: number) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+/** How long a test blocks for the resident's takeover before it fails instead of waiting on. */
+const RESIDENT_TAKEOVER_LIMIT_MILLISECONDS = 20_000;
+
+/** Blocks the event loop, so no timer of this process runs, until `done` holds or the limit passes. */
+function blockEventLoopUntil(done: () => boolean, limitMilliseconds: number) {
+  const startedAt = performance.now();
+  while (!done()) {
+    if (performance.now() - startedAt > limitMilliseconds)
+      throw new Error(`the resident took no lapsed lease within ${limitMilliseconds}ms`);
+    blockEventLoop(10);
+  }
 }
 
 it("detects a lease lost while its renewal timer was blocked (ADR-0577)", async () => {
@@ -436,8 +467,7 @@ it("detects a lease lost while its renewal timer was blocked (ADR-0577)", async 
   const resident = await residentTakingOverLapsedLeases(admission);
   try {
     expect(await holder.confirm()).toBe("held");
-    blockEventLoop(1_500);
-    await resident.admitted();
+    resident.takeOver();
     expect(await holder.confirm()).toBe("lost");
     // Losing the admission is final, and the release leaves the new holder's row alone.
     expect(await holder.confirm()).toBe("lost");
@@ -464,7 +494,7 @@ it("never confirms when lock contention hides a takeover and the wall clock step
   const confirmedAt = Date.now();
   const lock = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
   try {
-    blockEventLoop(1_500);
+    resident.takeOver();
     // Before any renewal can run, another connection holds the write lock, and the wall clock
     // steps back to when the holder last confirmed its lease.
     lock.exec("BEGIN EXCLUSIVE");
@@ -475,7 +505,6 @@ it("never confirms when lock contention hides a takeover and the wall clock step
       vi.restoreAllMocks();
       lock.exec("COMMIT");
     }
-    await resident.admitted();
     await holder.release();
   } finally {
     lock.close();
@@ -574,11 +603,11 @@ it(
         "-e",
         `const { acquireFullCycleAdmission } = await import("@lervo/repository-knowledge-runtime");
        await acquireFullCycleAdmission({ repositoryRoot: "/held", directory: process.argv[1], signal: new AbortController().signal });
-       process.stdout.write("held\\n");
-       setInterval(() => {}, 1 << 30);`,
+       process.stdin.on("end", () => process.exit(0)).resume();
+       process.stdout.write("held\\n");`,
         path,
       ],
-      { stdio: ["ignore", "pipe", "inherit"] },
+      { stdio: ["pipe", "pipe", "inherit"] },
     );
     try {
       await new Promise<void>((resolveHeld, reject) => {

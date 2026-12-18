@@ -49,16 +49,41 @@ const TYPES = {
   ".svg": "image/svg+xml",
 };
 
+// The headers that isolate a page across origins, so it reads the clock finer than WebKit's 1 ms.
+const ISOLATION = {
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-embedder-policy": "require-corp",
+};
+
+// How long the server remembers a closed connection, longer than any page load waits.
+const CLOSED_KEPT_MS = 60_000;
+
 /**
  * Serves a built page's directory on a free local port. `pending()` names the requests it is
  * still answering, neither answered in full nor closed, for `openServed` to report.
+ * `connections(since)` names each connection open now or closed at or after `since`: when it
+ * opened, how many requests it carried, when it last answered one, and when and how it closed. A
+ * load that never reached the server then says whether the page opened a connection for it, or
+ * sent it on one the server was closing (pli_5d240b17). `clock` stamps every time it records.
+ *
+ * Only a page that is `isolated` is answered with the headers that isolate it across origins. That
+ * isolation is for measurements, which read the clock finer than WebKit's 1 ms. A check page never
+ * gets it: in WebKit, opening an isolated page moves it to a new process, and on a runner such a
+ * load can take the server's full answer and never commit (pli_5d240b17).
  */
-export function serve(directory) {
+export function serve(directory, { clock = Date.now, isolated = false } = {}) {
   const base = resolve(directory);
   const answering = new Set();
+  const links = new Set();
+  const linkOf = new WeakMap();
   const server = createServer((request, response) => {
-    const seen = { path: request.url, since: Date.now(), state: "received" };
+    const seen = { path: request.url, since: clock(), state: "received" };
     answering.add(seen);
+    const link = linkOf.get(request.socket);
+    if (link !== undefined) {
+      link.requests += 1;
+      response.on("finish", () => (link.answered = clock()));
+    }
     // A response ends once it is answered in full or its connection closes; one cut off midway
     // waits for nothing more, so a later timeout must not name it.
     response.on("finish", () => answering.delete(seen));
@@ -71,19 +96,40 @@ export function serve(directory) {
     }
     response.writeHead(200, {
       "content-type": TYPES[extname(file)] ?? "application/octet-stream",
-      // An isolated page reads the clock finer than WebKit's 1 ms, which frame times need.
-      "cross-origin-opener-policy": "same-origin",
-      "cross-origin-embedder-policy": "require-corp",
+      ...(isolated ? ISOLATION : {}),
     });
     seen.state = "sending";
     createReadStream(file).pipe(response);
+  });
+  server.on("connection", (socket) => {
+    const now = clock();
+    for (const old of links)
+      if (old.closed !== undefined && now - old.closed > CLOSED_KEPT_MS) links.delete(old);
+    const link = {
+      opened: now,
+      requests: 0,
+      answered: undefined,
+      closed: undefined,
+      how: undefined,
+    };
+    links.add(link);
+    linkOf.set(socket, link);
+    // The server's keep-alive limit ends an idle connection through its socket's timeout.
+    socket.on("timeout", () => (link.how ??= "keep-alive timeout"));
+    socket.on("close", (failed) => {
+      link.closed = clock();
+      link.how ??= failed ? "error" : "ended";
+    });
   });
   return new Promise((done) => {
     server.listen(0, "127.0.0.1", () =>
       done({
         url: `http://127.0.0.1:${server.address().port}/`,
         pending: () => [...answering],
+        connections: (since) =>
+          [...links].filter((link) => link.closed === undefined || link.closed >= since),
         close: () => server.close(),
+        isolated,
       }),
     );
   });
@@ -92,7 +138,10 @@ export function serve(directory) {
 /**
  * Opens a page `serve` serves and waits for its load. A load that times out names every request
  * the page started and never finished, as WebKit and as the server saw it, so a load that hangs on
- * a runner says which request held it (pli_a7c6bec8).
+ * a runner says which request held it (pli_a7c6bec8), and every connection open while it waited.
+ * A page served `isolated` that loaded without its isolation stops with
+ * `harness_page_not_isolated`: its clock would read whole milliseconds, and a measurement taken
+ * with it would say nothing of that (Orin on #1775).
  */
 export async function openServed(page, site) {
   const start = Date.now();
@@ -128,6 +177,15 @@ export async function openServed(page, site) {
       .map((seen) => `  server: ${seen.path} from ${at(seen.since)}, ${seen.state}`);
     const lines = [...inPage, ...onServer];
     error.message += `\nUnfinished requests:\n${lines.length === 0 ? "  none" : lines.join("\n")}`;
+    const links = site
+      .connections(start)
+      .map(
+        (link) =>
+          `  opened at ${at(link.opened)}, ${link.requests} requests, ${
+            link.answered === undefined ? "none answered" : `last answered at ${at(link.answered)}`
+          }, ${link.closed === undefined ? "open" : `closed at ${at(link.closed)} (${link.how})`}`,
+      );
+    error.message += `\nConnections open during the load:\n${links.length === 0 ? "  none" : links.join("\n")}`;
     throw error;
   } finally {
     page.off("request", onRequest);
@@ -135,6 +193,10 @@ export async function openServed(page, site) {
     page.off("requestfinished", onFinished);
     page.off("requestfailed", onFailed);
   }
+  if (site.isolated && (await page.evaluate(() => globalThis.crossOriginIsolated)) !== true)
+    throw new Error(
+      `harness_page_not_isolated: ${site.url} loaded without cross-origin isolation, so its clock reads whole milliseconds`,
+    );
 }
 
 /** Playwright's WebKit, from this package or from the directory `LERVO_PLAYWRIGHT` names. */

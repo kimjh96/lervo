@@ -54,6 +54,10 @@ pub(crate) const SESSION_STOPPED: &str = "session.stopped";
 /// `turns.ended`, with which the process that sends turns hears that a turn it was told of in
 /// `turns.watch` ended on a process it replaced. No other process hears it.
 pub(crate) const TURNS_ENDED: &str = "turns.ended";
+/// `turns.unwatch`, with which a process asked for its turns before hears that another one is
+/// asked now: it stops looking and gives no turn, not even with a decoded answer. No other
+/// process hears it.
+pub(crate) const TURNS_UNWATCH: &str = "turns.unwatch";
 /// `decoder.send`'s `messageId`, the number of a message of the owner's, and `turns.watch`'s
 /// `messageIds`. No other process hears either.
 pub(crate) const DECODER_MESSAGE_ID: &str = "decoder.message_id";
@@ -61,9 +65,9 @@ pub(crate) const DECODER_MESSAGE_ID: &str = "decoder.message_id";
 pub(crate) const DECODER_PRESSED_AT: &str = "decoder.pressed_at";
 /// `turns.watch`'s `notices`, after which a process says lines for quiet conversations by itself.
 pub(crate) const CORE_NOTICES: &str = "core.notices";
-/// `turns.watch`'s `nextSteps`, after which a process says the `work_next` line: the records a
-/// turn named as its next steps (ADR-0731). Only with `notices`.
-pub(crate) const CORE_WORK_NEXT: &str = "core.work_next";
+/// `transcript.read`'s `resume` and `after` (ADR-0824): a core that advertises it marks a read's
+/// last page with the point a later read may start after, and reads from such a mark.
+pub(crate) const TRANSCRIPT_RESUME: &str = "transcript.resume";
 /// `message.read`, which answers the whole of a message of the owner's that the core keeps.
 pub(crate) const MESSAGE_READ: &str = "message.read";
 /// `decoder.open`'s `stopInput`: the bytes that stop a turn, with the opening's answer.
@@ -71,3 +75,6 @@ pub(crate) const DECODER_STOP_INPUT: &str = "decoder.stop_input";
 /// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
 /// session that runs. No other core hears the argument.
 pub(crate) const ROOM_RUNNING: &str = "room.running";
+/// A core that advertises it reads `core.open`'s and `room.join`'s `carriesContinues` and may then
+/// start a session that continues another (ADR-0821). No other core hears the argument.
+pub(crate) const SESSION_CONTINUES: &str = "session.continues";

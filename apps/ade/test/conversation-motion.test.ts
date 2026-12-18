@@ -10,6 +10,7 @@ import { everyMessage } from "./every-message";
 import { createIntl } from "react-intl";
 import {
   type Arrival,
+  listPaces,
   nextShown,
   PACE_MS,
   paceDeadline,
@@ -139,6 +140,18 @@ describe("streamed text pacing", () => {
     expect(nextShown("x".repeat(200), 0, 0, 0)).toBe(200);
     expect(nextShown("x".repeat(200), 0, 0, -5)).toBe(200);
     expect(nextShown("abc def", 4, 16, 0)).toBe(7);
+  });
+
+  it("keeps a reply's pace for its row's next mount until all of it shows", () => {
+    // The list mounts only the rows near the reader; a row mounted again that showed all its
+    // text grew at once under the reader's scroll.
+    const paces = listPaces();
+    const arrivals = [{ length: 400, at: 10 }];
+    paces.keep("a1", { shown: 120, arrivals }, 400);
+    expect(paces.at("a1")).toEqual({ shown: 120, arrivals });
+    paces.keep("a1", { shown: 400, arrivals: [] }, 400);
+    expect(paces.at("a1")).toBeUndefined();
+    expect(paces.at("a2")).toBeUndefined();
   });
 
   it("never splits a surrogate pair", () => {

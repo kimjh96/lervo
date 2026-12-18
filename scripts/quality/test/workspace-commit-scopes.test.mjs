@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import lint from "@commitlint/lint";
 import { describe, it } from "vitest";
 
 import commitlintConfig from "../../../commitlint.config.js";
@@ -17,6 +18,21 @@ describe("workspace commit scopes", () => {
     assert.deepEqual(scopes, [...scopes].sort());
     assert.equal(new Set(scopes).size, scopes.length);
     assert.deepEqual(commitlintConfig.rules["scope-enum"], [2, "always", scopes]);
+  });
+
+  it("accepts every package scope in a header and refuses a scope no package has", async () => {
+    const { rules } = commitlintConfig;
+    for (const scope of workspaceCommitScopes()) {
+      const report = await lint(`perf(${scope}): keep the scope`, rules);
+      assert.deepEqual(report.errors, [], scope);
+    }
+    const unknown = await lint("perf(search-adapter): keep the scope", rules);
+    assert.deepEqual(
+      unknown.errors.map((error) => error.name),
+      ["scope-enum"],
+    );
+    const upper = await lint("perf(CLI): keep the scope", rules);
+    assert.ok(upper.errors.some((error) => error.name === "scope-case"));
   });
 
   it("rejects non-Lervo names and unsupported workspace patterns", async () => {

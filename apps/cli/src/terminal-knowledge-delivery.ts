@@ -3,8 +3,6 @@
 // the session's state and records what was selected, loaded, and omitted.
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  knowledgeRuleRepositoryWide,
-  selectKnowledgeDelivery,
   sha256,
   withProcessCostScope as step,
   type KnowledgeDeliveryTrigger,
@@ -20,6 +18,7 @@ import type { SessionAgentLookup } from "./session-agent.js";
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
 import {
   enforceBeforeToolCall,
+  tellReplayFailure,
   withSessionEnforcementState,
 } from "./terminal-knowledge-enforcement.js";
 import {
@@ -45,6 +44,7 @@ import {
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
+import { callSelection, type TerminalCallRoom } from "./terminal-call-selection.js";
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
@@ -75,26 +75,12 @@ export interface TerminalKnowledgeEnforcementInput {
 }
 
 /** What one knowledge delivery reads: the session, its calls, and the room each answer has. */
-export interface TerminalKnowledgeDeliveryInput {
+export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
   evidenceRoot: string;
   executionRoot: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   calls: readonly TerminalKnowledgeCall[];
-  characterLimit: number;
-  /**
-   * Room for the rules that apply to every action, which are never left out for space: what does
-   * not fit comes with the next delivery (ADR-0719). Defaults to `characterLimit`.
-   */
-  repositoryWideCharacterLimit?: number;
-  /**
-   * At a session start whose part handlers carry the rules that apply to every action: the start
-   * leaves those rules to them. They count as delivered only by the evidence each part leaves,
-   * which the session's next delivery takes (ADR-0719).
-   */
-  partHandlersCarry?: boolean;
-  /** The largest answer the provider takes whole; a longer rule for every action is named. */
-  answerCharacterLimit?: number;
   /** Names the turn or tool call in the record; only its digest is kept. */
   occasion: string;
   agentId: string | null;
@@ -121,6 +107,11 @@ export interface TerminalKnowledgeDeliveryInput {
    * a prompt choose memory beside other work, which the process's clocks would count too.
    */
   memoryMeter?: MemorySelectionMeter;
+  /**
+   * The hook's deadline on the performance clock, which the agent's memory reads of the plan
+   * ledger yield to (ADR-0836).
+   */
+  deadlineMs: number;
 }
 
 /**
@@ -145,6 +136,7 @@ async function callsMemory(
       ...(input.calls.some((call) => call.kind === "session_start")
         ? { workPaths: sessionWorkPaths }
         : {}),
+      deadlineMs: input.deadlineMs,
       now: input.now,
     }).catch(() => null),
   );
@@ -205,6 +197,7 @@ export async function deliverTerminalKnowledge(
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
+    let replayFailure: { error: unknown } | null = null;
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
     // session has not acknowledged leads the call's own rules and memory under one version line.
     if (input.enforcement !== undefined) {
@@ -215,6 +208,7 @@ export async function deliverTerminalKnowledge(
       session = enforced.session;
       texts.push(...enforced.texts);
       denied = enforced.denied;
+      replayFailure = enforced.replayFailure;
     }
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied
@@ -226,22 +220,11 @@ export async function deliverTerminalKnowledge(
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     for (const [index, call] of (denied ? [] : input.calls).entries()) {
+      // ADR-0823: a denial that fills the answer leaves later calls no room; the repeated call
+      // selects for them, so nothing the provider cuts is counted as delivered.
+      if (denied && input.wholeCharacterLimit !== undefined) break;
       const callTrigger = triggers[index]!;
-      const selection = selectKnowledgeDelivery({
-        header: versionLine,
-        rules:
-          input.partHandlersCarry === true && callTrigger.kind === "session_start"
-            ? rules.rules.filter((rule) => !knowledgeRuleRepositoryWide(rule))
-            : rules.rules,
-        trigger: callTrigger,
-        actor: { role: null, phase: null },
-        session,
-        characterLimit: input.characterLimit,
-        repositoryWideCharacterLimit: input.repositoryWideCharacterLimit ?? input.characterLimit,
-        ...(input.answerCharacterLimit === undefined
-          ? {}
-          : { answerCharacterLimit: input.answerCharacterLimit }),
-      });
+      const selection = callSelection(input, rules, callTrigger, versionLine, session, texts);
       session = { ...session, ...selection.session };
       // A deny reason carries rules only; memory rides on the next allowed call.
       const remembered =
@@ -277,6 +260,10 @@ export async function deliverTerminalKnowledge(
       await step("call_writes", () =>
         appendCallWrites(input, { ...rules, triggers, delivered: adjusted.delivered }),
       );
+    // pli_376ccf8b: a replay that failed is told after the call's own rules, which lead with the
+    // version line, and only on an answer the call is not held by; the session remembers its kind.
+    const replayTold = !denied && answering() ? tellReplayFailure(session, replayFailure) : null;
+    if (replayTold !== null) session = replayTold.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
     if (JSON.stringify(kept) !== JSON.stringify(stored))
@@ -289,6 +276,7 @@ export async function deliverTerminalKnowledge(
         ),
       );
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
+    if (replayTold !== null) texts.push(replayTold.notice);
     if (launched.notice !== null && !denied && answering()) {
       texts.push(launched.notice);
       await step("told", () => launched.told());
@@ -326,7 +314,12 @@ async function enforceAndTell(
     };
     record: (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession>;
   },
-): Promise<{ session: TerminalKnowledgeSession; texts: string[]; denied: boolean }> {
+): Promise<{
+  session: TerminalKnowledgeSession;
+  texts: string[];
+  denied: boolean;
+  replayFailure: { error: unknown } | null;
+}> {
   const { input } = context;
   const enforced = await enforceBeforeToolCall({
     storage: context.storage,
@@ -356,17 +349,21 @@ async function enforceAndTell(
         });
   const texts = told === null ? [] : [told.text];
   if (enforced.held !== null || enforcement.call === undefined)
-    return { session, texts, denied: enforced.held !== null };
+    return {
+      session,
+      texts,
+      denied: enforced.held !== null,
+      replayFailure: enforced.replayFailure,
+    };
   const refused = await refuseRuleDeniedCall({
     evidenceRoot: input.evidenceRoot,
     provider: input.provider,
     providerSessionId: input.providerSessionId,
     agent: enforcement.agent,
     rules: context.rules.rules,
-    calls: input.calls,
     call: enforcement.call,
     now: input.now,
   });
   if (refused !== null) texts.push(refused);
-  return { session, texts, denied: refused !== null };
+  return { session, texts, denied: refused !== null, replayFailure: enforced.replayFailure };
 }

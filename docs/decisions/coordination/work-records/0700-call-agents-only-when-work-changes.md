@@ -85,7 +85,9 @@ Lervo never refuses a turn's end for work left. The overlap check may refuse it,
 
 **Late messages.** A call shows the record as it is now, above the text.
 
-**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules; added later, as a dropped worker went on to the end of its turn. What leaves the record with the agent, such as an answer, comes as a call after the turn. Nobody is called for the line.
+**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules; added later, as a dropped worker went on to the end of its turn. An answer on that record is named there with its words. Nobody is called for the line.
+
+A call that falls due for an agent while its turn runs in that conversation, such as a result of work it gave out or an answer on another of its records, used to wait for the turn's end, so the turn worked on without it. It is now offered to that turn: the next tool call shows the text the call would have started a turn with, once per revision, before the other lines. The turn's end counts the call as delivered and judges the results it showed as the called turn would have. A call the turn never took, or one the records changed before it was taken, still comes after the turn, as before. A call for the record the turn is for, or for the agent's own change, is never offered ([reach](../../../specifications/knowledge/work-records/reach.md#a-call-reaches-the-turn-that-runs), pli_e6d6146a).
 
 ### Why talk cannot loop
 
@@ -106,17 +108,7 @@ Nothing is counted.
 
 ## The seven items
 
-Each is a plan item under `pli_cedc79fa6469eb5a69692e0f`.
-
-| #   | Removed                                                                                                    | In its place                                                                                                          |
-| --- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| 1   | Counting messages and stops, held exchanges, the typed resume line, the hourly send limit and "3 in a row" | Nothing                                                                                                               |
-| 2   | The AI guess of promises, its check, and waking the holder                                                 | Nothing                                                                                                               |
-| 3   | Refusing the end of a turn                                                                                 | Rule 2                                                                                                                |
-| 4   | Waking by name, owed answers, progress turns                                                               | The table of calls                                                                                                    |
-| 5   | Everything in "GitHub" of [work records](../../../specifications/knowledge/work-records.md#github)         | Nothing                                                                                                               |
-| 6   | Pull request state, quiet times, the hourly sweep                                                          | An agent's conversation can go when its records have closed and Git holds its work here; the owner's when they say so |
-| 7   | The count of open items, and six unrelated ones, in every turn                                             | The records whose move is that agent's. None: no line                                                                 |
+What this design removed, and what took its place, is in [what work records replaced](../../../specifications/knowledge/work-records/replaced.md), each a plan item under `pli_cedc79fa6469eb5a69692e0f`.
 
 Sizes are in [work records](../../../specifications/knowledge/work-records.md#size).
 
@@ -136,4 +128,5 @@ Sizes are in [work records](../../../specifications/knowledge/work-records.md#si
 - An agent's own note of a conversation is kept after it gave a result, not after each message it was sent.
 - The owner's message reaches the agents it names while the app can ask the core. When it cannot, the lead gets it alone; the core no longer gives it to the others afterward.
 - Every message has one number, which says whose it is and how it went. It was added after the design passed, because a message that the owner's stop kept from its agent could not be told from one the agent got: the core then took the end of the next turn for the stopped one's, and lost it. No new message is needed for it ([turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md)).
+- A message that a stopped core left, and that no agent is known to have got, is never called without its words. When the app reports one as written to a session whose turn no longer runs, the core decides from the transcript when the app says which turns run. It no longer waits for an end of that session, which a session host that started again never sends (pli_36dcd04d).
 - Lines for a conversation go to the app by themselves (`core.notices`), which the design did not have: what cannot be saved is most often about a stopped agent, and a stopped agent says nothing a line could ride on.

@@ -6,6 +6,7 @@ export const motion = {
   "breatheMs": 2400,
   "shimmerMs": 1800,
   "paceMs": 120,
+  "scrollRestMs": 150,
   "waitMs": 300,
   "waitLaunchMs": 1000,
   "leaveMs": 200,

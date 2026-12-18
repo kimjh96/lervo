@@ -60,6 +60,10 @@ pub struct Launch {
     pub environment_remove: Vec<String>,
     /// Whether the core can read this session's provider transcript (`Core::transcript`).
     pub transcript: bool,
+    /// The lane's earlier session that this new session continues, because the earlier one's
+    /// provider record reached its bound (ADR-0821). The session host carries that session's
+    /// conversation index to this one.
+    pub continues: Option<String>,
 }
 
 /// A page of a provider's own transcript: complete items, oldest first.
@@ -69,6 +73,11 @@ pub struct TranscriptPage {
     pub items: Vec<Input>,
     /// Whether the transcript ended with this page.
     pub complete: bool,
+    /// On a read's last page, the point a later read may start after (ADR-0824).
+    pub resume: Option<TranscriptMark>,
+    /// The read's `after` no longer names a point of the transcript, or the core cannot read from
+    /// one: the page is empty and complete, and only a whole read gives the transcript.
+    pub after_lost: bool,
 }
 
 impl TranscriptPage {
@@ -77,8 +86,20 @@ impl TranscriptPage {
         Self {
             items: Vec::new(),
             complete: true,
+            resume: None,
+            after_lost: false,
         }
     }
+}
+
+/// The core's mark of a point in a session's transcript (ADR-0824): opaque, it names the point
+/// a later read starts right after.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TranscriptMark {
+    /// The mark a later read sends as `after`.
+    pub after: String,
+    /// How many items of the read lie before the mark; a later read gives those after it again.
+    pub settled: u64,
 }
 
 /// What went wrong, in the session host's terms.
@@ -208,10 +229,14 @@ pub trait Core: Send + Sync + 'static {
     ) -> impl Future<Output = Result<CommandOutcome, Failure>> + Send;
 
     /// A page of the provider's own transcript of the workspace's session, for a launch the core
-    /// marked `transcript`. A core that reads no transcripts answers an empty, complete page.
+    /// marked `transcript`, or of `session_id`, the session a launch continues (ADR-0821). With
+    /// `after`, a mark a read's last page gave, the read starts right after it and `offset` counts
+    /// from there (ADR-0824). A core that reads no transcripts answers an empty, complete page.
     fn transcript(
         &self,
         _workspace_id: &str,
+        _session_id: Option<&str>,
+        _after: Option<&str>,
         _offset: u64,
         _limit: u64,
     ) -> impl Future<Output = Result<TranscriptPage, Failure>> + Send {

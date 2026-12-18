@@ -70,8 +70,36 @@ describe("motion of the row's and the header's marks", () => {
     ]))
       if (/margin/u.test(body)) expect(selector.trim()).toBe(".mark");
     // A mark keeps its cut while any mark after it stays, so the cut holds through a change in
-    // between; only a mark with nothing staying after it is whole.
-    expect(css).toContain(".mark:has(~ .mark:not([data-leaving]))");
+    // between; only a mark with nothing staying after it is whole. The group marks each cut mark,
+    // and moves the cut itself on its place's clock (pli_15a486e7).
+    expect(rule("\\.mark\\[data-cut\\]")).toContain("--mark-cut:");
+    const stack = await readFile(
+      new URL("../src/features/agents/view/MarkStack.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(stack).toContain("cut={shown.slice(index + 1).some((later) => !later.leaving)}");
+  });
+
+  it("moves the cut by the mask's stops, so a whole mark's mask still has a circle (pli_f78f7541)", async () => {
+    const css = (
+      await readFile(
+        new URL("../src/features/agents/view/MarkStack.module.css", import.meta.url),
+        "utf8",
+      )
+    ).replace(/\/\*[\s\S]*?\*\//gu, "");
+    const mask = /mask-image:\s*radial-gradient\(([^;]*)\);/u.exec(css)?.[1] ?? "";
+    const [shape = "", ...stops] = mask.split(/,(?![^(]*\))/u).map((part) => part.trim());
+    // The app's WebKit paints a radial gradient whose circle has no size as transparent: a whole
+    // mark, whose cut is 0, took its circle's size from the cut, and the last place of every group
+    // painted nothing. The circle keeps the default size; the cut is where its stops are.
+    expect(shape).toMatch(/^circle at /u);
+    expect(shape).not.toContain("--mark-cut");
+    // Two stops at one length are a hard edge, which the app's WebKit painted as stair steps
+    // around the next mark (pli_b74b87eb): the mark turns opaque over a pixel past the cut.
+    expect(stops).toEqual([
+      "transparent var(--mark-cut)",
+      "currentcolor calc(var(--mark-cut) + 1px)",
+    ]);
   });
 
   it("gives a folded parent's row its own work and the work its fold hides (owner, 2026-12-02)", async () => {

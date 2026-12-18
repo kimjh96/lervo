@@ -47,6 +47,11 @@ export interface OpenTerminalTurn {
    * no Stop hook ran. Markers written before it existed lack it.
    */
   executionRootDigest?: string;
+  /**
+   * The knowledge store's last event sequence at this prompt, which the turn's agent memory record
+   * keeps (pli_0411f564). Absent when the prompt could not read it.
+   */
+  knowledgeSeqAtPrompt?: number;
 }
 
 async function markerDirectory(root: string, create: boolean): Promise<string> {
@@ -82,6 +87,8 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
         item.transcriptAbsent.length <= 4096 &&
         !item.transcriptAbsent.includes("\0"))) &&
     (item.executionRootDigest === undefined || HASH.test(item.executionRootDigest)) &&
+    (item.knowledgeSeqAtPrompt === undefined ||
+      (Number.isSafeInteger(item.knowledgeSeqAtPrompt) && item.knowledgeSeqAtPrompt >= 0)) &&
     Number.isFinite(Date.parse(item.openedAt))
   );
 }

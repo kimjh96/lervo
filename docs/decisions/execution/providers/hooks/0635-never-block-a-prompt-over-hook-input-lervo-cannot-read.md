@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-26
+Amended by: [ADR-0827](0827-print-nothing-when-a-hook-has-no-answer.md) (rejected ingress prints nothing, not `{}`)
 Amends: [ADR-0531](0531-bound-terminal-hooks-and-retain-degraded-context.md)
 Related: [ADR-0539](0539-keep-the-terminal-hook-runtime-host-local-behind-a-tracked-launcher.md)
 

@@ -1,7 +1,16 @@
 // The acknowledgement gate and change delivery of ADR-0687 (delivery, "Next tool call after a
 // change", "Acknowledgement", and "Enforcement points"), through the provider pre-tool hook, the
 // check Lervo's Git hooks and the claim command run, and the failed-open marker.
-import { access, appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import {
+  access,
+  appendFile,
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
@@ -15,8 +24,12 @@ import { describe, expect, it } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { assertClaimAcknowledged, KnowledgeClaimHeldError } from "../src/knowledge-claim-gate.js";
-import { leaveFailedOpenMarker } from "../src/knowledge-failed-open-marker.js";
+import {
+  failedOpenReplayNotice,
+  leaveFailedOpenMarker,
+} from "../src/knowledge-failed-open-marker.js";
 import { checkKnowledgeAction } from "../src/knowledge-gate-check.js";
+import { GATE_HELD_EXIT, runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { runKnowledgeAck } from "../src/knowledge-store-command.js";
 import type { ParsedPreToolUseInput } from "../src/terminal-hook-contract.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
@@ -235,7 +248,7 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
         environment: {},
         now,
       }),
-    ).toEqual({ outcome: "allowed", reason: null, recorded: true });
+    ).toEqual({ outcome: "allowed", reason: null, recorded: true, replayFailure: null });
     const held = await checkKnowledgeAction({
       workingDirectory: root,
       action: "push",
@@ -413,7 +426,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
           environment: agentEnvironment(),
           now,
         }),
-      ).toEqual({ outcome: "failed_open", reason: null, recorded: true });
+      ).toEqual({ outcome: "failed_open", reason: null, recorded: true, replayFailure: null });
     const stderr: string[] = [];
     await assertClaimAcknowledged(
       root,
@@ -431,6 +444,45 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     ]);
     // Nothing the unknown session did passed as a person's allowed action.
     expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
+  });
+
+  it("says only that the replay failed when the gates also let the action run unchecked (pli_05498a90)", async () => {
+    const root = await repository();
+    await corruptLaunchRecords();
+    await leaveFailedOpenMarker(root, "commit", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    const directory = resolve(root, ".git/lervo");
+    const replayFailed = failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }));
+    const gate = io(root);
+    const claim: string[] = [];
+    await chmod(directory, 0o000);
+    let status;
+    try {
+      status = await runKnowledgeGate(
+        ["--action", "push", "--root", root],
+        gate.value,
+        agentEnvironment(),
+        now,
+      );
+      await assertClaimAcknowledged(
+        root,
+        { stderr: (line) => claim.push(line) },
+        agentEnvironment(),
+      );
+    } finally {
+      await chmod(directory, 0o700);
+    }
+    // The push ran unchecked; the notice claims nothing about it.
+    expect(status).toBe(0);
+    expect(gate.stderr).toEqual([`${replayFailed}\n`]);
+    expect(replayFailed).not.toMatch(/\b(checked|allowed|held)\b/u);
+    expect(claim[0]).toBe(`${replayFailed}\n`);
+    expect(claim[1]).toContain("could not read the launch records");
+    expect(
+      (await checks(root)).map((check) => [check.action, check.enforcementPoint, check.outcome]),
+    ).toEqual([
+      ["push", "git_hook", "failed_open"],
+      ["claim", "lervo_cli", "failed_open"],
+    ]);
   });
 
   it("refuses an acknowledgement whose session's launch records do not read", async () => {
@@ -490,7 +542,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
         environment,
         now,
       }),
-    ).toEqual({ outcome: "allowed", reason: null, recorded: true });
+    ).toEqual({ outcome: "allowed", reason: null, recorded: true, replayFailure: null });
     expect((await checks(root))[0]).toMatchObject({ actor: "unmanaged", outcome: "allowed" });
     const acknowledged = io(root);
     expect(await runKnowledgeAck(["--version", "0"], acknowledged.value, environment)).toBe(1);
@@ -561,11 +613,149 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     ]);
   });
 
+  it.each([
+    ["000", 0o000],
+    ["500", 0o500],
+    ["600", 0o600],
+  ])(
+    "still holds a held commit when its marker directory is at mode %s, says so, and replays the marker once it reads (pli_9d2785db)",
+    async (_named, mode) => {
+      const root = await repository();
+      await launched();
+      await sessionBeforeChange(root);
+      await changePathRule(root);
+      await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+      const directory = resolve(root, ".git/lervo");
+      await chmod(directory, mode);
+      let held;
+      try {
+        held = await checkKnowledgeAction({
+          workingDirectory: root,
+          action: "commit",
+          enforcementPoint: "git_hook",
+          environment: agentEnvironment(),
+          now,
+        });
+      } finally {
+        await chmod(directory, 0o700);
+      }
+      expect(held.outcome).toBe("held");
+      expect(held.replayFailure).toMatchObject({ error: { code: "EACCES" } });
+      expect((await checks(root)).map((check) => check.outcome)).toEqual(["held"]);
+      expect(await readdir(directory)).toEqual(["failed-open"]);
+      // The notice names the failure's kind, never its message, which holds the checkout's path.
+      expect(failedOpenReplayNotice(held.replayFailure!.error)).toBe(
+        "Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call.",
+      );
+
+      expect((await replay(root)).replayFailure).toBeNull();
+      expect(await readdir(directory)).toEqual([]);
+      expect(
+        (await checks(root)).map((check) => [check.action, check.outcome]).slice(0, 2),
+      ).toEqual([
+        ["commit", "held"],
+        ["push", "failed_open"],
+      ]);
+    },
+  );
+
+  it("holds a held push at the Git hook and says the replay failed (pli_9d2785db)", async () => {
+    const root = await repository();
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    const directory = resolve(root, ".git/lervo");
+    const gate = io(root);
+    await chmod(directory, 0o000);
+    let status;
+    try {
+      status = await runKnowledgeGate(
+        ["--action", "push", "--root", root],
+        gate.value,
+        agentEnvironment(),
+        now,
+      );
+    } finally {
+      await chmod(directory, 0o700);
+    }
+    expect(status).toBe(GATE_HELD_EXIT);
+    expect(gate.stderr[0]).toBe(
+      `${failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }))}\n`,
+    );
+    expect(gate.stderr[1]).toContain("The push did not run.");
+  });
+
+  it("tells the claimant when the claim gate could not replay the marker (pli_9d2785db)", async () => {
+    const root = await repository();
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    const directory = resolve(root, ".git/lervo");
+    const stderr: string[] = [];
+    await chmod(directory, 0o000);
+    try {
+      await assertClaimAcknowledged(root, { stderr: (line) => stderr.push(line) }, {});
+    } finally {
+      await chmod(directory, 0o700);
+    }
+    expect(stderr).toEqual([
+      `${failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }))}\n`,
+    ]);
+    expect((await checks(root)).map((check) => check.outcome)).toEqual(["allowed"]);
+  });
+
   it("is also replayed by the next provider pre-tool hook in that checkout", async () => {
     const root = await repository();
     await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
     await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(await checks(root)).toMatchObject([{ action: "push", outcome: "failed_open" }]);
+  });
+
+  /** A pre-tool hook call made while the marker directory is at mode 000. */
+  const unreadable = async <T>(root: string, call: () => Promise<T>): Promise<T> => {
+    const directory = resolve(root, ".git/lervo");
+    await chmod(directory, 0o000);
+    try {
+      return await call();
+    } finally {
+      await chmod(directory, 0o700);
+    }
+  };
+  const replayFailed = failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }));
+
+  it("tells a pre-tool hook's session once that the replay failed, and again after one runs (pli_376ccf8b)", async () => {
+    const root = await repository();
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    const read = () => tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    // Told after the call's rules, so their version line still leads the answer.
+    const first = (await unreadable(root, read)).hookSpecificOutput!.additionalContext!;
+    expect(first).toMatch(/^Lervo knowledge v0 \(sha256:[a-f0-9]{64}\)/u);
+    expect(first.endsWith(`\n\n${replayFailed}`)).toBe(true);
+    // The same failure again says nothing; the marker stays for a later call.
+    expect(await unreadable(root, read)).toEqual({});
+    expect(await checks(root)).toEqual([]);
+    // A replay that runs records the marker's action and forgets the failure it told.
+    expect(await read()).toEqual({});
+    expect(await checks(root)).toMatchObject([{ action: "push", outcome: "failed_open" }]);
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:10.000Z"));
+    expect((await unreadable(root, read)).hookSpecificOutput!.additionalContext).toBe(replayFailed);
+  });
+
+  it("still holds a held commit when the pre-tool hook cannot replay, and tells the failure at the next answer (pli_376ccf8b)", async () => {
+    const root = await repository();
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    const commit = () => tool(root, "Bash", { command: "git commit -m 'feat: x'" });
+    const held = (await unreadable(root, commit)).hookSpecificOutput!;
+    expect(held.permissionDecision).toBe("deny");
+    // The reason is the whole answer, so the failure waits for an answer that is not held.
+    expect(held.permissionDecisionReason).toContain("The commit did not run.");
+    expect(held.permissionDecisionReason).not.toContain("knowledge_failed_open_replay_failed");
+    expect((await checks(root)).map((check) => check.outcome)).toEqual(["held"]);
+    const grep = () => tool(root, "Grep", { path: resolve(root, "docs") });
+    expect((await unreadable(root, grep)).hookSpecificOutput!.additionalContext).toBe(replayFailed);
+    expect(await unreadable(root, grep)).toEqual({});
   });
 });
 
@@ -595,7 +785,7 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
   it("lets a merge whose deadline passed run, and records it as failed open", async () => {
     const root = await repository();
     await launched();
-    expect(await answer(root, merge(root))).toBe("{}\n");
+    expect(await answer(root, merge(root))).toBe("");
     expect(await checks(root)).toMatchObject([
       {
         actor: "unmanaged",
@@ -688,12 +878,13 @@ describe("digests, not version numbers, once the store holds the rules", () => {
           occurredAt: "2026-12-01T08:00:00.000Z",
         },
       });
-      acknowledgeKnowledge(storage, {
+      await acknowledgeKnowledge(storage, {
         sessionDigest: sha256(session),
         agentId,
         version: 1,
         appliedRuleIds: [],
         checkoutRuleSetDigest: sha256("unused in store authority"),
+        checkoutRules: [],
       });
       await write(
         storage,

@@ -1,8 +1,9 @@
 // The layout harness's finished conversation (ADE motion, "Disclosure"). It mounts the real
 // `Conversation`, its virtualized list and its follow guard, over the real store, with replies and
 // tool lines enough to scroll, so `scripts/layout-following.mjs` can open a tool line at the live
-// end or in the middle and read where the line stands in every frame its space moves, and add a
-// reply at the end while a line's space moves.
+// end or in the middle and read where the line stands in every frame its space moves, add a
+// reply at the end while a line's space moves, and stream a reply in place across the reader's
+// middle (`scripts/layout-held-below.mjs`).
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -87,8 +88,10 @@ export function following(root: Root, intl: IntlShape): void {
           <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
             <Conversation
               onLoadEarlier={nothing}
+              onRetryEarlier={nothing}
               onLoadLater={nothing}
-              onJumpToLatest={nothing}
+              onLiveEnd={nothing}
+              onJumpToLatest={() => Promise.resolve(true)}
               dock={() => null}
             />
           </div>
@@ -120,5 +123,53 @@ export function followingAppend(): void {
         },
       ],
     },
+  });
+}
+
+/**
+ * Lengthens the reply `itemId` in place, as a reply that streams on or an edited message would,
+ * so `scripts/layout-following.mjs` can grow a row between the view's top and its middle.
+ */
+export function followingGrow(itemId: string): void {
+  const { window } = useConversationStore.getState();
+  useConversationStore.setState({
+    window: {
+      ...window,
+      items: window.items.map((item) =>
+        item.itemId === itemId && item.kind === "agent_message"
+          ? {
+              ...item,
+              text: `${item.text}\n\n${Array.from(
+                { length: 6 },
+                (_, line) => `Line ${String(line + 1)} the reply added in place.`,
+              ).join("\n\n")}`,
+            }
+          : item,
+      ),
+    },
+  });
+}
+
+/**
+ * Streams one more line into the reply `itemId` in place, as an agent's reply that streams while
+ * the reader reads back, with the moment it arrived, so `scripts/layout-held-below.mjs` can carry
+ * a streaming row across the view's middle while it grows.
+ */
+export function followingStream(itemId: string): void {
+  const { window, grownAt } = useConversationStore.getState();
+  useConversationStore.setState({
+    window: {
+      ...window,
+      items: window.items.map((item) =>
+        item.itemId === itemId && item.kind === "agent_message"
+          ? {
+              ...item,
+              state: "streaming",
+              text: `${item.text}\n\nAnother line the reply streamed in place.`,
+            }
+          : item,
+      ),
+    },
+    grownAt: { ...grownAt, [itemId]: performance.now() },
   });
 }

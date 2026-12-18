@@ -49,6 +49,19 @@ export class WorkSession<End> {
   }
 
   /**
+   * The numbers of the messages and calls the next end closes, in the order they were given: of a
+   * stopped turn, only what came before the stop, as {@link ended} takes it (Bora, #1787).
+   */
+  get ids(): readonly string[] {
+    return this.closing(this.given).flatMap(({ id }) => (id === null ? [] : [id]));
+  }
+
+  /** Of `given`, what the next end closes. */
+  private closing(given: readonly Given[]): readonly Given[] {
+    return this.stopped ? given.filter(({ afterStop }) => !afterStop) : given;
+  }
+
+  /**
    * When the turn that runs began, in epoch milliseconds: the first of what it is of. Null when no
    * turn runs, or when this process did not see it begin, such as a turn the app named as running.
    */
@@ -97,10 +110,11 @@ export class WorkSession<End> {
   ended(end: SessionEnd<End>): boolean {
     this.taken = null;
     const { stopped, given } = this;
+    const closed = this.closing(given);
     this.stopped = false;
-    this.given = stopped ? given.filter(({ afterStop }) => afterStop) : [];
+    this.given = given.filter((item) => !closed.includes(item));
     if (!stopped) return true;
-    const of = new Set(given.filter(({ afterStop }) => !afterStop).map(({ id }) => id));
+    const of = new Set(closed.map(({ id }) => id));
     if (this.running) this.taken = { of, next: this.given, end };
     return false;
   }

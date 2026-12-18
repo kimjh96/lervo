@@ -1,8 +1,15 @@
 #!/usr/bin/env node
 
+import { enableCompileCache } from "node:module";
 import { fileURLToPath } from "node:url";
 
-import { ensureStartupHostTerminalRuntime, runCli } from "./main.js";
+// pli_6867c925: every command is a new process, and compiling the bundled runtime was about a third
+// of a Git-hook gate's time. Node's compile cache keeps that work for the next process; V8 rejects
+// an entry whose source differs, so a new release compiles once and no result changes. It is on
+// before the runtime loads, so the runtime is imported, not hoisted. NODE_DISABLE_COMPILE_CACHE
+// turns it off, and a cache that cannot be written leaves the command as it was.
+enableCompileCache();
+const { ensureStartupHostTerminalRuntime, runCli } = await import("./main.js");
 
 process.env.LERVO_CLI_ENTRY = fileURLToPath(import.meta.url);
 

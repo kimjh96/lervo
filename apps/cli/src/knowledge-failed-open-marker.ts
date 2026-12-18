@@ -12,7 +12,7 @@ import {
   type KnowledgeActionCheck,
 } from "@lervo/repository-knowledge-runtime";
 
-import { claimMarkerFiles, gitMarkerPath } from "./git-directory-markers.js";
+import { claimMarkerFiles, gitMarkerPath, markerGone } from "./git-directory-markers.js";
 
 /** A marker larger than this is not read; it is removed, and the gap it held stays unrecorded. */
 const MAXIMUM_MARKER_BYTES = 64 * 1024;
@@ -47,6 +47,27 @@ export async function leaveFailedOpenMarker(
 }
 
 /**
+ * The kind of a replay failure: the error's name and code, never its message, which names the
+ * checkout's path. The pre-tool hook tells a session each kind once (pli_376ccf8b).
+ */
+export function failedOpenReplayKind(error: unknown): string {
+  return error instanceof Error
+    ? "code" in error && typeof error.code === "string"
+      ? `${error.name}:${error.code}`
+      : error.name
+    : typeof error;
+}
+
+/**
+ * What a gate or the pre-tool hook says when it could not replay the markers. It says nothing of
+ * the action at hand, which a replay never decides: the gate's own answer says whether it was held,
+ * allowed, or let run unchecked.
+ */
+export function failedOpenReplayNotice(error: unknown): string {
+  return `Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, ${failedOpenReplayKind(error)}); their marker stays for a later call.`;
+}
+
+/**
  * Records each action the markers hold as `knowledge.action.checked` with `outcome: failed_open`
  * at the point that let it run, then removes the markers. Each marker is claimed before it is read
  * (git-directory-markers.ts), so a line a gate appends meanwhile starts a new marker. The gate that
@@ -65,7 +86,7 @@ export async function replayFailedOpenMarker(
   if (marker === null) return 0;
   let recorded = 0;
   for (const path of await claimMarkerFiles(dirname(marker), MARKER)) {
-    const stats = await lstat(path).catch(() => null);
+    const stats = await lstat(path).catch(markerGone);
     if (stats === null || !stats.isFile()) continue;
     const lines =
       stats.size > MAXIMUM_MARKER_BYTES ? [] : (await readFile(path, "utf8")).split("\n");

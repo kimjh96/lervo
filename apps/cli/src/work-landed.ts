@@ -1,8 +1,9 @@
 // What a result's merge commit landed, as Git says (pli_a5c467f2, pli_9d2c82ed). The rules decide
 // whether an approval counts; Git alone can say which commits a merge carries unchanged, so this
 // port reads it and passes only the answer, with the reason for every merge it would not count.
-import type { WorkLanded, WorkLedger } from "@lervo/repository-knowledge";
+import { reviewsOf, type WorkLanded, type WorkLedger } from "@lervo/repository-knowledge";
 
+import type { DefaultBranchAnswers, RefAnswersAt } from "./work-default-branch-answers.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 const COMMIT = /^[a-f0-9]{40,64}$/u;
@@ -164,7 +165,7 @@ async function landedCarriers(
   const carriers: string[] = [];
   for (const later of approved) {
     if ((await within(root, commit, later)) !== true) continue;
-    if ((await onDefaultBranch(root, [later])).has(later)) carriers.push(later);
+    if ((await onDefaultBranch(root, [later])).held.has(later)) carriers.push(later);
   }
   return carriers;
 }
@@ -206,12 +207,10 @@ export async function landedBy(
 
 /** The commits the reviews of these records approved by name, which a rebased copy may land. */
 export function approvedCommitsOf(ledger: WorkLedger, itemIds: readonly string[]): string[] {
-  const reviewed = new Set(itemIds);
   const commits: string[] = [];
-  for (const review of ledger.records.values())
-    if (review.reviews !== null && reviewed.has(review.reviews))
-      for (const { verdict, commit } of review.verdicts)
-        if (verdict === "approve" && commit !== null) commits.push(commit);
+  for (const review of reviewsOf(ledger, ...itemIds))
+    for (const { verdict, commit } of review.verdicts)
+      if (verdict === "approve" && commit !== null) commits.push(commit);
   return commits;
 }
 
@@ -232,26 +231,72 @@ export function landedMissText(misses: readonly LandedMiss[]): string[] {
   );
 }
 
-/** The refs the default branch can mean: the local branch and the remote's copy as last fetched. */
-const DEFAULT_BRANCH_REFS = ["refs/heads/main", "refs/remotes/origin/main"] as const;
+/** The remote's copy of the default branch as last fetched; nothing here fetches it. */
+export const DEFAULT_TRACKING_REF = "refs/remotes/origin/main";
+/** The refs the default branch can mean: the local branch and the remote's copy. */
+export const DEFAULT_BRANCH_REFS = ["refs/heads/main", DEFAULT_TRACKING_REF] as const;
+
+/** What Git says of the default branch for some commits (ADR-0737). */
+export interface DefaultBranchReading {
+  /** The commits a ref of the default branch holds. */
+  readonly held: ReadonlySet<string>;
+  /**
+   * The commits no ref of the default branch answered for: Git cannot read the commit, neither ref
+   * is there, or Git failed. Each caller decides what not knowing means; none counts it as held.
+   */
+  readonly unknown: ReadonlySet<string>;
+}
 
 /**
  * ADR-0737: which of these commits the default branch holds, locally or in the remote's copy as of
- * the last fetch. No fetch runs: a merge made on the forge is seen after some fetch. A commit Git
- * cannot read is not on it, so nothing closes or calls on a guess.
+ * the last fetch, and for which Git gave no answer. No fetch runs: a merge made on the forge is
+ * seen after some fetch. `merge-base --is-ancestor` exits 0 for held, 1 for not held, and anything
+ * else, 128 for a commit it cannot read or a missing ref, when it cannot tell; only a ref that
+ * answered 1 says a commit is not held (pli_20e2ba47). With `kept`, each ref's tip is read once
+ * and Git is asked of that tip, and a definite answer is kept while the tip stays (pli_48ffcee4).
  */
 export async function onDefaultBranch(
   root: string,
   commits: readonly string[],
-): Promise<ReadonlySet<string>> {
+  kept?: DefaultBranchAnswers,
+): Promise<DefaultBranchReading> {
   const held = new Set<string>();
-  for (const commit of new Set(commits)) {
-    if (!COMMIT.test(commit)) continue;
-    for (const ref of DEFAULT_BRANCH_REFS)
-      if ((await within(root, commit, ref)) === true) {
-        held.add(commit);
-        break;
+  const unknown = new Set<string>();
+  const asked = [...new Set(commits)];
+  const at =
+    kept === undefined || !asked.some((commit) => COMMIT.test(commit))
+      ? null
+      : await kept.at(root, DEFAULT_BRANCH_REFS);
+  for (const commit of asked) {
+    const answers: (boolean | null)[] = [];
+    if (COMMIT.test(commit))
+      for (const ref of DEFAULT_BRANCH_REFS) {
+        answers.push(
+          at === null ? await within(root, commit, ref) : await answerAt(at, root, commit, ref),
+        );
+        if (answers.at(-1) === true) break;
       }
+    if (answers.includes(true)) held.add(commit);
+    else if (!answers.includes(false)) unknown.add(commit);
   }
-  return held;
+  return { held, unknown };
+}
+
+/**
+ * Git's answer for the commit at the tip the ref named when it was read, kept or asked. A ref that
+ * was not there gets no answer, as `merge-base` exits 128 for it, without asking.
+ */
+async function answerAt(
+  at: RefAnswersAt,
+  root: string,
+  commit: string,
+  ref: string,
+): Promise<boolean | null> {
+  const known = at.known(ref, commit);
+  if (known !== undefined) return known;
+  const tip = at.tip(ref);
+  if (tip === undefined) return null;
+  const answer = await within(root, commit, tip);
+  at.keep(ref, commit, answer);
+  return answer;
 }

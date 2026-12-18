@@ -374,10 +374,10 @@ it("serves a claim as the tool kind, and decides an unserved one in process", as
   ]);
 });
 
-it("never falls back once committed: a lost answer prints an empty context", async () => {
+it("never falls back once committed: a lost answer prints nothing", async () => {
   const f = await fixture();
   await listen(f.store, commitThen(null));
-  expect(await launch(f, prompt)).toEqual({ code: 0, stdout: "{}\n", stderr: "" });
+  expect(await launch(f, prompt)).toEqual({ code: 0, stdout: "", stderr: "" });
 });
 
 it("decides a claim a committed server lost in process, never letting it through unchecked", async () => {

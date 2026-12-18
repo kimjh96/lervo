@@ -49,6 +49,10 @@ routes:
     path: knowledge/maintenance/wakes
     priority: 98
     description: "What wakes a knowledge resident and starts a full cycle: which events and local state enter its change fence, and which work falls due by time instead of by arrival."
+  - id: knowledge.maintenance.preparation
+    path: knowledge/maintenance/preparation
+    priority: 98
+    description: "What a knowledge query keeps between processes to prepare its index: which rebuildable projections it stores, what proves each one current, and when it reads the repository again."
   - id: knowledge.maintenance
     path: knowledge/maintenance
     priority: 97
@@ -249,6 +253,10 @@ routes:
     path: execution/providers/resource-limits
     priority: 55
     description: "Scope carried from the legacy title terms: reserved tokens; token limit; resource limit."
+  - id: execution.verification.execution-evidence
+    path: execution/verification/execution-evidence
+    priority: 53
+    description: "How a knowledge collection verifies execution evidence without walking the whole event history: the recorded anchor, its daily audit, and the verified window carried forward between collections."
   - id: execution.verification
     path: execution/verification
     priority: 52

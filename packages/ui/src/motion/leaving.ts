@@ -1,5 +1,6 @@
 import { motion } from "@lervo/design-tokens";
 
+import { startMotion, startOnItsFrame } from "./first-frame";
 import { reducedMotion } from "./reduced-motion";
 
 /** What marks a Presence layer, so a place tells its own layers from those of a nested place. */
@@ -9,11 +10,18 @@ export const LAYER = "data-layer";
  * The fades of an element that comes and goes: its own, and those of glass that rose, which
  * arrives and leaves on its surface and on what the surface holds (ADE motion, principle 13). A
  * loop never ends, so it is never counted, and a Presence layer nested deeper has its own.
+ *
+ * A transition is a control's change of state, such as a button's fill as the pointer enters it,
+ * never the element's coming or going. Counted, it held a leaving on a change the leaving itself
+ * ends: "Jump to latest" left while its fill moved under the pointer, the leaving's `inert` ended
+ * the hover, the cancelled fill never finished, and the button stayed on screen, leaving and inert,
+ * until the room closed (pli_c56ccb77).
  */
 export function fadesOf(element: Element): Animation[] {
   return element.getAnimations({ subtree: true }).filter((animation) => {
     const effect = animation.effect;
     let target = effect !== null && "target" in effect ? (effect as KeyframeEffect).target : null;
+    if ("transitionProperty" in animation) return false;
     if (animation.effect?.getComputedTiming().iterations === Infinity) return false;
     for (let depth = 0; target !== null && depth <= 2; depth += 1) {
       if (target === element) return true;
@@ -122,7 +130,10 @@ export function restartLeaving(
     .map((fade) => [targetOf(fade), valuesOnScreen(fade)] as const)
     .filter((entry): entry is readonly [HTMLElement, Record<string, string>] => entry[0] !== null);
   for (const [target, values] of onScreen) hold(element, target, values);
-  for (const fade of fades) fade.currentTime = 0;
+  for (const fade of fades) {
+    fade.currentTime = 0;
+    startOnItsFrame(fade);
+  }
 }
 
 /**
@@ -139,7 +150,7 @@ export function turnAround(element: HTMLElement): Animation | null {
   const opacity = Number(getComputedStyle(element).opacity);
   unmarkLeaving(element);
   if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return null;
-  return element.animate([{ opacity }, { opacity: 1 }], {
+  return startMotion(element, [{ opacity }, { opacity: 1 }], {
     duration: motion.enterMs,
     easing: motion.fadeEasing,
   });
@@ -167,7 +178,7 @@ export function fadeOnFromFrozen(element: HTMLElement): void {
   unmarkLeaving(element);
   if (reducedMotion()) return;
   for (const [target, opacity] of values)
-    target.animate([{ opacity }, { opacity: 1 }], {
+    startMotion(target, [{ opacity }, { opacity: 1 }], {
       duration: motion.enterMs * (1 - opacity),
       easing: motion.fadeEasing,
     });

@@ -2,7 +2,7 @@
 
 Status: `accepted` (2026-12-08)
 Decision date: 2026-12-06
-Amended by: ADR-0757 (daily report), ADR-0785 (point results)
+Amended by: ADR-0757 (daily report), ADR-0785 (point results), ADR-0808 (retired denials)
 Amends: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (which rules the turn judge reads), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (enforcement points)
 Related: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md), [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md), [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md), [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [owner rule turn judge coverage](../../../evidence/quality/owner-rule-turn-judge-coverage.md)
 

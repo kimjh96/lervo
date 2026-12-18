@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Date: 2026-09-28
-Amended by: [ADR-0778](../../execution/verification/0778-resume-execution-evidence-verification-from-a-recorded-anchor.md) (a collection resumes after a verified anchor; historical events are revalidated at least daily)
+Amended by: [ADR-0778](../../execution/verification/execution-evidence/0778-resume-execution-evidence-verification-from-a-recorded-anchor.md) (a collection resumes after a verified anchor; historical events are revalidated at least daily)
 
 ## Context
 

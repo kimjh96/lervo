@@ -43,7 +43,7 @@ export function everyReplyRulesLargeItems(
       ...measure,
       threshold: EVERY_REPLY_RULES_NOTICE_CHARACTERS,
       unplaced,
-      instruction: `The owner rules for every reply add ${measure.characters} characters to each prompt and tool answer, above ${EVERY_REPLY_RULES_NOTICE_CHARACTERS}; the largest are ${measure.largest.map((rule) => `${rule.ruleId} (${rule.characters})`).join(", ")}. Nothing is cut. Ask the owner whether each still governs every reply, or narrow one with \`lervo knowledge rules restore <rule-id> --scope\` only when its scope was wrongly derived.`,
+      instruction: `The owner rules for every reply add ${measure.characters} characters to each prompt answer, above ${EVERY_REPLY_RULES_NOTICE_CHARACTERS}; the largest are ${measure.largest.map((rule) => `${rule.ruleId} (${rule.characters})`).join(", ")}. Nothing is cut. Ask the owner whether each still governs every reply, or narrow one with \`lervo knowledge rules restore <rule-id> --scope\` only when its scope was wrongly derived.`,
     },
   ];
 }

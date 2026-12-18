@@ -18,9 +18,13 @@ export async function holdsOf(api, repository, headSha) {
 /**
  * Opens a hold on `headSha` for the `main` commit `mainSha`, newer than every check run before it.
  * Its text names `rerunId`, the run the sweep reruns if it ends with the hold open; without one,
- * nothing reruns the hold on its own.
+ * nothing reruns the hold on its own. `cancelled` marks a hold a run cancelled before its verdict opened.
  */
-export async function openHold(api, repository, { headSha, mainSha, runUrl, summary, rerunId }) {
+export async function openHold(
+  api,
+  repository,
+  { headSha, mainSha, runUrl, summary, rerunId, cancelled = false },
+) {
   await api(`repos/${repository}/check-runs`, {
     method: "POST",
     body: {
@@ -29,7 +33,7 @@ export async function openHold(api, repository, { headSha, mainSha, runUrl, summ
       status: "in_progress",
       external_id: mainSha,
       details_url: runUrl,
-      output: { title: MAIN_MOVED_HOLD_TITLE, summary, text: holdText(rerunId) },
+      output: { title: MAIN_MOVED_HOLD_TITLE, summary, text: holdText(rerunId, { cancelled }) },
     },
   });
 }

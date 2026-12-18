@@ -671,22 +671,6 @@
     "defaultMessage": "{name} withdrew the {count, plural, one {question} other {questions}}",
     "description": "Where an agent asked questions with choices that it went on from without an answer; {name} is the agent's name."
   },
-  "conversation.next.word": {
-    "defaultMessage": "Next",
-    "description": "The word that starts the line under an agent's last message of a turn, before the work records the turn named as its next steps."
-  },
-  "conversation.next.given": {
-    "defaultMessage": "{agent} · {title}",
-    "description": "A next step the agent gave to another agent, in the line under its message: {agent} is the agent that holds the work and {title} its title."
-  },
-  "conversation.next.yours": {
-    "defaultMessage": "You · {title}",
-    "description": "A next step the agent left with you, the person in the conversation, in the line under its message, such as a question to you: {title} is the work's title."
-  },
-  "conversation.next.lervo": {
-    "defaultMessage": "Lervo · {title}",
-    "description": "A next step the agent left with Lervo, such as the result of work Lervo gave it, in the line under its message: {title} is the work's title. Lervo is the product's name."
-  },
   "conversation.queued": {
     "defaultMessage": "Queued · the agent reads it at its next step",
     "description": "Under a reply sent while the agent worked: the agent reads it between steps of its running turn; it fades when the agent's next item arrives."
@@ -811,145 +795,25 @@
     "defaultMessage": "Unchanged",
     "description": "A file read the provider skipped because the file had not changed since it last read it, at the end of its line."
   },
-  "conversation.turn.blocked": {
-    "defaultMessage": "Completion blocked",
-    "description": "Lervo's completion check stopped the turn's end, on the turn summary line."
+  "conversation.earlierFailed": {
+    "defaultMessage": "Lervo could not read the earlier messages ({code}).",
+    "description": "Where the conversation's list ends, above its first message, when the page before it could not be read; {code} is the session host's code, such as request_timeout."
   },
-  "conversation.turn.card.blocked": {
-    "defaultMessage": "Blocked",
-    "description": "Lervo's completion check stopped the turn's end, in the turn summary card."
+  "conversation.earlierRetry": {
+    "defaultMessage": "Try again",
+    "description": "Beside \"Lervo could not read the earlier messages\": reads that page again. It shows only when the read got no answer, so reading it again can succeed."
   },
-  "conversation.turn.card.cited": {
-    "defaultMessage": "Cited",
-    "description": "The turn summary card's row of documents the agent's answer cited."
-  },
-  "conversation.turn.card.completion": {
-    "defaultMessage": "Completion",
-    "description": "The turn summary card's row of Lervo's completion check."
-  },
-  "conversation.turn.card.count": {
-    "defaultMessage": "{count, plural, =0 {None} other {#}}",
-    "description": "A count in the turn summary card; zero reads None."
-  },
-  "conversation.turn.card.documents": {
-    "defaultMessage": "Documents",
-    "description": "The turn summary card's row of documents Lervo selected for the agent."
-  },
-  "conversation.turn.card.files": {
-    "defaultMessage": "Files",
-    "description": "The turn summary card's row of repository changes."
-  },
-  "conversation.turn.card.filesChanged": {
-    "defaultMessage": "{known, select, yes {{count, plural, one {# file changed} other {# files changed}}} other {Changed}}",
-    "description": "How many files the turn changed, in the turn summary card; {known} is yes when the count is recorded."
-  },
-  "conversation.turn.card.filesUnobserved": {
-    "defaultMessage": "Not observed",
-    "description": "Lervo did not observe whether the turn changed files, in the turn summary card's Files row. Never read as no change."
-  },
-  "conversation.turn.card.found": {
-    "defaultMessage": "Found by search",
-    "description": "The turn summary card's row of documents the agent's Lervo searches found."
-  },
-  "conversation.turn.card.given": {
-    "defaultMessage": "Given to the agent",
-    "description": "The turn summary card's section of what Lervo gave the agent."
-  },
-  "conversation.turn.card.outcome": {
-    "defaultMessage": "Outcome",
-    "description": "The turn summary card's section of what the turn changed and how it ended."
-  },
-  "conversation.turn.card.revision": {
-    "defaultMessage": "Revision {revision}",
-    "description": "The workstream revision Lervo gave the agent, in the turn summary card."
-  },
-  "conversation.turn.card.tokens": {
-    "defaultMessage": "{input} input ({cached} cached) · {output} output{hasCost, select, yes { · ≈ {cost} (list price)} other {}}",
-    "description": "The turn's provider-reported tokens, and its cost at list price when every result reported one ({hasCost} is yes); the plan the person pays may differ."
-  },
-  "conversation.turn.card.unchecked": {
-    "defaultMessage": "Not checked",
-    "description": "The turn ended without Lervo's completion check, in the turn summary card."
-  },
-  "conversation.turn.card.updated": {
-    "defaultMessage": "Updated to revision {revision}",
-    "description": "The workstream revision the turn ended at, when it advanced, in the turn summary card."
-  },
-  "conversation.turn.card.usage": {
-    "defaultMessage": "Usage",
-    "description": "The turn summary card's section of the provider-reported usage."
-  },
-  "conversation.turn.card.used": {
-    "defaultMessage": "Used by the agent",
-    "description": "The turn summary card's section of what the agent's searches found and its answer cited."
-  },
-  "conversation.turn.card.rules": {
-    "defaultMessage": "Rules",
-    "description": "The turn summary card's row of the owner rules Lervo gave the agent for the turn, beside Documents and Workstream; it never says they were applied."
-  },
-  "conversation.turn.card.rulesCut": {
-    "defaultMessage": "{prepared} of {total}",
-    "description": "How many rules Lervo gave the agent for the turn when some did not fit its context, such as 2 of 14."
-  },
-  "conversation.turn.card.rulesPrepared": {
-    "defaultMessage": "{prepared}",
-    "description": "How many rules Lervo gave the agent for the turn, when all of them fit, such as 2."
-  },
-  "conversation.turn.card.workstream": {
-    "defaultMessage": "Workstream",
-    "description": "The turn summary card's workstream row."
-  },
-  "conversation.turn.changed": {
-    "defaultMessage": "Files changed",
-    "description": "The turn changed the repository and the count is not known, on the turn summary line."
-  },
-  "conversation.turn.cited": {
-    "defaultMessage": "{count} cited",
-    "description": "How many documents the agent's answer cited, on the turn summary line."
-  },
-  "conversation.turn.details": {
-    "defaultMessage": "Details",
-    "description": "The turn summary line when the turn did nothing beyond the usual; it opens to the card."
-  },
-  "conversation.turn.files": {
-    "defaultMessage": "{count, plural, one {# file changed} other {# files changed}}",
-    "description": "How many files the turn changed in the repository, on the turn summary line."
-  },
-  "conversation.turn.given": {
-    "defaultMessage": "{count, plural, one {# document given} other {# documents given}}",
-    "description": "How many documents Lervo selected for the agent in the turn, on the turn summary line."
-  },
-  "conversation.turn.searched": {
-    "defaultMessage": "{count, plural, one {# document found} other {# documents found}}",
-    "description": "How many documents the agent's Lervo searches found in the turn, on the turn summary line."
-  },
-  "conversation.turn.summaryFailed": {
-    "defaultMessage": "Lervo could not read this turn's summary ({code}).",
-    "description": "A quiet line at a turn's end when the core could not read the turn's summary; {code} is the protocol code. Reopening the conversation asks again."
-  },
-  "conversation.turn.took": {
-    "defaultMessage": "{shape, select, h {{hours}h} hm {{hours}h {minutes}m} m {{minutes}m} ms {{minutes}m {seconds}s} other {{seconds}s}}",
-    "description": "How long the turn took from the person's message to its last item, first on the turn summary line. {shape} names the units shown: at most the two largest that are not zero, and no seconds past an hour, as in 45s, 1m, 1m 5s, 2h, 2h 3m, or 25h 1m; hours never turn into days, and nothing at all reads 0s."
-  },
-  "conversation.turn.unchecked": {
-    "defaultMessage": "Not checked",
-    "description": "The turn ended without Lervo's completion check, such as one the user stopped, on the turn summary line."
-  },
-  "conversation.turn.unobserved": {
-    "defaultMessage": "Changes not observed",
-    "description": "Lervo did not observe whether the turn changed the repository, such as a turn it settled after the fact, on the turn summary line. Never read as no change."
-  },
-  "conversation.turn.workstream": {
-    "defaultMessage": "Workstream updated",
-    "description": "The turn advanced the workstream, on the turn summary line."
+  "conversation.latestFailed": {
+    "defaultMessage": "Lervo could not show the latest messages ({code}).",
+    "description": "Above the \"Jump to latest\" button, when the jump could not read the conversation's newest page; {code} is the session host's code, such as request_timeout. Pressing the jump again reads that page again."
   },
   "conversation.heldElsewhere": {
-    "defaultMessage": "{process, select, none {This conversation is already running in another Lervo app or session host. Stop it there, then open it here again ({code}).} other {Process {process} is running this conversation, in another Lervo app, session host, or terminal. Stop it there, then open it here again ({code}).}}",
-    "description": "A second session host refused to resume a session another process runs; {code} is session_held_elsewhere, and process is the holding process's ID, or none when a claim refused it."
+    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation} resume {Lervo could not resume this conversation} other {Lervo could not open this conversation}} ({code}). {process, select, none {Another Lervo app or session host runs it. Stop it there, then open it here again.} other {Process {process} runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again.}}",
+    "description": "A second session host refused to resume a session another process runs; {code} is session_held_elsewhere, and process is the holding process's ID, or none when a claim refused it. step is reconnect when rows its live session sent show, resume when only the rows its index saved show, and open when none show."
   },
   "conversation.unavailable": {
-    "defaultMessage": "The conversation could not open ({code}).",
-    "description": "The session could not attach or start; the code names why."
+    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation ({code}). Messages since it was last connected may not show.} resume {Lervo could not resume this conversation ({code}). It shows the messages saved before it stopped.} other {Lervo could not open this conversation ({code}).}}",
+    "description": "The session could not attach or start; the code names why. step is reconnect when rows its live session sent show, so newer messages may be missing; resume when the session does not run and only the rows its index saved before it stopped show; open when none show."
   },
   "conversation.working.agent": {
     "defaultMessage": "{name} · {activity}",
@@ -1647,6 +1511,10 @@
     "defaultMessage": "Ran a terminal hook",
     "description": "What Lervo did when the agent ran `lervo terminal hook`, as a quiet line in the conversation."
   },
+  "lervo.command.terminal.hook_times": {
+    "defaultMessage": "Read a day's hook times",
+    "description": "What Lervo did when the agent ran `lervo terminal hook-times`: it read how long the context server took to answer whole hooks on one day, as a quiet line in the conversation."
+  },
   "lervo.command.terminal.status": {
     "defaultMessage": "Checked the terminal integration",
     "description": "What Lervo did when the agent ran `lervo terminal status`, as a quiet line in the conversation."
@@ -1838,6 +1706,10 @@
   "notice.work_stop_unsaved": {
     "defaultMessage": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message.",
     "description": "The core holds the stopped agent and could not save the stop. The app tells the next core again."
+  },
+  "notice.work_turn_late": {
+    "defaultMessage": "Recording this turn's end is taking longer than usual. Its names and next steps show once it is recorded.",
+    "description": "The core took longer than its bound to record what an agent's turn end does to the work records, so its answer went without them. The end is still recorded in order, and its names and next steps follow then; an end that cannot be recorded shows notice.work_turn_unrecorded. Shown once per stretch of late ends in a conversation."
   },
   "notice.work_turn_unrecorded": {
     "defaultMessage": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent.",
@@ -2331,6 +2203,10 @@
     "defaultMessage": "Working",
     "description": "Status text for assistive technology: the agent is working."
   },
+  "workspaces.opening": {
+    "defaultMessage": "Opening the projects",
+    "description": "In the sidebar where the projects and conversations will appear, once the session host is connected, while the core has not yet sent the first lists and none are kept from the last launch."
+  },
   "workspaces.unavailable": {
     "defaultMessage": "Lervo could not load the workspaces ({code}). It tries again on the next connection.",
     "description": "The workspace list could not reload; {code} is the protocol code."
@@ -2499,6 +2375,14 @@
     "defaultMessage": "{count, plural, one {{names} is working} other {{names} are working}}",
     "description": "Accessible name of the working agents' marks at the end of a conversation's row; names lists them, count is how many."
   },
+  "agents.more": {
+    "defaultMessage": "+{count, number}",
+    "description": "The count in the last place of a conversation row's group of agents' marks when more agents work there than the group has places; count is how many agents it stands for, the one under it included. The group's accessible name already names every agent, so this text is not read aloud."
+  },
+  "agents.morePast": {
+    "defaultMessage": "{count, number}+",
+    "description": "The count in the last place of a conversation row's group of agents' marks when it stands for more agents than the place spells out, such as 9+; count is the largest number the place spells out. The group's accessible name already names every agent, so this text is not read aloud."
+  },
   "agents.inBackground": {
     "defaultMessage": "{count, plural, one {{names} has work in the background} other {{names} have work in the background}}",
     "description": "Accessible name of the marks at the end of a conversation's row when no turn runs but work the agents left still runs in the background; names lists them, count is how many."
@@ -2562,5 +2446,21 @@
   "conversation.status.open": {
     "defaultMessage": "{sentence}, show everyone on it",
     "description": "The accessible name of the status line above the reply card when pressing it opens the list of everyone on it: {sentence} is what the line says."
+  },
+  "chunk.failed": {
+    "defaultMessage": "Lervo could not load this part of the window ({code}).",
+    "description": "Where a part of the window that loads after the start screen opens, such as a conversation, a workspace's header, an agent's profile, a sheet, or a notice's details, when its code could not be loaded; {code} is view_unavailable."
+  },
+  "chunk.restart": {
+    "defaultMessage": "Restart",
+    "description": "Beside \"Lervo could not load this part of the window\": relaunches the window, whose new process loads the part; importing it again in the same page failed in headless WebKit. The session host and its agents keep running, and unsent text is kept."
+  },
+  "chunk.restartFailed": {
+    "defaultMessage": "Lervo could not restart ({code}).",
+    "description": "Replaces \"Lervo could not load this part of the window\" when Restart left the window running; {code} is app_restart_failed. Restart stays beside it."
+  },
+  "projects.addFailed": {
+    "defaultMessage": "Lervo could not add the project ({code}).",
+    "description": "One line under the project switcher when adding a project it started failed, or its Clone Repository or New Project window could not load; {code} is the stable failure code."
   }
 }

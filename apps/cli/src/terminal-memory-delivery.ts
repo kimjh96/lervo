@@ -32,7 +32,7 @@ import {
   readAgentMemory,
   readDeliverableKnowledgeRules,
   readKnowledgeStore,
-  readPlanLedger,
+  readPlanLedgerWithin,
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -67,6 +67,11 @@ export async function readSessionMemory(input: {
    * them (Bora, #1241): a read or action hook runs no Git for them.
    */
   workPaths?: (executionRoot: string) => Promise<readonly string[]>;
+  /**
+   * The hook's deadline on the performance clock. The plan ledger is read in pages that yield to
+   * it, and a plan anchor is unknown when the ledger was not read to the end by then (ADR-0836).
+   */
+  deadlineMs: number;
   now: Date;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
@@ -92,7 +97,7 @@ export async function readSessionMemory(input: {
   if (hasPlanAnchor) {
     const project = await openProjectStorage(input.evidenceRoot).catch(() => null);
     try {
-      ledger = project === null ? null : readPlanLedger(project);
+      ledger = project === null ? null : await readPlanLedgerWithin(project, input.deadlineMs);
     } finally {
       await project?.close();
     }
@@ -220,11 +225,20 @@ export async function deliverPromptMemory(input: {
   characterLimit: number;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
+  /**
+   * Receives the store's last event sequence as soon as the store opens, before the recall, so a
+   * recall the deadline cuts still keeps where the turn's deliveries start (pli_0411f564).
+   */
+  opened?: (knowledgeSeq: number) => void;
+  /** The hook's deadline on the performance clock, which the plan ledger's read yields to. */
+  deadlineMs: number;
   now: Date;
 }): Promise<string | null> {
   if (input.agentId === null) return null;
   const storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   try {
+    const seq = storage.events.latestSeq?.();
+    if (seq !== undefined) input.opened?.(seq ?? 0);
     if (!agentMemoryWritable(storage)) return null;
     const session = await readTerminalKnowledgeSession(
       input.evidenceRoot,

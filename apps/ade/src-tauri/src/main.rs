@@ -25,7 +25,11 @@ fn main() -> ExitCode {
     let path = login_path::LoginPath::resolve();
     let relay = Relay::new(host_program::HostProgram::locate(path), Layout::for_user());
     let measurement = measure::Measurement::from_environment(started);
-    let result = tauri::Builder::default()
+    let focus = window::LaunchFocus::for_launch(measurement.is_some());
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(focus.takes());
+    let result = builder
         // The plugin shows notifications where the shell has no native path (`notifications`).
         .plugin(tauri_plugin_notification::init())
         // The system's open panel picks a project folder or a mark image (Lervo ADE projects).
@@ -34,6 +38,8 @@ fn main() -> ExitCode {
         .plugin(measure::plugin(measurement.as_ref()))
         .manage(relay)
         .manage(measurement.clone())
+        .manage(focus)
+        .manage(app_update::Relaunch::new(focus))
         .manage(app_update::LaunchPlan::from_arguments(std::env::args_os()))
         .setup(move |app| {
             window::open(app, measurement.as_ref())?;

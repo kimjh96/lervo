@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,9 +11,9 @@ import {
 
 import {
   markTurnGovernanceShown,
+  pendingTurnGovernance,
   readTurnGovernance,
   recordTurnGovernance,
-  turnGovernanceLine,
   turnGovernanceSummary,
   writeGoverningIndex,
 } from "../src/turn-governance.js";
@@ -109,6 +109,7 @@ describe("turn governance", () => {
     // Without an index nothing is recorded, so absence never reads as zero misses.
     await recordTurnGovernance({
       root,
+      session: "ses_a",
       turnKey: "evt_zero",
       changedPaths: ["apps/cli/src/upgrade.ts"],
       selectedPaths: [],
@@ -119,23 +120,28 @@ describe("turn governance", () => {
     await writeGoverningIndex(root, index);
     await recordTurnGovernance({
       root,
+      session: "ses_a",
       turnKey: "evt_one",
       changedPaths: ["apps/cli/src/upgrade.ts", "docs/specifications/cli.md"],
       selectedPaths: [],
       at: "2026-11-01T01:00:00.000Z",
     });
     const missed = await readTurnGovernance(root);
-    expect(missed!.pending).toMatchObject({
-      changed: ["apps/cli/src/upgrade.ts"],
-      missed: ["docs/decisions/0001-upgrade.md"],
-      shownAt: null,
-    });
-    expect(turnGovernanceLine(missed)).toContain(
+    expect(missed!.pending).toMatchObject([
+      {
+        session: "ses_a",
+        changed: ["apps/cli/src/upgrade.ts"],
+        missed: ["docs/decisions/0001-upgrade.md"],
+        shownAt: null,
+      },
+    ]);
+    expect(pendingTurnGovernance(missed, "ses_a")?.line).toContain(
       "changed apps/cli/src/upgrade.ts without consulting the canon that names it: docs/decisions/0001-upgrade.md",
     );
     // A retried Stop for the same turn records nothing new.
     await recordTurnGovernance({
       root,
+      session: "ses_a",
       turnKey: "evt_one",
       changedPaths: ["apps/cli/src/upgrade.ts"],
       selectedPaths: [],
@@ -143,20 +149,31 @@ describe("turn governance", () => {
     });
     expect((await readTurnGovernance(root))!.turns).toHaveLength(1);
     // Marking an older pending check leaves the current one pending.
-    await markTurnGovernanceShown(root, "2026-10-31T00:00:00.000Z", "2026-11-01T01:05:00.000Z");
-    expect(turnGovernanceLine(await readTurnGovernance(root))).not.toBeNull();
-    await markTurnGovernanceShown(root, "2026-11-01T01:00:00.000Z", "2026-11-01T01:05:00.000Z");
-    expect(turnGovernanceLine(await readTurnGovernance(root))).toBeNull();
+    await markTurnGovernanceShown(
+      root,
+      "ses_a",
+      "2026-10-31T00:00:00.000Z",
+      "2026-11-01T01:05:00.000Z",
+    );
+    expect(pendingTurnGovernance(await readTurnGovernance(root), "ses_a")).not.toBeNull();
+    await markTurnGovernanceShown(
+      root,
+      "ses_a",
+      "2026-11-01T01:00:00.000Z",
+      "2026-11-01T01:05:00.000Z",
+    );
+    expect(pendingTurnGovernance(await readTurnGovernance(root), "ses_a")).toBeNull();
 
     await recordTurnGovernance({
       root,
+      session: "ses_a",
       turnKey: "evt_two",
       changedPaths: ["apps/cli/src/upgrade.ts"],
       selectedPaths: ["docs/decisions/0001-upgrade.md", "docs/specifications/cli.md"],
       at: "2026-11-01T02:00:00.000Z",
     });
     const consulted = await readTurnGovernance(root);
-    expect(consulted!.pending).toBeNull();
+    expect(consulted!.pending).toEqual([]);
     expect(turnGovernanceSummary(consulted, new Date("2026-11-01T03:00:00.000Z"))).toEqual({
       governedTurnCount: 2,
       missedTurnCount: 1,
@@ -165,5 +182,140 @@ describe("turn governance", () => {
       governedTurnCount: 0,
       missedTurnCount: 0,
     });
+  });
+  it("shows a session only its own check and never lets another session's Stop clear it (pli_a0dcee25)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
+    await writeGoverningIndex(root, index);
+    await recordTurnGovernance({
+      root,
+      session: "ses_a",
+      turnKey: "evt_a",
+      changedPaths: ["apps/cli/src/upgrade.ts"],
+      selectedPaths: [],
+      at: "2026-11-01T01:00:00.000Z",
+    });
+    // Another session's Stop that missed nothing leaves the first session's check in place.
+    await recordTurnGovernance({
+      root,
+      session: "ses_b",
+      turnKey: "evt_b",
+      changedPaths: ["apps/cli/src/upgrade.ts"],
+      selectedPaths: ["docs/decisions/0001-upgrade.md", "docs/specifications/cli.md"],
+      at: "2026-11-01T01:01:00.000Z",
+    });
+    let state = await readTurnGovernance(root);
+    expect(pendingTurnGovernance(state, "ses_a")?.pendingAt).toBe("2026-11-01T01:00:00.000Z");
+    // A session that never changed governed paths is not told about another session's turn.
+    expect(pendingTurnGovernance(state, "ses_b")).toBeNull();
+    expect(pendingTurnGovernance(state, "ses_c")).toBeNull();
+
+    // A second session's misses at the same instant stay its own.
+    await recordTurnGovernance({
+      root,
+      session: "ses_c",
+      turnKey: "evt_c",
+      changedPaths: ["apps/cli/src/upgrade.ts"],
+      selectedPaths: [],
+      at: "2026-11-01T01:00:00.000Z",
+    });
+    await markTurnGovernanceShown(
+      root,
+      "ses_c",
+      "2026-11-01T01:00:00.000Z",
+      "2026-11-01T01:05:00.000Z",
+    );
+    state = await readTurnGovernance(root);
+    expect(pendingTurnGovernance(state, "ses_c")).toBeNull();
+    expect(pendingTurnGovernance(state, "ses_a")?.line).toContain(
+      "this session's last turn changed apps/cli/src/upgrade.ts",
+    );
+    expect(state!.turns.map((turn) => turn.turnKey)).toEqual(["evt_a", "evt_b", "evt_c"]);
+  });
+
+  it("keeps both sessions' checks when their Stops overlap, and a shown mark beside an overlapping Stop (Orin, #1834)", async () => {
+    const stop = (root: string, session: string, at: string) =>
+      recordTurnGovernance({
+        root,
+        session,
+        turnKey: `evt_${session}`,
+        changedPaths: ["apps/cli/src/upgrade.ts"],
+        selectedPaths: [],
+        at,
+      });
+    for (let round = 0; round < 8; round += 1) {
+      const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
+      await writeGoverningIndex(root, index);
+      await Promise.all([
+        stop(root, "ses_a", "2026-11-01T01:00:00.000Z"),
+        stop(root, "ses_b", "2026-11-01T01:00:01.000Z"),
+      ]);
+      let state = await readTurnGovernance(root);
+      expect(state!.pending.map((entry) => entry.session).sort()).toEqual(["ses_a", "ses_b"]);
+      expect(state!.turns).toHaveLength(2);
+
+      // One session's prompt marks its check shown while another session's Stop records.
+      await Promise.all([
+        markTurnGovernanceShown(
+          root,
+          "ses_a",
+          "2026-11-01T01:00:00.000Z",
+          "2026-11-01T01:05:00.000Z",
+        ),
+        stop(root, "ses_c", "2026-11-01T01:05:00.000Z"),
+      ]);
+      state = await readTurnGovernance(root);
+      expect(pendingTurnGovernance(state, "ses_a")).toBeNull();
+      expect(pendingTurnGovernance(state, "ses_b")).not.toBeNull();
+      expect(pendingTurnGovernance(state, "ses_c")).not.toBeNull();
+    }
+  });
+
+  it("keeps a bounded number of sessions' checks and reads version 1 turns without its unowned check", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
+    await mkdir(join(root, ".lervo", "state"), { recursive: true });
+    await writeFile(
+      join(root, ".lervo", "state", "turn-governance.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        turns: [
+          {
+            turnKey: "evt_old",
+            at: "2026-11-01T00:00:00.000Z",
+            changedCount: 1,
+            governingCount: 1,
+            missedCount: 1,
+          },
+        ],
+        pending: {
+          turnKey: "evt_old",
+          at: "2026-11-01T00:00:00.000Z",
+          changed: ["apps/cli/src/upgrade.ts"],
+          missed: ["docs/decisions/0001-upgrade.md"],
+          shownAt: null,
+        },
+      }),
+    );
+    const legacy = await readTurnGovernance(root);
+    expect(legacy).toMatchObject({ schemaVersion: 2, pending: [] });
+    expect(turnGovernanceSummary(legacy, new Date("2026-11-01T01:00:00.000Z"))).toEqual({
+      governedTurnCount: 1,
+      missedTurnCount: 1,
+    });
+
+    await writeGoverningIndex(root, index);
+    for (let position = 0; position < 65; position += 1)
+      await recordTurnGovernance({
+        root,
+        session: `ses_${position}`,
+        turnKey: `evt_${position}`,
+        changedPaths: ["apps/cli/src/upgrade.ts"],
+        selectedPaths: [],
+        at: new Date(Date.parse("2026-11-01T01:00:00.000Z") + position * 1000).toISOString(),
+      });
+    const bounded = await readTurnGovernance(root);
+    expect(bounded!.pending).toHaveLength(64);
+    expect(pendingTurnGovernance(bounded, "ses_0")).toBeNull();
+    expect(pendingTurnGovernance(bounded, "ses_1")).not.toBeNull();
+    expect(pendingTurnGovernance(bounded, "ses_64")).not.toBeNull();
   });
 });

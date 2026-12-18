@@ -15,6 +15,9 @@ import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
+import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
+import { turnSettlementStep } from "./turn-settlement-attention.js";
+import { detachedRunRecordStep } from "./detached-run-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { workStep } from "./work-attention-items.js";
 
@@ -61,16 +64,21 @@ export function attributeOperatingAttention(
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
     case "captured_decision":
+    case "cited_section_diverged":
     case "instruction_capture_blocked":
     case "terminal_texts_unread":
     case "owner_words_dropped":
+    case "owner_turns_too_long":
       ({ actor, waitingSince, recommendation, inspectCommand } = instructionCaptureStep(item));
       break;
     case "heavy_check_queue":
       ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
       break;
     case "agent_memory_step_failed":
-      ({ actor, waitingSince, recommendation } = agentMemoryStepStep(item));
+    case "knowledge_observer_failed":
+    case "turn_settlement_failed":
+    case "detached_run_record_unreadable":
+      ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
@@ -154,6 +162,7 @@ export function attributeOperatingAttention(
     case "work_for_owner":
     case "work_records_unavailable":
     case "work_records_unmoved":
+    case "work_ledger_fold_unkept":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;
     default: {
@@ -168,6 +177,34 @@ export function attributeOperatingAttention(
     { actor, consequence, recommendation, inspectCommand, waitingSince },
     now,
   );
+}
+
+/**
+ * A background step that failed, or whose failure record does not read, runs again on its own next
+ * run; nothing waits on anyone.
+ */
+function failedBackgroundStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    {
+      kind:
+        | "agent_memory_step_failed"
+        | "knowledge_observer_failed"
+        | "turn_settlement_failed"
+        | "detached_run_record_unreadable";
+    }
+  >,
+) {
+  switch (item.kind) {
+    case "agent_memory_step_failed":
+      return agentMemoryStepStep(item);
+    case "knowledge_observer_failed":
+      return knowledgeObserverStep(item);
+    case "turn_settlement_failed":
+      return turnSettlementStep(item);
+    case "detached_run_record_unreadable":
+      return detachedRunRecordStep(item);
+  }
 }
 
 /** ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt. */
@@ -237,17 +274,36 @@ function waitedMilliseconds(waitingSince: string | null, now: Date): number | nu
   return Math.max(0, now.getTime() - since);
 }
 
+type HeldEffectItem = Extract<OperatingAttentionItemV1, { kind: "held_effect" }>;
+
+const HELD_EFFECT_ACTOR: Readonly<Record<HeldEffectItem["effect"], string>> = {
+  upgrade_knowledge: "repository upgrade",
+  upgrade_terminal_integration: "repository upgrade",
+  capability_install: "capability installer",
+  repository_hold: "repository upgrade",
+  provider_transcript_removal: "hosted session launch",
+};
+
+const HELD_EFFECT_INSPECT: Readonly<Record<HeldEffectItem["effect"], string>> = {
+  upgrade_knowledge: "lervo upgrade",
+  upgrade_terminal_integration: "lervo upgrade",
+  capability_install: "lervo capability list",
+  repository_hold: "lervo upgrade",
+  provider_transcript_removal: ATTENTION,
+};
+
 /** ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work. */
-function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_effect" }>) {
+function heldEffectStep(item: HeldEffectItem) {
   return {
-    actor: item.effect === "capability_install" ? "capability installer" : "repository upgrade",
+    actor: HELD_EFFECT_ACTOR[item.effect],
     waitingSince: item.since,
     recommendation:
       item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
         ? "Held by the owner; lervo repository release --root <repository> releases it"
-        : `Retry ${item.subject} once its plan or provider changes`,
-    inspectCommand:
-      item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+        : item.effect === "provider_transcript_removal"
+          ? `Retry removing ${item.subject} at the agent's next launch after its session rests`
+          : `Retry ${item.subject} once its plan or provider changes`,
+    inspectCommand: HELD_EFFECT_INSPECT[item.effect],
   };
 }
 

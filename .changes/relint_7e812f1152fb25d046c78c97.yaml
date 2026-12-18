@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7e812f1152fb25d046c78c97"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query after an edit reads again only the concept files and publications whose stamps moved and stores again only the corpus shards the edit touched, instead of reading every concept and publication and storing the whole corpus."

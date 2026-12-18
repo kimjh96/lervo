@@ -17,7 +17,9 @@ import {
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
+import { answerLater, failedRunAnswer } from "./terminal-context-answers.js";
 import { holdEventLoopWatch } from "./terminal-event-loop-stalls.js";
+import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
 const REQUEST_READ_MILLISECONDS = 1000;
@@ -40,17 +42,6 @@ export interface TerminalContextServer {
   /** Whether a request holds the server itself now, from its acceptance until it drained. */
   busy(): boolean;
 }
-
-/**
- * The answer to a run that failed. The in-process hook answers an internal failure with an empty
- * context; a claim's failure is no answer, so the launcher decides it in process (ADR-0652).
- */
-function failedRunAnswer(kind: TerminalContextKind): string {
-  const answer =
-    kind === "tool" ? { ok: false } : { ok: true, stdout: "{}\n", stderr: "", exitCode: 0 };
-  return `${JSON.stringify(answer)}\n`;
-}
-
 /**
  * Why a process exits after a served hook instead of serving the next: work the hook left running,
  * its stages' own or work a deadline abandoned, did not settle within the drain wait
@@ -72,6 +63,8 @@ export class TerminalContextRunBlocked extends Error {
 /** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
 export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
+  /** The wall clock in epoch milliseconds, which a request's `startedAt` is read against. */
+  now: () => number;
   /**
    * The process must exit, for `reason`, after the hook of `kind`, which left the work named in
    * `running` still running: `hook` while the hook itself or its records still ran, none after
@@ -90,10 +83,13 @@ export interface TerminalContextRunner {
    */
   afterDrainLimitMs?: number;
   /**
-   * Notes how long a served hook took to answer, from the client's start to the answer leaving
-   * the server, records excluded (ADR-0636).
+   * Notes, once for each request this process took, how long the provider waited for it: from the
+   * client's start until its first answer left, a failed run's included, or until its connection
+   * closed unanswered; the records after an early answer are excluded (ADR-0636). Null when the
+   * whole time is unknown: the client left before committing and ran the hook itself, it sent no
+   * start, or the clock ran back past it.
    */
-  onAnswered?: (kind: TerminalContextKind, milliseconds: number) => void;
+  onTimed?: (kind: TerminalContextKind, milliseconds: number | null) => void;
   /** Notes each request's outcome, so a canary can read whether prompts were served. */
   onOutcome?: (
     outcome: "served" | TerminalContextDecline,
@@ -131,18 +127,33 @@ export function serveAcceptedTerminalContext(
 ): void {
   let committed = false;
   let done = false;
+  let timed = false;
   const settle = (overran = false) => {
     if (done) return;
     done = true;
     settled(overran);
   };
+  // The provider waited from the client's start until now; unknown when the client ran the hook
+  // itself instead, or when the clock gives no time since its start.
+  const time = (served: boolean) => {
+    if (timed) return;
+    timed = true;
+    const whole = request.startedAt === undefined ? -1 : input.now() - request.startedAt;
+    input.onTimed?.(request.kind, served && whole >= 0 ? whole : null);
+  };
   // A lane gets the connection a moment after the server accepted it; a client that left
   // meanwhile abandoned its request, and its close will not be seen again.
-  if (socket.destroyed) return settle();
+  if (socket.destroyed) {
+    time(false);
+    return settle();
+  }
   const commitTimer = setTimeout(() => socket.destroy(), COMMIT_WAIT_MILLISECONDS);
   socket.on("error", () => undefined);
   socket.on("close", () => {
     clearTimeout(commitTimer);
+    // A committed client waited until its connection closed unanswered; one that left before
+    // committing ran the hook itself.
+    time(committed);
     // A client that left before committing abandons its request: nothing ran for it.
     if (!committed) settle();
   });
@@ -164,9 +175,15 @@ export function serveAcceptedTerminalContext(
     const releaseWatch = holdEventLoopWatch();
     // What the run left running, once it answered; until then, the hook itself.
     let running = (): readonly TerminalWorkName[] => ["hook"];
+    // The caller exits at an overrun, which closes a connection still unanswered without a `close`
+    // this process sees: the client waited until now, so the request is timed here.
+    const overrun = (reason: TerminalContextOverrunReason, work: readonly TerminalWorkName[]) => {
+      time(true);
+      input.onOverrun?.(reason, current.kind, work);
+    };
     // A run that never settles would keep the server busy forever; the caller exits instead.
     let watchdog = setTimeout(
-      () => input.onOverrun?.("run_limit", current.kind, running()),
+      () => overrun("run_limit", running()),
       input.runLimitMs?.(current.kind) ?? 30_000,
     );
     void input
@@ -175,19 +192,30 @@ export function serveAcceptedTerminalContext(
         async (answer) => {
           running = answer.running ?? (() => []);
           const relayed = answer.pending === true && current.relay === true;
-          const line = `${JSON.stringify({
-            ok: true,
-            stdout: answer.stdout,
-            stderr: answer.stderr,
-            exitCode: answer.exitCode,
-            launches: answer.launches ?? [],
-            ...(relayed ? { pending: true } : {}),
-          })}\n`;
-          if (!socket.destroyed) {
-            if (relayed) socket.write(line);
-            else socket.end(line);
-          }
-          input.onAnswered?.(current.kind, current.elapsed + performance.now() - committedAt);
+          const respond = (stdout: string) => {
+            const line = `${JSON.stringify({
+              ok: true,
+              stdout,
+              stderr: answer.stderr,
+              exitCode: answer.exitCode,
+              launches: answer.launches ?? [],
+              ...(relayed ? { pending: true } : {}),
+            })}\n`;
+            if (!socket.destroyed) {
+              if (relayed) socket.write(line);
+              else socket.end(line);
+            }
+            time(true);
+          };
+          if (answer.later === undefined) respond(answer.stdout);
+          else
+            answerLater(
+              socket,
+              current,
+              answer.later,
+              respond,
+              committedAt + (input.runLimitMs?.(current.kind) ?? 30_000),
+            );
           const drained = (await answer.drain?.()) ?? true;
           // The relay that holds the connection now starts what the records asked for.
           if (relayed && !socket.destroyed)
@@ -197,7 +225,7 @@ export function serveAcceptedTerminalContext(
           clearTimeout(watchdog);
           running = () => [];
           watchdog = setTimeout(
-            () => input.onOverrun?.("run_limit", current.kind, running()),
+            () => overrun("run_limit", running()),
             input.afterDrainLimitMs ?? 10_000,
           );
           return (await answer.afterDrain().catch(() => true)) === false
@@ -206,6 +234,8 @@ export function serveAcceptedTerminalContext(
         },
         (error: unknown) => {
           if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
+          // The provider waited for this answer too, as long as for a hook that ran.
+          time(true);
           const blocked = error instanceof TerminalContextRunBlocked ? error.running : [];
           running = () => blocked;
           return "failed" as const;
@@ -214,8 +244,7 @@ export function serveAcceptedTerminalContext(
       .then((reason) => {
         clearTimeout(watchdog);
         settle(reason !== null);
-        if (reason !== null)
-          input.onOverrun?.(reason, current.kind, reason === "left_running" ? [] : running());
+        if (reason !== null) overrun(reason, reason === "left_running" ? [] : running());
         releaseWatch();
       });
   }
@@ -347,7 +376,10 @@ export function startTerminalContextServer(
       const drained = busy
         ? new Promise<void>((resolveIdle) => (idle = resolveIdle))
         : Promise.resolve();
-      return Promise.all([drained, input.lanes?.finish()]).then(() => undefined);
+      // Parked work holds no slot but ends with the process: answers waiting for a judgment too.
+      return Promise.all([drained, input.lanes?.finish()])
+        .then(parkedTerminalWorkSettled)
+        .then(() => undefined);
     },
     // Closing never waits on a request in flight: its client prints an empty context.
     close: () =>

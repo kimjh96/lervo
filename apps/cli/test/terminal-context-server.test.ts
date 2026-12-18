@@ -39,6 +39,7 @@ async function serverWith(
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
+    now: Date.now,
     socketPath,
     runtimeHash,
     environment,
@@ -157,9 +158,9 @@ it("answers a failed claim as no answer, so the launcher decides it in process",
   });
   const received = await exchange(socketPath, JSON.stringify(claim));
   expect(JSON.parse(received.slice(1))).toEqual({ ok: false });
-  // Any other failed hook still answers with an empty context.
+  // Any other failed hook still answers with no answer.
   const prompted = await exchange(socketPath, JSON.stringify(request()));
-  expect(JSON.parse(prompted.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
+  expect(JSON.parse(prompted.slice(1))).toMatchObject({ ok: true, stdout: "" });
 });
 
 it("declines before anything runs, with a closed reason", async () => {
@@ -181,6 +182,10 @@ it("declines before anything runs, with a closed reason", async () => {
   expect(await declined(JSON.stringify({ ...request(), cwd: "relative" }))).toEqual({
     declined: "invalid_request",
   });
+  for (const startedAt of [0, -1, "1", null])
+    expect(await declined(JSON.stringify({ ...request(), startedAt }))).toEqual({
+      declined: "invalid_request",
+    });
   expect(await declined(JSON.stringify(request({ input: "x".repeat(300 * 1024) })))).toEqual({
     declined: "request_too_large",
   });
@@ -279,9 +284,21 @@ it("removes only the socket it bound, never a newer server's", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const run = async () => answer;
-  const older = startTerminalContextServer({ socketPath, runtimeHash, environment, run });
+  const older = startTerminalContextServer({
+    socketPath,
+    runtimeHash,
+    environment,
+    run,
+    now: Date.now,
+  });
   await older.ready;
-  const newer = startTerminalContextServer({ socketPath, runtimeHash, environment, run });
+  const newer = startTerminalContextServer({
+    socketPath,
+    runtimeHash,
+    environment,
+    run,
+    now: Date.now,
+  });
   await newer.ready;
   older.releaseSocket();
   expect((await stat(socketPath)).isSocket()).toBe(true);
@@ -360,6 +377,7 @@ it("reports each outcome", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
+    now: Date.now,
     socketPath,
     runtimeHash,
     environment,
@@ -600,26 +618,120 @@ it("ends at the answer for a client that does not relay", async () => {
   expect(JSON.parse(received.slice(1))).not.toHaveProperty("pending");
 });
 
-it("reports how long each served hook took to answer, from the client's start", async () => {
-  const answered: [string, number][] = [];
+/** A server that notes each request's whole time, and those notes. */
+async function timedServer(
+  run: () => Promise<TerminalContextAnswer>,
+  options: Partial<
+    Pick<Parameters<typeof startTerminalContextServer>[0], "onOverrun" | "runLimitMs" | "now">
+  > = {},
+) {
+  const timed: [string, number | null][] = [];
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
     socketPath,
     runtimeHash,
     environment,
-    run: async () => {
-      await new Promise((done) => setTimeout(done, 30));
-      return answer;
-    },
-    onAnswered: (kind, milliseconds) => answered.push([kind, milliseconds]),
+    run,
+    now: Date.now,
+    onTimed: (kind, milliseconds) => timed.push([kind, milliseconds]),
+    ...options,
   });
   await server.ready;
-  await exchange(socketPath, JSON.stringify(request({ elapsed: 40 })));
-  expect(answered).toHaveLength(1);
-  expect(answered[0]![0]).toBe("prompt");
-  // The client's 40 ms before sending, plus the hook's own 30 ms or more.
-  expect(answered[0]![1]).toBeGreaterThanOrEqual(69);
-  await server.close();
-  await rm(directory, { recursive: true, force: true });
+  cleanups.push(async () => {
+    await server.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  return { socketPath, timed };
+}
+
+it("times a served hook from the client's start, so time before the server took it counts", async () => {
+  const { socketPath, timed } = await timedServer(async () => answer);
+  // The client sent after 5 ms of its own, but started 300 ms ago: a busy server or a slow
+  // connection took the rest, and the provider waited for all of it (Orin's probe B on #1717).
+  await exchange(socketPath, JSON.stringify(request({ elapsed: 5, startedAt: Date.now() - 300 })));
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  expect(timed[0]![0]).toBe("prompt");
+  expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
+  expect(timed[0]![1]).toBeLessThan(10_000);
+});
+
+it("times a hook whose run failed, since the provider waited for its answer too", async () => {
+  const run = vi.fn(async (): Promise<TerminalContextAnswer> => {
+    throw new Error("failed");
+  });
+  const { socketPath, timed } = await timedServer(run);
+  // A failed prompt answers with no answer, which the provider waited for.
+  const received = await exchange(
+    socketPath,
+    JSON.stringify(request({ startedAt: Date.now() - 300 })),
+  );
+  expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "" });
+  expect(run).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
+});
+
+it("times a committed client that left before its answer, until it left", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  const { socketPath, timed } = await timedServer(async () => {
+    await held;
+    return answer;
+  });
+  await new Promise<void>((done) => {
+    const socket = connect(socketPath);
+    socket.on("error", () => undefined);
+    socket.on("connect", () =>
+      socket.write(`${JSON.stringify(request({ startedAt: Date.now() - 300 }))}\nG`),
+    );
+    socket.on("data", () => socket.destroy());
+    socket.on("close", () => done());
+  });
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
+  release();
+  // Its later answer finds no client and notes nothing again.
+  await new Promise((done) => setTimeout(done, 20));
+  expect(timed).toHaveLength(1);
+});
+
+it("notes an unknown time when the client ran the hook itself, sent no start, or started later", async () => {
+  const { socketPath, timed } = await timedServer(async () => answer);
+  // Left before committing: the client ran the hook in its own process.
+  await exchange(socketPath, JSON.stringify(request({ startedAt: Date.now() - 300 })), false);
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  // An older launcher sends no start.
+  await exchange(socketPath, JSON.stringify(request()));
+  await vi.waitFor(() => expect(timed).toHaveLength(2));
+  // A start after the answer means the clock ran back.
+  await exchange(socketPath, JSON.stringify(request({ startedAt: Date.now() + 60_000 })));
+  await vi.waitFor(() => expect(timed).toHaveLength(3));
+  expect(timed).toEqual([
+    ["prompt", null],
+    ["prompt", null],
+    ["prompt", null],
+  ]);
+});
+
+it("times a hook it gives up on at its run limit before the caller exits, and only once", async () => {
+  // The caller exits at the overrun, which closes the client unanswered: nothing is timed after it
+  // (Orin's probe D2 on #1717).
+  // The wall clock is the test's: a timer may fire a millisecond before the wall clock shows its
+  // delay, so a real clock read 399 once (pli_9755563e). The hook's run moves it 100 ms on.
+  let wall = 1_000_000;
+  const atOverrun: [string, number | null][][] = [];
+  const { socketPath, timed } = await timedServer(
+    () => {
+      wall += 100;
+      return new Promise(() => undefined);
+    },
+    { runLimitMs: () => 100, onOverrun: () => atOverrun.push([...timed]), now: () => wall },
+  );
+  void exchange(socketPath, JSON.stringify(request({ startedAt: wall - 300 })));
+  await vi.waitFor(() => expect(atOverrun).toHaveLength(1));
+  // Timed at the overrun, after the run began: 300 ms before the server took it and 100 in the run.
+  expect(atOverrun[0]).toEqual([["prompt", 400]]);
+  await new Promise((done) => setTimeout(done, 20));
+  expect(timed).toHaveLength(1);
 });

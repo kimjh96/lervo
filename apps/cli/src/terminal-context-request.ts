@@ -71,6 +71,12 @@ export interface TerminalContextRequest {
   environment: Record<(typeof TERMINAL_CONTEXT_ENVIRONMENT)[number], string | null>;
   /** Milliseconds the client spent before sending. */
   elapsed: number;
+  /**
+   * When the client process started, in milliseconds since the epoch on this host's clock
+   * (`performance.timeOrigin`). The server times the whole hook from it, so the time before the
+   * server took the request counts too. Older clients omit it, and their hooks are not timed.
+   */
+  startedAt?: number;
   /** The provider's hook input, exactly as read from standard input. */
   input: string;
   /** Which launcher sent it: the host's, or a repository's committed copy. Older clients omit it. */
@@ -98,6 +104,12 @@ export interface TerminalContextAnswer {
    */
   pending?: boolean;
   laterLaunches?: () => DetachedLaunch[];
+  /**
+   * The answer itself, when the hook ended before it was in (ADR-0799): a `Stop` whose turn
+   * judgment still calls its provider. It replaces `stdout`, and the server writes it when it
+   * settles, after the slot already drained and freed.
+   */
+  later?: Promise<string>;
   /**
    * Waits, after the answer went out, for work the hook left running; false when some did not
    * settle in time. The server serves no other request meanwhile.
@@ -137,6 +149,10 @@ export function parseTerminalContextRequest(line: string): TerminalContextReques
     typeof item.elapsed !== "number" ||
     !Number.isFinite(item.elapsed) ||
     item.elapsed < 0 ||
+    (item.startedAt !== undefined &&
+      (typeof item.startedAt !== "number" ||
+        !Number.isFinite(item.startedAt) ||
+        item.startedAt <= 0)) ||
     typeof item.input !== "string" ||
     (item.launcher !== undefined && item.launcher !== "host" && item.launcher !== "committed") ||
     environment === null ||

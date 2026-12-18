@@ -1,4 +1,4 @@
-import type { SessionStatus, Workspace } from "./types";
+import type { SessionBackground, SessionStatus, Workspace } from "./types";
 
 /**
  * Workspace rows grouped by repository, repositories by name. Each group keeps the list's order,
@@ -43,6 +43,17 @@ export function visibleStatus(status: SessionStatus | undefined): VisibleStatus 
   if (status === "working" || status === "starting") return "working";
   if (status === "needs_user") return "needsYou";
   return null;
+}
+
+/**
+ * Whether a session's provider still runs work its agent left: one or more tasks. The sidebar row,
+ * the agent list, and the conversation's status line all ask this, so they never disagree on who
+ * works in the background (Lervo ADE agents, "The sidebar").
+ */
+export function runsInBackground(
+  background: SessionBackground | undefined,
+): background is SessionBackground {
+  return background !== undefined && background.tasks.length > 0;
 }
 
 /** A conversation's sessions with their agents: every participant's, or the lead's alone. */
@@ -111,4 +122,20 @@ export function notificationFor(
   if (next === "needs_user") return "needsYou";
   if (previous === "working" && next === "idle") return "finished";
   return null;
+}
+
+/**
+ * Whether the sidebar waits for the first lists: the session host is connected, so the footer
+ * names no wait or failure of its own, yet the core has sent no lists, none are kept from the last
+ * launch, and no reload failed, whose code shows instead.
+ */
+export function awaitsFirstLists(
+  lists: {
+    readonly loaded: boolean;
+    readonly cached: boolean;
+    readonly listFailure: string | null;
+  },
+  connected: boolean,
+): boolean {
+  return connected && !lists.loaded && !lists.cached && lists.listFailure === null;
 }

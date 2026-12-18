@@ -9,20 +9,19 @@ import type { FromSchema } from "json-schema-to-ts";
 
 import { applicationCommandNames } from "./application-results.js";
 import { providerIdSchema } from "./application-workspace-results.js";
-import { codeSchema, epochMillisecondsSchema, identifierSchema } from "./primitives.js";
-import { decodedContentSchema } from "./core-link-decoded.js";
+import { codeSchema, identifierSchema } from "./primitives.js";
 import { watchedListNames } from "./lists-changed.js";
 import { conversationModeSchema } from "./session.js";
 import {
   decoderAnswerRequestSchema,
   decoderSendRequestSchema,
   messageReadRequestSchema,
-  textSchema,
 } from "./core-link-owner-words.js";
 import {
   backgroundCountsSchema,
   decoderDecodedResponseSchema,
 } from "./core-link-decoder-answer.js";
+import { coreLaunchSchema } from "./core-link-launch.js";
 import { request, requestIdSchema } from "./core-link-request.js";
 import {
   coreNoticesMessageSchema,
@@ -30,8 +29,13 @@ import {
   sessionStoppedRequestSchema,
   turnsEndedRequestSchema,
   turnsReportRequestSchema,
+  turnsUnwatchRequestSchema,
   turnsWatchRequestSchema,
 } from "./core-link-turns.js";
+import {
+  transcriptPageResponseSchema,
+  transcriptReadRequestSchema,
+} from "./core-link-transcript.js";
 
 export const coreCommandRequestSchema = request(
   "CoreCommandRequest",
@@ -46,7 +50,16 @@ export const coreCommandRequestSchema = request(
 export const coreOpenRequestSchema = request(
   "CoreOpenRequest",
   "core.open",
-  { workspaceId: identifierSchema, mode: conversationModeSchema },
+  {
+    workspaceId: identifierSchema,
+    mode: conversationModeSchema,
+    /**
+     * The session host carries the conversation's index to a session that continues another, so
+     * the core may start one past the transcript bound (ADR-0821). `room.join` takes the same
+     * argument. A session host sends it only to a core that advertises `session.continues`.
+     */
+    carriesContinues: { type: "boolean" },
+  },
   ["workspaceId"],
 );
 
@@ -122,26 +135,6 @@ export const decoderCloseRequestSchema = request(
 );
 
 /**
- * A page of the provider's own transcript of a workspace's session, which the session host
- * rebuilds the native conversation's index from. The session host sends it only for a launch the
- * core marked with `transcript`, so an older core never receives it.
- */
-export const transcriptReadRequestSchema = request(
-  "TranscriptReadRequest",
-  "transcript.read",
-  {
-    workspaceId: identifierSchema,
-    offset: { type: "integer", minimum: 0 },
-    limit: { type: "integer", minimum: 1, maximum: 500 },
-    /** As `decoder.open`'s `peerOrigin`, for the items of the page. */
-    peerOrigin: { type: "boolean" },
-    /** As `decoder.open`'s `peerSender`, for the items of the page. */
-    peerSender: { type: "boolean" },
-  },
-  ["workspaceId", "offset", "limit"],
-);
-
-/**
  * The session host's report that a hosted session's process ended. It sends it only to a core
  * whose `workspace.list` advertises `session.exited`, so an older core never receives it. The
  * core records `terminal.session.ended` unless the provider's own `SessionEnd` hook already did.
@@ -187,7 +180,9 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.open` and `transcript.read`, `decoder.peer_sender` names their `peerSender`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
- * `decoder.stop_input` names `decoder.open`'s `stopInput`.
+ * `decoder.stop_input` names `decoder.open`'s `stopInput`. `session.continues` names `core.open`'s
+ * and `room.join`'s `carriesContinues`, without which the core never starts a session that
+ * continues another (ADR-0821).
  * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
  * `pressedAtMs`, and `core.notices` names `turns.watch`'s `notices`: a core that knows message
  * numbers may still end the link on these two fields, so each has its own name. `core.work_next`
@@ -213,6 +208,7 @@ export const advertisedCoreRequestNames = [
   "turns.watch",
   "session.stopped",
   "turns.ended",
+  "turns.unwatch",
   "room.running",
   "room.interrupted",
   "session.background",
@@ -225,6 +221,8 @@ export const advertisedCoreRequestNames = [
   "message.read",
   "decoder.peer_sender",
   "work.read_people",
+  "session.continues",
+  "transcript.resume",
 ] as const;
 
 export const coreLinkRequestSchemas = [
@@ -237,6 +235,7 @@ export const coreLinkRequestSchemas = [
   turnsReportRequestSchema,
   sessionStoppedRequestSchema,
   turnsEndedRequestSchema,
+  turnsUnwatchRequestSchema,
   decoderOpenRequestSchema,
   decoderSendRequestSchema,
   decoderInterruptRequestSchema,
@@ -249,47 +248,6 @@ export const coreLinkRequestSchemas = [
 export const coreLinkRequestSchema = {
   title: "CoreLinkRequest",
   oneOf: coreLinkRequestSchemas,
-} as const;
-
-/** The process a hosted session runs, as the provider's adapter prepared it. */
-export const coreLaunchSchema = {
-  title: "CoreLaunch",
-  type: "object",
-  additionalProperties: false,
-  required: [
-    "sessionId",
-    "workspaceId",
-    "conversationMode",
-    "provider",
-    "program",
-    "arguments",
-    "environment",
-    "workingDirectory",
-    "initialInput",
-  ],
-  properties: {
-    sessionId: identifierSchema,
-    workspaceId: identifierSchema,
-    conversationMode: conversationModeSchema,
-    provider: providerIdSchema,
-    program: { type: "string", minLength: 1, maxLength: 4096 },
-    arguments: { type: "array", maxItems: 256, items: { type: "string", maxLength: 262144 } },
-    environment: {
-      type: "object",
-      maxProperties: 64,
-      additionalProperties: { type: "string", maxLength: 32768 },
-    },
-    workingDirectory: { type: "string", minLength: 1, maxLength: 4096 },
-    initialInput: { oneOf: [textSchema, { type: "null" }] },
-    /** Variables the session host must not pass on from its own environment. */
-    environmentRemove: {
-      type: "array",
-      maxItems: 64,
-      items: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
-    },
-    /** Whether `transcript.read` can read this session's provider transcript. */
-    transcript: { type: "boolean" },
-  },
 } as const;
 
 export const coreResultResponseSchema = {
@@ -319,29 +277,6 @@ export const coreFailedResponseSchema = {
      * `workspace.restore` could not put the kept changes back in the new worktree.
      */
     stage: { type: "string", enum: ["workspace", "workstream", "launch", "changes"] },
-  },
-} as const;
-
-/** Answers `transcript.read`: complete items, oldest first, and whether the transcript ended. */
-export const transcriptPageResponseSchema = {
-  title: "TranscriptPageResponse",
-  type: "object",
-  additionalProperties: false,
-  required: ["kind", "id", "items", "complete"],
-  properties: {
-    kind: { type: "string", enum: ["transcript.page"] },
-    id: requestIdSchema,
-    items: {
-      type: "array",
-      maxItems: 500,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["content", "createdAtMs"],
-        properties: { content: decodedContentSchema, createdAtMs: epochMillisecondsSchema },
-      },
-    },
-    complete: { type: "boolean" },
   },
 } as const;
 
@@ -381,4 +316,3 @@ export const coreLinkResponseSchema = {
 
 export type CoreLinkRequest = FromSchema<typeof coreLinkRequestSchema>;
 export type CoreLinkResponse = FromSchema<typeof coreLinkResponseSchema>;
-export type CoreLaunch = FromSchema<typeof coreLaunchSchema>;

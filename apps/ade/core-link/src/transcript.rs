@@ -1,11 +1,11 @@
 //! What the core keeps of a session's words: the provider's own transcript, read page by page
 //! (`transcript.read`), and a message of the owner's (`message.read`).
 
-use lervo_session_core::ports::{Failure, FailureCode, TranscriptPage};
+use lervo_session_core::ports::{Failure, FailureCode, TranscriptMark, TranscriptPage};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
-use crate::names::{DECODER_PEER_ORIGIN, DECODER_PEER_SENDER, MESSAGE_READ};
+use crate::names::{DECODER_PEER_ORIGIN, DECODER_PEER_SENDER, MESSAGE_READ, TRANSCRIPT_RESUME};
 use crate::{COMMAND_DEADLINE, CoreLink, events, failures};
 
 impl CoreLink {
@@ -36,9 +36,15 @@ impl CoreLink {
         }
     }
 
+    /// A page of a session's transcript. A core that advertised `transcript.resume` hears
+    /// `resume: true`, so a read's last page carries its mark, and `after`, so the read starts
+    /// right after that mark (ADR-0824). No other core can read from a mark, so a read with
+    /// `after` gets the page of a lost mark without asking it, and the session host reads whole.
     pub(crate) async fn read_transcript(
         &self,
         workspace_id: &str,
+        session_id: Option<&str>,
+        after: Option<&str>,
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
@@ -48,6 +54,9 @@ impl CoreLink {
             "offset": offset,
             "limit": limit,
         });
+        if let Some(session_id) = session_id {
+            request["sessionId"] = Value::from(session_id);
+        }
         // Only the process running now, when it advertised `decoder.peer_origin`, hears
         // `peerOrigin`, so the page names where a crossed turn came from (ADR-0670). Any other
         // read goes to the current process as before, starting one when none runs.
@@ -61,6 +70,23 @@ impl CoreLink {
                 request["peerSender"] = Value::from(true);
             }
         }
+        // A core that resumes reads is newer than one that names where a turn came from.
+        let resumes =
+            generation.is_some_and(|generation| self.advertised_by(generation, TRANSCRIPT_RESUME));
+        match after {
+            Some(_) if !resumes => {
+                return Ok(TranscriptPage {
+                    after_lost: true,
+                    ..TranscriptPage::empty()
+                });
+            }
+            Some(after) => {
+                request["resume"] = Value::from(true);
+                request["after"] = Value::from(after);
+            }
+            None if resumes => request["resume"] = Value::from(true),
+            None => {}
+        }
         let (answer, _) = self
             .ask_on(request, COMMAND_DEADLINE, generation, false)
             .await?;
@@ -72,6 +98,11 @@ impl CoreLink {
                     .map(events::transcript_item)
                     .collect(),
                 complete: page.complete,
+                resume: page.resume.map(|resume| TranscriptMark {
+                    after: resume.after.to_string(),
+                    settled: resume.settled,
+                }),
+                after_lost: page.after_lost == Some(true),
             }),
             CoreLinkResponse::CoreFailedResponse(response) => {
                 Err(failures::from_core(&response.code, None))

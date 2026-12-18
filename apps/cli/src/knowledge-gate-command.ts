@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
+import { failedOpenReplayNotice } from "./knowledge-failed-open-marker.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
 import { GATE_SECONDS } from "./knowledge-git-hooks.js";
 import { heldOwnerRuleDeletion } from "./knowledge-rule-deletion-gate.js";
@@ -72,6 +73,8 @@ export async function runKnowledgeGate(
       environment,
       now,
     });
+    if (checked.replayFailure !== null)
+      io.stderr(`${failedOpenReplayNotice(checked.replayFailure.error)}\n`);
     if (checked.outcome === "held") {
       io.stderr(`${checked.reason}\n`);
       return GATE_HELD_EXIT;

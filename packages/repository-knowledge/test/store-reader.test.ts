@@ -78,7 +78,7 @@ it("retains every concept, registry order, invalid records, and reviewed duplica
   const recovered = new ConceptSidecarCache(broken);
   expect(await loadStoredConcepts(root, recovered)).toEqual(values);
   expect(recovered.statistics).toEqual({ reused: 38, decoded: 1 });
-  const incompatible = new ConceptSidecarCache({ ...broken, build: "old-parser" });
+  const incompatible = new ConceptSidecarCache({ ...broken, header: { build: "old-parser" } });
   expect(await loadStoredConcepts(root, incompatible)).toEqual(values);
   expect(incompatible.statistics).toEqual({ reused: 0, decoded: 39 });
   await write(structuralConceptDirectory, ids.at(-1)!, "changed", "unreviewed");
@@ -183,4 +183,112 @@ it("names no document from a held concept head that is absolute or carries contr
   expect(documentOf(absolute)).toBeNull();
   expect(documentOf(escaped)).toBeNull();
   expect(documentOf(relative)).toBe("docs/guide.md");
+});
+
+it("keeps a sidecar whose plain fields the reader does not name, and reuses it", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-"));
+  roots.push(root);
+  const id = `concept_${"0".repeat(24)}`;
+  const path = resolve(root, shardedKnowledgeArtifactPath(structuralConceptDirectory, id, "yaml"));
+  await mkdir(dirname(path), { recursive: true });
+  // The compiler writes bundleId, publicationProfile, and type, which StoredConcept does not name.
+  await writeFile(
+    path,
+    stringify({
+      schemaVersion: 1,
+      conceptId: id,
+      title: "With fields the reader does not name",
+      path: `${id}.md`,
+      ownership: "user",
+      sourceUnitVersionIds: [],
+      assurance: "unreviewed",
+      bundleId: "bundle_000000000000000000000000",
+      publicationProfile: "explanation",
+      type: "decision",
+      extension: { note: "plain data", shared: [1, 2] },
+    }),
+  );
+  const cold = new ConceptSidecarCache();
+  const values = await loadStoredConcepts(root, cold);
+  expect(cold.statistics).toEqual({ reused: 0, decoded: 1 });
+  const warm = new ConceptSidecarCache(cold.snapshot());
+  expect(await loadStoredConcepts(root, warm)).toEqual(values);
+  expect(warm.statistics).toEqual({ reused: 1, decoded: 0 });
+  expect(warm.snapshot()).toBeNull();
+});
+
+it("stores nothing again when only sidecars it cannot keep were decoded", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-"));
+  roots.push(root);
+  const head = (id: string, title: string) =>
+    stringify({
+      schemaVersion: 1,
+      conceptId: id,
+      title,
+      path: `${id}.md`,
+      ownership: "user",
+      sourceUnitVersionIds: [],
+      assurance: "unreviewed",
+    });
+  // A cycle (an alias to its own parent), a YAML 1.1 timestamp, which decodes to a Date, and
+  // numbers that are not finite.
+  const sidecars = [
+    ["0", `${head(`concept_${"0".repeat(24)}`, "With a cycle")}extension: &self\n  self: *self\n`],
+    [
+      "1",
+      `%YAML 1.1\n---\n${head(`concept_${"1".repeat(24)}`, "With a timestamp")}reviewed: 2001-12-14\n`,
+    ],
+    ["2", `${head(`concept_${"2".repeat(24)}`, "With infinity")}limits: [.inf, .nan]\n`],
+  ] as const;
+  for (const [digit, text] of sidecars) {
+    const id = `concept_${digit.repeat(24)}`;
+    const path = resolve(
+      root,
+      shardedKnowledgeArtifactPath(structuralConceptDirectory, id, "yaml"),
+    );
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, text);
+  }
+  const cold = new ConceptSidecarCache();
+  const values = await loadStoredConcepts(root, cold);
+  expect(values.map((stored) => stored.value?.conceptId)).toEqual([
+    `concept_${"0".repeat(24)}`,
+    `concept_${"1".repeat(24)}`,
+    `concept_${"2".repeat(24)}`,
+  ]);
+  const stored = cold.snapshot();
+  expect(stored?.entries).toEqual([]);
+  const warm = new ConceptSidecarCache(stored);
+  expect(await loadStoredConcepts(root, warm)).toEqual(values);
+  expect(warm.statistics).toEqual({ reused: 0, decoded: 3 });
+  expect(warm.snapshot()).toBeNull();
+});
+
+it("keeps a sidecar that names one value twice, and stores what was decoded, not what changed", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-"));
+  roots.push(root);
+  const id = `concept_${"0".repeat(24)}`;
+  const path = resolve(root, shardedKnowledgeArtifactPath(structuralConceptDirectory, id, "yaml"));
+  await mkdir(dirname(path), { recursive: true });
+  // An alias to a sibling repeats a value without a cycle, so the value is plain data.
+  await writeFile(
+    path,
+    `${stringify({
+      schemaVersion: 1,
+      conceptId: id,
+      title: "With a repeated value",
+      path: `${id}.md`,
+      ownership: "user",
+      sourceUnitVersionIds: [],
+      assurance: "unreviewed",
+    })}extension:\n  first: &shared {k: 1}\n  second: *shared\n`,
+  );
+  const cold = new ConceptSidecarCache();
+  const [decoded] = await loadStoredConcepts(root, cold);
+  const expected = structuredClone(decoded);
+  // A caller that changes what it was given does not change what the cache stores.
+  (decoded!.value as unknown as { title: string }).title = "Changed by the caller";
+  const warm = new ConceptSidecarCache(cold.snapshot());
+  expect(await loadStoredConcepts(root, warm)).toEqual([expected]);
+  expect(warm.statistics).toEqual({ reused: 1, decoded: 0 });
 });

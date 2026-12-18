@@ -1,18 +1,32 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { claudeTranscriptPath } from "@lervo/adapter-claude";
+import { HOSTED_TRANSCRIPT_BOUND_BYTES } from "@lervo/adapter-contract";
 import { addAgentInstruction, registerAgent } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { runCli } from "../src/main.js";
 import { runCoreLinkWorkspaceCommand } from "../src/core-link-workspace-commands.js";
 import { listRepositories, listWorkspaces } from "../src/workspace-list-service.js";
-import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import {
+  locateWorkspaceSession,
+  startWorkspaceFromInstruction,
+} from "../src/workspace-launch-service.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
@@ -22,9 +36,9 @@ import { roomBlock } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
-  roomSessionRecords,
   markHostedWorkspaceRetired,
 } from "../src/hosted-launch-records.js";
+import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
 
 const execute = promisify(execFile);
 
@@ -267,6 +281,72 @@ describe("lervo workspace start and open", () => {
     expect(reopened.launch.arguments).toEqual(expect.arrayContaining(["--resume"]));
   });
 
+  it("opens a session whose transcript reached the bound under a new ID that continues it (ADR-0821)", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    await providerRanWorkspace(started.workspaceId);
+    const { workingDirectory } = await locateWorkspaceSession(started.workspaceId);
+    const old = { sessionId: started.sessionId, workingDirectory };
+    await truncate(claudeTranscriptPath(old), HOSTED_TRANSCRIPT_BOUND_BYTES);
+
+    // A session host that does not say it carries the conversation resumes the session as before.
+    expect(await openWorkspace(started.workspaceId)).toMatchObject({
+      resumed: true,
+      sessionId: started.sessionId,
+    });
+    // The resting session's next launch starts a new session with no input, which continues it.
+    const rotated = await openWorkspace(started.workspaceId, undefined, true);
+    expect(rotated).toMatchObject({ resumed: false, continues: started.sessionId });
+    expect(rotated.sessionId).not.toBe(started.sessionId);
+    expect(rotated.launch.arguments).toEqual(
+      expect.arrayContaining(["--session-id", rotated.sessionId]),
+    );
+    expect(rotated.launch.initialInput).toBeNull();
+    const newest = async () => (await locateWorkspaceSession(started.workspaceId)).previous;
+    expect(await newest()).toMatchObject({
+      sessionId: rotated.sessionId,
+      continues: started.sessionId,
+    });
+    // The old transcript stays until the new session has run.
+    await openWorkspace(started.workspaceId, undefined, true);
+    expect(await stat(claudeTranscriptPath(old))).toBeDefined();
+
+    // Once it ran and rested, the next launch resumes it and removes what it continued.
+    const resumed = await openRanWorkspace(started.workspaceId);
+    expect(resumed).toMatchObject({ resumed: true, sessionId: rotated.sessionId });
+    expect(resumed.continues).toBeUndefined();
+    await expect(stat(claudeTranscriptPath(old))).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await newest()).continues).toBeUndefined();
+  });
+
+  it("opens one new session when two launches rotate a resting session at once (ADR-0821)", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    await providerRanWorkspace(started.workspaceId);
+    const { workingDirectory } = await locateWorkspaceSession(started.workspaceId);
+    await truncate(
+      claudeTranscriptPath({ sessionId: started.sessionId, workingDirectory }),
+      HOSTED_TRANSCRIPT_BOUND_BYTES,
+    );
+
+    const [first, second] = await Promise.all([
+      openWorkspace(started.workspaceId, undefined, true),
+      openWorkspace(started.workspaceId, undefined, true),
+    ]);
+    expect(first).toMatchObject({ resumed: false, continues: started.sessionId });
+    expect(second).toMatchObject({ sessionId: first.sessionId, continues: started.sessionId });
+    expect((await locateWorkspaceSession(started.workspaceId)).previous).toMatchObject({
+      sessionId: first.sessionId,
+      continues: started.sessionId,
+    });
+  });
+
   it("keeps a reopened conversation's place in the list", async () => {
     const app = await fixture();
     const start = async (text: string) => {
@@ -372,10 +452,11 @@ describe("lervo workspace start and open", () => {
     },
   );
 
-  it("refuses a missing --repository as text without the usage, as before", async () => {
+  it("refuses a missing --repository as text with its code and without the usage", async () => {
     const session = io(tmpdir(), instruction);
     expect(await runCli(["workspace", "start"], session.io)).toBe(1);
-    expect(session.stderr.join("")).toBe("--repository is required.\n");
+    // pli_d5ca9411: plain text leads with the fixed code, as JSON output carries it.
+    expect(session.stderr.join("")).toBe("launch_intent_invalid: --repository is required.\n");
   });
 
   it("removes the worktree and branch when the workstream stage fails", async () => {
@@ -634,6 +715,35 @@ describe("agents joining a conversation", () => {
     expect(again.lead).toBeUndefined();
     expect(again.launch.workingDirectory).toBe(joined.launch.workingDirectory);
     expect(again.launch.arguments).toEqual(expect.arrayContaining(["--resume"]));
+    // A resting member whose transcript reached the bound takes its next turn in a new session
+    // that continues the old one (ADR-0821), and the next launch after it ran removes the old one.
+    const memberSession = {
+      sessionId: joined.sessionId,
+      workingDirectory: joined.launch.workingDirectory,
+    };
+    await truncate(claudeTranscriptPath(memberSession), HOSTED_TRANSCRIPT_BOUND_BYTES);
+    // A session host that does not say it carries the conversation resumes the member as before.
+    expect(await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId })).toMatchObject({
+      resumed: true,
+      sessionId: joined.sessionId,
+    });
+    const rotated = await joinWorkspaceRoom({
+      workspaceId,
+      agentId: researcher.agentId,
+      instruction: "Check the footer.",
+      carriesContinues: true,
+    });
+    expect(rotated).toMatchObject({ resumed: false, continues: joined.sessionId });
+    expect(rotated.sessionId).not.toBe(joined.sessionId);
+    expect(rotated.launch.workingDirectory).toBe(joined.launch.workingDirectory);
+    expect(rotated.launch.initialInput).toContain("Check the footer.");
+    await providerRan(rotated.sessionId, rotated.launch.workingDirectory);
+    const after = await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId });
+    expect(after).toMatchObject({ resumed: true, sessionId: rotated.sessionId });
+    expect(after.continues).toBeUndefined();
+    await expect(stat(claudeTranscriptPath(memberSession))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     expect((await openRanWorkspace(workspaceId)).sessionId).toBe(started.sessionId);
     expect((await listWorkspaces()).workspaces).toHaveLength(1);
 

@@ -8,6 +8,7 @@ import {
   repositoryScanFingerprintHolds,
   type RepositoryScanFingerprint,
 } from "./scan-fingerprint.js";
+import type { RepositoryScanObservations } from "./scan-observations.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import type { RepositoryKnowledgeScan } from "./types.js";
 
@@ -52,16 +53,25 @@ export async function withRepositoryKnowledgeScanReuse<T>(run: () => Promise<T>)
 }
 
 /**
- * The exact scan inputs. Injected observers or a source-unit cache describe a caller's own scan
- * and are never reused, so they have no key.
+ * The exact scan inputs. Injected observers or a source-unit or file-read cache describe a
+ * caller's own scan and are never reused, so they have no key.
  */
 function reuseKey(input: RepositoryKnowledgeScanInput): string | null {
   if (
     input.observeRevision !== undefined ||
     input.observeIgnoredPaths !== undefined ||
-    input.sourceUnitCache !== undefined
+    input.sourceUnitCache !== undefined ||
+    input.fileReadCache !== undefined
   )
     return null;
+  return repositoryScanInputsDigest(input);
+}
+
+/**
+ * A digest of the values a scan reads apart from the repository: root, project, policy, generated
+ * paths, failure mode, and supplemental sources. Caches and observers change no scan result.
+ */
+export function repositoryScanInputsDigest(input: RepositoryKnowledgeScanInput): string {
   const hash = createHash("sha256");
   hash.update(
     canonicalJson({
@@ -88,22 +98,31 @@ function reuseKey(input: RepositoryKnowledgeScanInput): string | null {
 
 async function reusable(
   previous: Promise<FingerprintedScan> | undefined,
+  observations: RepositoryScanObservations,
+  signal: AbortSignal | undefined,
 ): Promise<FingerprintedScan | null> {
   const entry = await previous?.catch(() => null);
   const fingerprint = entry?.fingerprint ?? null;
   if (entry === undefined || entry === null || fingerprint === null) return null;
+  let hashes: Map<string, string | null> | undefined;
+  const contentHashOf = (path: string): string | null => {
+    hashes ??= new Map(entry.scan.sources.map((source) => [source.path, source.contentHash]));
+    return hashes.get(path) ?? null;
+  };
   const holds = await withProcessCostScope("scan_reuse_check", () =>
-    repositoryScanFingerprintHolds(fingerprint, entry.scan),
+    repositoryScanFingerprintHolds(fingerprint, contentHashOf, observations, signal),
   );
   return holds ? entry : null;
 }
 
 /**
  * Returns a reusable scan of `input`, or scans with `scanFresh`. A fresh scan replaces the earlier
- * one before it starts, so a command never holds two scans of the same inputs.
+ * one before it starts, so a command never holds two scans of the same inputs. The reuse check
+ * observes into `observations`, which `scanFresh` reads, so a miss observes the repository once.
  */
 export async function reuseRepositoryKnowledgeScan(
   input: RepositoryKnowledgeScanInput,
+  observations: RepositoryScanObservations,
   scanFresh: (recordFingerprint: boolean) => Promise<FingerprintedScan>,
 ): Promise<RepositoryKnowledgeScan> {
   const store = scopes.getStore();
@@ -113,7 +132,7 @@ export async function reuseRepositoryKnowledgeScan(
   const root = resolve(input.repositoryRoot);
   let previous = scope.get(key)?.scan;
   const pending = (async (): Promise<FingerprintedScan> => {
-    const entry = await reusable(previous);
+    const entry = await reusable(previous, observations, input.signal);
     if (entry !== null) return entry;
     // A kept scan that no longer holds means the repository changed under every kept scan of it,
     // so they are all released before the replacement is read instead of doubling memory.
