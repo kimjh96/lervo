@@ -21,12 +21,22 @@ type Session = WorkSession<End>;
 
 type Push = (turns: readonly RoomDelivery[]) => void;
 
+/** Where what a session writes next stands: what its turn is of, and the steps queued before it. */
+export interface TurnPlace {
+  /** The numbers of the messages and calls the session's running turn is of. */
+  readonly given: readonly string[];
+  /** The steps passed on in order that have not settled. */
+  readonly ahead: number;
+}
+
 export class WorkLink {
   private readonly sessions = new Map<string, Session>();
   /** Agents whose stop could not be saved: nothing starts for them from here. */
   private readonly unsaved = new Set<string>();
   /** What arrives is passed on in order; each step settles before the next starts. */
   private last: Promise<unknown> = Promise.resolve();
+  /** The steps passed on in order that have not settled. */
+  private queued = 0;
   /**
    * The look queued last that has not begun. It reads the records as they are when it begins, so
    * every change said before then is read by it, and a change adds no other look behind it: each
@@ -67,9 +77,17 @@ export class WorkLink {
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
     // What comes after a waiting look may change what a later look reads, so that one is queued.
     this.waitingLook = null;
-    const done = this.last.then(work);
+    this.queued += 1;
+    const done = this.last.then(work).finally(() => {
+      this.queued -= 1;
+    });
     this.last = done.catch(() => undefined);
     return done;
+  }
+
+  /** Where what the session writes next stands, read before it is passed on. */
+  placeOf(sessionId: string): TurnPlace {
+    return { given: this.sessions.get(sessionId)?.ids ?? [], ahead: this.queued };
   }
 
   /** Settles when everything that arrived before was passed on. */

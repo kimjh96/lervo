@@ -48,6 +48,11 @@ export class WorkSession<End> {
     return this.given.some((item) => item.id === id) || this.taken?.of.has(id) === true;
   }
 
+  /** The numbers of the messages and calls the turn that runs is of, in the order they were given. */
+  get ids(): readonly string[] {
+    return this.given.flatMap(({ id }) => (id === null ? [] : [id]));
+  }
+
   /**
    * When the turn that runs began, in epoch milliseconds: the first of what it is of. Null when no
    * turn runs, or when this process did not see it begin, such as a turn the app named as running.

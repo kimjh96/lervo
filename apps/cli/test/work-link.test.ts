@@ -215,6 +215,26 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(made.runs("s")).toBe(true);
   });
 
+  // pli_17bfc1cb: a late end's log line names what its turn was of and what it waited behind.
+  it("says where a session's next output stands: what its turn is of, and the steps before it", async () => {
+    let save: () => void = () => undefined;
+    const { end, made } = link({ firstSaved: new Promise<void>((settle) => (save = settle)) });
+    expect(made.placeOf("juno")).toEqual({ given: [], ahead: 0 });
+    const message = `msg_${"c".repeat(24)}`;
+    made.sent("juno", undefined, true, "hello", message);
+    made.sent("juno", CALL, false);
+    await made.settled();
+    expect(made.placeOf("juno")).toEqual({ given: [message, CALL], ahead: 0 });
+    const ending = end("juno", [{ kind: "normal" }], [finished]);
+    // The end and its saving wait; another session's output stands behind both.
+    expect(made.placeOf("haru")).toEqual({ given: [], ahead: 2 });
+    expect(made.placeOf("juno").given).toEqual([]);
+    save();
+    await ending;
+    await made.settled();
+    expect(made.placeOf("haru").ahead).toBe(0);
+  });
+
   it("knows what still runs behind a turn, and when that has ended", async () => {
     const { end, did } = link();
     await end("juno", [], [], 2);

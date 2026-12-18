@@ -1,11 +1,12 @@
 import type { HostedDecodedEvent, HostedStreamDecoder } from "@lervo/adapter-contract";
+import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CoreLinkHandlers } from "../src/core-link-handlers.js";
 import { TURN_END_WAIT_MS } from "../src/core-link-wait.js";
 import { CoreLinkWork } from "../src/core-link-work.js";
 import type { RoomDelivery } from "../src/room-delivery.js";
-import type { WorkLink } from "../src/work-link.js";
+import type { TurnPlace, WorkLink } from "../src/work-link.js";
 
 const TURN: RoomDelivery = {
   deliveryId: `wrk_${"a".repeat(24)}_1`,
@@ -24,16 +25,24 @@ interface Records {
   readonly fail: (error: Error) => void;
 }
 
+/** How a late line names session s1 whose turn was of `given`, behind `ahead` steps. */
+const placed = (given: string, ahead: number) =>
+  `session=${sha256("s1")} given=${given} ahead=${ahead}`;
+
 /**
  * The core link's work side with a work link whose records the test settles, and a log that
  * writes down each line. Each answer keeps the turns it gave and the codes of the lines it carried.
+ * Each output is read as standing where `places` says its session's does, then queues one step.
  */
-function linked() {
+function linked(places: Map<string, TurnPlace> = new Map()) {
   const reported: string[] = [];
   const records: Records[] = [];
   const link = {
-    output: () =>
-      new Promise<readonly RoomDelivery[]>((settle, fail) => records.push({ settle, fail })),
+    placeOf: (session: string) => places.get(session) ?? { given: [], ahead: 0 },
+    output: (session: string) => {
+      places.set(session, { given: [], ahead: (places.get(session)?.ahead ?? 0) + 1 });
+      return new Promise<readonly RoomDelivery[]>((settle, fail) => records.push({ settle, fail }));
+    },
     exited: () => undefined,
   } as unknown as WorkLink;
   const handlers: Pick<CoreLinkHandlers, "workLink" | "report"> = {
@@ -78,13 +87,13 @@ describe("a turn's end the records hold past the bound", () => {
     expect(answers).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(answers).toEqual([{ session: "s1", turns: [], codes: ["work_turn_late"] }]);
-    expect(reported).toEqual([`work_turn_late waited_ms=${TURN_END_WAIT_MS}`]);
+    expect(reported).toEqual([`work_turn_late ${placed("none", 0)} waited_ms=${TURN_END_WAIT_MS}`]);
     // The end is written later; the turns it starts go to an app that watches, never on the answer.
     await vi.advanceTimersByTimeAsync(2_000);
     records.settle([TURN]);
     await vi.advanceTimersByTimeAsync(0);
     expect(reported.at(-1)).toBe(
-      `work_turn_late_settled took_ms=${TURN_END_WAIT_MS + 2_000} outcome=given`,
+      `work_turn_late_settled ${placed("none", 0)} took_ms=${TURN_END_WAIT_MS + 2_000} outcome=given`,
     );
     expect(answers).toHaveLength(1);
   });
@@ -121,8 +130,25 @@ describe("a turn's end the records hold past the bound", () => {
     failed.fail(new Error("the store cannot be read"));
     await vi.advanceTimersByTimeAsync(0);
     expect(reported.at(-1)).toBe(
-      `work_turn_late_settled took_ms=${TURN_END_WAIT_MS} outcome=rejected`,
+      `work_turn_late_settled ${placed("none", 3)} took_ms=${TURN_END_WAIT_MS} outcome=rejected`,
     );
+  });
+
+  // pli_17bfc1cb: 108 late ends from 04:34:52Z to 05:36Z on 2026-12-18 logged only how long they
+  // waited, so none could be traced to its session, its calls, or what it waited behind.
+  it("names the session's digest, what its turn was of, and the steps before it, read before the output", async () => {
+    const call = `wrk_${"b".repeat(24)}_2`;
+    const places = new Map([["s1", { given: [call, "msg_owner"], ahead: 3 }]]);
+    const { reported, end } = linked(places);
+    const records = end();
+    await pastBound();
+    records.settle([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reported).toEqual([
+      `work_turn_late ${placed(`${call},msg_owner`, 3)} waited_ms=${TURN_END_WAIT_MS}`,
+      `work_turn_late_settled ${placed(`${call},msg_owner`, 3)} took_ms=${TURN_END_WAIT_MS} outcome=given`,
+    ]);
+    expect(reported.join("\n")).not.toContain("=s1 ");
   });
 
   // pli_de01bf8e: a late stretch outlived its session, so the set grew with every session that
