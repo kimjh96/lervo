@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { preferHits } from "../src/query.js";
+import { preferHits } from "../src/query-evaluation.js";
 import type { KnowledgeQueryHit } from "../src/types.js";
 
 const hit = (path: string, score = 10) =>

@@ -66,6 +66,21 @@ async function listUnlessAbandoned(directory: string, signal: AbortSignal | unde
   return readdir(directory, { withFileTypes: true });
 }
 
+/** A supplemental evidence source breaks its contract, apart from colliding with another path. */
+function supplementalSourceMalformed(supplemental: RepositorySupplementalSource): boolean {
+  return (
+    !/^@(?:verification|event)\/[a-z][a-z0-9_]{2,150}$/u.test(supplemental.path) ||
+    supplemental.content.includes("\0") ||
+    !/^[a-z][a-z0-9._+-]{2,127}$/u.test(supplemental.adapter) ||
+    supplemental.locator.length === 0 ||
+    supplemental.locator.length > 300 ||
+    supplemental.title.length === 0 ||
+    supplemental.title.length > 300 ||
+    (supplemental.kind === "verification_result" && supplemental.unitKind !== "verification") ||
+    (supplemental.kind === "execution_event" && supplemental.unitKind !== "event")
+  );
+}
+
 export async function readRepositoryKnowledgeSources(
   input: RepositoryKnowledgeScanInput,
   fingerprint?: RepositoryScanFingerprintRecorder,
@@ -270,17 +285,9 @@ export async function readRepositoryKnowledgeSources(
     compareScanPaths(left.path, right.path),
   )) {
     if (
-      !/^@(?:verification|event)\/[a-z][a-z0-9_]{2,150}$/u.test(supplemental.path) ||
-      supplemental.content.includes("\0") ||
-      !/^[a-z][a-z0-9._+-]{2,127}$/u.test(supplemental.adapter) ||
-      supplemental.locator.length === 0 ||
-      supplemental.locator.length > 300 ||
-      supplemental.title.length === 0 ||
-      supplemental.title.length > 300 ||
+      supplementalSourceMalformed(supplemental) ||
       supplementalByPath.has(supplemental.path) ||
-      repositorySourcePaths.has(supplemental.path) ||
-      (supplemental.kind === "verification_result" && supplemental.unitKind !== "verification") ||
-      (supplemental.kind === "execution_event" && supplemental.unitKind !== "event")
+      repositorySourcePaths.has(supplemental.path)
     ) {
       throw new RepositoryKnowledgeError(
         "knowledge_evidence_source_invalid",
