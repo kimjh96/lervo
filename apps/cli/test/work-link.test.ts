@@ -638,6 +638,35 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     expect(made.judging("juno")).toBe(false);
   });
 
+  it("holds the next call of a session whose process exited until the cut-off end is judged (Orin, #1823)", async () => {
+    // The link stops following a session when its process exits, but the next call may still go to
+    // that session's ID; the cut-off end must hold it just as an end the session told of does.
+    let free = () => {};
+    let freed = Promise.resolve();
+    const hold = () => (freed = new Promise<void>((settle) => (free = settle)));
+    const toJuno = turn(1);
+    const { made, did, change } = link({
+      dueOf: (runs, judging) => (runs("juno") || judging("juno") ? [] : [toJuno]),
+      looking: () => freed,
+    });
+    made.watch(
+      (turns) => did.push(`given ${turns.map(({ deliveryId }) => deliveryId).join(",")}`),
+      { ...NONE, running: ["juno"] },
+    );
+    await made.settled();
+    did.length = 0;
+    hold();
+    change();
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    made.exited("juno");
+    expect(made.runs("juno")).toBe(false);
+    expect(made.judging("juno")).toBe(true);
+    free();
+    await made.settled();
+    expect(did).toEqual(["due", "ended juno cut_off - done", "given wrk_1"]);
+    expect(made.judging("juno")).toBe(false);
+  });
+
   it("frees a session's call when its end cannot be judged (pli_3c0801e7)", async () => {
     // An end whose conversation cannot be read is never judged; it must not hold the session.
     const toJuno = turn(1);

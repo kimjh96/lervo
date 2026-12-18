@@ -13,6 +13,7 @@ import { WorkPassing } from "./work-link-pass.js";
 import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
 import { callOf } from "./work-room-deliveries.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
+import { UnjudgedEnds } from "./work-session-ends.js";
 
 export type { NoticeShown, WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
 
@@ -31,6 +32,7 @@ export interface TurnPlace {
 
 export class WorkLink {
   private readonly sessions = new Map<string, Session>();
+  private readonly unjudged = new UnjudgedEnds();
   /** Agents whose stop could not be saved: nothing starts for them from here. */
   private readonly unsaved = new Set<string>();
   /** What arrives is passed on in order; each step settles before the next starts. */
@@ -240,7 +242,7 @@ export class WorkLink {
    */
   private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
     const before = this.messages.before();
-    const begun = this.sessions.get(sessionId)?.endTaken() ?? (() => undefined);
+    const begun = this.unjudged.taken(sessionId);
     return this.turned(
       sessionId,
       async (context) => {
@@ -427,7 +429,7 @@ export class WorkLink {
 
   /** Whether an end of the session came and its judgment has not begun ({@link judged}). */
   judging(sessionId: string): boolean {
-    return this.sessions.get(sessionId)?.judging === true;
+    return this.unjudged.judging(sessionId);
   }
 
   /**

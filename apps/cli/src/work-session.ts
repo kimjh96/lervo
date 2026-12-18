@@ -33,31 +33,9 @@ export class WorkSession<End> {
     readonly next: readonly Given[];
     readonly end: SessionEnd<End>;
   } | null = null;
-  /**
-   * Ends taken from this session's output and not judged yet. The session runs no turn once its end
-   * comes, but its judgment waits behind the work queued before it; a call given meanwhile started a
-   * new turn, and the late judgment then read that turn's calls as the ended turn's (pli_3c0801e7).
-   */
-  private unjudged = 0;
 
   get running(): boolean {
     return this.given.length > 0;
-  }
-
-  /** An end of it waits to be judged: nothing is given to it until that end is. */
-  get judging(): boolean {
-    return this.unjudged > 0;
-  }
-
-  /** An end of it waits to be judged; the answer says, once, that its judgment began. */
-  endTaken(): () => void {
-    this.unjudged += 1;
-    let begun = false;
-    return () => {
-      if (begun) return;
-      begun = true;
-      this.unjudged -= 1;
-    };
   }
 
   /** A turn runs that the owner did not stop. */
