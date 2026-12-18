@@ -466,6 +466,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(ports.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(false);
     link = {
       runs: (sessionId, at) => (asked.push([sessionId, at]), at === undefined),
+      judging: () => false,
       stopUnsaved: () => false,
     };
     expect(ports.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(false);
@@ -474,6 +475,26 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
       ["juno", "2026-12-02T10:01:00.000Z"],
       ["juno", undefined],
     ]);
+  });
+
+  it("asks the resident's work link whether a session's end waits to be judged (pli_3c0801e7)", () => {
+    const asked: string[] = [];
+    let link: Parameters<typeof residentRoomPorts>[0] extends () => infer L ? L : never;
+    const ports = residentRoomPorts(
+      () => link,
+      () => undefined,
+      () => undefined,
+    );
+    // Before the link is made, no end waits here.
+    expect(ports.judging("juno")).toBe(false);
+    link = {
+      runs: () => false,
+      judging: (sessionId) => (asked.push(sessionId), sessionId === "juno"),
+      stopUnsaved: () => false,
+    };
+    expect(ports.judging("juno")).toBe(true);
+    expect(ports.judging("orin")).toBe(false);
+    expect(asked).toEqual(["juno", "orin"]);
   });
 
   it("asks the resident's work link whether an agent's stop waits to be saved (Bora, #1740)", () => {
@@ -489,6 +510,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(ports.stopUnsaved(juno, "juno")).toBe(false);
     link = {
       runs: () => false,
+      judging: () => false,
       stopUnsaved: ({ agentId }, sessionId) => (asked.push([agentId, sessionId]), true),
     };
     expect(ports.stopUnsaved(juno, "juno")).toBe(true);

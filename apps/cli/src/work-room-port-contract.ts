@@ -91,6 +91,11 @@ export interface WorkRoomPorts {
    */
   runs(sessionId: string, at?: string): boolean;
   /**
+   * Whether an end of the session came and is not judged yet: nothing goes to it before that end
+   * is judged, with its own words and on the calls its own turn was told (pli_3c0801e7).
+   */
+  judging(sessionId: string): boolean;
+  /**
    * Whether the owner's stop of the agent, or of the session for a conversation that cannot be read,
    * could not be saved: nothing starts for the agent until the owner writes (ADR-0700).
    */

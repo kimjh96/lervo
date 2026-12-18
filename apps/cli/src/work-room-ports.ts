@@ -83,7 +83,8 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
 
 /**
  * The ports of the resident process; `runs` says whether a turn of a session runs now, or with a
- * time, whether one that may have run then still runs, `stopUnsaved` whether an agent's stop could
+ * time, whether one that may have run then still runs, `judging` whether an end of a session waits
+ * to be judged, `stopUnsaved` whether an agent's stop could
  * not be saved, `unreadable` takes a repository whose
  * records could not be read, `mentioned` what a turn's end said of its names, `unrecorded` a held
  * end judged before a call that was not saved, `nextNamed` the next steps a turn named,
@@ -92,6 +93,7 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
  */
 export function workRoomPorts(
   runs: WorkRoomPorts["runs"],
+  judging: WorkRoomPorts["judging"],
   stopUnsaved: WorkRoomPorts["stopUnsaved"],
   unreadable: WorkRoomPorts["unreadable"],
   mentioned: WorkRoomPorts["mentioned"],
@@ -155,6 +157,7 @@ export function workRoomPorts(
     opening: async (workspaceId, agentId) =>
       (await pendingStart(pendingStartsPath(), workspaceId, agentId))?.text ?? null,
     runs,
+    judging,
     stopUnsaved,
     offers: {
       has: (digest, call) => offers.has(digest, call),

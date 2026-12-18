@@ -45,8 +45,14 @@ function link(
     firstSaved?: Promise<void>;
     /** Settles when a stop may be saved. */
     stopSaved?: Promise<void>;
-    /** What may go out, as the room judges it from which sessions this link counts as running. */
-    dueOf?: (runs: (sessionId: string) => boolean) => RoomDelivery[];
+    /**
+     * What may go out, as the room judges it from which sessions this link counts as running and
+     * which wait for an end to be judged. Given, a turn's end gives out what it says too.
+     */
+    dueOf?: (
+      runs: (sessionId: string) => boolean,
+      judging: (sessionId: string) => boolean,
+    ) => RoomDelivery[];
     /**
      * Settles when a look may read what is due. Given, each look is told in `did` as `due`; the
      * other tests leave it out, so what they compare holds no look.
@@ -69,7 +75,13 @@ function link(
   // As the room does, it asks the link whether an agent's stop waits to be saved (Bora, #1740).
   const free = (turns: RoomDelivery[]) =>
     turns.filter((turn) => !made.stopUnsaved(turn, turn.sessionId ?? null));
-  const dueNow = () => free(options.dueOf?.((sessionId) => made.runs(sessionId)) ?? due);
+  const dueNow = () =>
+    free(
+      options.dueOf?.(
+        (sessionId) => made.runs(sessionId),
+        (sessionId) => made.judging(sessionId),
+      ) ?? due,
+    );
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
     senderOf: () => null,
@@ -97,7 +109,7 @@ function link(
       did.push(
         `ended ${sessionId} ${end.kind} ${text ?? "-"} ${background ? "background" : "done"}`,
       );
-      return free(due);
+      return options.dueOf === undefined ? free(due) : dueNow();
     },
     backgroundEnded: async (_c, sessionId) => {
       did.push(`background ${sessionId}`);
@@ -592,6 +604,53 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     await ended;
     await made.settled();
     expect(did).toEqual(["due", "ended juno normal done done", "due"]);
+  });
+
+  it("gives a session nothing while its end waits behind a look, and judges that end before its next call (pli_3c0801e7)", async () => {
+    // On 0.101.1 a look queued before Bora's 02:37Z end gave her the next call at 03:24:06Z; the
+    // end, judged at 03:24:53Z, took the calls that new turn was told for its own.
+    let free = () => {};
+    let freed = Promise.resolve();
+    const hold = () => (freed = new Promise<void>((settle) => (free = settle)));
+    const toJuno = turn(1);
+    const { made, did, change, end } = link({
+      dueOf: (runs, judging) => (runs("juno") || judging("juno") ? [] : [toJuno]),
+      looking: () => freed,
+    });
+    made.watch(
+      (turns) => did.push(`given ${turns.map(({ deliveryId }) => deliveryId).join(",")}`),
+      { ...NONE, running: ["juno"] },
+    );
+    await made.settled();
+    did.length = 0;
+    hold();
+    change();
+    // The look has begun and waits; Juno's end comes now and waits behind it.
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    const ended = end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    expect(made.runs("juno")).toBe(false);
+    expect(made.judging("juno")).toBe(true);
+    free();
+    await ended;
+    await made.settled();
+    // The look gave Juno nothing; the step that judged the end, with its own words, gave the call.
+    expect(did).toEqual(["due", "ended juno normal done done", "given wrk_1"]);
+    expect(made.judging("juno")).toBe(false);
+  });
+
+  it("frees a session's call when its end cannot be judged (pli_3c0801e7)", async () => {
+    // An end whose conversation cannot be read is never judged; it must not hold the session.
+    const toJuno = turn(1);
+    const { made, did, end } = link({
+      contextFails: 2,
+      dueOf: (runs, judging) => (runs("juno") || judging("juno") ? [] : [toJuno]),
+    });
+    made.watch(() => undefined, { ...NONE, running: ["juno"] });
+    await made.settled();
+    await end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    await made.settled();
+    expect(did.some((line) => line.startsWith("ended"))).toBe(false);
+    expect(made.judging("juno")).toBe(false);
   });
 
   it("watches the records even when they cannot be read as the app asks, and sends what is due once they can (pli_16b57b59)", async () => {

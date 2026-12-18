@@ -68,6 +68,7 @@ class Host {
     contextOf: async () => context,
     opening: async () => null,
     runs: () => false,
+    judging: () => false,
     stopUnsaved: () => false,
     changedFiles: async () => false,
     lastMessage: async () => null,

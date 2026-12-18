@@ -69,6 +69,7 @@ class Host {
     contextOf: async (workspaceId) => ({ ...context("yuna"), workspaceId }),
     opening: async () => null,
     runs: (sessionId) => this.running.has(sessionId),
+    judging: () => false,
     stopUnsaved: () => false,
     changedFiles: async () => false,
     lastMessage: async (sessionId) => `(read back) ${sessionId}`,
