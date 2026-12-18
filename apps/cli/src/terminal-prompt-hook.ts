@@ -284,7 +284,9 @@ export async function prepareAndRecordTerminalPrompt({
   await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
-    await markTurnGovernanceShown(root, governance.pendingAt, occurredAt).catch(() => undefined);
+    await markTurnGovernanceShown(root, governance.session, governance.pendingAt, occurredAt).catch(
+      () => undefined,
+    );
   await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(() => undefined);
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))

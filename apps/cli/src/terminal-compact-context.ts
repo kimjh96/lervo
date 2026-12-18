@@ -181,7 +181,7 @@ export async function prepareCompactTerminalPromptContext(
         acceptEarlierRevision: true,
       }),
       pendingLearnedNotice(input.root),
-      readTurnGovernance(input.root).then(pendingTurnGovernance, () => null),
+      sessionTurnGovernance(input),
     ]);
   const session = await sessionLines;
   const attention = createOperatingAttentionReport({
@@ -320,6 +320,19 @@ async function sessionTurnLines(
     repeats,
   ]);
   return { stillSuspect, repeats: repeatLines };
+}
+
+/** ADR-0552: this provider session's unshown check, or none for a context no session asked for. */
+function sessionTurnGovernance(
+  input: CompactTerminalPromptInput,
+): Promise<ReturnType<typeof pendingTurnGovernance>> {
+  const session = input.providerSessionId;
+  return session === undefined
+    ? Promise.resolve(null)
+    : readTurnGovernance(input.root).then(
+        (state) => pendingTurnGovernance(state, session),
+        () => null,
+      );
 }
 
 /** ADR-0716: the session's freshness delta, or none for a context no session asked for. */
