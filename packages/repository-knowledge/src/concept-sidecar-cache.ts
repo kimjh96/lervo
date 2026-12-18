@@ -66,11 +66,13 @@ export class ConceptSidecarCache {
     }
     const value = parseAndValidate();
     this.statistics.decoded++;
-    this.changed = true;
     // Unknown YAML fields can contain cycles or non-JSON values. Preserve them through fresh
-    // decoding instead of changing their representation to make them cacheable.
-    if (Object.keys(value).every((field) => fields.has(field)))
+    // decoding instead of changing their representation to make them cacheable. Such a sidecar
+    // adds no entry, so decoding it alone changes nothing to store.
+    if (Object.keys(value).every((field) => fields.has(field))) {
       this.current.set(key, structuredClone(value));
+      this.changed = true;
+    }
     return value;
   }
 

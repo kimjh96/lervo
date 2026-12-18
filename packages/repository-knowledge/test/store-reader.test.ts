@@ -78,7 +78,7 @@ it("retains every concept, registry order, invalid records, and reviewed duplica
   const recovered = new ConceptSidecarCache(broken);
   expect(await loadStoredConcepts(root, recovered)).toEqual(values);
   expect(recovered.statistics).toEqual({ reused: 38, decoded: 1 });
-  const incompatible = new ConceptSidecarCache({ ...broken, build: "old-parser" });
+  const incompatible = new ConceptSidecarCache({ ...broken, header: { build: "old-parser" } });
   expect(await loadStoredConcepts(root, incompatible)).toEqual(values);
   expect(incompatible.statistics).toEqual({ reused: 0, decoded: 39 });
   await write(structuralConceptDirectory, ids.at(-1)!, "changed", "unreviewed");
@@ -183,4 +183,34 @@ it("names no document from a held concept head that is absolute or carries contr
   expect(documentOf(absolute)).toBeNull();
   expect(documentOf(escaped)).toBeNull();
   expect(documentOf(relative)).toBe("docs/guide.md");
+});
+
+it("stores nothing again when only sidecars it cannot keep were decoded", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-"));
+  roots.push(root);
+  const id = `concept_${"0".repeat(24)}`;
+  const path = resolve(root, shardedKnowledgeArtifactPath(structuralConceptDirectory, id, "yaml"));
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(
+    path,
+    stringify({
+      schemaVersion: 1,
+      conceptId: id,
+      title: "With a field the cache does not keep",
+      path: `${id}.md`,
+      ownership: "user",
+      sourceUnitVersionIds: [],
+      assurance: "unreviewed",
+      extension: { note: "kept only through fresh decoding" },
+    }),
+  );
+  const cold = new ConceptSidecarCache();
+  const values = await loadStoredConcepts(root, cold);
+  expect(values.map((stored) => stored.value?.conceptId)).toEqual([id]);
+  const stored = cold.snapshot();
+  expect(stored?.entries).toEqual([]);
+  const warm = new ConceptSidecarCache(stored);
+  expect(await loadStoredConcepts(root, warm)).toEqual(values);
+  expect(warm.statistics).toEqual({ reused: 0, decoded: 1 });
+  expect(warm.snapshot()).toBeNull();
 });
