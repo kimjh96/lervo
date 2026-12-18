@@ -1,7 +1,7 @@
 // The checkout's one knowledge observer slot (pli_7619f36d, pli_b85104f2).
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -91,6 +91,23 @@ describe("the knowledge observer slot", () => {
     const root = await checkout();
     await writeFile(resolve(await stateDirectory(root), "observer.lock"), text);
     expect(await withKnowledgeObserver(root, async () => "observed")).toBe("observed");
+  });
+
+  it("throws on a slot lock it cannot open, such as another user's, and never observes (pli_736a74df)", async () => {
+    const root = await checkout();
+    const path = await slotLockPath(root);
+    await chmod(path, 0o000);
+    let observed = false;
+    try {
+      await expect(
+        withKnowledgeObserver(root, async () => {
+          observed = true;
+        }),
+      ).rejects.toMatchObject({ code: "EACCES" });
+      expect(observed).toBe(false);
+    } finally {
+      await chmod(path, 0o600);
+    }
   });
 
   it("throws a lock contention met inside the observation instead of reading it as held", async () => {
