@@ -14,7 +14,9 @@ import { BudgetSpentError, GitHubCallError, allPages } from "./ci-github-rest.mj
 import { holdsOf, refuseHolds } from "./ci-main-moved-holds.mjs";
 
 export const CODE_QUALITY_WORKFLOW = "code-quality.yml";
-const RERUNNABLE_WORKFLOWS = [CODE_QUALITY_WORKFLOW, "code-quality-base-change.yml"];
+export const BASE_CHANGE_WORKFLOW = "code-quality-base-change.yml";
+export const MAIN_MOVED_WORKFLOW = "code-quality-main-moved.yml";
+const RERUNNABLE_WORKFLOWS = [CODE_QUALITY_WORKFLOW, BASE_CHANGE_WORKFLOW];
 // A run whose verification job has started ends within its last job, about 2.5 minutes on
 // 2026-12-08. The sweep looks at such a run again for up to 2 minutes instead of leaving it to the
 // next sweep; no other run is waited for.
