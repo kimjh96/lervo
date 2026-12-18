@@ -10,8 +10,8 @@ import {
   preparationCachePath,
   readPreparationCache,
   writePreparationCache,
-  writePreparationCaches,
 } from "../src/preparation-cache-file.js";
+import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import { RepositoryKnowledgeQueryIndex } from "../src/query.js";
 
 // Reports the serialized size a large repository would reach without building 128MiB in memory.
@@ -85,12 +85,14 @@ describe("a preparation cache that is not stored", () => {
 
   it("keeps every unstored projection in write order and skips one that was not computed", async () => {
     const path = await root();
+    const store = new PreparationCacheStore(path, Date.now);
+    const first = { header: { first: true }, entries: [["a", 1]] as [string, unknown][] };
     reported.byteLength = BOUND;
     expect(
-      await writePreparationCaches(path, [
-        ["source-units", { first: true }],
+      await store.write([
+        ["source-units", first],
         ["concept-sidecars", undefined],
-        ["ranker", { last: true }],
+        ["ranker", { header: { last: true }, entries: [] }],
       ]),
     ).toEqual([
       expect.objectContaining({ cache: "source-units", code: "preparation_cache_oversize" }),
@@ -98,12 +100,12 @@ describe("a preparation cache that is not stored", () => {
     ]);
     reported.byteLength = undefined;
     expect(
-      await writePreparationCaches(path, [
-        ["source-units", { first: true }],
+      await store.write([
+        ["source-units", first],
         ["ranker", null],
       ]),
     ).toEqual([]);
-    expect(await readPreparationCache(path, "source-units")).toEqual({ first: true });
+    expect(await new PreparationCacheStore(path, Date.now).read("source-units")).toEqual(first);
   });
 
   it("names every oversize projection in the query result and none once they are stored", async () => {
@@ -129,13 +131,22 @@ describe("a preparation cache that is not stored", () => {
     expect(oversize.unstoredPreparationCaches.map((entry) => entry.cache)).toEqual(
       expect.arrayContaining(["file-reads", "source-units"]),
     );
-    for (const entry of oversize.unstoredPreparationCaches)
+    // Every stored file reports the bound, so the size counts the manifest and each shard. The
+    // fixture's files are inside the racy window, so file readings keep only their manifest.
+    const files = new Map<string, number>();
+    for (const entry of oversize.unstoredPreparationCaches) {
       expect(entry).toEqual({
         cache: entry.cache,
         code: "preparation_cache_oversize",
-        bytes: BOUND + HEADER,
+        bytes: expect.any(Number),
         maximumBytes: BOUND,
       });
+      files.set(entry.cache, (entry as { bytes: number }).bytes / (BOUND + HEADER));
+    }
+    expect(files.get("file-reads")).toBe(1);
+    expect(Number.isInteger(files.get("source-units")) && files.get("source-units")! >= 2).toBe(
+      true,
+    );
 
     reported.byteLength = undefined;
     const stored = (

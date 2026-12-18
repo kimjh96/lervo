@@ -113,8 +113,13 @@ export interface RepositorySource {
   byteCount: number;
   contentHash: string | null;
   reason?: string;
-  /** ADR-0544: hashed and change-tracked, but its text was released after the read. */
-  contentRetention?: "observed_only";
+  /**
+   * ADR-0544 `observed_only`: hashed and change-tracked, but its text was released after the read.
+   * ADR-0831 `deferred`: a query-preparation scan recalled this unchanged file's reading by its
+   * stat stamp and left its text on disk; the text is read, and checked against `contentHash`, only
+   * where the scan needs it. Units and snapshot identities equal those of a full read.
+   */
+  contentRetention?: "observed_only" | "deferred";
   content?: string;
   origin?: "git_revision_adapter" | "verification_event_cas" | "execution_event_store";
   agentArtifact?: RepositoryAgentArtifact;
@@ -379,7 +384,7 @@ export interface PreparedRepositoryKnowledgeQueryRanker {
   engine: { id: string; version: number };
   adapterBuildId: string;
   /** Optional rebuildable adapter projection. Never evidence or a replacement for current inputs. */
-  preparationProjection?: unknown;
+  preparationProjection?: KeyedPreparationProjection;
   /**
    * At most `limit` results, never more than the engine allows. `exclude` names concepts the
    * caller withholds; an adapter that honors it fills the page with the rest.
@@ -395,8 +400,18 @@ export interface RepositoryKnowledgeQueryRanker {
   prepare(
     entries: readonly RepositoryKnowledgeRankerEntry[],
     /** Adapters validate their own format and fall back to analyzing all current entries. */
-    reuse?: { previousProjection: unknown },
+    reuse?: { previousProjection: KeyedPreparationProjection | null },
   ): PreparedRepositoryKnowledgeQueryRanker | Promise<PreparedRepositoryKnowledgeQueryRanker>;
+}
+
+/**
+ * A rebuildable query-preparation projection as it is stored (ADR-0831). Each key determines its
+ * value under `header`, so an entry whose key is unchanged never needs storing again; a changed
+ * header replaces every entry. Readers validate both and treat anything else as a miss.
+ */
+export interface KeyedPreparationProjection {
+  header: unknown;
+  entries: readonly (readonly [key: string, value: unknown])[];
 }
 
 /** The rebuildable projections a query preparation keeps between processes. */

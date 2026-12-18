@@ -14,7 +14,7 @@ import {
   type PreparedKnowledgeQueryData,
 } from "./query-evaluation.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
-import { readPreparationCache, writePreparationCaches } from "./preparation-cache-file.js";
+import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { RepositoryFileReadCache } from "./file-read-cache.js";
 import { SourceUnitCache } from "./source-unit-cache.js";
 import { ConceptSidecarCache } from "./concept-sidecar-cache.js";
@@ -57,14 +57,14 @@ export class RepositoryKnowledgeQueryIndex {
     const project = await loadProjectManifest(root);
     const policy = await loadRepositoryKnowledgePolicy(root);
     const generated = await generatedKnowledgePaths(root);
+    const store =
+      input.preparationCache === "disabled" ? undefined : new PreparationCacheStore(root, Date.now);
     const sourceUnitCache =
-      input.preparationCache === "disabled"
-        ? undefined
-        : new SourceUnitCache(await readPreparationCache(root, "source-units"));
+      store === undefined ? undefined : new SourceUnitCache(await store.read("source-units"));
     const fileReadCache =
-      input.preparationCache === "disabled"
+      store === undefined
         ? undefined
-        : new RepositoryFileReadCache(await readPreparationCache(root, "file-reads"), Date.now);
+        : new RepositoryFileReadCache(await store.read("file-reads"), Date.now);
     const scan = await scanRepositoryKnowledge({
       repositoryRoot: root,
       projectId: project.projectId,
@@ -104,9 +104,9 @@ export class RepositoryKnowledgeQueryIndex {
     }
     const archiveScopePaths = archiveScopes(await loadDecisionTaxonomy(root).catch(() => null));
     const conceptCache =
-      input.preparationCache === "disabled"
+      store === undefined
         ? undefined
-        : new ConceptSidecarCache(await readPreparationCache(root, "concept-sidecars"));
+        : new ConceptSidecarCache(await store.read("concept-sidecars"));
     const storedConcepts = await loadStoredConcepts(root, conceptCache);
     signal?.throwIfAborted();
     // A publication whose source text was not retained is not reread for the query either.
@@ -147,19 +147,18 @@ export class RepositoryKnowledgeQueryIndex {
         ],
         text: entry.searchText,
       })),
-      input.preparationCache === "disabled"
-        ? undefined
-        : {
-            previousProjection: await readPreparationCache(root, "ranker"),
-          },
+      store === undefined ? undefined : { previousProjection: await store.read("ranker") },
     );
     signal?.throwIfAborted();
-    const unstoredPreparationCaches = await writePreparationCaches(root, [
-      ["file-reads", fileReadSnapshot],
-      ["source-units", cacheSnapshot],
-      ["concept-sidecars", conceptCache?.snapshot()],
-      ["ranker", input.preparationCache === "disabled" ? undefined : ranker?.preparationProjection],
-    ]);
+    const unstoredPreparationCaches =
+      store === undefined
+        ? []
+        : await store.write([
+            ["file-reads", fileReadSnapshot],
+            ["source-units", cacheSnapshot],
+            ["concept-sidecars", conceptCache?.snapshot()],
+            ["ranker", ranker?.preparationProjection],
+          ]);
     return new RepositoryKnowledgeQueryIndex({
       coverage: scan.coverage,
       skippedForBudget: scan.skippedForBudget,

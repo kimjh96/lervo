@@ -136,12 +136,17 @@ describe("lexical v2 search evaluation adapter", () => {
     const cold = new LexicalV2FieldAnalysisCache();
     const full = new LexicalV2SearchIndex(sources, { fieldCache: cold });
     const broken = structuredClone(cold.snapshot()) as {
-      build: string;
+      header: { build: string };
       entries: Array<[string, [Map<string, number>, Map<string, number>]]>;
     };
     const frequencies = broken.entries[0]![1][0];
     frequencies.set(frequencies.keys().next().value!, 0);
-    for (const snapshot of [broken, { ...broken, build: "old-analysis" }, { build: "invalid" }]) {
+    for (const snapshot of [
+      broken,
+      { ...broken, header: { build: "old-analysis" } },
+      { header: { build: "invalid" } },
+      { build: "lexical-v2-field-analysis-v2", entries: broken.entries },
+    ]) {
       const cache = new LexicalV2FieldAnalysisCache(snapshot);
       const recovered = new LexicalV2SearchIndex(sources, { fieldCache: cache });
       expect(recovered.search("runtime recovery")).toEqual(full.search("runtime recovery"));

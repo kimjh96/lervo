@@ -1,5 +1,6 @@
 import { sha256 } from "./integrity.js";
 import type { StoredConcept } from "./store-reader.js";
+import type { KeyedPreparationProjection } from "./types.js";
 
 const BUILD = "concept-sidecar-v1+yaml-2.9.0";
 const fields = new Set([
@@ -22,13 +23,13 @@ export class ConceptSidecarCache {
   private changed = false;
   readonly statistics = { reused: 0, decoded: 0 };
 
-  constructor(loaded: unknown = null) {
-    const snapshot = loaded as { build?: unknown; entries?: unknown } | null;
-    if (snapshot?.build !== BUILD || !Array.isArray(snapshot.entries)) {
+  constructor(loaded: KeyedPreparationProjection | null = null) {
+    const header = loaded?.header as { build?: unknown } | null | undefined;
+    if (header?.build !== BUILD || !Array.isArray(loaded?.entries)) {
       this.changed = true;
       return;
     }
-    for (const entry of snapshot.entries) {
+    for (const entry of loaded.entries as unknown[]) {
       if (
         !Array.isArray(entry) ||
         entry.length !== 2 ||
@@ -65,19 +66,19 @@ export class ConceptSidecarCache {
     }
     const value = parseAndValidate();
     this.statistics.decoded++;
-    this.changed = true;
     // Unknown YAML fields can contain cycles or non-JSON values. Preserve them through fresh
-    // decoding instead of changing their representation to make them cacheable.
-    if (Object.keys(value).every((field) => fields.has(field)))
+    // decoding instead of changing their representation to make them cacheable. Such a sidecar
+    // adds no entry, so decoding it alone changes nothing to store.
+    if (Object.keys(value).every((field) => fields.has(field))) {
       this.current.set(key, structuredClone(value));
+      this.changed = true;
+    }
     return value;
   }
 
-  snapshot(): unknown | null {
+  /** Each key binds a sidecar's path and bytes, so it determines its decoded value (ADR-0831). */
+  snapshot(): KeyedPreparationProjection | null {
     if (!this.changed && this.current.size === this.previous.size) return null;
-    return {
-      build: BUILD,
-      entries: [...this.current].sort(([left], [right]) => left.localeCompare(right)),
-    };
+    return { header: { build: BUILD }, entries: [...this.current] };
   }
 }

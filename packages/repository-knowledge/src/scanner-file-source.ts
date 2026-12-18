@@ -90,10 +90,38 @@ export async function readRepositoryFile(
   return { reading: fileReading(bytes), stats };
 }
 
-/** Decide one admitted candidate from its reading; opaque portable resources keep only hashes. */
+/**
+ * What a reading decides about its source, without the text (ADR-0831): a file whose stamp has not
+ * moved is decided again from this alone, and its text is read only where a scan needs it.
+ */
+export interface RepositoryFileVerdict {
+  byteCount: number;
+  contentHash: string;
+  notText: RepositoryFileReading["notText"];
+  /** Whether the text marks a Lervo-generated entrypoint, which no scan includes. */
+  generatedEntrypoint: boolean;
+}
+
+export function repositoryFileVerdict(
+  path: string,
+  reading: RepositoryFileReading,
+): RepositoryFileVerdict {
+  return {
+    byteCount: reading.byteCount,
+    contentHash: reading.contentHash,
+    notText: reading.notText,
+    generatedEntrypoint: reading.content !== null && generatedEntrypoint(path, reading.content),
+  };
+}
+
+/**
+ * Decide one admitted candidate from its verdict; opaque portable resources keep only hashes. A
+ * text source carries `content` when the caller holds it, and is marked `deferred` otherwise.
+ */
 export function repositoryFileSource(
   source: RepositorySource,
-  reading: RepositoryFileReading,
+  verdict: RepositoryFileVerdict,
+  content?: string,
 ): RepositorySource | null {
   const unsupported = (reason: string): RepositorySource => {
     const opaqueFields = opaqueSkillResourceFields(source.path);
@@ -103,23 +131,23 @@ export function repositoryFileSource(
         ...opaqueFields,
         status: "included",
         classification: "ordinary",
-        byteCount: reading.byteCount,
-        contentHash: reading.contentHash,
+        byteCount: verdict.byteCount,
+        contentHash: verdict.contentHash,
         reason: "opaque_portable_skill_resource",
       };
     return { ...source, kind: "other", reason };
   };
   if (binaryExtensions.has(extname(source.path).toLowerCase())) return unsupported("binary_file");
-  if (reading.content === null) return unsupported(reading.notText ?? "binary_content");
-  if (generatedEntrypoint(source.path, reading.content)) return null;
+  if (verdict.notText !== null) return unsupported(verdict.notText);
+  if (verdict.generatedEntrypoint) return null;
   const { reason: _reason, ...metadata } = source;
   return {
     ...metadata,
     status: "included",
     classification: repositorySourceClassificationForPath(source.path),
-    byteCount: reading.byteCount,
-    contentHash: reading.contentHash,
-    content: reading.content,
+    byteCount: verdict.byteCount,
+    contentHash: verdict.contentHash,
+    ...(content === undefined ? { contentRetention: "deferred" as const } : { content }),
   };
 }
 
@@ -128,12 +156,18 @@ export async function readRepositoryFileSource(
   absolute: string,
   source: RepositorySource,
 ): Promise<RepositorySource | null> {
-  return repositoryFileSource(source, (await readRepositoryFile(absolute, source)).reading);
+  const { reading } = await readRepositoryFile(absolute, source);
+  return repositoryFileSource(
+    source,
+    repositoryFileVerdict(source.path, reading),
+    reading.content ?? undefined,
+  );
 }
 
 /**
- * Rereads one observed-only source (ADR-0544) for a transient use. The bytes must still be the
- * observed ones; otherwise the caller acts on a scan that no longer describes the repository.
+ * Rereads the text of one source a scan did not keep, observed-only (ADR-0544) or deferred
+ * (ADR-0831), for a transient use. The bytes must still be the observed ones; otherwise the caller
+ * acts on a scan that no longer describes the repository.
  */
 export async function readObservedSourceText(
   repositoryRoot: string,
