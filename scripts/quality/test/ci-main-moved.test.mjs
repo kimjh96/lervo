@@ -32,6 +32,7 @@ import {
   verifiedSinceBaseChange,
 } from "../lib/ci-main-moved.mjs";
 import { baseChanges } from "../lib/ci-main-moved-base-changes.mjs";
+import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const repository = "kimjh96/lervo";
@@ -113,7 +114,7 @@ function holdRoutes({
   files = {},
   run = prRun(),
   jobs = settledJobs,
-  baseChangeNodes = [],
+  pullRequests = [],
   baseChangeRuns = [],
 }) {
   const routes = {
@@ -131,8 +132,8 @@ function holdRoutes({
     [`POST repos/${repository}/actions/runs/${run.id}/rerun`]: null,
     // The sweep after the holds finds no hold left open by an earlier push.
     [`GET repos/${repository}/commits/`]: { check_runs: [] },
-    // Open pull requests into `main` and the newest change of their base (pli_57ba1bc5).
-    "POST graphql": baseChangePage(baseChangeNodes),
+    // Pull requests and their timelines, read the way the query asks (pli_57ba1bc5).
+    "POST graphql": pullRequestTimelines(pullRequests),
     [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: {
       workflow_runs: baseChangeRuns,
     },
@@ -144,7 +145,7 @@ function holdRoutes({
   return routes;
 }
 
-/** One GraphQL page of open pull requests into `main`, as `baseChanges` reads it. */
+/** A fixed GraphQL page, for answers that do not depend on the query: an empty list, or no end. */
 function baseChangePage(nodes, pageInfo = { hasNextPage: false, endCursor: null }) {
   return { data: { repository: { pullRequests: { pageInfo, nodes } } } };
 }
@@ -856,11 +857,38 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
   const head1765 = "ec7bea56c59d9f825e075ac771117c61befcf6fb";
   const main1753 = "fde09179b5a70ab580eea7f34c59fcbf7b22d1d9";
   const changedAt = "2026-12-17T21:42:55Z";
-  const node1765 = {
+  // GitHub records the move as an AutomaticBaseChangeSucceededEvent, not a BaseRefChangedEvent:
+  // each of the 9 base changes among the newest 100 pull requests on 2026-12-18 was one. A comment
+  // came after it.
+  const pr1765 = {
     number: 1765,
     headRefOid: head1765,
     baseRefOid: main1753,
-    timelineItems: { nodes: [{ createdAt: changedAt, oldBase: "juno/work-ledger-upgrade-fold" }] },
+    timeline: [
+      { __typename: "PullRequestCommit", commit: { oid: head1765 } },
+      {
+        __typename: "AutomaticBaseChangeSucceededEvent",
+        createdAt: changedAt,
+        oldBase: "juno/work-ledger-upgrade-fold",
+        newBase: "main",
+      },
+      { __typename: "IssueComment", createdAt: "2026-12-17T22:05:00Z" },
+    ],
+  };
+  // A pull request stacked on #1765, into its branch; its own base changed, but not to `main`.
+  const stackedOn1765 = {
+    number: 1766,
+    baseRefName: "juno/work-ledger-upgrade-fold-next",
+    headRefOid: otherHead,
+    baseRefOid: main1753,
+    timeline: [
+      {
+        __typename: "BaseRefChangedEvent",
+        createdAt: "2026-12-17T21:30:00Z",
+        previousRefName: "main",
+        currentRefName: "juno/work-ledger-upgrade-fold-next",
+      },
+    ],
   };
   const run1765 = prRun({ id: 50160102641, created_at: "2026-12-17T21:19:02Z" });
   const before = "e".repeat(40);
@@ -915,22 +943,51 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
   });
 
   describe("reading the base changes", () => {
-    it("reads every page and keeps only pull requests whose base changed", async () => {
-      const node1428 = {
-        number: 1428,
-        headRefOid: otherHead,
+    it("reads the newest base change of each open pull request into main, on every page", async () => {
+      // Moved by hand twice: from `main` to a parent branch, then back to `main`.
+      const movedTwice = {
+        number: 1501,
+        headRefOid: head1391,
         baseRefOid: main1753,
-        timelineItems: {
-          nodes: [{ createdAt: "2026-12-08T04:13:47Z", previousRefName: "lervo/parent" }],
-        },
+        timeline: [
+          {
+            __typename: "BaseRefChangedEvent",
+            createdAt: "2026-12-07T10:00:00Z",
+            previousRefName: "main",
+            currentRefName: "lervo/parent",
+          },
+          {
+            __typename: "BaseRefChangedEvent",
+            createdAt: "2026-12-08T04:13:47Z",
+            previousRefName: "lervo/parent",
+            currentRefName: "main",
+          },
+        ],
       };
-      const unchanged = { number: 1500, headRefOid: head1391, timelineItems: { nodes: [] } };
-      const pages = [
-        baseChangePage([node1765, unchanged], { hasNextPage: true, endCursor: "c1" }),
-        baseChangePage([node1428]),
-      ];
-      const { api, calls } = fakeApi({ "POST graphql": () => pages.shift() });
+      const closed = { ...movedTwice, number: 1400, state: "CLOSED" };
+      const unchanged = Array.from({ length: 150 }, (_, index) => ({
+        number: 2000 + index,
+        headRefOid: head1391,
+        baseRefOid: main1753,
+        timeline: [{ __typename: "IssueComment", createdAt: "2026-12-10T00:00:00Z" }],
+      }));
+      const { api, calls } = fakeApi({
+        "POST graphql": pullRequestTimelines([
+          movedTwice,
+          closed,
+          stackedOn1765,
+          ...unchanged,
+          pr1765,
+        ]),
+      });
       assert.deepEqual(await baseChanges(api, repository), [
+        {
+          number: 1501,
+          head: head1391,
+          base: main1753,
+          changedAt: "2026-12-08T04:13:47Z",
+          from: "lervo/parent",
+        },
         {
           number: 1765,
           head: head1765,
@@ -938,19 +995,12 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
           changedAt,
           from: "juno/work-ledger-upgrade-fold",
         },
-        {
-          number: 1428,
-          head: otherHead,
-          base: main1753,
-          changedAt: "2026-12-08T04:13:47Z",
-          from: "lervo/parent",
-        },
       ]);
       assert.deepEqual(
         calls.map(({ body }) => body.variables),
         [
           { owner: "kimjh96", name: "lervo", after: null },
-          { owner: "kimjh96", name: "lervo", after: "c1" },
+          { owner: "kimjh96", name: "lervo", after: "cursor:100" },
         ],
       );
     });
@@ -991,7 +1041,7 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
           open: [{ number: 1765, head: { sha: head1765 } }],
           files: { 1765: ["packages/core/src/work-ledger.ts"] },
           run: run1765,
-          baseChangeNodes: [node1765],
+          pullRequests: [pr1765, stackedOn1765],
           ...rest,
         }),
         ...routes,
@@ -1082,6 +1132,14 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
       }
     });
 
+    it("holds nothing on a base that is not a commit", async () => {
+      const { outcomes, holds } = await holdAfterChange({
+        pullRequests: [{ ...pr1765, baseRefOid: null }],
+      });
+      assert.deepEqual(outcomes, []);
+      assert.equal(holds.length, 0);
+    });
+
     it("holds a pull request this push already held only once", async () => {
       const { outcomes, holds } = await holdAfterChange({
         compare: { status: "ahead", files: [{ filename: "packages/core/src/work-ledger.ts" }] },
@@ -1103,11 +1161,17 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
     });
 
     it("reports a head it could not check and holds the others", async () => {
-      const node1428 = {
-        ...node1765,
+      const pr1428 = {
+        ...pr1765,
         number: 1428,
         headRefOid: otherHead,
-        timelineItems: { nodes: [{ createdAt: changedAt, previousRefName: "lervo/parent" }] },
+        timeline: [
+          {
+            __typename: "AutomaticBaseChangeSucceededEvent",
+            createdAt: changedAt,
+            oldBase: "lervo/parent",
+          },
+        ],
       };
       const { outcomes } = await holdAfterChange({
         open: [
@@ -1115,7 +1179,7 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
           { number: 1428, head: { sha: otherHead } },
         ],
         files: { 1765: ["a.ts"], 1428: ["b.ts"] },
-        baseChangeNodes: [node1765, node1428],
+        pullRequests: [pr1765, pr1428],
         routes: {
           [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: ({
             path,
