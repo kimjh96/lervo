@@ -8,6 +8,8 @@ const WINDOW_MS = 7 * 86_400_000;
 const MAXIMUM_TURNS = 500;
 const MAXIMUM_SHOWN_DOCUMENTS = 5;
 const MAXIMUM_SHOWN_CHANGES = 3;
+/** Provider sessions whose unshown check is kept; the oldest go first. */
+const MAXIMUM_PENDING_SESSIONS = 64;
 
 /** One repository-changing turn: how many changed paths canon governs, and what it missed. */
 export interface TurnGovernanceRecord {
@@ -19,17 +21,22 @@ export interface TurnGovernanceRecord {
   missedCount: number;
 }
 
+/** A provider session's newest turn's misses, until that session's next owner turn shows them. */
+interface PendingTurnGovernance {
+  /** The provider session whose Stop recorded it; only that session's next prompt shows it. */
+  session: string;
+  turnKey: string;
+  at: string;
+  changed: string[];
+  missed: string[];
+  shownAt: string | null;
+}
+
 export interface TurnGovernanceState {
-  schemaVersion: 1;
+  schemaVersion: 2;
   turns: TurnGovernanceRecord[];
-  /** The newest turn's misses, until an owner turn has been shown them. */
-  pending: {
-    turnKey?: string;
-    at: string;
-    changed: string[];
-    missed: string[];
-    shownAt: string | null;
-  } | null;
+  /** One entry per provider session at most, so one session's Stop never shows or clears another's. */
+  pending: PendingTurnGovernance[];
 }
 
 export async function writeGoverningIndex(root: string, index: GoverningIndex): Promise<void> {
@@ -52,8 +59,18 @@ export async function readGoverningIndex(root: string): Promise<GoverningIndex |
 }
 
 export async function readTurnGovernance(root: string): Promise<TurnGovernanceState | null> {
-  const value = (await readPrivateStateJson(root, STATE, 256 * 1024)) as TurnGovernanceState | null;
-  return value?.schemaVersion === 1 && Array.isArray(value.turns) ? value : null;
+  const value = (await readPrivateStateJson(root, STATE, 256 * 1024)) as {
+    schemaVersion?: unknown;
+    turns?: unknown;
+    pending?: unknown;
+  } | null;
+  if (value === null || !Array.isArray(value.turns)) return null;
+  const turns = value.turns as TurnGovernanceRecord[];
+  if (value.schemaVersion === 2 && Array.isArray(value.pending))
+    return { schemaVersion: 2, turns, pending: value.pending as PendingTurnGovernance[] };
+  // Version 1 kept one pending check without its session, so no session can claim it; its turns
+  // still count toward the summary.
+  return value.schemaVersion === 1 ? { schemaVersion: 2, turns, pending: [] } : null;
 }
 
 /**
@@ -62,6 +79,8 @@ export async function readTurnGovernance(root: string): Promise<TurnGovernanceSt
  */
 export async function recordTurnGovernance(input: {
   root: string;
+  /** The provider session of the turn; its next prompt, and only that, is shown the misses. */
+  session: string;
   turnKey: string;
   changedPaths: readonly string[];
   selectedPaths: readonly string[];
@@ -95,49 +114,67 @@ export async function recordTurnGovernance(input: {
       missedCount: missed.length,
     },
   ].slice(-MAXIMUM_TURNS);
-  await writePrivateStateJson(input.root, STATE, {
-    schemaVersion: 1,
-    turns,
-    pending:
-      missed.length === 0
-        ? null
-        : {
+  // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
+  // unshown checks stay until their own next prompt or until they age out.
+  const pending = [
+    ...(previous?.pending ?? []).filter(
+      (entry) => entry.session !== input.session && Date.parse(entry.at) >= start,
+    ),
+    ...(missed.length === 0
+      ? []
+      : [
+          {
+            session: input.session,
             turnKey: input.turnKey,
             at: input.at,
             changed: governedChanges.slice(0, MAXIMUM_SHOWN_CHANGES),
             missed: missed.slice(0, MAXIMUM_SHOWN_DOCUMENTS),
             shownAt: null,
           },
+        ]),
+  ]
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
+    .slice(-MAXIMUM_PENDING_SESSIONS);
+  await writePrivateStateJson(input.root, STATE, {
+    schemaVersion: 2,
+    turns,
+    pending,
   } satisfies TurnGovernanceState);
 }
 
-/** The pending check for the next owner turn, or null when nothing is pending. */
+/** The session's unshown check for its next owner turn, or null when it has none. */
 export function pendingTurnGovernance(
   state: TurnGovernanceState | null,
-): { pendingAt: string; line: string } | null {
-  const line = turnGovernanceLine(state);
-  return line === null ? null : { pendingAt: state!.pending!.at, line };
+  session: string,
+): { session: string; pendingAt: string; line: string } | null {
+  const pending = state?.pending.find((entry) => entry.session === session);
+  if (pending === undefined || pending.shownAt !== null) return null;
+  return {
+    session,
+    pendingAt: pending.at,
+    line: `Lervo check: this session's last turn changed ${pending.changed.join(", ")} without consulting the canon that names it: ${pending.missed.join(", ")}. Verify the change against these sources before building on it.`,
+  };
 }
 
-export function turnGovernanceLine(state: TurnGovernanceState | null): string | null {
-  const pending = state?.pending ?? null;
-  if (pending === null || pending.shownAt !== null) return null;
-  return `Lervo check: the last turn changed ${pending.changed.join(", ")} without consulting the canon that names it: ${pending.missed.join(", ")}. Verify the change against these sources before building on it.`;
-}
-
-/** Marks only the pending check that this turn showed; a newer one stays pending. */
+/** Marks only the check this session's turn showed; a newer one, or another session's, stays. */
 export async function markTurnGovernanceShown(
   root: string,
+  session: string,
   pendingAt: string,
   at: string,
 ): Promise<void> {
   const state = await readTurnGovernance(root);
-  if (state?.pending == null || state.pending.shownAt !== null || state.pending.at !== pendingAt)
-    return;
+  const index =
+    state?.pending.findIndex(
+      (entry) => entry.session === session && entry.at === pendingAt && entry.shownAt === null,
+    ) ?? -1;
+  if (state === null || index < 0) return;
   await writePrivateStateJson(root, STATE, {
     ...state,
-    pending: { ...state.pending, shownAt: at },
-  });
+    pending: state.pending.map((entry, position) =>
+      position === index ? { ...entry, shownAt: at } : entry,
+    ),
+  } satisfies TurnGovernanceState);
 }
 
 /** Seven-day turns whose changes canon governs, and the share that missed governing documents. */

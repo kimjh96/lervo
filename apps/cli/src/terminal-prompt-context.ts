@@ -59,7 +59,7 @@ export interface PreparedTerminalPromptContext {
    */
   knowledgeSeqAtPrompt?: number;
   /** ADR-0552 check line about the previous turn's unconsulted governing canon. */
-  governance?: { pendingAt: string; line: string };
+  governance?: { session: string; pendingAt: string; line: string };
   grounding: {
     requestDigest: string;
     queryDigest: string;
