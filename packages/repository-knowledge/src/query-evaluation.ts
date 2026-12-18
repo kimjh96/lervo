@@ -43,6 +43,7 @@ export interface PreparedKnowledgeQueryData {
   coverage: KnowledgeQueryResult["coverage"];
   skippedForBudget: KnowledgeQueryResult["skippedForBudget"];
   retention: KnowledgeQueryResult["retention"];
+  unstoredPreparationCaches: KnowledgeQueryResult["unstoredPreparationCaches"];
   sourceSnapshotId: string;
   impactReportId: string;
   entries: readonly PreparedKnowledgeEntry[];
@@ -181,6 +182,7 @@ export function evaluateKnowledgeQuery(
     coverage: data.coverage,
     skippedForBudget: data.skippedForBudget,
     retention: data.retention,
+    unstoredPreparationCaches: data.unstoredPreparationCaches,
     semantics: "recommended",
     ...(data.ranker === undefined
       ? {}

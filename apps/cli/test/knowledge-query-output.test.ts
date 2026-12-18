@@ -4,6 +4,7 @@ import {
   knowledgeQueryCoverageNotes,
   knowledgeQueryHeadline,
   knowledgeQueryHitLine,
+  knowledgeQueryResultLines,
   knowledgeQueryUnpreparedLine,
   readKnowledgeQueryOutput,
 } from "../src/knowledge-query-output.js";
@@ -75,5 +76,56 @@ describe("the knowledge query's text output", () => {
       "Lervo could not prepare repository knowledge recommendations (knowledge_materialization_busy): A knowledge write is in progress. The applied owner instructions below do not depend on them.",
     );
     expect(readKnowledgeQueryOutput(line)).toBeUndefined();
+  });
+
+  it("prints each unstored preparation cache code first, after scan coverage and before the hits", () => {
+    const hit = {
+      score: 9,
+      title: "Runtime",
+      path: "docs/specifications/runtime.md",
+      freshness: "current" as const,
+    };
+    const result = {
+      schemaVersion: 1,
+      query: "runtime",
+      semantics: "recommended",
+      coverage: "complete",
+      skippedForBudget: { count: 0, bytes: 0, classes: [] },
+      retention: { observedOnly: { count: 0, bytes: 0, classes: [] } },
+      unstoredPreparationCaches: [
+        {
+          cache: "source-units",
+          code: "preparation_cache_oversize",
+          bytes: 134217801,
+          maximumBytes: 134217728,
+        },
+        { cache: "concept-sidecars", code: "preparation_cache_directory_unsafe" },
+        { cache: "ranker", code: "preparation_cache_write_failed", reason: "ENOSPC" },
+      ],
+      sourceSnapshotId: "snapshot",
+      impactReportId: "impact",
+      hits: [hit],
+    } as unknown as Parameters<typeof knowledgeQueryResultLines>[0];
+    const evidence = {
+      verificationResults: { status: "complete" },
+      executionEvents: { status: "complete" },
+    } as const;
+    const lines = knowledgeQueryResultLines(result, "built", evidence);
+    expect(lines).toEqual([
+      knowledgeQueryHeadline(1),
+      "Scan coverage: complete; skipped for budget: 0 sources, 0 bytes.",
+      "preparation_cache_oversize: Lervo could not store the source-units preparation cache: it is 134217801 bytes, over the 134217728-byte bound. The next query prepares it again.",
+      "preparation_cache_directory_unsafe: Lervo could not store the concept-sidecars preparation cache: its directory under .lervo/state is missing, not a directory, or a link. The next query prepares it again.",
+      "preparation_cache_write_failed: Lervo could not store the ranker preparation cache: the write failed with ENOSPC. The next query prepares it again.",
+      knowledgeQueryHitLine(hit),
+    ]);
+    // The lines never read as hits, so the ADE's reading of the output is unchanged.
+    expect(readKnowledgeQueryOutput(lines.join("\n"))).toEqual({
+      found: 1,
+      hits: [{ title: hit.title, path: hit.path, freshness: hit.freshness }],
+    });
+    expect(
+      knowledgeQueryResultLines({ ...result, unstoredPreparationCaches: [] }, "built", evidence),
+    ).toEqual([lines[0], lines[1], lines[5]]);
   });
 });
