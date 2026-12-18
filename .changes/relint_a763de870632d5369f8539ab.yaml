@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a763de870632d5369f8539ab"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query that gives up stops listing the concept registry's shard directories instead of finishing the listing first."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_71b3fa13f722a0d18550edef"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query's unit extraction lets its deadline fire and stops on abort every 32 sources instead of running to the end"

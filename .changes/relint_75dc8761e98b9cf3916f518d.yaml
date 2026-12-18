@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_75dc8761e98b9cf3916f518d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A new process reads the plan ledger from the kept work ledger fold, a work move no longer reads it under the write lock, and a hook reads it only up to its deadline, leaving plan anchors unknown until a later hook reads on."
