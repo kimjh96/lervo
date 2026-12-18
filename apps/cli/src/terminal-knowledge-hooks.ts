@@ -3,9 +3,10 @@
 // its budget and fails open: a hook that cannot deliver says nothing and never blocks the session.
 import { homedir } from "node:os";
 
-import type {
-  KnowledgeDeliveryReading,
-  KnowledgeSessionStartSource,
+import {
+  HOOK_NO_ANSWER,
+  type KnowledgeDeliveryReading,
+  type KnowledgeSessionStartSource,
 } from "@lervo/adapter-contract";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
@@ -130,7 +131,7 @@ async function knowledgeHookAnswer(
 ): Promise<{ answer: string; shown(): Promise<void> }> {
   const only = (text: string) => ({ answer: text, shown: async () => undefined });
   const reading = knowledgeReading(provider);
-  if (reading === null) return only("{}\n");
+  if (reading === null) return only(HOOK_NO_ANSWER);
   const workingDirectory = input.workingDirectory ?? cwd;
   // ADR-0728: the rules for every reply end this answer, a refusal included, by title (ADR-0822);
   // read beside the rest.

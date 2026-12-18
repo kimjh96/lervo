@@ -595,7 +595,7 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
   it("lets a merge whose deadline passed run, and records it as failed open", async () => {
     const root = await repository();
     await launched();
-    expect(await answer(root, merge(root))).toBe("{}\n");
+    expect(await answer(root, merge(root))).toBe("");
     expect(await checks(root)).toMatchObject([
       {
         actor: "unmanaged",

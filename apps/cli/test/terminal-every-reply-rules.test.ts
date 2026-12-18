@@ -104,7 +104,12 @@ async function hook(root: string, flag: string[], input: Record<string, unknown>
     { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
   );
   expect(code).toBe(0);
-  const answer = JSON.parse(stdout.join("")) as {
+  const text = stdout.join("");
+  if (text === "") {
+    lastDecision = null;
+    return null;
+  }
+  const answer = JSON.parse(text) as {
     hookSpecificOutput?: {
       additionalContext?: string;
       permissionDecision?: string;

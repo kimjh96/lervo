@@ -163,7 +163,7 @@ describe("other commands", () => {
 
 describe("the answer's notice", () => {
   it("gives an allowed call's notice as context, never as a permission decision", () => {
-    expect(claudeClaimAnswer({ decision: "allow" })).toBe("{}\n");
+    expect(claudeClaimAnswer({ decision: "allow" })).toBe("");
     expect(JSON.parse(claudeClaimAnswer({ decision: "defer", notice: "checked later" }))).toEqual({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "checked later" },
     });

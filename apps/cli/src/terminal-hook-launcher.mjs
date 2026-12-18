@@ -445,9 +445,7 @@ if (
     if (answer !== false || base) {
       decided = true;
       process.stderr.write(answer.stderr ?? "");
-      process.stdout.write(base || (answer.stdout ?? "{}\n"), () =>
-        process.exit(answer.exitCode ?? 0),
-      );
+      process.stdout.write(base || (answer.stdout ?? ""), () => process.exit(answer.exitCode ?? 0));
       await new Promise(() => undefined);
     }
   }

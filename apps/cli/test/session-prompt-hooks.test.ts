@@ -78,7 +78,9 @@ async function part(root: string, session: string, environment: NodeJS.ProcessEn
     new Date(),
     environment,
   );
-  const answer = JSON.parse(stdout.join("")) as {
+  const text = stdout.join("");
+  if (text === "") return null;
+  const answer = JSON.parse(text) as {
     hookSpecificOutput?: { additionalContext: string };
   };
   return answer.hookSpecificOutput?.additionalContext ?? null;
