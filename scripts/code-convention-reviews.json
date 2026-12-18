@@ -25,7 +25,7 @@
     },
     {
       "path": "apps/cli/src/work-room.ts",
-      "contentHash": "sha256:a28fed5924dfbbceaaba5eb64bfd4e1cebb6c69a7d3e1f593852c8e75c6d99ae",
+      "contentHash": "sha256:99a103554b645a2bd40b7e6c3ab0cd8e4e8c4d7c722c1622f5905646d281c4fe",
       "responsibility": "Ordering a conversation's arrivals into work ledger moves",
       "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, waits, words, and record reads are in their own modules.",
       "disposition": "cohesive"
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:a693b7066ec3881c0592d68e397ac64f6e66a2758ba7bbeb1b0b7a551b0cedb1",
+      "contentHash": "sha256:c6eda310cd190c6ab41b61a6b82f03e7a32c50a710e2b9ac13101c21ea88d6de",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, and closed reviews are decided in their own work-record modules.",
       "disposition": "cohesive"
@@ -256,7 +256,7 @@
     },
     {
       "path": "packages/schemas/src/work-record-event.ts",
-      "contentHash": "sha256:cda8aa398af377be7abff376cf69863765be97c3ce2f01518fafa2f0cf2f3c4c",
+      "contentHash": "sha256:8e74d8037d4541175ad5c7f00daad54439857db79274728bfac8b2c414070bb5",
       "responsibility": "Declarative work record event payload schemas",
       "rationale": "The module declares the payload schema of each plan.work event type, one constant per type, over shared field fragments such as item, agent, revision, and commit. A new event type, such as plan.work.pushed (ADR-0789), adds one constant beside the others. Folding, deciding, persistence, and catalog registration remain in repository-knowledge and schema-catalog.ts.",
       "disposition": "cohesive"

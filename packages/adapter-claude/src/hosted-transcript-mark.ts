@@ -4,7 +4,7 @@
 // it whose results come after it, which the decoder must know again to show those results.
 import { createHash } from "node:crypto";
 
-import type { TranscriptLineSpan } from "./hosted-transcript-lines.js";
+import { MAX_LINE_BYTES, type TranscriptLineSpan } from "./hosted-transcript-lines.js";
 
 const MARK_VERSION = 1;
 /** Bytes of a line's end its check covers; Claude Code ends each line with its own uuid and time. */
@@ -14,6 +14,11 @@ const CHECK_BYTES = 4096;
  * keeps a few; a point with more sets no mark, and the read before it stays the one to resume.
  */
 export const MAX_MARK_CALLS = 16;
+/**
+ * Bytes a line a mark names takes at most: the reader marks only lines it held whole, so a longer
+ * length is no mark it made, and reading it back would ask for more than one line can hold.
+ */
+const MAX_MARKED_LINE_BYTES = MAX_LINE_BYTES + 1;
 
 /** A tool call the decoder holds until its result: its ID and the line that made it. */
 export interface TranscriptCallPlace {
@@ -46,6 +51,10 @@ function isOffset(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
+function isLineLength(value: unknown): value is number {
+  return isOffset(value) && value > 0 && value <= MAX_MARKED_LINE_BYTES;
+}
+
 /** The mark `value` encodes, or null when it is no mark this reader made. */
 export function decodeMark(value: string): TranscriptMark | null {
   let decoded: unknown;
@@ -56,15 +65,14 @@ export function decodeMark(value: string): TranscriptMark | null {
   }
   if (!Array.isArray(decoded) || decoded.length !== 5) return null;
   const [version, start, length, check, calls] = decoded as unknown[];
-  if (version !== MARK_VERSION || !isOffset(start) || !isOffset(length) || length === 0)
-    return null;
+  if (version !== MARK_VERSION || !isOffset(start) || !isLineLength(length)) return null;
   if (typeof check !== "string" || !Array.isArray(calls) || calls.length > MAX_MARK_CALLS)
     return null;
   const places: TranscriptCallPlace[] = [];
   for (const call of calls as unknown[]) {
     if (!Array.isArray(call) || call.length !== 3) return null;
     const [callStart, callLength, id] = call as unknown[];
-    if (!isOffset(callStart) || !isOffset(callLength) || typeof id !== "string") return null;
+    if (!isOffset(callStart) || !isLineLength(callLength) || typeof id !== "string") return null;
     places.push({ id, line: { start: callStart, length: callLength } });
   }
   return { line: { start, length }, check, calls: places };

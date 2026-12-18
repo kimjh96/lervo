@@ -38,8 +38,7 @@ function opener(sessionId: () => string, resumes = true) {
 async function all(opening: TranscriptOpening): Promise<HostedTranscriptItem[]> {
   if (opening.kind !== "open") throw new Error(opening.kind);
   const read: HostedTranscriptItem[] = [];
-  for (let next = await opening.items.next(); !next.done; next = await opening.items.next())
-    read.push(next.value);
+  for await (const item of opening.items) read.push(item);
   return read;
 }
 

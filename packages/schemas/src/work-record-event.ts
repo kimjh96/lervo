@@ -147,6 +147,7 @@ export const planWorkChangedEventPayloadSchema = {
         "returned",
         "again",
         "up",
+        "unread",
         "ready",
         "problem",
         "stopped",

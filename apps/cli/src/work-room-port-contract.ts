@@ -25,6 +25,32 @@ export interface OwnerDelegatePort {
   unreadable(root: string, error: unknown): void;
 }
 
+/**
+ * Why a turn's commits could not be read (pli_16a8adf0). `no_worktree`: Lervo names no worktree for
+ * the session, as for one it did not launch. `worktree_unreadable`: the lookup of its worktree
+ * failed. `git_unreadable`: Git could not list the worktree's commits.
+ */
+export type TurnCommitsUnknown = "no_worktree" | "worktree_unreadable" | "git_unreadable";
+
+/** Whether a turn's agent made a commit of its own that changes files, or why nobody can say. */
+export type TurnCommits =
+  | boolean
+  | {
+      readonly unknown: TurnCommitsUnknown;
+      /** What the failed lookup threw. */ readonly error?: unknown;
+    };
+
+/** A turn end whose commits could not be read: the record it was for, its agent, and why. */
+export interface TurnCommitsUnread {
+  readonly itemId: string | null;
+  readonly agentId: string;
+  /** The digest of the turn's session, or null when it is unknown. */
+  readonly session: string | null;
+  readonly reason: TurnCommitsUnknown;
+  /** What the failed lookup threw, for `worktree_unreadable`. */
+  readonly error?: unknown;
+}
+
 /** The calls offered to running turns, which their next tool call tells (ADR-0700). */
 export interface WorkOfferPort extends Pick<WorkOffers, "has" | "offer" | "told" | "clear"> {
   /** An offer could not be written, read, or removed; its call waits for the turn to end. */
@@ -85,8 +111,16 @@ export interface WorkRoomPorts {
    * Absent where nothing keeps them.
    */
   lookFailed?(error: unknown): void;
-  /** Whether the session's agent made a commit of its own that changes files in this turn. */
-  changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
+  /**
+   * Whether the session's agent made a commit of its own that changes files in this turn, or why
+   * that could not be read.
+   */
+  changedFiles(sessionId: string, sinceMs: number): Promise<TurnCommits>;
+  /**
+   * A turn end whose commits could not be read, which rule 2 does not send up (pli_16a8adf0).
+   * Absent where nothing keeps it.
+   */
+  commitsUnknown?(unread: TurnCommitsUnread): void;
   /**
    * Of each of `commits`, the commits whose approval covers it, as the repository's Git says: what
    * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it.

@@ -154,6 +154,25 @@ describe("a transcript read that resumes after a mark (ADR-0824)", () => {
     expect(fake.afters).toEqual(["A", "B"]);
   });
 
+  it("closes the reader of a cursor it forgets mid-read", async () => {
+    const reading = new Set<string>();
+    const transcripts = new WorkspaceTranscripts(async (workspaceId) => {
+      const items = (async function* () {
+        reading.add(workspaceId);
+        try {
+          for (let index = 0; index < 3; index += 1) yield message(`m${index}`, index);
+        } finally {
+          reading.delete(workspaceId);
+        }
+      })();
+      return { kind: "open", items };
+    });
+    for (const workspaceId of ["wsp_0", "wsp_1", "wsp_2", "wsp_3", "wsp_4"])
+      expect((await transcripts.read(workspaceId, page(0, 1))).complete).toBe(false);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect([...reading].sort()).toEqual(["wsp_1", "wsp_2", "wsp_3", "wsp_4"]);
+  });
+
   it("says when the mark no longer names a point of the transcript", async () => {
     const transcripts = new WorkspaceTranscripts(async () => ({ kind: "lost" }));
     expect(await transcripts.read("wsp_1", page(0, 500, "A"))).toEqual({

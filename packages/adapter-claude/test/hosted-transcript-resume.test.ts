@@ -1,4 +1,13 @@
-import { appendFile, mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,6 +20,8 @@ import {
   readClaudeTranscript,
   resumeClaudeTranscript,
 } from "../src/index.js";
+import { MAX_LINE_BYTES } from "../src/hosted-transcript-lines.js";
+import { decodeMark } from "../src/hosted-transcript-mark.js";
 
 const session = { sessionId: "3f0c3c1e-5d0c-4d43-9a43-0f1d2e3c4b5a", workingDirectory: "/w/app" };
 const at = (second: number) => `2026-12-17T09:00:${String(second).padStart(2, "0")}.000Z`;
@@ -30,6 +41,12 @@ const answer = (second: number, text: string, calls: readonly string[] = [], sto
       ...calls.map((id) => ({ type: "tool_use", id, name: "Bash", input: { command: id } })),
     ],
   },
+});
+/** A line of an answer of several text blocks; each block is a message of its own. */
+const parts = (second: number, texts: readonly string[], stop: string) => ({
+  type: "assistant",
+  timestamp: at(second),
+  message: { stop_reason: stop, content: texts.map((text) => ({ type: "text", text })) },
 });
 const result = (second: number, id: string) => ({
   type: "user",
@@ -84,6 +101,18 @@ async function all(items: AsyncIterable<HostedTranscriptItem>): Promise<HostedTr
   return read;
 }
 
+/** A mark's fields, and a mark made of fields. */
+const fields = (mark: string) =>
+  JSON.parse(Buffer.from(mark, "base64url").toString("utf8")) as [
+    number,
+    number,
+    number,
+    string,
+    unknown[],
+  ];
+const markOf = (value: readonly unknown[]) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+
 const unmarked = (items: readonly HostedTranscriptItem[]) =>
   items.map(({ resumeAfter: _resumeAfter, ...item }) => item);
 
@@ -122,6 +151,25 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     for (const { index, after } of marked) {
       const rest = await resumeClaudeTranscript({ ...session, after }, environment);
       expect(rest).not.toBeNull();
+      expect(unmarked(await all(rest!))).toEqual(unmarked(whole.slice(index + 1)));
+    }
+  });
+
+  it("marks no line whose last message waits to learn whether it ended the turn", async () => {
+    const lines = [
+      said(1, "Check the build."),
+      parts(2, ["First part.", "Last part."], "end_turn"),
+      stopped(3),
+      said(4, "Thanks."),
+    ];
+    await writeFile(path, written(lines));
+    const whole = await all(readClaudeTranscript(session, environment));
+    // "First part." leaves as its line is read, while "Last part." waits for the next line.
+    expect(whole.map((item) => item.resumeAfter !== undefined)).toEqual([true, false, true, true]);
+    expect(whole[2]).toMatchObject({ endsTurn: true });
+    for (const [index, { resumeAfter }] of whole.entries()) {
+      if (resumeAfter === undefined) continue;
+      const rest = await resumeClaudeTranscript({ ...session, after: resumeAfter }, environment);
       expect(unmarked(await all(rest!))).toEqual(unmarked(whole.slice(index + 1)));
     }
   });
@@ -179,6 +227,13 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     // A line of the same length still ends where the mark says; only its check tells it apart.
     await writeFile(path, written([said(1, "Check the BUILD."), ...transcript.slice(1)]));
     expect(await resume(whole[0]!.resumeAfter!)).toBeNull();
+    // The line ends where the mark says and its check holds, but no newline ends it any more.
+    await writeFile(path, written(transcript));
+    const [, start, length] = fields(whole[0]!.resumeAfter!);
+    const bytes = await readFile(path);
+    bytes[start + length - 1] = 0x20;
+    await writeFile(path, bytes);
+    expect(await resume(whole[0]!.resumeAfter!)).toBeNull();
     await writeFile(path, written(transcript));
     await truncate(path, 10);
     expect(await resume(second)).toBeNull();
@@ -186,11 +241,68 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     expect(await resume(second)).toBeNull();
   });
 
+  it("takes no mark another version of this reader made", async () => {
+    await writeFile(path, written(transcript));
+    const whole = await all(readClaudeTranscript(session, environment));
+    const [, ...rest] = fields(whole[0]!.resumeAfter!);
+    const resume = (after: string) => resumeClaudeTranscript({ ...session, after }, environment);
+    expect(await resume(markOf([1, ...rest]))).not.toBeNull();
+    expect(await resume(markOf([2, ...rest]))).toBeNull();
+  });
+
+  it("takes no mark naming a line longer than the reader holds, without reading it", async () => {
+    await writeFile(path, written(transcript));
+    const whole = await all(readClaudeTranscript(session, environment));
+    const [, start, , check] = fields(whole[0]!.resumeAfter!);
+    const longest = MAX_LINE_BYTES + 1;
+    const line = (length: number) => markOf([1, start, length, check, []]);
+    const call = (length: number) => markOf([1, start, 10, check, [[0, length, "t1"]]]);
+    for (const mark of [line, call]) {
+      expect(decodeMark(mark(longest))).not.toBeNull();
+      for (const length of [0, longest + 1, 2 ** 32, 2 ** 40])
+        expect(decodeMark(mark(length)), `${length}`).toBeNull();
+    }
+    // A length a read could not hold, let alone take in one call, finds the mark lost.
+    for (const length of [2 ** 32, 2 ** 40]) {
+      expect(
+        await resumeClaudeTranscript({ ...session, after: line(length) }, environment),
+      ).toBeNull();
+      expect(
+        await resumeClaudeTranscript({ ...session, after: call(length) }, environment),
+      ).toBeNull();
+    }
+  });
+
   it("sets no mark where more calls wait than a mark carries", async () => {
     const calls = Array.from({ length: 17 }, (_, index) => `c${index}`);
     await writeFile(path, written([answer(1, "Many.", calls), said(2, "Go on.")]));
     const whole = await all(readClaudeTranscript(session, environment));
     expect(whole.map((item) => item.resumeAfter !== undefined)).toEqual([false, false]);
+  });
+
+  it("holds no file for a read never asked for an item, or left after one", async () => {
+    await writeFile(path, written(transcript));
+    const whole = await all(readClaudeTranscript(session, environment));
+    // The process's open files; Node fails the process when it collects a file handle still open.
+    const open = async () => (await readdir("/dev/fd")).length;
+    const before = await open();
+    for (const { resumeAfter } of whole.filter(({ resumeAfter }) => resumeAfter !== undefined))
+      expect(
+        await resumeClaudeTranscript({ ...session, after: resumeAfter! }, environment),
+      ).not.toBeNull();
+    readClaudeTranscript(session, environment);
+    expect(await open()).toBe(before);
+    const left = readClaudeTranscript(session, environment);
+    await left.next();
+    await left.return(undefined);
+    const resumed = await resumeClaudeTranscript(
+      { ...session, after: whole[0]!.resumeAfter! },
+      environment,
+    );
+    const leftResumed = resumed![Symbol.asyncIterator]();
+    await leftResumed.next();
+    await leftResumed.return?.();
+    expect(await open()).toBe(before);
   });
 
   it("is the adapter's transcript resumer", async () => {
