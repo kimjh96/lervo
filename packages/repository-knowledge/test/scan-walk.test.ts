@@ -6,6 +6,7 @@ import { resolve, sep } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { defaultRepositoryKnowledgePolicy, scanRepositoryKnowledge } from "../src/index.js";
+import { RepositoryScanObservations } from "../src/scan-observations.js";
 import { walkRepositoryScanTree, type ScanWalkStep } from "../src/scan-walk.js";
 
 /**
@@ -112,6 +113,7 @@ it("records steps in sorted depth-first order while the first names finish last"
 
   const walked = await walkRepositoryScanTree({
     root,
+    observations: new RepositoryScanObservations(Date.now),
     excluded: (path) => path === "private.md",
     ignored: (path) => path === "ignored",
     maxFiles: 100,
@@ -142,6 +144,7 @@ it("stops where a sequential walk stops once the walk passed the file limit", as
 
   const walked = await walkRepositoryScanTree({
     root,
+    observations: new RepositoryScanObservations(Date.now),
     excluded: () => false,
     ignored: () => false,
     maxFiles: 2,

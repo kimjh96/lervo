@@ -2,9 +2,9 @@ import { resolve } from "node:path";
 
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
-import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
-import { RepositoryScanFingerprintRecorder } from "./scan-fingerprint.js";
+import { RepositoryScanFingerprintRecorder, repositoryScanWalkable } from "./scan-fingerprint.js";
 import { repositoryScanSignal } from "./scan-abandonment.js";
+import { RepositoryScanObservations } from "./scan-observations.js";
 import { reuseRepositoryKnowledgeScan, type FingerprintedScan } from "./scan-reuse.js";
 import { extractScanUnits } from "./scanner-units.js";
 import {
@@ -12,11 +12,6 @@ import {
   type RepositoryKnowledgeScanInput,
 } from "./scanner-intake.js";
 import { RepositoryKnowledgeError, type RepositoryKnowledgeScan } from "./types.js";
-
-const negate =
-  (excluded: (path: string) => boolean) =>
-  (path: string): boolean =>
-    !excluded(path);
 
 /** Attempts per scan when another writer moves the revision or a file under it. */
 const REPOSITORY_KNOWLEDGE_SCAN_ATTEMPTS = 3;
@@ -31,27 +26,48 @@ export async function scanRepositoryKnowledge(
   // ADR-0832: a scan inside a run that abandons its scans listens to that run's signal too.
   const signal = repositoryScanSignal(input.signal);
   const scanned = signal === undefined || signal === input.signal ? input : { ...input, signal };
-  return reuseRepositoryKnowledgeScan(scanned, (recordFingerprint) =>
-    scanRepositoryKnowledgeWithRetries(scanned, recordFingerprint),
+  const observations = new RepositoryScanObservations(Date.now);
+  return reuseRepositoryKnowledgeScan(scanned, observations, (recordFingerprint) =>
+    scanRepositoryKnowledgeWithRetries(scanned, recordFingerprint, observations),
+  );
+}
+
+/**
+ * A fresh scan and its fingerprint, for a caller that keeps what it derives from the scan beyond
+ * this process (ADR-0837). The fingerprint is null when an input cannot be observed again exactly.
+ * The scan reads what `observations` already holds, such as a missed reuse check's listings.
+ */
+export async function scanRepositoryKnowledgeFingerprinted(
+  input: RepositoryKnowledgeScanInput,
+  observations: RepositoryScanObservations,
+): Promise<FingerprintedScan> {
+  const signal = repositoryScanSignal(input.signal);
+  return scanRepositoryKnowledgeWithRetries(
+    signal === undefined || signal === input.signal ? input : { ...input, signal },
+    true,
+    observations,
   );
 }
 
 async function scanRepositoryKnowledgeWithRetries(
   input: RepositoryKnowledgeScanInput,
   recordFingerprint: boolean,
+  observations: RepositoryScanObservations,
 ): Promise<FingerprintedScan> {
   for (let attempt = 1; ; attempt += 1) {
+    // A repeated attempt follows a change under the scan, so it observes the repository anew.
+    const observed = attempt === 1 ? observations : observations.again();
     input.signal?.throwIfAborted();
     const fingerprint = recordFingerprint
       ? new RepositoryScanFingerprintRecorder(
           resolve(input.repositoryRoot),
           input.projectId,
-          negate(compileKnowledgeScannerExclusion(input.policy)),
+          repositoryScanWalkable(input.policy),
         )
       : undefined;
     try {
       const scan = await withProcessCostScope("scan", () =>
-        scanRepositoryKnowledgeOnce(input, fingerprint),
+        scanRepositoryKnowledgeOnce(input, observed, fingerprint),
       );
       return { scan, fingerprint: fingerprint?.finish() ?? null };
     } catch (error) {
@@ -67,6 +83,7 @@ async function scanRepositoryKnowledgeWithRetries(
 
 async function scanRepositoryKnowledgeOnce(
   input: RepositoryKnowledgeScanInput,
+  observations: RepositoryScanObservations,
   fingerprint: RepositoryScanFingerprintRecorder | undefined,
 ): Promise<RepositoryKnowledgeScan> {
   const {
@@ -77,7 +94,7 @@ async function scanRepositoryKnowledgeOnce(
     coverage,
     skippedForBudget,
     retention,
-  } = await readRepositoryKnowledgeSources(input, fingerprint);
+  } = await readRepositoryKnowledgeSources(input, observations, fingerprint);
   input.signal?.throwIfAborted();
   sources.sort((left, right) => left.path.localeCompare(right.path));
   if (new Set(sources.map((source) => source.sourceId)).size !== sources.length) {

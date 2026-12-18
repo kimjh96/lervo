@@ -20,11 +20,11 @@ import { RepositoryKnowledgeError } from "./types.js";
 import {
   GIT_REVISION_SOURCE_PATH,
   observeGitHeadRevision,
+  type GitRevisionObservation,
   type ObserveGitRevision,
 } from "./git-revision-source.js";
 import { repositoryAgentArtifactForPath } from "./agent-artifact-profile.js";
 import type { ObserveGitIgnoredPaths } from "./git-ignored-paths.js";
-import { observeGitScanOpening } from "./git-scan-opening.js";
 import {
   scanDocumentTaxonomy,
   type RepositoryScanFingerprintRecorder,
@@ -33,6 +33,7 @@ import { compareScanPaths, repositoryScanPriority } from "./scan-priority.js";
 import { admitRetainedContent, type ScanRetentionCandidate } from "./scan-retention.js";
 import type { RepositoryFileReadCache } from "./file-read-cache.js";
 import type { SourceUnitCache } from "./source-unit-cache.js";
+import type { RepositoryScanObservations } from "./scan-observations.js";
 import { walkRepositoryScanTree } from "./scan-walk.js";
 
 import {
@@ -82,6 +83,7 @@ function supplementalSourceMalformed(supplemental: RepositorySupplementalSource)
 
 export async function readRepositoryKnowledgeSources(
   input: RepositoryKnowledgeScanInput,
+  observations: RepositoryScanObservations,
   fingerprint?: RepositoryScanFingerprintRecorder,
 ) {
   const root = resolve(input.repositoryRoot);
@@ -92,7 +94,7 @@ export async function readRepositoryKnowledgeSources(
     projectId: input.projectId,
   });
   const observeRevision = input.observeRevision ?? observeGitHeadRevision;
-  const opening = await observeGitScanOpening(root, input);
+  const opening = await observations.opening(root, input);
   const revisionBefore = opening.revisionBefore;
   const sources: RepositorySource[] = [];
   const excludes = compileKnowledgeScannerExclusion(input.policy);
@@ -112,6 +114,7 @@ export async function readRepositoryKnowledgeSources(
     );
   const walked = await walkRepositoryScanTree({
     root,
+    observations,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
     excluded: excludes,
     ignored: (path, isDirectory) => gitIgnored.ignores(path, isDirectory),
@@ -177,7 +180,7 @@ export async function readRepositoryKnowledgeSources(
     if (input.generatedPaths?.has(path)) {
       continue;
     }
-    fingerprint?.file(path, absolute, exactStats);
+    fingerprint?.file(path, absolute, exactStats, step.stat.observedAtMilliseconds);
     if (secretCandidatePath(path)) {
       sources.push({
         sourceId: id,
@@ -237,42 +240,9 @@ export async function readRepositoryKnowledgeSources(
     });
   }
   if (walked.passedFileLimit) throw fileLimitExceeded();
-  const revisionSourceId = stableId("src", {
-    projectId: input.projectId,
-    path: GIT_REVISION_SOURCE_PATH,
-  });
-  if (revisionBefore.status === "observed") {
-    const revisionBytes = Buffer.byteLength(revisionBefore.content);
-    const source: RepositorySource = {
-      sourceId: revisionSourceId,
-      path: GIT_REVISION_SOURCE_PATH,
-      kind: "revision_metadata",
-      status: "included",
-      classification: "ordinary",
-      byteCount: revisionBytes,
-      contentHash: sha256(revisionBefore.content),
-      content: revisionBefore.content,
-      origin: "git_revision_adapter",
-    };
-    candidates.push({
-      path: source.path,
-      byteCount: revisionBytes,
-      priority: repositoryScanPriority(source.path, taxonomy),
-      read: async () => source,
-    });
-  } else {
-    sources.push({
-      sourceId: revisionSourceId,
-      path: GIT_REVISION_SOURCE_PATH,
-      kind: "revision_metadata",
-      status: "unsupported",
-      classification: "unsupported",
-      byteCount: 0,
-      contentHash: null,
-      reason: revisionBefore.reason,
-      origin: "git_revision_adapter",
-    });
-  }
+  const revision = gitRevisionScanInput(input.projectId, revisionBefore, taxonomy);
+  if ("candidate" in revision) candidates.push(revision.candidate);
+  else sources.push(revision.source);
   const supplemental = supplementalCandidates({
     supplementalSources: input.supplementalSources ?? [],
     projectId: input.projectId,
@@ -307,6 +277,53 @@ export async function readRepositoryKnowledgeSources(
       bytes: admitted.skippedForBudget.bytes + supplemental.skipped.bytes,
     },
     retention: admitted.retention,
+  };
+}
+
+/**
+ * The Git revision observed at the scan's start becomes a retention candidate whose bytes are
+ * that revision; a revision that could not be observed becomes an unsupported source with its
+ * reason.
+ */
+function gitRevisionScanInput(
+  projectId: string,
+  revision: GitRevisionObservation,
+  taxonomy: DecisionTaxonomy,
+): { candidate: ScanRetentionCandidate } | { source: RepositorySource } {
+  const sourceId = stableId("src", { projectId, path: GIT_REVISION_SOURCE_PATH });
+  if (revision.status !== "observed")
+    return {
+      source: {
+        sourceId,
+        path: GIT_REVISION_SOURCE_PATH,
+        kind: "revision_metadata",
+        status: "unsupported",
+        classification: "unsupported",
+        byteCount: 0,
+        contentHash: null,
+        reason: revision.reason,
+        origin: "git_revision_adapter",
+      },
+    };
+  const byteCount = Buffer.byteLength(revision.content);
+  const source: RepositorySource = {
+    sourceId,
+    path: GIT_REVISION_SOURCE_PATH,
+    kind: "revision_metadata",
+    status: "included",
+    classification: "ordinary",
+    byteCount,
+    contentHash: sha256(revision.content),
+    content: revision.content,
+    origin: "git_revision_adapter",
+  };
+  return {
+    candidate: {
+      path: source.path,
+      byteCount,
+      priority: repositoryScanPriority(source.path, taxonomy),
+      read: async () => source,
+    },
   };
 }
 

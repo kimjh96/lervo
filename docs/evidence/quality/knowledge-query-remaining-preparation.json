@@ -1965,7 +1965,8 @@
     "accepted": {
       "change": "the first 40 queries use about 0.75 to 0.84 s more CPU while preparation uses about 1.1 s less; preparation and the first 40 use 301 ms and 378 ms less at the median, lower in 5 of 6 and 3 of 4 pairs",
       "reason": "the replay runs in the background, preparation and the first 40 queries take less CPU time at the median of both sets of pairs, and a single query asks for fewer terms than the full build needs, so it keeps the whole preparation saving",
-      "remeasure": "when pli_c08d0481 lands: the median CPU time of preparation and the first 40 queries in one process, over alternating pairs; if it is then not lower than before ADR-0833, postings go back to being built at construction"
+      "remeasure": "when pli_c08d0481 lands: the median CPU time of preparation and the first 40 queries in one process, over alternating pairs; if it is then not lower than before ADR-0833, postings go back to being built at construction",
+      "remeasured": "ADR-0837, docs/evidence/quality/knowledge-query-prepared-corpus.json replay: 8,491 ms before ADR-0833 and 4,938 ms after at the median of 12 alternating pairs, lower in all 12, so postings stay lazy"
     },
     "limits": [
       "built packages were measured, not the installed CLI",

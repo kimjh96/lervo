@@ -1,8 +1,8 @@
 import type { BigIntStats, Dirent } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
 import { sep } from "node:path";
 
 import { isIgnorableFilesystemMetadata, isNestedGitWorkingTree } from "./filesystem-metadata.js";
+import type { RepositoryScanObservations } from "./scan-observations.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 /**
@@ -20,7 +20,7 @@ export type ScanWalkStep =
 
 /** `skipped` once the walk passed the file limit, which then fails the scan. */
 type ScanWalkFileStat =
-  | { kind: "observed"; stats: BigIntStats }
+  | { kind: "observed"; stats: BigIntStats; observedAtMilliseconds: number }
   | { kind: "failed"; error: unknown }
   | { kind: "skipped" };
 
@@ -33,6 +33,11 @@ export interface ScanWalk {
 export interface ScanWalkInput {
   /** Absolute and resolved. */
   root: string;
+  /**
+   * Where the walk reads listings and stats: what an earlier reuse check of the same attempt
+   * observed is not observed again (ADR-0837).
+   */
+  observations: RepositoryScanObservations;
   /** Abandons the walk at its next directory listing (ADR-0825). */
   signal?: AbortSignal;
   /** Policy exclusion: an excluded file or symbolic link is recorded, never read. */
@@ -52,7 +57,7 @@ export interface ScanWalkInput {
  * Under the file limit the concurrent walk observes the whole tree, so its ordered steps are the
  * sequential walk's. Past it, which file passes the limit and whether a failure comes first depend
  * on the order the walk reaches them, and the concurrent walk counts in completion order; the walk
- * then observes the tree again one entry at a time, which stops where the sequential walk stopped.
+ * then visits the tree again one entry at a time, which stops where the sequential walk stopped.
  */
 export async function walkRepositoryScanTree(input: ScanWalkInput): Promise<ScanWalk> {
   const concurrent = await walkInMode(input, "concurrent");
@@ -82,15 +87,16 @@ async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<Sca
 
   const visit = async (directory: string, prefix: string): Promise<ScanWalkStep[]> => {
     if (stopped()) return [];
-    let entries: Dirent[];
+    let listed: readonly Dirent[];
     try {
       input.signal?.throwIfAborted();
-      entries = await readdir(directory, { withFileTypes: true });
+      listed = await input.observations.listing(directory);
     } catch (error) {
       return [failure(error)];
     }
-    const steps: ScanWalkStep[] = [{ kind: "listing", directory, entries: [...entries] }];
-    entries.sort((left, right) => nameOrder.compare(left.name, right.name));
+    const steps: ScanWalkStep[] = [{ kind: "listing", directory, entries: listed }];
+    // A sorted copy: the listing is shared with whoever observed it first.
+    const entries = [...listed].sort((left, right) => nameOrder.compare(left.name, right.name));
     if (mode === "sequential") {
       for (const entry of entries) {
         if (stopped()) break;
@@ -138,8 +144,12 @@ async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<Sca
     // Past the limit the scan fails, so no further file is stat'ed.
     const stat: ScanWalkFileStat = passedFileLimit()
       ? { kind: "skipped" }
-      : await lstat(absolute, { bigint: true }).then(
-          (stats) => ({ kind: "observed", stats }),
+      : await input.observations.stat(absolute).then(
+          ({ stats, observedAtMilliseconds }) => ({
+            kind: "observed",
+            stats,
+            observedAtMilliseconds,
+          }),
           (error: unknown) => {
             failed = true;
             return { kind: "failed", error };
