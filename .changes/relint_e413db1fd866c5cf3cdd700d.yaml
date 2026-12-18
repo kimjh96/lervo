@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e413db1fd866c5cf3cdd700d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo knowledge query stores its preparation caches in shards and stores again only the shards whose entries changed, and no longer keeps file text in its cache; an unchanged repository writes no cache."
