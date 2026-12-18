@@ -75,6 +75,15 @@ The rates per 1,000 writes differ from the replay's 815 → 308 for three reason
 - **The before window lost transcripts.** ADR-0821 removed eight old transcripts at their agents' next session change on 2026-12-18, Eren's and Noel's among them. Those transcripts held part of the before window. The before window counts only the 26 transcripts that were still present.
 - **The replay chose the nine largest transcripts.** Seven of them belong to axli agents, whose path rules are long. The installed measurement counts every agent.
 
+The same transcripts show how often a write's rules took more than one denial. Here a chain is the denials of a write to one file in a row, until a write to that file runs.
+
+| Window | Chains | One denial | Two or more | Longest |
+| ------ | ------ | ---------- | ----------- | ------- |
+| Before | 56     | 14         | 42          | 10      |
+| After  | 16     | 14         | 2           | 2       |
+
+Each window also holds one chain whose write never ran. Both two-denial chains after the install belong to axli agents. Their first denial carried four rules in 7,678 characters and said more rules would come with the repeat. Their second carried one rule. This is the "rules larger than one answer" case above.
+
 Not measured: terminal and ADE sessions separately, and Codex sessions. Each is unknown.
 
 ## Rejected alternatives
