@@ -1228,6 +1228,7 @@
       "revision": "Git revision at the end"
     },
     "restOfTheCall": "every phase except walk and loop",
+    "callLessWalkOnly": "the call less the walk alone, so it includes the replay of the walk's steps; it is not the rest the first set measured, whose timer covered the walk and the replay together",
     "median": "the mean of the two middle runs of 32",
     "p95": "nearest rank, the 31st of 32 runs in ascending order",
     "summary": {
@@ -1279,7 +1280,7 @@
         "afterHigherInPairs": 32,
         "medianPairDiff": 1129.3
       },
-      "restAsMeasuredInPr": {
+      "callLessWalkOnly": {
         "before": {
           "p50": 740,
           "p95": 1503.2
@@ -1449,6 +1450,7 @@
       }
     },
     "identicalResults": true,
+    "identicalDigests": "sources, directories, files, coverage, and skippedForBudget, each equal in all 64 runs and to the first set; this set did not record nestedWorkingTrees",
     "runs": [
       {
         "pair": 1,
