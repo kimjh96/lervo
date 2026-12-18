@@ -47,7 +47,10 @@ function link(
     stopSaved?: Promise<void>;
     /** What may go out, as the room judges it from which sessions this link counts as running. */
     dueOf?: (runs: (sessionId: string) => boolean) => RoomDelivery[];
-    /** Settles when a look may read what is due. */
+    /**
+     * Settles when a look may read what is due. Given, each look is told in `did` as `due`; the
+     * other tests leave it out, so what they compare holds no look.
+     */
     looking?: () => Promise<void>;
   } = {},
 ) {
@@ -121,8 +124,10 @@ function link(
       return deliveryId !== "wrk_9";
     },
     due: async () => {
-      did.push("due");
-      await options.looking?.();
+      if (options.looking !== undefined) {
+        did.push("due");
+        await options.looking();
+      }
       return dueNow();
     },
     lastWorked: async () => null,
