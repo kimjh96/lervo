@@ -26,12 +26,12 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function site(clock?: () => number): Promise<Site> {
+async function site(clock?: () => number, isolated = false): Promise<Site> {
   const directory = await mkdtemp(join(tmpdir(), "harness-page-"));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   await writeFile(join(directory, "index.html"), "<p>ready</p>");
   await writeFile(join(directory, "big.bin"), Buffer.alloc(BIG));
-  const served = (await serve(directory, clock)) as Site;
+  const served = (await serve(directory, { clock, isolated })) as Site;
   cleanups.push(() => served.close());
   return served;
 }
@@ -79,6 +79,25 @@ async function read(served: Site, path: string, agent: Agent) {
   response.resume();
   await new Promise((done) => response.on("end", done));
 }
+
+describe("serve's isolation", () => {
+  const isolationOf = async (served: Site) => {
+    const { response } = await ask(served, "index.html");
+    response.resume();
+    return [
+      response.headers["cross-origin-opener-policy"],
+      response.headers["cross-origin-embedder-policy"],
+    ];
+  };
+
+  it("answers a check page without isolating it, so WebKit opens it in the same process", async () => {
+    expect(await isolationOf(await site())).toEqual([undefined, undefined]);
+  });
+
+  it("isolates a measurement page, which reads the clock finer than 1 ms", async () => {
+    expect(await isolationOf(await site(undefined, true))).toEqual(["same-origin", "require-corp"]);
+  });
+});
 
 describe("serve's connections", () => {
   it("names the requests a connection carried and that the page closed it", async () => {
