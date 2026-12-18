@@ -34,7 +34,11 @@ import { admitRetainedContent, type ScanRetentionCandidate } from "./scan-retent
 import type { RepositoryFileReadCache } from "./file-read-cache.js";
 import type { SourceUnitCache } from "./source-unit-cache.js";
 
-import { concurrentSourceChange, readRepositoryFileSource } from "./scanner-file-source.js";
+import {
+  concurrentSourceChange,
+  readObservedSourceText,
+  readRepositoryFileSource,
+} from "./scanner-file-source.js";
 
 export interface RepositoryKnowledgeScanInput {
   repositoryRoot: string;
@@ -333,6 +337,7 @@ export async function readRepositoryKnowledgeSources(
     projectId: input.projectId,
     maxTotalBytes: input.policy.limits.maxTotalBytes,
     candidates,
+    readText: (source) => fileReadCache?.text(root, source) ?? readObservedSourceText(root, source),
   });
   sources.push(...admitted.sources);
   if (JSON.stringify(await observeRevision(root)) !== JSON.stringify(revisionBefore))

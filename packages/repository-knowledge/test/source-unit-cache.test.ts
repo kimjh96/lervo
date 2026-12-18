@@ -117,9 +117,10 @@ describe("exact source-unit reuse", () => {
     const snapshot = cold.snapshot()!;
     for (const broken of [
       null,
-      { ...snapshot, binding: "old-build" },
-      { ...snapshot, entries: [...snapshot.entries, snapshot.entries[0]] },
-      { ...snapshot, entries: [[snapshot.entries[0]![0], [["invalid"]]]] },
+      { ...snapshot, header: { ...(snapshot.header as object), binding: "old-build" } },
+      { ...snapshot, header: { ...(snapshot.header as object), schemaVersion: 1 } },
+      { ...snapshot, entries: [...snapshot.entries, snapshot.entries[0]!] },
+      { ...snapshot, entries: [[snapshot.entries[0]![0], [["invalid"]]]] as const },
     ]) {
       const cache = new SourceUnitCache(broken);
       expect(await scanRepositoryKnowledge({ ...input, sourceUnitCache: cache })).toEqual(full);

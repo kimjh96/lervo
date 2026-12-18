@@ -1,4 +1,14 @@
-import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -11,24 +21,28 @@ import {
   createKnowledgeMigrationPlan,
   RepositoryKnowledgeQueryIndex,
 } from "../src/index.js";
-import {
-  preparationCachePath,
-  readPreparationCache,
-  writePreparationCache,
-} from "../src/preparation-cache-file.js";
+import { preparationCachePath } from "../src/preparation-cache-file.js";
+import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import { defaultRepositoryKnowledgePolicy } from "../src/policy.js";
-import { readRepositoryFile } from "../src/scanner-file-source.js";
+import { readObservedSourceText, readRepositoryFile } from "../src/scanner-file-source.js";
 import { scanRepositoryKnowledge } from "../src/scanner.js";
+import { SourceUnitCache } from "../src/source-unit-cache.js";
+import type { KeyedPreparationProjection, RepositoryKnowledgeScan } from "../src/types.js";
 
 vi.mock("../src/scanner-file-source.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/scanner-file-source.js")>();
-  return { ...original, readRepositoryFile: vi.fn(original.readRepositoryFile) };
+  return {
+    ...original,
+    readRepositoryFile: vi.fn(original.readRepositoryFile),
+    readObservedSourceText: vi.fn(original.readObservedSourceText),
+  };
 });
 
 const roots: string[] = [];
 afterEach(async () => {
   vi.useRealTimers();
   vi.mocked(readRepositoryFile).mockClear();
+  vi.mocked(readObservedSourceText).mockClear();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -62,10 +76,37 @@ async function fixture() {
 
 /** Writes the cache as one query process leaves it and loads it as the next process does. */
 async function nextProcess(root: string, cache: RepositoryFileReadCache, now = later) {
-  const snapshot = cache.snapshot();
-  if (snapshot !== null) await writePreparationCache(root, "file-reads", snapshot);
+  const store = new PreparationCacheStore(root, later);
+  await store.read("file-reads");
+  expect(await store.write([["file-reads", cache.snapshot()]])).toEqual([]);
   cache.release();
-  return new RepositoryFileReadCache(await readPreparationCache(root, "file-reads"), now);
+  return new RepositoryFileReadCache(
+    await new PreparationCacheStore(root, later).read("file-reads"),
+    now,
+  );
+}
+
+/** A scan as identities and units see it: a deferred source names the same bytes as a held one. */
+function withoutText(scan: RepositoryKnowledgeScan) {
+  return {
+    ...scan,
+    sources: scan.sources.map(({ content: _content, ...source }) => {
+      if (source.contentRetention !== "deferred") return source;
+      const { contentRetention: _deferred, ...held } = source;
+      return held;
+    }),
+  };
+}
+
+function deferredPaths(scan: RepositoryKnowledgeScan): string[] {
+  return scan.sources
+    .filter((source) => source.contentRetention === "deferred")
+    .map((source) => source.path)
+    .sort();
+}
+
+function storedPaths(snapshot: KeyedPreparationProjection | null): string[] | undefined {
+  return snapshot?.entries.map(([key]) => key.split("\0")[0]!).sort();
 }
 
 describe("file readings reused across processes", () => {
@@ -78,10 +119,93 @@ describe("file readings reused across processes", () => {
     expect(vi.mocked(readRepositoryFile)).toHaveBeenCalledTimes(4);
     const second = await nextProcess(input.repositoryRoot, first);
     vi.mocked(readRepositoryFile).mockClear();
-    expect(await scanRepositoryKnowledge({ ...input, fileReadCache: second })).toEqual(full);
+    const reused = await scanRepositoryKnowledge({ ...input, fileReadCache: second });
+    expect(withoutText(reused)).toEqual(withoutText(full));
+    expect(reused.snapshotId).toBe(full.snapshotId);
+    expect(reused.contentSnapshotId).toBe(full.contentSnapshotId);
+    // Reused text sources keep their text on disk; without a unit cache, extraction reads it.
+    expect(deferredPaths(reused)).toEqual(["README.md", "src/main.ts"]);
+    expect(reused.sources.some((source) => source.content !== undefined)).toBe(false);
     expect(vi.mocked(readRepositoryFile)).not.toHaveBeenCalled();
+    expect(
+      vi
+        .mocked(readObservedSourceText)
+        .mock.calls.map((call) => call[1].path)
+        .sort(),
+    ).toEqual(["README.md", "src/main.ts"]);
     expect(second.statistics).toEqual({ reused: 4, read: 0 });
     expect(second.snapshot()).toBeNull();
+  });
+
+  it("reads no text at all when the unit cache also holds every unchanged source", async () => {
+    const input = await fixture();
+    const full = await scanRepositoryKnowledge(input);
+    const units = new SourceUnitCache();
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first, sourceUnitCache: units });
+    const second = await nextProcess(input.repositoryRoot, first);
+    vi.mocked(readRepositoryFile).mockClear();
+    const reused = await scanRepositoryKnowledge({
+      ...input,
+      fileReadCache: second,
+      sourceUnitCache: new SourceUnitCache(units.snapshot()),
+    });
+    expect(withoutText(reused)).toEqual(withoutText(full));
+    expect(vi.mocked(readRepositoryFile)).not.toHaveBeenCalled();
+    expect(vi.mocked(readObservedSourceText)).not.toHaveBeenCalled();
+  });
+
+  it("spends the retained-text budget on a deferred source as on a held one", async () => {
+    const input = await fixture();
+    const readme = Buffer.byteLength("# 문서\n😀 text\n## Details\nmore\n");
+    const main = Buffer.byteLength("export function answer(): number { return 42; }\n");
+    // Either file fits alone; src/main.ts, later in retention order, fits only if README.md's
+    // text spent nothing.
+    input.policy.limits = { ...input.policy.limits, maxTotalBytes: readme + main - 1 };
+    const full = await scanRepositoryKnowledge(input);
+    expect(
+      full.sources
+        .filter((source) => source.contentRetention === "observed_only")
+        .map((source) => source.path),
+    ).toEqual(["src/main.ts"]);
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first });
+    const reused = await scanRepositoryKnowledge({
+      ...input,
+      fileReadCache: await nextProcess(input.repositoryRoot, first),
+    });
+    expect(withoutText(reused)).toEqual(withoutText(full));
+    expect(deferredPaths(reused)).toEqual(["README.md"]);
+  });
+
+  it("forgets a verdict whose bytes no longer match and reads the file afresh", async () => {
+    const input = await fixture();
+    const full = await scanRepositoryKnowledge(input);
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first });
+    const snapshot = first.snapshot()!;
+    // A stamp that kept an edit: the stored hash names other bytes than the file holds.
+    const wrong = `sha256:${"0".repeat(64)}`;
+    const cache = new RepositoryFileReadCache(
+      {
+        ...snapshot,
+        entries: snapshot.entries.map(([key, value]) =>
+          key.startsWith("src/main.ts\0")
+            ? [key, [...(value as unknown[]).slice(0, 1), wrong, ...(value as unknown[]).slice(2)]]
+            : [key, value],
+        ),
+      },
+      later,
+    );
+    expect(withoutText(await scanRepositoryKnowledge({ ...input, fileReadCache: cache }))).toEqual(
+      withoutText(full),
+    );
+    expect(cache.statistics).toEqual({ reused: 3, read: 1 });
+    expect(
+      (
+        cache.snapshot()!.entries.find(([key]) => key.startsWith("src/main.ts\0"))![1] as unknown[]
+      )[1],
+    ).toBe(full.sources.find((source) => source.path === "src/main.ts")!.contentHash);
   });
 
   it("rereads a same-size edit whose modification time was restored", async () => {
@@ -102,8 +226,8 @@ describe("file readings reused across processes", () => {
       before.mtimeNs,
     ]);
     const second = await nextProcess(input.repositoryRoot, first);
-    expect(await scanRepositoryKnowledge({ ...input, fileReadCache: second })).toEqual(
-      await scanRepositoryKnowledge(input),
+    expect(withoutText(await scanRepositoryKnowledge({ ...input, fileReadCache: second }))).toEqual(
+      withoutText(await scanRepositoryKnowledge(input)),
     );
     expect(second.statistics).toEqual({ reused: 3, read: 1 });
   });
@@ -125,16 +249,16 @@ describe("file readings reused across processes", () => {
     await rm(resolve(input.repositoryRoot, "legacy.txt"));
     await writeFile(resolve(input.repositoryRoot, "src/extra.ts"), "export const extra = 1;\n");
     const second = await nextProcess(input.repositoryRoot, first);
-    expect(await scanRepositoryKnowledge({ ...input, fileReadCache: second })).toEqual(
-      await scanRepositoryKnowledge(input),
+    expect(withoutText(await scanRepositoryKnowledge({ ...input, fileReadCache: second }))).toEqual(
+      withoutText(await scanRepositoryKnowledge(input)),
     );
     expect(second.statistics).toEqual({ reused: 3, read: 1 });
-    expect(
-      second
-        .snapshot()
-        ?.entries.map((entry) => entry[0])
-        .sort(),
-    ).toEqual(["README.md", "notes.txt", "src/extra.ts", "src/main.ts"]);
+    expect(storedPaths(second.snapshot())).toEqual([
+      "README.md",
+      "notes.txt",
+      "src/extra.ts",
+      "src/main.ts",
+    ]);
   });
 
   it("reads every file again when the stored cache is malformed or from another schema", async () => {
@@ -143,20 +267,27 @@ describe("file readings reused across processes", () => {
     const first = new RepositoryFileReadCache(null, later);
     await scanRepositoryKnowledge({ ...input, fileReadCache: first });
     const snapshot = first.snapshot()!;
+    const value = (index: number, replace: (value: unknown[]) => unknown[]) => ({
+      ...snapshot,
+      entries: snapshot.entries.map(([key, stored], at) =>
+        at === index ? [key, replace(stored as unknown[])] : [key, stored],
+      ),
+    });
     const malformed = [
-      { ...snapshot, schemaVersion: 2 },
+      { ...snapshot, header: { schemaVersion: 1 } },
+      { ...snapshot, header: null },
       { ...snapshot, entries: "not entries" },
       { ...snapshot, entries: [...snapshot.entries, snapshot.entries[0]] },
+      { ...snapshot, entries: [...snapshot.entries, null] },
       {
         ...snapshot,
-        entries: snapshot.entries.map((entry) => [
-          ...entry.slice(0, 3),
-          "sha256:short",
-          ...entry.slice(4),
-        ]),
+        entries: snapshot.entries.map(([key, stored]) => [key.split("\0")[0], stored]),
       },
+      value(0, ([byteCount, , ...rest]) => [byteCount, "sha256:short", ...rest]),
+      value(0, ([byteCount, contentHash]) => [byteCount, contentHash, "binary_content", true]),
+      value(0, (stored) => stored.slice(0, 3)),
       "garbage",
-    ];
+    ] as unknown as KeyedPreparationProjection[];
     for (const loaded of malformed) {
       const cache = new RepositoryFileReadCache(loaded, later);
       expect(await scanRepositoryKnowledge({ ...input, fileReadCache: cache })).toEqual(full);
@@ -173,21 +304,24 @@ describe("file readings reused across processes", () => {
     const snapshot = first.snapshot()!;
     const damaged = {
       ...snapshot,
-      entries: snapshot.entries.map((entry) =>
-        entry[0] === "src/main.ts" ? [entry[0], entry[1], entry[2] + 1, ...entry.slice(3)] : entry,
-      ),
+      entries: snapshot.entries.map(([key, stored]) => {
+        const [byteCount, ...rest] = stored as [number, ...unknown[]];
+        return key.startsWith("src/main.ts\0") ? [key, [byteCount + 1, ...rest]] : [key, stored];
+      }),
     };
     const cache = new RepositoryFileReadCache(damaged, later);
-    expect(await scanRepositoryKnowledge({ ...input, fileReadCache: cache })).toEqual(full);
+    expect(withoutText(await scanRepositoryKnowledge({ ...input, fileReadCache: cache }))).toEqual(
+      withoutText(full),
+    );
     expect(cache.statistics).toEqual({ reused: 3, read: 1 });
   });
 
-  it("rewrites the cache when a file only leaves, so a renamed secret's bytes leave with it", async () => {
+  it("stores no text, and rewrites the cache when a file only leaves so its path leaves too", async () => {
     const input = await fixture();
     await writeFile(resolve(input.repositoryRoot, "settings.txt"), "TOKEN=cobalt-visible-secret\n");
     const first = new RepositoryFileReadCache(null, later);
     await scanRepositoryKnowledge({ ...input, fileReadCache: first });
-    expect(first.snapshot()?.entries.map((entry) => entry[0])).toContain("settings.txt");
+    expect(storedPaths(first.snapshot())).toContain("settings.txt");
     // The secret candidate is never admitted, so nothing new is read: only an entry leaves.
     await rename(
       resolve(input.repositoryRoot, "settings.txt"),
@@ -198,10 +332,18 @@ describe("file readings reused across processes", () => {
     expect(second.statistics).toEqual({ reused: 4, read: 0 });
     const third = await nextProcess(input.repositoryRoot, second);
     third.release();
-    const stored = await readFile(
-      resolve(input.repositoryRoot, preparationCachePath("file-reads")),
-    );
-    expect(stored.includes("cobalt-visible-secret")).toBe(false);
+    const manifest = resolve(input.repositoryRoot, preparationCachePath("file-reads"));
+    const shards = manifest.replace(/\.cache$/u, ".shards");
+    const stored = [
+      await readFile(manifest),
+      ...(await Promise.all(
+        (await readdir(shards)).map((name) => readFile(resolve(shards, name))),
+      )),
+    ];
+    // The store is written by a later clock, so a shard the new manifest left behind is swept.
+    expect(stored.some((bytes) => bytes.includes("settings.txt"))).toBe(false);
+    expect(stored.some((bytes) => bytes.includes("cobalt-visible-secret"))).toBe(false);
+    expect(stored.some((bytes) => bytes.includes("export function answer"))).toBe(false);
   });
 
   it("keeps only the last attempt's files when the same cache scans again", async () => {
@@ -210,12 +352,7 @@ describe("file readings reused across processes", () => {
     await scanRepositoryKnowledge({ ...input, fileReadCache: cache });
     await rm(resolve(input.repositoryRoot, "legacy.txt"));
     await scanRepositoryKnowledge({ ...input, fileReadCache: cache });
-    expect(
-      cache
-        .snapshot()
-        ?.entries.map((entry) => entry[0])
-        .sort(),
-    ).toEqual(["README.md", "notes.txt", "src/main.ts"]);
+    expect(storedPaths(cache.snapshot())).toEqual(["README.md", "notes.txt", "src/main.ts"]);
   });
 
   it("lets the next query's preparation reuse the readings an earlier one stored", async () => {
@@ -236,7 +373,9 @@ describe("file readings reused across processes", () => {
     expect(firstReads).toBeGreaterThan(0);
     vi.mocked(readRepositoryFile).mockClear();
     vi.setSystemTime(Date.now() + 60_000);
+    vi.mocked(readObservedSourceText).mockClear();
     await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
     expect(vi.mocked(readRepositoryFile).mock.calls.map((call) => call[1].path)).toEqual([]);
+    expect(vi.mocked(readObservedSourceText).mock.calls.map((call) => call[1].path)).toEqual([]);
   });
 });
