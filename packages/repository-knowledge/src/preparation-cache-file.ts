@@ -56,7 +56,8 @@ async function cacheDirectory(root: string): Promise<string | null> {
 }
 
 /**
- * Atomic replacement; temporary files are producer-owned and swept before the next write. Returns
+ * Atomic replacement; a temporary file is owned by its writing process and swept by a later write
+ * only once that process has ended. Returns
  * null once stored, or why the projection was not stored; the bound itself never moves.
  */
 export async function writePreparationCache(
@@ -78,14 +79,8 @@ export async function writePreparationCache(
       };
     const directory = await cacheDirectory(root);
     if (directory === null) return { cache: name, code: "preparation_cache_directory_unsafe" };
-    const prefix = `.${name}-`;
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (entry.isFile() && new RegExp(`^\\.${name}-[a-f0-9-]{36}\\.tmp$`, "u").test(entry.name)) {
-        // A racing writer may lose its temporary file and then reports its own write as failed.
-        await rm(resolve(directory, entry.name), { force: true }).catch(() => undefined);
-      }
-    }
-    temporary = resolve(directory, `${prefix}${randomUUID()}.tmp`);
+    await sweepAbandonedTemporaries(directory, name);
+    temporary = resolve(directory, `.${name}-${process.pid}-${randomUUID()}.tmp`);
     handle = await open(
       temporary,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
@@ -108,6 +103,32 @@ export async function writePreparationCache(
   } finally {
     await handle?.close().catch(() => undefined);
     if (temporary !== undefined) await rm(temporary, { force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * A temporary file names the process writing it, so a write never removes one that a running
+ * writer, in this process or another, still owns. Names without a process come from releases that
+ * swept every temporary file unconditionally and never reported their writes; no writer creates
+ * them any more, so they are swept as abandoned.
+ */
+async function sweepAbandonedTemporaries(directory: string, name: CacheName): Promise<void> {
+  const temporaryName = new RegExp(`^\\.${name}-(?:(\\d+)-)?[a-f0-9-]{36}\\.tmp$`, "u");
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const match = entry.isFile() ? temporaryName.exec(entry.name) : null;
+    if (match === null) continue;
+    if (match[1] !== undefined && isRunning(Number(match[1]))) continue;
+    await rm(resolve(directory, entry.name), { force: true }).catch(() => undefined);
+  }
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM means the process exists under another user; only ESRCH proves it has ended.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
 
