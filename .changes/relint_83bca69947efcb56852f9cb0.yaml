@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_83bca69947efcb56852f9cb0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Managed and conversation operational search stop reading documents into the corpus once their retrieval deadline passes, instead of running until the search settles."
