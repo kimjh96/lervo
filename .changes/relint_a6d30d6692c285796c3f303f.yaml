@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a6d30d6692c285796c3f303f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Tool hooks no longer fold every plan event again: a process keeps one plan ledger read per store and folds only the plan events written since, so the memory a served tool hook delivers stops costing about 1.4 s per call."
