@@ -1,30 +1,16 @@
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventEnvelope } from "@lervo/schemas";
-import {
-  isSqliteLockContention,
-  isSqliteUnusableFile,
-  iterateStatement,
-  openSqliteDatabase,
-} from "@lervo/sqlite-connection";
+import { isSqliteLockContention, iterateStatement } from "@lervo/sqlite-connection";
 import type { EventStore } from "@lervo/storage-contract";
 
 import {
   EXECUTION_EVENT_SOURCE_ADAPTER,
   executionEventSource,
 } from "./execution-event-evidence.js";
-import {
-  dropOldestBeyond,
-  heldTotals,
-  recordTotals,
-  WINDOW_TOTALS_TABLE,
-} from "./execution-window-totals.js";
+import { discardWindow, openWindow, windowMissed } from "./execution-evidence-window-file.js";
+import { dropOldestBeyond, heldTotals, recordTotals } from "./execution-window-totals.js";
 import type { RepositorySupplementalSource } from "./types.js";
-
-export const EXECUTION_EVIDENCE_WINDOW_PATH =
-  ".lervo/state/knowledge/execution-evidence-window.sqlite";
 
 /** The bounds a window was kept within: the most events and the most content bytes. */
 export interface ExecutionWindowBounds {
@@ -78,35 +64,6 @@ interface MemberRow {
 }
 
 const hashOf = (content: string) => createHash("sha256").update(content).digest("hex");
-
-/**
- * ADR-0794: one private database beside the anchor holds the window a collection verified, so the
- * next collection extends it with the events appended since instead of reading it again. The
- * header names the event the window runs through; ADR-0813 extends from there even when the
- * anchor moved without it. A change writes only the members that enter and leave. Losing it costs
- * one newest-first read of the window.
- */
-function openWindow(root: string): DatabaseSync {
-  const path = resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH);
-  mkdirSync(resolve(path, ".."), { recursive: true, mode: 0o700 });
-  const db = openSqliteDatabase(path, { busyTimeoutMs: 1_000 });
-  try {
-    chmodSync(path, 0o600);
-    db.exec(`PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS header (
-        id INTEGER PRIMARY KEY CHECK (id = 1), adapter TEXT NOT NULL, project_id TEXT NOT NULL,
-        through_seq INTEGER NOT NULL, through_event_id TEXT NOT NULL, through_hash TEXT NOT NULL,
-        maximum_events INTEGER NOT NULL, maximum_bytes INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS members (
-        position INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, type TEXT NOT NULL,
-        content TEXT NOT NULL, content_hash TEXT NOT NULL);`);
-    db.exec(WINDOW_TOTALS_TABLE);
-    return db;
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-}
 
 /** The source a carried member stands for, shaped as `executionEventSource` shapes it. */
 function memberSource(row: MemberRow): RepositorySupplementalSource {
@@ -211,15 +168,6 @@ function readSnapshot(
 }
 
 /**
- * Whether a failure of the carried window only means none holds this time: another connection holds
- * a lock it needs, or the file holds no usable database. Either costs one newest-first read, and a
- * replacement discards the file. Any other failure, such as a permission, an I/O error, a full
- * disk, or a defect, is the collection's own and throws as itself (ADR-0649).
- */
-const windowMissed = (error: unknown) =>
-  isSqliteLockContention(error) || isSqliteUnusableFile(error);
-
-/**
  * The carried window, when the database holds one for this adapter and `head`'s project, within
  * bounds at least `bounds`, through an event the store still holds at or before `head`, whose
  * every member it reads matches its hash and whose newest member the store still holds unchanged.
@@ -270,7 +218,8 @@ export function readCarriedExecutionWindow(input: {
  * still holds that window through the event it was read through; a collection that raced this one
  * already moved it, and this one writes nothing. A write that `windowMissed` stops only costs the
  * next collection a read: a held lock means another writer records the window, and a replacement
- * discards a file that holds no usable database and writes it again. Every other failure throws.
+ * discards a file that holds no usable database or a window of another shape and writes it again.
+ * Every other failure, the replacement's own write included, throws.
  */
 export function writeCarriedExecutionWindow(input: {
   root: string;
@@ -285,8 +234,7 @@ export function writeCarriedExecutionWindow(input: {
     if (!windowMissed(error)) throw error;
     // An append needs the window it extends; the next read finds the file unusable and replaces it.
     if (input.carried !== null || isSqliteLockContention(error)) return;
-    for (const suffix of ["", "-wal", "-shm"])
-      rmSync(`${resolve(input.root, EXECUTION_EVIDENCE_WINDOW_PATH)}${suffix}`, { force: true });
+    discardWindow(input.root);
     try {
       applyInTransaction(input);
     } catch (retried) {

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_46ff5b15a909a2ec80c628fc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query whose carried execution window or anchor fails for a reason other than a held lock or an unusable file now fails with that error instead of rereading the window on every query; a window file of another build is replaced once."

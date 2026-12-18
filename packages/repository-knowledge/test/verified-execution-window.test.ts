@@ -15,7 +15,7 @@ import {
 } from "../src/execution-evidence-anchor.js";
 import { collectExecutionEventSourcePages } from "../src/paged-execution-event-source.js";
 import { collectRecentExecutionEventSources } from "../src/recent-execution-event-source.js";
-import { EXECUTION_EVIDENCE_WINDOW_PATH } from "../src/execution-evidence-window.js";
+import { EXECUTION_EVIDENCE_WINDOW_PATH } from "../src/execution-evidence-window-file.js";
 import { collectVerifiedExecutionWindow } from "../src/verified-execution-window.js";
 
 const invalid = expect.objectContaining({ code: "knowledge_evidence_source_invalid" });
@@ -841,6 +841,10 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
           rmSync(`${windowFile()}${suffix}`, { force: true });
         writeFileSync(windowFile(), "not a database, but long enough to look like a header.");
       },
+      // A window of another build's shape: its tables would fail every write (Bora, #1837).
+      sql("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 2"),
+      // A window written before its shape was kept, with this build's tables.
+      sql("PRAGMA user_version = 0"),
     ];
     for (const [index, change] of edits.entries()) {
       change();
@@ -849,6 +853,34 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
       // The newest-first read records the window again, so the next collection carries it.
       append(rows, 3);
       expect(collect(index + 1)).toBe(0);
+    }
+  });
+
+  it("keeps the window's tables under one shape, which a change to them must change too (Bora, #1837)", () => {
+    collectVerifiedExecutionWindow({
+      events: counted(append([], 3)),
+      maximumEvents: 50,
+      maximumBytes: 64 * 1024 * 1024,
+      anchorRoot: root,
+      now: hours(1),
+    });
+    const db = new DatabaseSync(windowFile(), { readOnly: true });
+    try {
+      const { user_version: shape } = db.prepare("PRAGMA user_version").get() as {
+        user_version: number;
+      };
+      const tables = db
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .all()
+        .map((row) => String((row as { sql: string }).sql).replace(/\s+/gu, " "))
+        .join("\n");
+      // Changed tables need a new WINDOW_SHAPE in execution-evidence-window-file.ts, then this pin.
+      expect({ shape, tables: createHash("sha256").update(tables).digest("hex") }).toEqual({
+        shape: 1,
+        tables: "0cfe8f486e2276f61bda4b06cd4e63057c0a85fcd8993948dce076847f8232bc",
+      });
+    } finally {
+      db.close();
     }
   });
 
@@ -922,6 +954,17 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     } finally {
       rmSync(temporary, { recursive: true });
     }
+    expect(collect()).toBe(0);
+    // The write that replaces an unusable file throws its own failure, which says nothing about
+    // the file it replaced (Bora, #1837).
+    writeFileSync(windowFile(), "not a database, but long enough to look like a header.");
+    const spy = failing("INSERT INTO members", finalized);
+    try {
+      expect(collect).toThrow(finalized);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(collect()).toBeGreaterThan(0);
     expect(collect()).toBe(0);
   });
 });
