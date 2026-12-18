@@ -48,7 +48,8 @@ export async function leaveFailedOpenMarker(
 
 /**
  * What a gate says when it could not replay the markers: the error's name and code, never its
- * message, which names the checkout's path.
+ * message, which names the checkout's path. It says nothing of the action at hand, which a replay
+ * never decides: the gate's own answer says whether it was held, allowed, or let run unchecked.
  */
 export function failedOpenReplayNotice(error: unknown): string {
   const kind =
@@ -57,7 +58,7 @@ export function failedOpenReplayNotice(error: unknown): string {
         ? `${error.name}:${error.code}`
         : error.name
       : typeof error;
-  return `Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, ${kind}); their marker stays for a later call, and this action was checked.`;
+  return `Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, ${kind}); their marker stays for a later call.`;
 }
 
 /**
