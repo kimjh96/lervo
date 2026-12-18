@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -15,6 +15,7 @@ import {
 import * as conceptRegistryRead from "../src/concept-registry-read.js";
 import * as impact from "../src/impact.js";
 import * as preparationCacheFile from "../src/preparation-cache-file.js";
+import type { PreparationCacheName } from "../src/types.js";
 import * as queryPublications from "../src/query-publications.js";
 import * as publicationFiles from "../src/repository-publication-files.js";
 import * as storeReader from "../src/store-reader.js";
@@ -43,6 +44,31 @@ async function registeredRepository() {
   return root;
 }
 
+const preparationCaches: PreparationCacheName[] = [
+  "file-reads",
+  "source-units",
+  "concept-sidecars",
+  "ranker",
+  "corpus",
+  "corpus-witness",
+];
+
+/** The projections a preparation left on disk for the next process. */
+async function storedCaches(root: string): Promise<PreparationCacheName[]> {
+  const stored = await Promise.all(
+    preparationCaches.map((name) =>
+      stat(resolve(root, preparationCacheFile.preparationCachePath(name))).then(
+        () => name,
+        () => null,
+      ),
+    ),
+  );
+  return stored.filter((name) => name !== null);
+}
+
+/** What a stopped preparation keeps (ADR-0838): the per-file caches of its finished scan. */
+const scanCaches: PreparationCacheName[] = ["file-reads", "source-units"];
+
 /** Runs the real stage, then gives up as a passed deadline does while that stage was running. */
 function abortAfter(module: object, name: string, controller: AbortController) {
   const stages = module as Record<string, (...args: unknown[]) => Promise<unknown>>;
@@ -58,12 +84,11 @@ function abortAfter(module: object, name: string, controller: AbortController) {
 it("reads nothing once the caller has already given up", async () => {
   const root = await registeredRepository();
   const analyze = vi.spyOn(impact, "analyzeRepositoryKnowledgeImpact");
-  const write = vi.spyOn(preparationCacheFile, "writePreparationCache");
   await expect(
     RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, signal: AbortSignal.abort() }),
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(analyze).not.toHaveBeenCalled();
-  expect(write).not.toHaveBeenCalled();
+  expect(await storedCaches(root)).toEqual([]);
 });
 
 it("hands a query's signal to its preparation", async () => {
@@ -113,7 +138,6 @@ it.each([
   const expectFollowingSkipped = next();
   const prepareRanker = vi.fn(() => ({ rank: () => [] }) as never);
   const ranker: RepositoryKnowledgeQueryRanker = { prepare: prepareRanker };
-  const write = vi.spyOn(preparationCacheFile, "writePreparationCache");
   await expect(
     RepositoryKnowledgeQueryIndex.prepare({
       repositoryRoot: root,
@@ -123,10 +147,10 @@ it.each([
   ).rejects.toMatchObject({ name: "AbortError" });
   expectFollowingSkipped();
   expect(prepareRanker).not.toHaveBeenCalled();
-  expect(write).not.toHaveBeenCalled();
+  expect(await storedCaches(root)).toEqual(scanCaches);
 });
 
-it("stores no projection when the deadline passes while the ranker prepares", async () => {
+it("stores only the scan's caches when the deadline passes while the ranker prepares", async () => {
   const root = await registeredRepository();
   const controller = new AbortController();
   const ranker: RepositoryKnowledgeQueryRanker = {
@@ -135,7 +159,6 @@ it("stores no projection when the deadline passes while the ranker prepares", as
       return { rank: () => [] } as never;
     },
   };
-  const write = vi.spyOn(preparationCacheFile, "writePreparationCache");
   await expect(
     RepositoryKnowledgeQueryIndex.prepare({
       repositoryRoot: root,
@@ -143,7 +166,7 @@ it("stores no projection when the deadline passes while the ranker prepares", as
       signal: controller.signal,
     }),
   ).rejects.toMatchObject({ name: "AbortError" });
-  expect(write).not.toHaveBeenCalled();
+  expect(await storedCaches(root)).toEqual(scanCaches);
 });
 
 // Inside a stage, the signal stops the next file read, so a rejected query does not read on

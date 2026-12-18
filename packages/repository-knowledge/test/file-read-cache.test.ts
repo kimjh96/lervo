@@ -379,3 +379,53 @@ describe("file readings reused across processes", () => {
     expect(vi.mocked(readObservedSourceText).mock.calls.map((call) => call[1].path)).toEqual([]);
   });
 });
+
+describe("file readings a stopped scan leaves", () => {
+  it("leaves nothing to write when the attempt reused every reading", async () => {
+    const input = await fixture();
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first });
+    const second = await nextProcess(input.repositoryRoot, first);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: second });
+    expect(second.statistics).toEqual({ reused: 4, read: 0 });
+    expect(second.abandonedSnapshot()).toBeNull();
+  });
+
+  it("keeps the paths it did not reach and one reading for each path", async () => {
+    const input = await fixture();
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first });
+    await rm(resolve(input.repositoryRoot, "legacy.txt"));
+    await writeFile(resolve(input.repositoryRoot, "README.md"), "# 문서\n\nA longer edit.\n");
+    const second = await nextProcess(input.repositoryRoot, first);
+    const scan = await scanRepositoryKnowledge({ ...input, fileReadCache: second });
+    expect(second.statistics).toEqual({ reused: 2, read: 1 });
+    const abandoned = second.abandonedSnapshot();
+    // legacy.txt was not reached, so it may still be current; README.md keeps only its new reading.
+    expect(storedPaths(abandoned)).toEqual(["README.md", "legacy.txt", "notes.txt", "src/main.ts"]);
+    const readme = abandoned!.entries.find(([key]) => key.startsWith("README.md\0"))!;
+    expect((readme[1] as unknown[])[1]).toBe(
+      scan.sources.find((source) => source.path === "README.md")!.contentHash,
+    );
+    expect(storedPaths(second.snapshot())).toEqual(["README.md", "notes.txt", "src/main.ts"]);
+  });
+
+  it("leaves out a reading it forgot when the scan stops before reading the file again", async () => {
+    const input = await fixture();
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first });
+    const second = await nextProcess(input.repositoryRoot, first);
+    const controller = new AbortController();
+    vi.mocked(readObservedSourceText).mockImplementationOnce(async () => {
+      controller.abort();
+      throw new Error("The stored hash names other bytes than the file holds.");
+    });
+    await expect(
+      scanRepositoryKnowledge({ ...input, fileReadCache: second, signal: controller.signal }),
+    ).rejects.toBeTruthy();
+    const forgotten = vi.mocked(readObservedSourceText).mock.calls[0]![1].path;
+    expect(storedPaths(second.abandonedSnapshot())).toEqual(
+      ["README.md", "legacy.txt", "notes.txt", "src/main.ts"].filter((path) => path !== forgotten),
+    );
+  });
+});

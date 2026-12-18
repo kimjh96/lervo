@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md)
-Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md)
+Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md)
 Related: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md)
 
 ## Context
@@ -41,7 +41,7 @@ The 128 MiB storage bound covers the manifest and every shard it names. A projec
 
 ### Reads and failures
 
-A missing, corrupt, or foreign manifest is a miss for the whole projection. A shard that is missing, fails its checksum, or holds an entry that does not belong to it loses only its own entries. The next write stores them again. A failed scan or preparation writes nothing.
+A missing, corrupt, or foreign manifest is a miss for the whole projection. A shard that is missing, fails its checksum, or holds an entry that does not belong to it loses only its own entries. The next write stores them again. A failed or stopped preparation writes only the `file-reads` and `source-units` its scan finished, without pruning; see [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md).
 
 A release from before this decision reads the new manifest as a foreign file, a miss, and prepares as if no cache existed. It does not remove the `.shards` directories, which stay until a release with this decision writes again.
 

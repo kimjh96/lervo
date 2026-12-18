@@ -39,6 +39,10 @@ function entryKey(path: string, stamp: string): string {
   return `${path}\0${stamp}`;
 }
 
+function entryPath(key: string): string {
+  return key.slice(0, key.indexOf("\0"));
+}
+
 /**
  * What earlier scans decided from each unchanged file (ADR-0829, ADR-0831). A file whose stat stamp
  * still equals the one in its key is not reread: it is decided again from the stored verdict, and
@@ -54,6 +58,8 @@ export class RepositoryFileReadCache {
   /** The key each deferred source of this attempt was decided from. */
   private deferred = new Map<string, string>();
   private changed = false;
+  /** Set once a verdict is recorded or forgotten: what a scan that stops still leaves to keep. */
+  private learned = false;
   readonly statistics = { reused: 0, read: 0 };
 
   constructor(
@@ -122,6 +128,7 @@ export class RepositoryFileReadCache {
         verdict.generatedEntrypoint,
       ]);
       this.changed = true;
+      this.learned = true;
     }
     return repositoryFileSource(source, verdict, reading.content ?? undefined);
   }
@@ -140,6 +147,7 @@ export class RepositoryFileReadCache {
         this.previous.delete(key);
         this.current.delete(key);
         this.changed = true;
+        this.learned = true;
       }
       throw error;
     }
@@ -151,6 +159,22 @@ export class RepositoryFileReadCache {
     return {
       header: { schemaVersion: FILE_READ_CACHE_SCHEMA_VERSION },
       entries: [...this.current],
+    };
+  }
+
+  /**
+   * What a scan that stopped before its end leaves (ADR-0838): each path keeps one verdict, the one
+   * this attempt recorded when it has one and the loaded one otherwise, because a path the attempt
+   * never reached may still be current. Only a completed attempt's snapshot drops unvisited paths.
+   * Null when no attempt of this cache recorded or forgot a verdict, so nothing is written.
+   */
+  abandonedSnapshot(): KeyedPreparationProjection | null {
+    if (!this.learned) return null;
+    const byPath = new Map<string, [string, FileVerdictValue]>();
+    for (const entry of [...this.previous, ...this.current]) byPath.set(entryPath(entry[0]), entry);
+    return {
+      header: { schemaVersion: FILE_READ_CACHE_SCHEMA_VERSION },
+      entries: [...byPath.values()],
     };
   }
 

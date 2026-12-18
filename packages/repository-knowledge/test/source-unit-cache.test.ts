@@ -141,3 +141,42 @@ describe("exact source-unit reuse", () => {
     ).rejects.toMatchObject({ code: "knowledge_unit_extraction_failed" });
   });
 });
+
+describe("extractions a stopped scan leaves", () => {
+  it("leaves nothing to write when the attempt extracted nothing", async () => {
+    const input = await fixture();
+    const cold = new SourceUnitCache();
+    await scanRepositoryKnowledge({ ...input, sourceUnitCache: cold });
+    const warm = new SourceUnitCache(cold.snapshot());
+    await scanRepositoryKnowledge({ ...input, sourceUnitCache: warm });
+    expect(warm.statistics.recomputedSources).toBe(0);
+    expect(warm.abandonedSnapshot()).toBeNull();
+  });
+
+  it("keeps every loaded extraction and adds the ones this attempt stored", async () => {
+    const input = await fixture();
+    const cold = new SourceUnitCache();
+    await scanRepositoryKnowledge({ ...input, sourceUnitCache: cold });
+    const loaded = cold.snapshot()!;
+    await rm(resolve(input.repositoryRoot, "config.yaml"));
+    await writeFile(
+      resolve(input.repositoryRoot, "src/main.ts"),
+      "export function answer(): number { return 43; }\n",
+    );
+    const warm = new SourceUnitCache(loaded);
+    await scanRepositoryKnowledge({ ...input, sourceUnitCache: warm });
+    expect(warm.statistics).toMatchObject({ recomputedSources: 1, reusedSources: 3 });
+    const abandoned = warm.abandonedSnapshot()!;
+    // A key names a source's bytes, so the old src/main.ts entry is never reused for the new ones.
+    expect(abandoned.entries.map(([key]) => key).sort()).toEqual(
+      [...loaded.entries.map(([key]) => key), ...warm.snapshot()!.entries.map(([key]) => key)]
+        .filter((key, index, keys) => keys.indexOf(key) === index)
+        .sort(),
+    );
+    expect(abandoned.entries).toHaveLength(6);
+    expect(warm.snapshot()!.entries).toHaveLength(4);
+    const next = new SourceUnitCache(abandoned);
+    await scanRepositoryKnowledge({ ...input, sourceUnitCache: next });
+    expect(next.statistics).toMatchObject({ recomputedSources: 0, reusedSources: 4 });
+  });
+});

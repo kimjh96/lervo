@@ -53,6 +53,8 @@ export class SourceUnitCache {
   private previous = new Map<string, PackedSourceUnit[]>();
   private current = new Map<string, PackedSourceUnit[]>();
   private changed = false;
+  /** Set once this attempt stores an extraction: what a scan that stops still leaves to keep. */
+  private extracted = false;
   readonly statistics = {
     reusedSources: 0,
     recomputedSources: 0,
@@ -72,6 +74,7 @@ export class SourceUnitCache {
     );
     this.previous = new Map();
     this.current = new Map();
+    this.extracted = false;
     Object.assign(this.statistics, {
       reusedSources: 0,
       recomputedSources: 0,
@@ -113,6 +116,7 @@ export class SourceUnitCache {
       if (complete) {
         this.current.set(sourceKey(source), packSourceUnits(units));
         this.changed = true;
+        this.extracted = true;
       }
       this.statistics.recomputedSources++;
       this.statistics.recomputedUnits += units.length;
@@ -141,6 +145,21 @@ export class SourceUnitCache {
     return {
       header: { schemaVersion: SOURCE_UNIT_CACHE_SCHEMA_VERSION, binding: this.binding },
       entries: [...this.current],
+    };
+  }
+
+  /**
+   * What a scan that stopped before its end leaves (ADR-0838): every loaded extraction and every
+   * one this attempt stored, because a source the attempt never reached may still be current. A
+   * key names its source's path and bytes, so a kept entry is reused only for those bytes; only a
+   * completed attempt's snapshot drops the entries no source reached. Null when the attempt stored
+   * no extraction, so nothing is written.
+   */
+  abandonedSnapshot(): KeyedPreparationProjection | null {
+    if (!this.extracted) return null;
+    return {
+      header: { schemaVersion: SOURCE_UNIT_CACHE_SCHEMA_VERSION, binding: this.binding },
+      entries: [...new Map([...this.previous, ...this.current])],
     };
   }
 

@@ -47,7 +47,10 @@ export class RepositoryKnowledgeQueryIndex {
      * inputs, repository, and stored knowledge are unchanged is reused whole (ADR-0837).
      */
     preparationCache?: "reuse" | "disabled";
-    /** Stops preparation between stages, and stores no projection, once the caller gives up. */
+    /**
+     * Stops preparation between stages once the caller gives up; only the per-file caches of the
+     * scan it reached are stored then (ADR-0838).
+     */
     signal?: AbortSignal;
   }): Promise<RepositoryKnowledgeQueryIndex> {
     const signal = input.signal;
@@ -147,10 +150,13 @@ async function storePreparation(input: {
   ranker: PreparedRepositoryKnowledgeQueryRanker | undefined;
 }): Promise<UnstoredPreparationCache[]> {
   const { store, fresh } = input;
-  const unstored = await store.write([
-    ...(fresh?.caches ?? []),
-    ["ranker", input.ranker?.preparationProjection],
-  ]);
+  const unstored = [
+    ...(fresh?.unstoredScanCaches ?? []),
+    ...(await store.write([
+      ...(fresh?.caches ?? []),
+      ["ranker", input.ranker?.preparationProjection],
+    ])),
+  ];
   const recorded =
     fresh === null
       ? null
