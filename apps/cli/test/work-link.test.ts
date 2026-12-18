@@ -235,6 +235,20 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(made.placeOf("haru").ahead).toBe(0);
   });
 
+  it("names for a stopped turn's late end only what came before the stop, as the end takes it (Bora, #1787)", async () => {
+    const { made, end } = link();
+    const later = `wrk_${"d".repeat(24)}_1`;
+    made.sent("juno", CALL, false);
+    await made.stop("juno");
+    // Given after the stop: the turn that takes it is the next one, not the stopped one.
+    made.sent("juno", later, false);
+    await made.settled();
+    expect(made.placeOf("juno").given).toEqual([CALL]);
+    await end("juno", [{ kind: "stopped" }], [finished]);
+    await made.settled();
+    expect(made.placeOf("juno").given).toEqual([later]);
+  });
+
   it("knows what still runs behind a turn, and when that has ended", async () => {
     const { end, did } = link();
     await end("juno", [], [], 2);
