@@ -103,7 +103,18 @@ export interface PlanLedger {
  * a cycle, or that does not exist, leaves the item at the root.
  */
 export function foldPlanLedger(events: Iterable<PlanLedgerEvent>): PlanLedger {
-  const items = new Map<string, PlanItem>();
+  return planLedgerOf(foldPlanLedgerEvents(events));
+}
+
+/**
+ * The items as the events left them, parents not yet checked, so a read that keeps them can fold
+ * the next events onto the same map: a parent captured after its child is still found then.
+ * `items` is changed in place and returned.
+ */
+export function foldPlanLedgerEvents(
+  events: Iterable<PlanLedgerEvent>,
+  items: Map<string, PlanItem> = new Map(),
+): Map<string, PlanItem> {
   for (const event of events) {
     const current = items.get(event.payload.itemId);
     if (event.type === "plan.item.captured") {
@@ -135,8 +146,35 @@ export function foldPlanLedger(events: Iterable<PlanLedgerEvent>): PlanLedger {
       closedAt: event.payload.occurredAt,
     };
   }
+  return items;
+}
+
+/**
+ * The ledger of folded items: a frozen copy of each, with a parent that is missing or would make a
+ * cycle moved to the root. The folded items stay unchanged, so more events can fold onto them, and
+ * a ledger kept for many readers cannot be changed by one of them.
+ */
+export function planLedgerOf(folded: ReadonlyMap<string, PlanItem>): PlanLedger {
+  const items = new Map<string, PlanItem>();
+  for (const item of folded.values()) items.set(item.itemId, { ...item });
+  // In order, on the copies: a cycle is broken at its earlier item, which frees the rest of it.
   for (const item of items.values())
     if (item.parentId !== null && !validParent(items, item)) item.parentId = null;
+  for (const item of items.values())
+    Object.freeze(
+      Object.assign(item, {
+        source: Object.freeze({ ...item.source }),
+        closed:
+          item.closed === null
+            ? null
+            : Object.freeze({
+                ...item.closed,
+                evidence: Object.freeze(
+                  item.closed.evidence.map((evidence) => Object.freeze({ ...evidence })),
+                ) as PlanItemEvidence[],
+              }),
+      }),
+    );
   return { items };
 }
 
