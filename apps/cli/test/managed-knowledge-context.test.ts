@@ -7,6 +7,7 @@ import { documentIdForPath, prepareContext } from "@lervo/context";
 import {
   applyKnowledgeMigrationPlan,
   createKnowledgeMigrationPlan,
+  queryRepositoryKnowledge,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -76,6 +77,20 @@ describe("managed repository knowledge context", () => {
       ]),
     );
     expect(prepared.recommendationBatches[1]!.recommendations.length).toBeGreaterThan(0);
+
+    // The knowledge query works under the preparation host's signal, which the host aborts once
+    // the preparation has answered or its deadline has passed, so the query can stop reading.
+    const signals: AbortSignal[] = [];
+    await prepareManagedSearchContext({
+      ...searchInput,
+      knowledgeQuery: async ({ signal, ...knowledgeInput }) => {
+        signals.push(signal);
+        expect(signal.aborted).toBe(false);
+        return queryRepositoryKnowledge({ ...knowledgeInput, signal });
+      },
+    });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
     expect(
       prepared.additionalCandidates.find((candidate) => candidate.path === "AGENTS.md"),
     ).toMatchObject({ documentId: documentIdForPath("AGENTS.md"), source: "knowledge" });

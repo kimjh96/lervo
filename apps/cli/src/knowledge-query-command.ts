@@ -149,13 +149,14 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       ...new Set([...(parsed.values.path ?? []), ...repositoryPathsNamedIn(repositoryRoot, query)]),
     ]);
     const retrieval = await knowledgeQueryRetrieval(() =>
-      withRetrievalPreparationBudget(() =>
+      withRetrievalPreparationBudget((signal) =>
         queryRepositoryKnowledge({
           repositoryRoot,
           query: projection.query,
           supplementalSources,
           ranker: productDefaultRepositoryKnowledgeRanker,
           preferred,
+          signal,
         }),
       ),
     );

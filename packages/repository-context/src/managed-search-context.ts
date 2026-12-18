@@ -47,6 +47,8 @@ export type ManagedRepositoryKnowledgeQuery = (input: {
   repositoryRoot: string;
   query: string;
   limit: number;
+  /** Aborts when the retrieval preparation deadline passes; the query stops reading then. */
+  signal: AbortSignal;
 }) => Promise<KnowledgeQueryResult>;
 
 function digestBytes(bytes: Uint8Array): string {
@@ -119,11 +121,12 @@ export async function prepareManagedSearchContext(input: {
         ranker: productDefaultRepositoryKnowledgeRanker,
       });
     });
-  const knowledge = await withRetrievalPreparationBudget(() =>
+  const knowledge = await withRetrievalPreparationBudget((signal) =>
     knowledgeQuery({
       repositoryRoot: input.repositoryRoot,
       query,
       limit: 20,
+      signal,
     }),
   );
   const documentIdByPath = new Map(
