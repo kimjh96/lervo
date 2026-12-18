@@ -28,20 +28,23 @@ export interface CarriedWindowHead {
   eventHash: string;
 }
 
-/** A carried window: the event it runs through, its members oldest first, and their rows. */
+/**
+ * A carried window: the event it runs through, the bounds it is kept within, and its newest
+ * members within the reader's bounds, oldest first. A reader with smaller bounds than the kept
+ * window reads only the members it can use (ADR-0834).
+ */
 export interface CarriedExecutionWindow {
   through: CarriedWindowHead;
   bounds: ExecutionWindowBounds;
   sources: RepositorySupplementalSource[];
-  rows: number[];
 }
 
 /**
- * How the carried window changes: keep its newest `keep` members, drop the older ones, and append
- * `insert`. Zero keeps nothing and replaces the window.
+ * How the carried window changes: `append` adds `insert` after its members and drops the oldest
+ * until the window is within its bounds again; `replace` makes `insert` the whole window.
  */
 export interface CarriedWindowChange {
-  keep: number;
+  kind: "append" | "replace";
   insert: readonly RepositorySupplementalSource[];
 }
 
@@ -61,6 +64,19 @@ interface MemberRow {
   type: string;
   content: string;
   content_hash: string;
+}
+
+interface TotalsRow {
+  through_seq: number;
+  through_hash: string;
+  member_count: number;
+  member_bytes: number;
+}
+
+/** How many members the window holds and their content bytes. */
+interface WindowTotals {
+  count: number;
+  bytes: number;
 }
 
 const hashOf = (content: string) => createHash("sha256").update(content).digest("hex");
@@ -85,7 +101,10 @@ function openWindow(root: string): DatabaseSync {
         maximum_events INTEGER NOT NULL, maximum_bytes INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS members (
         position INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, type TEXT NOT NULL,
-        content TEXT NOT NULL, content_hash TEXT NOT NULL);`);
+        content TEXT NOT NULL, content_hash TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS totals (
+        id INTEGER PRIMARY KEY CHECK (id = 1), through_seq INTEGER NOT NULL,
+        through_hash TEXT NOT NULL, member_count INTEGER NOT NULL, member_bytes INTEGER NOT NULL);`);
     return db;
   } catch (error) {
     db.close();
@@ -162,19 +181,32 @@ function windowHeadStands(
 }
 
 /**
- * The header and the members from one snapshot. Read apart, a collection that moves the window
- * between the two reads would pair the header through one head with members through a later
- * head, and the events between them would be appended twice.
+ * The header and, when it holds, the newest members within `bounds`, oldest first, from one
+ * snapshot. Read apart, a collection that moves the window between the two reads would pair the
+ * header through one head with members through a later head, and the events between them would be
+ * appended twice. The members are read newest first and the read stops at the first member that
+ * would leave `bounds`, the suffix `newestWithin` keeps, so a reader with smaller bounds than the
+ * window reads only what it can use.
  */
-function readSnapshot(db: DatabaseSync): { header: HeaderRow | undefined; members: MemberRow[] } {
+function readSnapshot(
+  db: DatabaseSync,
+  projectId: string,
+  bounds: ExecutionWindowBounds,
+): { header: HeaderRow; members: MemberRow[] } | null {
   db.exec("BEGIN");
   try {
     const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
-    const members =
-      header === undefined
-        ? []
-        : (db.prepare("SELECT * FROM members ORDER BY position").all() as unknown as MemberRow[]);
-    return { header, members };
+    if (!headerHolds(header, projectId, bounds)) return null;
+    const members: MemberRow[] = [];
+    let bytes = 0;
+    for (const row of db.prepare("SELECT * FROM members ORDER BY position DESC").iterate()) {
+      const member = row as unknown as MemberRow;
+      const size = Buffer.byteLength(member.content);
+      if (members.length >= bounds.maximumEvents || bytes + size > bounds.maximumBytes) break;
+      members.push(member);
+      bytes += size;
+    }
+    return { header, members: members.reverse() };
   } finally {
     db.exec("ROLLBACK");
   }
@@ -183,8 +215,9 @@ function readSnapshot(db: DatabaseSync): { header: HeaderRow | undefined; member
 /**
  * The carried window, when the database holds one for this adapter and `head`'s project, within
  * bounds at least `bounds`, through an event the store still holds at or before `head`, whose
- * every member matches its hash and whose newest member the store still holds unchanged. It need
- * not run through the anchor (ADR-0813). Anything else is null and costs one newest-first read.
+ * every member it reads matches its hash and whose newest member the store still holds unchanged.
+ * It need not run through the anchor (ADR-0813). It reads only the newest members within `bounds`
+ * (ADR-0834). Anything else is null and costs one newest-first read.
  */
 export function readCarriedExecutionWindow(input: {
   root: string;
@@ -195,8 +228,9 @@ export function readCarriedExecutionWindow(input: {
   let db: DatabaseSync | undefined;
   try {
     db = openWindow(input.root);
-    const { header, members } = readSnapshot(db);
-    if (!headerHolds(header, input.head.projectId, input.bounds)) return null;
+    const snapshot = readSnapshot(db, input.head.projectId, input.bounds);
+    if (snapshot === null) return null;
+    const { header, members } = snapshot;
     const through = headerHead(header);
     if (!windowHeadStands(input.events, through, input.head)) return null;
     // Positions only grow and only the oldest leave, so a held window is one unbroken run.
@@ -214,7 +248,6 @@ export function readCarriedExecutionWindow(input: {
         maximumBytes: Number(header.maximum_bytes),
       },
       sources,
-      rows: members.map((row) => Number(row.position)),
     };
   } catch {
     return null;
@@ -276,19 +309,23 @@ function applyChange(
     if (!headerHolds(header, head.projectId, carried.bounds)) return false;
     if (!sameHead(headerHead(header), carried.through)) return false;
   }
-  const rows = carried?.rows ?? [];
-  if (change.keep === 0 || carried === null) db.exec("DELETE FROM members");
-  else db.prepare("DELETE FROM members WHERE position < ?").run(rows[rows.length - change.keep]!);
+  const appending = change.kind === "append" && carried !== null;
+  if (!appending) db.exec("DELETE FROM members");
+  const totals = appending ? heldTotals(db, carried.through) : { count: 0, bytes: 0 };
   const insert = db.prepare(
     "INSERT INTO members (event_id, type, content, content_hash) VALUES (?, ?, ?, ?)",
   );
-  for (const source of change.insert)
+  for (const source of change.insert) {
     insert.run(
       source.path.slice("@event/".length),
       source.title.slice(0, -" event".length),
       source.content,
       hashOf(source.content),
     );
+    totals.count += 1;
+    totals.bytes += Buffer.byteLength(source.content);
+  }
+  if (appending) dropOldestBeyond(db, totals, input.bounds);
   db.prepare(
     `INSERT INTO header (id, adapter, project_id, through_seq, through_event_id, through_hash,
        maximum_events, maximum_bytes) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
@@ -305,7 +342,60 @@ function applyChange(
     input.bounds.maximumEvents,
     input.bounds.maximumBytes,
   );
+  db.prepare(
+    `INSERT INTO totals (id, through_seq, through_hash, member_count, member_bytes)
+     VALUES (1, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET through_seq = excluded.through_seq,
+       through_hash = excluded.through_hash, member_count = excluded.member_count,
+       member_bytes = excluded.member_bytes`,
+  ).run(head.seq, head.eventHash, totals.count, totals.bytes);
   return true;
+}
+
+/**
+ * The window's count and bytes through `through`. A build from before ADR-0834 writes members
+ * without the totals, so totals recorded through another head are counted again from the members.
+ */
+function heldTotals(db: DatabaseSync, through: CarriedWindowHead): WindowTotals {
+  const row = db.prepare("SELECT * FROM totals WHERE id = 1").get() as TotalsRow | undefined;
+  if (
+    row !== undefined &&
+    Number(row.through_seq) === through.seq &&
+    row.through_hash === through.eventHash
+  )
+    return { count: Number(row.member_count), bytes: Number(row.member_bytes) };
+  const counted = db
+    .prepare(
+      "SELECT count(*) AS count, coalesce(sum(length(CAST(content AS BLOB))), 0) AS bytes FROM members",
+    )
+    .get() as { count: number; bytes: number };
+  return { count: Number(counted.count), bytes: Number(counted.bytes) };
+}
+
+/**
+ * Drops the oldest members until the window is within `bounds`, reading only the members it
+ * drops. What stays is the longest suffix within both bounds, as `newestWithin` keeps.
+ */
+function dropOldestBeyond(
+  db: DatabaseSync,
+  totals: WindowTotals,
+  bounds: ExecutionWindowBounds,
+): void {
+  const within = () => totals.count <= bounds.maximumEvents && totals.bytes <= bounds.maximumBytes;
+  if (within()) return;
+  let last: number | undefined;
+  for (const row of db
+    .prepare(
+      "SELECT position, length(CAST(content AS BLOB)) AS bytes FROM members ORDER BY position",
+    )
+    .iterate()) {
+    const { position, bytes } = row as { position: number; bytes: number };
+    totals.count -= 1;
+    totals.bytes -= Number(bytes);
+    last = Number(position);
+    if (within()) break;
+  }
+  if (last !== undefined) db.prepare("DELETE FROM members WHERE position <= ?").run(last);
 }
 
 /**

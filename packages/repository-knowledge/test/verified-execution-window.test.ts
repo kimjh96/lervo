@@ -362,6 +362,126 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     expect(paged.reads.newest).toBe(0);
   });
 
+  /** Counts the members each newest-first member read returns, until `restore` is called. */
+  function countMemberReads() {
+    const prepare = DatabaseSync.prototype.prepare;
+    const counts = { rows: 0 };
+    const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      const statement = prepare.call(this, sql);
+      if (sql !== "SELECT * FROM members ORDER BY position DESC") return statement;
+      const iterate = statement.iterate.bind(statement);
+      statement.iterate = function* (...parameters: Parameters<typeof iterate>) {
+        for (const row of iterate(...parameters)) {
+          counts.rows += 1;
+          yield row;
+        }
+      } as typeof statement.iterate;
+      return statement;
+    });
+    return { counts, restore: () => spy.mockRestore() };
+  }
+
+  const heldPaths = () => {
+    const db = new DatabaseSync(windowFile(), { readOnly: true });
+    try {
+      return (
+        db.prepare("SELECT event_id FROM members ORDER BY position").all() as { event_id: string }[]
+      ).map((row) => `@event/${row.event_id}`);
+    } finally {
+      db.close();
+    }
+  };
+
+  it.each([
+    { label: "count", small: { maximumEvents: 30, maximumBytes: 64 * 1024 * 1024 } },
+    { label: "byte", small: { maximumEvents: 150, maximumBytes: 2_000 } },
+  ])(
+    "reads only the newest members within a smaller reader's $label bound and keeps the larger window whole (ADR-0834)",
+    ({ small }) => {
+      const rows = append([], 600);
+      const large = { maximumEvents: 200, maximumBytes: 64 * 1024 * 1024 };
+      collectVerifiedExecutionWindow({
+        events: counted(rows),
+        ...large,
+        anchorRoot: root,
+        now: audited,
+      });
+      // The members the smaller reader can use, of the 200 the window holds.
+      const usable = collectVerifiedExecutionWindow({ events: counted(rows), ...small }).length;
+      expect(usable).toBeLessThan(200);
+      append(rows, 9);
+      const reads = countMemberReads();
+      let sources;
+      const events = counted(rows);
+      try {
+        sources = collectVerifiedExecutionWindow({
+          events,
+          ...small,
+          anchorRoot: root,
+          now: hours(1),
+        });
+      } finally {
+        reads.restore();
+      }
+      expect(events.reads.newest).toBe(0);
+      expect(sources).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...small }));
+      // The read stops at the first member that would leave the bound, not at the window's end.
+      expect(reads.counts.rows).toBe(usable + 1);
+      // The smaller reader appended to the larger window and trimmed it to the larger bounds.
+      expect(heldPaths()).toEqual(
+        collectVerifiedExecutionWindow({ events: counted(rows), ...large }).map(
+          (source) => source.path,
+        ),
+      );
+      append(rows, 9);
+      const next = counted(rows);
+      expect(
+        collectVerifiedExecutionWindow({ events: next, ...large, anchorRoot: root, now: hours(2) }),
+      ).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...large }));
+      expect(next.reads.newest).toBe(0);
+    },
+  );
+
+  it.each([
+    { label: "has no totals", edit: "DELETE FROM totals" },
+    {
+      label: "has totals through another head",
+      edit: "UPDATE totals SET through_seq = 1, member_count = 0, member_bytes = 0",
+    },
+  ])(
+    "counts the members again when the window $label, as a build from before ADR-0834 leaves it",
+    ({ edit }) => {
+      const rows = append([], 300);
+      const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+      collectVerifiedExecutionWindow({
+        events: counted(rows),
+        ...bounds,
+        anchorRoot: root,
+        now: audited,
+      });
+      const db = new DatabaseSync(windowFile());
+      try {
+        db.exec(edit);
+      } finally {
+        db.close();
+      }
+      append(rows, 12);
+      const events = counted(rows);
+      const sources = collectVerifiedExecutionWindow({
+        events,
+        ...bounds,
+        anchorRoot: root,
+        now: hours(1),
+      });
+      expect(events.reads.newest).toBe(0);
+      expect(sources).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }));
+      expect(heldPaths()).toEqual(sources.map((source) => source.path));
+    },
+  );
+
   it("reads the header and the members from one snapshot while another collection moves the window", () => {
     const rows = append([], 300);
     const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };

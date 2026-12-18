@@ -147,10 +147,11 @@ export function collectVerifiedExecutionWindow(input: {
 }
 
 /**
- * The window through the head, within the bounds it is kept in, and how the recorded window
- * changes to become it: the full walk's, the carried window extended by what was appended since
- * it, or the window read newest first. When the appended events alone overflowed the
- * carried bounds, they are the whole window.
+ * The window through the head, and how the recorded window changes to become it: the full walk's,
+ * the carried window extended by what was appended since it, or the window read newest first.
+ * When the appended events alone overflowed the carried bounds, they are the whole window. A
+ * carried window's sources are only its newest within this reader's bounds (ADR-0834), so the
+ * extension is written as an append that the database trims to the kept bounds.
  */
 function keptWindow(input: {
   events: ExecutionEvidenceEvents;
@@ -168,14 +169,16 @@ function keptWindow(input: {
   const replaced = (bounds: ExecutionWindowBounds, sources: RepositorySupplementalSource[]) => ({
     bounds,
     sources,
-    change: { keep: 0, insert: sources },
+    change: { kind: "replace" as const, insert: sources },
   });
   if (carried !== null) {
     const appended = observed.sources();
     if (!observed.complete()) return replaced(carried.bounds, appended);
-    const sources = newestWithin([...carried.sources, ...appended], carried.bounds);
-    const keep = Math.max(0, sources.length - appended.length);
-    return { bounds: carried.bounds, sources, change: { keep, insert: sources.slice(keep) } };
+    return {
+      bounds: carried.bounds,
+      sources: [...carried.sources, ...appended],
+      change: { kind: "append", insert: appended },
+    };
   }
   if (!input.resumed) return replaced(input.bounds, observed.sources());
   return replaced(
