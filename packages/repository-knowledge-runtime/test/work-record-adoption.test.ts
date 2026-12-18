@@ -165,6 +165,20 @@ describe("moving the old records of a project (ADR-0700)", () => {
     expect(events(storage)).toBe(count);
   });
 
+  it("keeps a moved guess when its source changes and moves again", async () => {
+    const { storage, before } = await project([guess]);
+    const input = { read: reading(storage, []), directory, now };
+    await moveOldRecords(storage, input);
+    const [guessed] = readPlanLedger(storage).items.keys();
+    await commit(before, { text: "Write the upgrade notes." });
+    const again = await moveOldRecords(storage, input);
+    expect(again.written).toEqual({ commitments: 1, guesses: 0, owedAnswers: 0, unreadable: 0 });
+    const captures = storage.events
+      .list({ types: ["plan.item.captured"] })
+      .filter(({ payload }) => (payload as { itemId: string }).itemId === guessed);
+    expect(captures).toHaveLength(1);
+  });
+
   it("adds what was written while it moved, and says when it never came to rest", async () => {
     const { storage, before } = await project([{}]);
     let reads = 0;
