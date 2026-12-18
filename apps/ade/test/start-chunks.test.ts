@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { HireMenuProps } from "../src/features/agents/view/HireMenu";
 import type { Adapters, Application } from "../src/ports";
 import { everyMessage } from "./every-message";
 
@@ -60,6 +61,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     vi.doUnmock("../src/features/start/view/KeptChangesNotice");
     vi.doUnmock("../src/features/agents/view/HireMenu");
     vi.doUnmock("../src/features/workspaces");
+    vi.doUnmock("react");
     vi.resetModules();
   });
 
@@ -71,6 +73,20 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
 
     expect(unhandled).toEqual([]);
     expect(await text(welcome.FirstRunWelcome)).toBe(FAILED_TEXT);
+  });
+
+  it("settles the welcome when its chunk failed, so the start screen shows the failure", async () => {
+    cutOff("../src/features/start/view/FirstRunWelcome");
+    const welcome = await import("../src/features/start/view/LazyFirstRunWelcome");
+    welcome.preloadFirstRunWelcome();
+    await settle();
+
+    let settled: boolean | null = null;
+    await text(() => {
+      settled = welcome.useFirstRunWelcome(false);
+      return null;
+    });
+    expect(settled).toBe(true);
   });
 
   it("shows the kept-changes notice's failure only while there is something to say", async () => {
@@ -99,5 +115,24 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     await settle();
 
     expect(unhandled).toEqual([]);
+  });
+
+  it("closes the hire menu and names the failure under the plus when its chunk failed", async () => {
+    cutOff("../src/features/agents/view/HireMenu");
+    // A static render runs no effects, so this render runs them as it meets them.
+    vi.doMock("react", async (actual) => ({
+      ...(await actual<typeof import("react")>()),
+      useEffect: (effect: () => void) => effect(),
+    }));
+    const menu = await import("../src/features/agents/view/LazyHireMenu");
+    const { useAgentStore } = await import("../src/features/agents/model/store");
+    menu.preloadHireMenu();
+    await settle();
+
+    const onClose = vi.fn();
+    const props = { roles: [], team: [], addsRoles: false, openedByKey: false, onClose };
+    expect(await text(() => menu.HireMenu(props as unknown as HireMenuProps))).toBe("");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(useAgentStore.getState().failure).toBe("view_unavailable");
   });
 });
