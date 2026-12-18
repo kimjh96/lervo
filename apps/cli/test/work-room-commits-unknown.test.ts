@@ -66,6 +66,7 @@ class Host {
     runs: () => false,
     judging: () => false,
     stopUnsaved: () => false,
+    handsOut: () => true,
     changedFiles: async () => this.commits,
     commitsUnknown: (unread) => this.unread.push(unread),
     lastMessage: async (sessionId) => `(read back) ${sessionId}`,

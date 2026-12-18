@@ -94,10 +94,11 @@ async function watchRecords(
  * records that do not read, a held end that was not saved, and an owner's delegate that does not
  * read (ADR-0768). `link` is the work link once it is made, which knows whether a turn runs, and
  * since when: the time a record changed goes to it whole (pli_da69b098); which session's end waits
- * to be judged (pli_3c0801e7); and whose stop it could not save.
+ * to be judged (pli_3c0801e7); whose stop it could not save; and whether it still gives calls out
+ * (pli_3c8d04bb).
  */
 export function residentRoomPorts(
-  link: () => Pick<WorkLink, "runs" | "judging" | "stopUnsaved"> | undefined,
+  link: () => Pick<WorkLink, "runs" | "judging" | "stopUnsaved" | "handsOut"> | undefined,
   report: (message: string) => void,
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
   joinFailures?: RoomJoinFailures,
@@ -106,6 +107,8 @@ export function residentRoomPorts(
     (sessionId, at) => link()?.runs(sessionId, at) === true,
     (sessionId) => link()?.judging(sessionId) === true,
     (agent, sessionId) => link()?.stopUnsaved(agent, sessionId) === true,
+    // Before the link is made, nothing asked another process for the turns.
+    () => link()?.handsOut() !== false,
     (_root, error) => report(readFailureLine("work_records_unreadable", error)),
     (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
     (sessionId, error) => {

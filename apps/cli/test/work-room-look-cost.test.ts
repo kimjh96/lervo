@@ -82,6 +82,7 @@ class Host {
     runs: (sessionId) => this.haruRuns && sessionId === "session-haru",
     judging: () => false,
     stopUnsaved: () => false,
+    handsOut: () => true,
     changedFiles: async () => false,
     lastMessage: async () => null,
     mentioned: () => undefined,

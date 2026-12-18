@@ -129,6 +129,8 @@ class Host {
   readonly unsavedStops = new Set<string>();
   /** Sessions whose end came and is not judged yet (pli_3c0801e7). */
   readonly judgingSessions = new Set<string>();
+  /** False once the app asked another process for the turns (pli_3c8d04bb). */
+  handing = true;
   /** How many of the next conversation reads throw. */
   contextFails = 0;
   /** The list of repositories cannot be read. */
@@ -197,6 +199,7 @@ class Host {
         );
       },
       judging: (sessionId) => this.judgingSessions.has(sessionId),
+      handsOut: () => this.handing,
       stopUnsaved: ({ agentId }, sessionId) =>
         this.unsavedStops.has(agentId) || (sessionId !== null && this.unsavedStops.has(sessionId)),
       joinFailure: (workspaceId, agentId, code) =>
@@ -576,6 +579,30 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     host.done("orin", orins.itemId);
     expect(await host.end("orin")).toEqual([]);
     expect(of(await host.end("yuna"))).toEqual(["juno"]);
+  });
+
+  it("judges a turn's end and looks at nothing once the app asked another process for the turns (pli_3c8d04bb)", async () => {
+    // On 12-18 13:57Z-14:19Z the cores of generations 2 and 3 kept looking after the session host
+    // asked generation 4, and said 30 calls given that the session host dropped.
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const one = host.assign("yuna", "juno", root, "one");
+    const two = host.assign("yuna", "juno", root, "two");
+    await host.deliver(await host.end("yuna"));
+    const given = traced(host).length;
+    host.handing = false;
+    host.done("juno", one);
+    const wrote = host.written.length;
+    expect(await host.end("juno")).toEqual([]);
+    expect(await host.room.due()).toEqual([]);
+    // The end is still judged here; no call is looked at, so none is said given or held.
+    expect(host.written.slice(wrote)).toEqual(["plan.work.unbacked"]);
+    expect(traced(host)).toHaveLength(given);
+    host.handing = true;
+    expect((await host.room.due()).map(({ deliveryId }) => deliveryId)).toEqual([
+      deliveryIdOf({ itemId: two, revision: 1 }),
+    ]);
   });
 
   it("gives a busy agent its next turn when its turn ends, one at a time", async () => {

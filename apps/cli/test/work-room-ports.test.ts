@@ -71,6 +71,7 @@ describe("a session's checkout that could not be looked up (pli_9fdc9c26)", () =
       () => false,
       () => false,
       () => false,
+      () => true,
       none,
       none,
       none,

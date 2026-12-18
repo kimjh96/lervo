@@ -73,8 +73,9 @@ function link(
   const turnAnswers: (readonly string[])[] = [];
   let due = options.due ?? [];
   // As the room does, it asks the link whether an agent's stop waits to be saved (Bora, #1740).
+  // As the room does, it gives nothing out once this process no longer hands calls out (pli_3c8d04bb).
   const free = (turns: RoomDelivery[]) =>
-    turns.filter((turn) => !made.stopUnsaved(turn, turn.sessionId ?? null));
+    made.handsOut() ? turns.filter((turn) => !made.stopUnsaved(turn, turn.sessionId ?? null)) : [];
   const dueNow = () =>
     free(
       options.dueOf?.(
@@ -788,6 +789,31 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     none.made.watch(() => undefined, NONE);
     await none.made.settled();
     expect(none.timers).toEqual([]);
+  });
+});
+
+describe("a process the app no longer asks for the turns (pli_3c8d04bb)", () => {
+  it("stops looking and waiting for a reset, and still judges a turn's end", async () => {
+    const { made, did, timers, change, end } = link({
+      due: [turn(1)],
+      resetAt: "2026-12-02T13:00:00.000Z",
+      looking: async () => undefined,
+    });
+    const sent: RoomDelivery[][] = [];
+    made.watch((turns) => sent.push([...turns]), NONE);
+    await made.settled();
+    expect(made.handsOut()).toBe(true);
+    expect(timers).toHaveLength(1);
+    made.unwatch();
+    expect(made.handsOut()).toBe(false);
+    expect(timers).toEqual([]);
+    did.length = 0;
+    change();
+    await made.settled();
+    expect(await end("juno", [{ kind: "normal" }], [said("done"), finished])).toEqual([]);
+    expect(sent).toEqual([[turn(1)]]);
+    expect(did).not.toContain("due");
+    expect(did).toContain("ended juno normal done done");
   });
 });
 

@@ -245,6 +245,9 @@ export class WorkRoom {
    * held back without a word is the miss pli_14bd4574 could not trace.
    */
   private async dueAfterCutOffs(): Promise<RoomDelivery[]> {
+    // A process the app no longer asks for the turns looks at nothing: what it gave would be
+    // dropped, while its lines said the calls went out (pli_3c8d04bb). The core link said so once.
+    if (!this.ports.handsOut()) return [];
     const judge = (context: RoomContext, id: string, ended: EndedWorkTurn) =>
       this.judge(context, id, ended, "held");
     // Each look says what it read and how long it took, a failed one too (pli_0f27aa00).

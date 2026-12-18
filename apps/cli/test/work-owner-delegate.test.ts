@@ -468,6 +468,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
       runs: (sessionId, at) => (asked.push([sessionId, at]), at === undefined),
       judging: () => false,
       stopUnsaved: () => false,
+      handsOut: () => true,
     };
     expect(ports.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(false);
     expect(ports.runs("juno")).toBe(true);
@@ -491,6 +492,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
       runs: () => false,
       judging: (sessionId) => (asked.push(sessionId), sessionId === "juno"),
       stopUnsaved: () => false,
+      handsOut: () => true,
     };
     expect(ports.judging("juno")).toBe(true);
     expect(ports.judging("orin")).toBe(false);
@@ -512,6 +514,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
       runs: () => false,
       judging: () => false,
       stopUnsaved: ({ agentId }, sessionId) => (asked.push([agentId, sessionId]), true),
+      handsOut: () => true,
     };
     expect(ports.stopUnsaved(juno, "juno")).toBe(true);
     expect(ports.stopUnsaved(juno, null)).toBe(true);
@@ -519,6 +522,27 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
       ["agt_juno", "juno"],
       ["agt_juno", null],
     ]);
+  });
+
+  it("asks the resident's work link whether it still gives calls out (pli_3c8d04bb)", () => {
+    let handing = true;
+    let link: Parameters<typeof residentRoomPorts>[0] extends () => infer L ? L : never;
+    const ports = residentRoomPorts(
+      () => link,
+      () => undefined,
+      () => undefined,
+    );
+    // Before the link is made, the process has not been told to stop giving calls out.
+    expect(ports.handsOut()).toBe(true);
+    link = {
+      runs: () => false,
+      judging: () => false,
+      stopUnsaved: () => false,
+      handsOut: () => handing,
+    };
+    expect(ports.handsOut()).toBe(true);
+    handing = false;
+    expect(ports.handsOut()).toBe(false);
   });
 
   it("tells the delegate that the owner holds it and what it may do", async () => {

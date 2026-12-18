@@ -111,6 +111,7 @@ class Host {
       runs: () => false,
       judging: () => false,
       stopUnsaved: () => false,
+      handsOut: () => true,
       changedFiles: async () => false,
       landed: async () => ({ landed: new Map(), misses: new Map() }),
       lastMessage: async () => null,

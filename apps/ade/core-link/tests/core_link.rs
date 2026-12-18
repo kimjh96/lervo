@@ -879,6 +879,69 @@ async fn tells_the_process_that_replaced_another_of_a_turn_that_ended_on_the_old
     assert_eq!(told_ended(&trace, std::time::Duration::ZERO).await.len(), 1);
 }
 
+/// The processes that were told another process is asked for the turns, by pid, within `wait`.
+async fn told_unwatched(trace: &std::path::Path, wait: std::time::Duration) -> Vec<String> {
+    let told = || -> Vec<String> {
+        trace_lines(trace)
+            .into_iter()
+            .filter(|(_, kind, _)| kind == "turns.unwatch")
+            .map(|(pid, _, _)| pid)
+            .collect()
+    };
+    let _ = tokio::time::timeout(wait, async {
+        while told().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    told()
+}
+
+#[tokio::test]
+async fn tells_the_process_it_replaced_that_its_turns_are_no_longer_heard() {
+    // pli_3c8d04bb: on 2026-12-18 between 13:57Z and 14:19Z two replaced processes kept looking
+    // at the records and logged 30 work_call_given lines for calls the session host dropped, since
+    // it hears turns only from the process it asked last.
+    let (core, program, starts, trace) = traced_as("turns-unwatch", "draining");
+    let (sender, mut calls) = tokio::sync::mpsc::unbounded_channel();
+    core.report_calls(
+        Box::new(move |call| {
+            let _ = sender.send(call);
+        }),
+        Box::new(Running::default),
+    );
+    core.command("workspace.list", none()).await.unwrap();
+    watching(&mut calls, 1).await;
+    // The first process asked is told nothing: no other was asked before it.
+    assert_eq!(
+        told_unwatched(&trace, std::time::Duration::from_millis(300)).await,
+        Vec::<String>::new()
+    );
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    // A held turn keeps the old process running after the swap.
+    let mut held = core.decoder(&launch);
+    held.send("hi").await;
+    upgrade(&program);
+    assert!(!core.follow_install().await, "the installed CLI started");
+    watching(&mut calls, 1).await;
+    let told = told_unwatched(&trace, std::time::Duration::from_secs(5)).await;
+    let first = std::fs::read_to_string(&starts)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_owned();
+    assert_eq!(told, [first], "only the process asked before");
+    assert_eq!(opened_on(&trace, "dec_1"), told[0]);
+    held.output(b"finish\n").await;
+    held.turn_ended();
+}
+
 #[tokio::test]
 async fn lets_the_old_process_end_while_an_idle_session_leaves_half_a_line() {
     // pli_dba1a245: on 2026-12-04 a resident process ran v0.84.0 for eight hours after v0.85.0 was

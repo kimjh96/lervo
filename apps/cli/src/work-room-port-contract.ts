@@ -101,6 +101,11 @@ export interface WorkRoomPorts {
    */
   stopUnsaved(agent: { workspaceId: string; agentId: string }, sessionId: string | null): boolean;
   /**
+   * Whether this process gives calls out. False once the app asked another process for the turns
+   * (`turns.unwatch`, pli_3c8d04bb): the session host drops what this one gives, so it does not look.
+   */
+  handsOut(): boolean;
+  /**
    * The calls offered to running turns (ADR-0700); absent where no hook takes them, so a call waits
    * for its agent's turn to end.
    */
