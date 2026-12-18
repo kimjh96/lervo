@@ -46,6 +46,11 @@ class Host {
   /** The repositories whose records cannot be read. */
   readonly locked = new Set<string>();
   rootsFail = false;
+  /** How many times a conversation was loaded, and how many loads fail before one reads. */
+  contexts = 0;
+  contextsFailing = 0;
+  /** Whether Haru's turn runs, so each of Haru's calls is held back and stays due. */
+  haruRuns = false;
   private ms = Date.parse("2026-12-18T09:00:00.000Z");
   private next = 1;
   readonly room = new WorkRoom({
@@ -65,9 +70,16 @@ class Host {
       if (move.ok) this.ledgers.set(root, foldWorkLedger(move.events, this.ledgers.get(root)!));
       return move;
     },
-    contextOf: async () => context,
+    contextOf: async () => {
+      this.contexts += 1;
+      if (this.contextsFailing > 0) {
+        this.contextsFailing -= 1;
+        throw new Error("launch records unreadable");
+      }
+      return context;
+    },
     opening: async () => null,
-    runs: () => false,
+    runs: (sessionId) => this.haruRuns && sessionId === "session-haru",
     stopUnsaved: () => false,
     changedFiles: async () => false,
     lastMessage: async () => null,
@@ -84,12 +96,14 @@ class Host {
 
   /** Work for Haru in the repository `root`, whose call the next look gives out. */
   given(root: string): void {
+    const itemId = id(this.next++);
     const move = assignWork(this.ledgers.get(root)!, {
-      itemId: id(this.next++),
+      itemId,
       by: agent("yuna"),
       to: agent("haru"),
       parentId: null,
-      title: "work",
+      // Work with the same words is one record.
+      title: `work ${itemId}`,
       doneWhen: "it is finished",
       after: [],
       now: "2026-12-18T09:00:00.000Z",
@@ -128,6 +142,27 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     expect(await host.room.cutOff(NONE)).toEqual([]);
     expect(host.lookFailures).toEqual([new Error("registry unreadable")]);
     expect(host.looks).toEqual([{ tookMs: 0, settleMs: null, repositories: 0, held: 0, given: 0 }]);
+  });
+
+  it("loads a conversation once however many of its calls it looks at, and again at the next look (pli_d9f2fa68)", async () => {
+    const host = new Host();
+    host.haruRuns = true;
+    for (let n = 0; n < 3; n += 1) host.given("/a");
+    // Haru's turn runs, so each call is held back and the look reaches all three.
+    expect(await host.room.due()).toEqual([]);
+    expect(host.contexts).toBe(1);
+    expect(await host.room.due()).toEqual([]);
+    expect(host.contexts).toBe(2);
+  });
+
+  it("loads a conversation again in the same look after a load that failed", async () => {
+    const host = new Host();
+    host.given("/a");
+    host.given("/a");
+    host.contextsFailing = 1;
+    // The first call's load fails and that call waits; the second loads it again and goes out.
+    expect(await host.room.due()).toHaveLength(1);
+    expect(host.contexts).toBe(2);
   });
 
   it("is logged by the resident core as counts and times only", () => {
