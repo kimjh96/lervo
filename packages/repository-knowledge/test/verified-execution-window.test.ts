@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -850,5 +850,78 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
       append(rows, 3);
       expect(collect(index + 1)).toBe(0);
     }
+  });
+
+  it("throws a window or anchor failure that says nothing about the window instead of reading newest first (pli_53a2e60e)", () => {
+    const rows = append([], 300);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    let hour = 0;
+    const collect = () => {
+      hour += 1;
+      append(rows, 3);
+      const events = counted(rows);
+      collectVerifiedExecutionWindow({ events, ...bounds, anchorRoot: root, now: hours(hour) });
+      return events.reads.newest;
+    };
+    const failing = (pattern: string, failure: Error) => {
+      const prepare = DatabaseSync.prototype.prepare;
+      return vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+        this: DatabaseSync,
+        sql: string,
+      ) {
+        if (sql.includes(pattern)) throw failure;
+        return prepare.call(this, sql);
+      });
+    };
+    // A statement finalized under its rows, as Node 22.13 did, once passed as a newest-first read.
+    const finalized = Object.assign(new Error("statement has been finalized"), {
+      code: "ERR_INVALID_STATE",
+    });
+    collect();
+    for (const pattern of ["FROM members ORDER BY position DESC", "INSERT INTO members"]) {
+      const spy = failing(pattern, finalized);
+      try {
+        expect(collect).toThrow(finalized);
+        const recent = () =>
+          collectRecentExecutionEventSources({
+            events: counted(rows),
+            maximumEvents: 50,
+            operationalFailures: "rethrow",
+            anchorRoot: root,
+            now: hours(hour),
+          });
+        expect(recent).toThrow(finalized);
+        expect(() =>
+          collectRecentExecutionEventSources({
+            events: counted(rows),
+            maximumEvents: 50,
+            anchorRoot: root,
+            now: hours(hour),
+          }),
+        ).toThrow(invalid);
+      } finally {
+        spy.mockRestore();
+      }
+      // The failed collection kept the window it read, so the next one carries it.
+      expect(collect()).toBe(0);
+    }
+    for (const file of [windowFile(), anchorFile()]) {
+      chmodSync(file, 0o000);
+      try {
+        expect(collect).toThrow(/unable to open|EACCES|permission denied/u);
+      } finally {
+        chmodSync(file, 0o600);
+      }
+      expect(collect()).toBe(0);
+    }
+    // An anchor write that fails throws too, here where its temporary file would go.
+    const temporary = `${anchorFile()}.${process.pid}.tmp`;
+    mkdirSync(temporary);
+    try {
+      expect(collect).toThrow(/EISDIR|illegal operation on a directory/u);
+    } finally {
+      rmSync(temporary, { recursive: true });
+    }
+    expect(collect()).toBe(0);
   });
 });

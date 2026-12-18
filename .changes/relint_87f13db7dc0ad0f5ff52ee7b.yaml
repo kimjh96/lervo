@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_87f13db7dc0ad0f5ff52ee7b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query whose carried execution window or anchor fails for a reason other than a held lock or a damaged file, such as a permission or a defect, now fails with that error instead of silently reading the whole window again on every query."

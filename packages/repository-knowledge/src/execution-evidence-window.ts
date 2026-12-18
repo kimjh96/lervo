@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { EventEnvelope } from "@lervo/schemas";
 import {
   isSqliteLockContention,
+  isSqliteUnusableFile,
   iterateStatement,
   openSqliteDatabase,
 } from "@lervo/sqlite-connection";
@@ -210,11 +211,21 @@ function readSnapshot(
 }
 
 /**
+ * Whether a failure of the carried window only means none holds this time: another connection holds
+ * a lock it needs, or the file holds no usable database. Either costs one newest-first read, and a
+ * replacement discards the file. Any other failure, such as a permission, an I/O error, a full
+ * disk, or a defect, is the collection's own and throws as itself (ADR-0649).
+ */
+const windowMissed = (error: unknown) =>
+  isSqliteLockContention(error) || isSqliteUnusableFile(error);
+
+/**
  * The carried window, when the database holds one for this adapter and `head`'s project, within
  * bounds at least `bounds`, through an event the store still holds at or before `head`, whose
  * every member it reads matches its hash and whose newest member the store still holds unchanged.
  * It need not run through the anchor (ADR-0813). It reads only the newest members within `bounds`
- * (ADR-0834). Anything else is null and costs one newest-first read.
+ * (ADR-0834). Any other window, and a failure `windowMissed` names, is null and costs one
+ * newest-first read; every other failure throws.
  */
 export function readCarriedExecutionWindow(input: {
   root: string;
@@ -246,8 +257,9 @@ export function readCarriedExecutionWindow(input: {
       },
       sources,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    if (windowMissed(error)) return null;
+    throw error;
   } finally {
     db?.close();
   }
@@ -256,8 +268,9 @@ export function readCarriedExecutionWindow(input: {
 /**
  * Records the window through `head`. With `carried`, the change applies only while the database
  * still holds that window through the event it was read through; a collection that raced this one
- * already moved it, and this one writes nothing. A failed write only costs the next collection a
- * read.
+ * already moved it, and this one writes nothing. A write that `windowMissed` stops only costs the
+ * next collection a read: a held lock means another writer records the window, and a replacement
+ * discards a file that holds no usable database and writes it again. Every other failure throws.
  */
 export function writeCarriedExecutionWindow(input: {
   root: string;
@@ -269,14 +282,15 @@ export function writeCarriedExecutionWindow(input: {
   try {
     applyInTransaction(input);
   } catch (error) {
-    // A replacement may discard a database it cannot use; a lock means another writer holds it.
+    if (!windowMissed(error)) throw error;
+    // An append needs the window it extends; the next read finds the file unusable and replaces it.
     if (input.carried !== null || isSqliteLockContention(error)) return;
+    for (const suffix of ["", "-wal", "-shm"])
+      rmSync(`${resolve(input.root, EXECUTION_EVIDENCE_WINDOW_PATH)}${suffix}`, { force: true });
     try {
-      for (const suffix of ["", "-wal", "-shm"])
-        rmSync(`${resolve(input.root, EXECUTION_EVIDENCE_WINDOW_PATH)}${suffix}`, { force: true });
       applyInTransaction(input);
-    } catch {
-      // The carried window only saves work.
+    } catch (retried) {
+      if (!isSqliteLockContention(retried)) throw retried;
     }
   }
 }

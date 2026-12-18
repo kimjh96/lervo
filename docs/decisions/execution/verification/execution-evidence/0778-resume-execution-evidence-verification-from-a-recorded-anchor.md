@@ -26,7 +26,7 @@ The execution evidence collectors record a verified anchor in private state and 
 - `seq`, `eventId`, and `eventHash` of the head the collection verified through;
 - `auditedAt`, when a collection last walked the whole log.
 
-It holds no event content. Losing it costs one full walk. A collection replaces it whole, through a temporary file and a rename, and ignores a failed write.
+It holds no event content. Losing it costs one full walk. A collection replaces it whole, through a temporary file and a rename. A failed write throws as itself, so a full walk never repeats unseen (pli_53a2e60e).
 
 ### When a collection may resume
 
@@ -60,7 +60,8 @@ The legacy `collectExecutionEventSources` adapter and callers that pass no ancho
 
 - No event or schema changes. The anchor file is private, rebuildable state under `.lervo/state/knowledge/`.
 - A broken link after the anchor, unsafe evidence after the anchor or in the window, a newest-first page out of order, an event of another project, or a repeated event ID fails the collection with `knowledge_evidence_source_invalid`, as a full walk does. The anchor is not advanced.
-- An anchor that is missing, unreadable, expired, from another project or adapter, or no longer in the store is not a failure. It only costs a full walk.
+- An anchor that is missing, holds bytes that are not an anchor, is expired, is from another project or adapter, or is no longer in the store is not a failure. It only costs a full walk.
+- An anchor file that exists but cannot be read, such as for a permission, and an anchor write that fails, fail the collection as themselves; the caller classifies them as operational failures (ADR-0649).
 
 ## Alternatives
 
@@ -69,7 +70,7 @@ The legacy `collectExecutionEventSources` adapter and callers that pass no ancho
 
 ## Verification
 
-- `packages/repository-knowledge/test/verified-execution-window.test.ts`: a resumed collection reads only the 40 events appended since the anchor forward and returns the same window as a full walk, with count, byte, and no binding bound, and with an event too large for the window. An anchor that is a day old, names another hash, sequence, project, or adapter, is audited in the future, or is unreadable, and a store without `listNewestFirst`, each start the walk from the first event. Unsafe evidence appended after the anchor and outside the window fails, and so does a broken link after the anchor. The page collector returns the same pages with and without an anchor. Removing the validation of appended events, or never using the anchor, makes these tests fail.
+- `packages/repository-knowledge/test/verified-execution-window.test.ts`: a resumed collection reads only the 40 events appended since the anchor forward and returns the same window as a full walk, with count, byte, and no binding bound, and with an event too large for the window. An anchor that is a day old, names another hash, sequence, project, or adapter, is audited in the future, or is unreadable, and a store without `listNewestFirst`, each start the walk from the first event. Unsafe evidence appended after the anchor and outside the window fails, and so does a broken link after the anchor. The page collector returns the same pages with and without an anchor. Removing the validation of appended events, or never using the anchor, makes these tests fail. An anchor file without permissions, and an anchor write whose temporary path is a directory, throw from the collection, and the next collection carries the window again; ignoring either failure makes the test fail.
 - `packages/storage-contract/test/event-reader.test.ts`: `visitEventSnapshot` with `from` visits only the later events, refuses a head that does not extend the anchor, and refuses an anchor beyond the head.
 - On this Mac, against the 241,612-event `~/Lervo/lervo` store with the anchor in a temporary directory: the page collector took 3,363 ms without an anchor and 974 ms resumed (46,633 sources, identical pages). The recent window took 4,222 ms without and 165 ms resumed (4,096 sources, identical). The load average was about 21.
 - After release, the first `lervo knowledge query` and `lervo application attention --json` of a day in `~/Lervo/lervo` still pay a full walk, and later calls do not.
