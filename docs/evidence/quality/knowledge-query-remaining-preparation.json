@@ -1711,7 +1711,7 @@
   ],
   "replay": {
     "caller": "apps/cli/src/repository-health-prefetch.ts runFindReplay, 40 cases on one index",
-    "harness": "one process prepares the index with the product ranker, answers the subjects of the 40 most recent non-merge commits that touch files outside docs/ and .changes/, with up to 12 of their paths, through projectTaskQuery at limit 8, then answers the same 40 again",
+    "harness": "one process prepares the index with the product ranker, answers the subjects of the 40 most recent non-merge commits that touch files outside docs/ and .changes/, with up to 12 of their paths, through projectTaskQuery at limit 8, then answers the same 40 again; the harness read its query CPU clock after the second pass, so firstPassCpuMs is bothPassesCpuMs less secondPassCpuMs, and queryP50Ms and queryMaxMs time the first pass only",
     "protocol": {
       "pairs": 6,
       "ordering": "alternating; odd runs start with the candidate, even runs with the base",
@@ -1724,9 +1724,6 @@
         "prepareCpuMs": {
           "p50": 5662
         },
-        "queryCpuMs": {
-          "p50": 6734.5
-        },
         "secondPassCpuMs": {
           "p50": 3320
         },
@@ -1737,20 +1734,23 @@
           "p50": 578
         },
         "prepareAndFirstPassCpuMs": {
-          "p50": 12511
+          "p50": 9032.0
         },
         "load": {
           "min": 26.26,
           "max": 31.59
+        },
+        "firstPassCpuMs": {
+          "p50": 3370.0
+        },
+        "prepareAndBothPassesCpuMs": {
+          "p50": 12511.0
         }
       },
       "after": {
         "runs": 6,
         "prepareCpuMs": {
           "p50": 4611
-        },
-        "queryCpuMs": {
-          "p50": 7461.5
         },
         "secondPassCpuMs": {
           "p50": 3383
@@ -1762,11 +1762,17 @@
           "p50": 1375.5
         },
         "prepareAndFirstPassCpuMs": {
-          "p50": 12072.5
+          "p50": 8731.0
         },
         "load": {
           "min": 25.67,
           "max": 35.59
+        },
+        "firstPassCpuMs": {
+          "p50": 4120.0
+        },
+        "prepareAndBothPassesCpuMs": {
+          "p50": 12072.5
         }
       }
     },
@@ -1776,132 +1782,156 @@
         "run": 1,
         "load": 29.91,
         "prepareCpuMs": 4791,
-        "queryCpuMs": 7977,
         "secondPassCpuMs": 3443,
-        "queryTotalMs": 33683,
         "queryP50Ms": 413,
-        "queryMaxMs": 1556
+        "queryMaxMs": 1556,
+        "bothPassesCpuMs": 7977,
+        "firstPassCpuMs": 4534,
+        "prepareAndFirstPassCpuMs": 9325,
+        "bothPassesWallMs": 33683
       },
       {
         "variant": "base",
         "run": 1,
         "load": 31.59,
         "prepareCpuMs": 5896,
-        "queryCpuMs": 6767,
         "secondPassCpuMs": 3318,
-        "queryTotalMs": 25954,
         "queryP50Ms": 317,
-        "queryMaxMs": 573
+        "queryMaxMs": 573,
+        "bothPassesCpuMs": 6767,
+        "firstPassCpuMs": 3449,
+        "prepareAndFirstPassCpuMs": 9345,
+        "bothPassesWallMs": 25954
       },
       {
         "variant": "base",
         "run": 2,
         "load": 30.33,
         "prepareCpuMs": 5775,
-        "queryCpuMs": 6702,
         "secondPassCpuMs": 3322,
-        "queryTotalMs": 21769,
         "queryP50Ms": 268,
-        "queryMaxMs": 583
+        "queryMaxMs": 583,
+        "bothPassesCpuMs": 6702,
+        "firstPassCpuMs": 3380,
+        "prepareAndFirstPassCpuMs": 9155,
+        "bothPassesWallMs": 21769
       },
       {
         "variant": "after",
         "run": 2,
         "load": 26.63,
         "prepareCpuMs": 4647,
-        "queryCpuMs": 7585,
         "secondPassCpuMs": 3418,
-        "queryTotalMs": 22344,
         "queryP50Ms": 283,
-        "queryMaxMs": 1278
+        "queryMaxMs": 1278,
+        "bothPassesCpuMs": 7585,
+        "firstPassCpuMs": 4167,
+        "prepareAndFirstPassCpuMs": 8814,
+        "bothPassesWallMs": 22344
       },
       {
         "variant": "after",
         "run": 3,
         "load": 25.67,
         "prepareCpuMs": 4575,
-        "queryCpuMs": 7338,
         "secondPassCpuMs": 3265,
-        "queryTotalMs": 32299,
         "queryP50Ms": 327,
-        "queryMaxMs": 1473
+        "queryMaxMs": 1473,
+        "bothPassesCpuMs": 7338,
+        "firstPassCpuMs": 4073,
+        "prepareAndFirstPassCpuMs": 8648,
+        "bothPassesWallMs": 32299
       },
       {
         "variant": "base",
         "run": 3,
         "load": 26.76,
         "prepareCpuMs": 5112,
-        "queryCpuMs": 6493,
         "secondPassCpuMs": 3232,
-        "queryTotalMs": 19189,
         "queryP50Ms": 199,
-        "queryMaxMs": 641
+        "queryMaxMs": 641,
+        "bothPassesCpuMs": 6493,
+        "firstPassCpuMs": 3261,
+        "prepareAndFirstPassCpuMs": 8373,
+        "bothPassesWallMs": 19189
       },
       {
         "variant": "base",
         "run": 4,
         "load": 26.26,
         "prepareCpuMs": 5485,
-        "queryCpuMs": 6245,
         "secondPassCpuMs": 3070,
-        "queryTotalMs": 11912,
         "queryP50Ms": 110,
-        "queryMaxMs": 305
+        "queryMaxMs": 305,
+        "bothPassesCpuMs": 6245,
+        "firstPassCpuMs": 3175,
+        "prepareAndFirstPassCpuMs": 8660,
+        "bothPassesWallMs": 11912
       },
       {
         "variant": "after",
         "run": 4,
         "load": 28.46,
         "prepareCpuMs": 3652,
-        "queryCpuMs": 6965,
         "secondPassCpuMs": 3095,
-        "queryTotalMs": 15418,
         "queryP50Ms": 198,
-        "queryMaxMs": 794
+        "queryMaxMs": 794,
+        "bothPassesCpuMs": 6965,
+        "firstPassCpuMs": 3870,
+        "prepareAndFirstPassCpuMs": 7522,
+        "bothPassesWallMs": 15418
       },
       {
         "variant": "after",
         "run": 5,
         "load": 26.27,
         "prepareCpuMs": 4535,
-        "queryCpuMs": 7224,
         "secondPassCpuMs": 3348,
-        "queryTotalMs": 23496,
         "queryP50Ms": 124,
-        "queryMaxMs": 678
+        "queryMaxMs": 678,
+        "bothPassesCpuMs": 7224,
+        "firstPassCpuMs": 3876,
+        "prepareAndFirstPassCpuMs": 8411,
+        "bothPassesWallMs": 23496
       },
       {
         "variant": "base",
         "run": 5,
         "load": 29.53,
         "prepareCpuMs": 5549,
-        "queryCpuMs": 6996,
         "secondPassCpuMs": 3636,
-        "queryTotalMs": 28838,
         "queryP50Ms": 187,
-        "queryMaxMs": 490
+        "queryMaxMs": 490,
+        "bothPassesCpuMs": 6996,
+        "firstPassCpuMs": 3360,
+        "prepareAndFirstPassCpuMs": 8909,
+        "bothPassesWallMs": 28838
       },
       {
         "variant": "base",
         "run": 6,
         "load": 30.72,
         "prepareCpuMs": 9407,
-        "queryCpuMs": 8085,
         "secondPassCpuMs": 4019,
-        "queryTotalMs": 54307,
         "queryP50Ms": 714,
-        "queryMaxMs": 1482
+        "queryMaxMs": 1482,
+        "bothPassesCpuMs": 8085,
+        "firstPassCpuMs": 4066,
+        "prepareAndFirstPassCpuMs": 13473,
+        "bothPassesWallMs": 54307
       },
       {
         "variant": "after",
         "run": 6,
         "load": 35.59,
         "prepareCpuMs": 5628,
-        "queryCpuMs": 9077,
         "secondPassCpuMs": 3833,
-        "queryTotalMs": 65622,
         "queryP50Ms": 734,
-        "queryMaxMs": 6162
+        "queryMaxMs": 6162,
+        "bothPassesCpuMs": 9077,
+        "firstPassCpuMs": 5244,
+        "prepareAndFirstPassCpuMs": 10872,
+        "bothPassesWallMs": 65622
       }
     ],
     "answersIdentical": {
@@ -1930,18 +1960,73 @@
       "allEntries": 1981,
       "allEntryCharacters": 11291145,
       "allEntryTermSetsCpuMs": 699,
-      "unattributedFirstPassCpuMs": "about 300"
+      "unattributedFirstPassCpuMs": "about 300 to 400"
     },
     "accepted": {
-      "change": "the first 40 queries use about 0.73 s more CPU while preparation uses about 1.05 s less",
-      "reason": "the replay runs in the background, its total CPU time is lower, and a single query keeps the whole preparation saving",
-      "remeasure": "when pli_c08d0481 lands; if the caller's total is then not lower than before ADR-0833, postings go back to being built at construction"
+      "change": "the first 40 queries use about 0.75 to 0.84 s more CPU while preparation uses about 1.1 s less; preparation and the first 40 use 301 ms and 378 ms less at the median, lower in 5 of 6 and 3 of 4 pairs",
+      "reason": "the replay runs in the background, preparation and the first 40 queries take less CPU time at the median of both sets of pairs, and a single query asks for fewer terms than the full build needs, so it keeps the whole preparation saving",
+      "remeasure": "when pli_c08d0481 lands: the median CPU time of preparation and the first 40 queries in one process, over alternating pairs; if it is then not lower than before ADR-0833, postings go back to being built at construction"
     },
     "limits": [
       "built packages were measured, not the installed CLI",
       "six runs per build, so the median is the mean of the third and fourth values",
       "load averages ran from 25.7 to 35.6 under other agents' work",
       "the instrumented counts come from one run with wrappers around the measured functions, and timings inside it are wall time"
-    ]
+    ],
+    "measure": "the caller sends the 40 once per process, so its cost is prepareAndFirstPassCpuMs; the second pass shows whether postings and term sets are kept",
+    "pairs": {
+      "prepareAndFirstPassLower": 5,
+      "of": 6,
+      "afterMinusBeforeMs": [-20, -341, 275, -1138, -498, -2601]
+    },
+    "reviewRemeasure": {
+      "review": "pli_87ed4abd",
+      "revisions": {
+        "base": "fa0406f4f",
+        "after": "1566416529d00541c746e64e9937df7025f03783"
+      },
+      "harness": "the same replay, with the first pass's CPU clock read before the second pass",
+      "pairs": 4,
+      "load": {
+        "min": 19.7,
+        "max": 29.5
+      },
+      "base": {
+        "prepareCpuMs": [5882, 5270, 5806, 5724],
+        "firstPassCpuMs": [3265, 3159, 3192, 3350],
+        "secondPassCpuMs": [3097, 3150, 3170, 3273],
+        "prepareAndFirstPassCpuMs": [9147, 8429, 8998, 9074],
+        "queryMaxMs": [429, 466, 533, 350]
+      },
+      "after": {
+        "prepareCpuMs": [4815, 5255, 4308, 4355],
+        "firstPassCpuMs": [4078, 4200, 3928, 4067],
+        "secondPassCpuMs": [3057, 3098, 3182, 3175],
+        "prepareAndFirstPassCpuMs": [8893, 9455, 8236, 8422],
+        "queryMaxMs": [1150, 1217, 824, 1204]
+      },
+      "p50": {
+        "base": {
+          "prepareCpuMs": 5765,
+          "firstPassCpuMs": 3228.5,
+          "secondPassCpuMs": 3160,
+          "prepareAndFirstPassCpuMs": 9036,
+          "queryMaxMs": 447.5
+        },
+        "after": {
+          "prepareCpuMs": 4585,
+          "firstPassCpuMs": 4072.5,
+          "secondPassCpuMs": 3136.5,
+          "prepareAndFirstPassCpuMs": 8657.5,
+          "queryMaxMs": 1177
+        }
+      },
+      "prepareAndFirstPassLower": 3,
+      "of": 4,
+      "termsPerSingleQuery": {
+        "min": 8,
+        "max": 21
+      }
+    }
   }
 }
