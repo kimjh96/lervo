@@ -2,7 +2,11 @@ import { observeKnowledgeQueryArtifact } from "./knowledge-query-verification.js
 import { projectTaskQuery } from "@lervo/context";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { queryRepositoryKnowledge, repositoryKnowledgeBuilt } from "@lervo/repository-knowledge";
+import {
+  queryRepositoryKnowledge,
+  repositoryKnowledgeBuilt,
+  type KnowledgeQueryResult,
+} from "@lervo/repository-knowledge";
 import {
   collectInteractiveKnowledgeSources,
   withRetrievalPreparationBudget,
@@ -16,19 +20,30 @@ import type { CliIo } from "./types.js";
 import { queryOpenTerminalTurn } from "./terminal-open-turns.js";
 import {
   knowledgeQueryCoverageNotes,
-  knowledgeQueryHeadline,
-  knowledgeQueryHitLine,
+  knowledgeQueryResultLines,
+  knowledgeQueryUnpreparedLine,
 } from "./knowledge-query-output.js";
+import { knowledgeQueryRetrieval } from "./knowledge-query-retrieval.js";
 import { recordKnowledgeQueryTurnSelection } from "./knowledge-query-turn-selection.js";
 import { governingPreference, repositoryPathsNamedIn } from "./governing-preference.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { ruleFolderRetired, storeOwnerRules } from "./store-owner-rules.js";
 
+/** Exit code of a query that ran but could not prepare its recommendations. */
+const RECOMMENDATIONS_NOT_PREPARED_EXIT = 3;
+
+type QueryValues = {
+  path?: string[];
+  artifact?: string[];
+  action?: string[];
+  continuation?: string;
+};
+
 /** The applied owner rules when context quality prepared none: the store's, or the rule folder's. */
 function queryAppliedInstructions(
   repositoryRoot: string,
   executionRoot: string,
-  values: { path?: string[]; artifact?: string[]; action?: string[] },
+  values: QueryValues,
 ) {
   return prepareAppliedInstructionContext({
     repositoryRoot,
@@ -46,6 +61,40 @@ async function appliedRulesHint(repositoryRoot: string): Promise<string> {
     ? "with `lervo knowledge rules show <rule-id>`"
     : "in docs/instructions/generated/";
   return `Inspect applicable full rules ${where}; use --path for known targets. Keep conditions and exceptions intact.`;
+}
+
+/** The context-quality preparation bound to the recommendations the query found. */
+function queryQualityInput(input: {
+  repositoryRoot: string;
+  executionRoot: string;
+  query: string;
+  projectedQuery: string;
+  values: QueryValues;
+  result: KnowledgeQueryResult;
+}): RepositoryQualityInput {
+  return {
+    repositoryRoot: input.repositoryRoot,
+    storeRules: storeOwnerRules(input.repositoryRoot, input.executionRoot),
+    origin: "terminal",
+    recordObservation: true,
+    task: {
+      intent: input.query,
+      continuation: input.values.continuation ?? "",
+      targetPaths: input.values.path ?? [],
+      artifactKinds: input.values.artifact ?? [],
+      requestedActions: input.values.action ?? [],
+      conversationLocale: null,
+      publicationLocale: null,
+      retrievalLanguages: ["en"],
+    },
+    instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
+    evidenceMaximumBytes: 12 * 1024,
+    retrieval: "completed",
+    candidates: input.result.hits.slice(0, 5),
+    sourceSnapshotId: input.result.sourceSnapshotId,
+    retrievalBuildId: input.result.ranking?.adapterBuildId ?? "",
+    projectedQueries: [input.projectedQuery],
+  };
 }
 
 export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<number> {
@@ -99,96 +148,94 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
     const preferred = await governingPreference(repositoryRoot, [
       ...new Set([...(parsed.values.path ?? []), ...repositoryPathsNamedIn(repositoryRoot, query)]),
     ]);
-    const result = await withRetrievalPreparationBudget(() =>
-      queryRepositoryKnowledge({
-        repositoryRoot,
-        query: projection.query,
-        supplementalSources,
-        ranker: productDefaultRepositoryKnowledgeRanker,
-        preferred,
-      }),
+    const retrieval = await knowledgeQueryRetrieval(() =>
+      withRetrievalPreparationBudget(() =>
+        queryRepositoryKnowledge({
+          repositoryRoot,
+          query: projection.query,
+          supplementalSources,
+          ranker: productDefaultRepositoryKnowledgeRanker,
+          preferred,
+        }),
+      ),
     );
-    const preparation: RepositoryQualityInput = {
-      repositoryRoot,
-      storeRules: storeOwnerRules(repositoryRoot, roots.executionRoot),
-      origin: "terminal",
-      recordObservation: true,
-      task: {
-        intent: query,
-        continuation: parsed.values.continuation ?? "",
-        targetPaths: parsed.values.path ?? [],
-        artifactKinds: parsed.values.artifact ?? [],
-        requestedActions: parsed.values.action ?? [],
-        conversationLocale: null,
-        publicationLocale: null,
-        retrievalLanguages: ["en"],
-      },
-      instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
-      evidenceMaximumBytes: 12 * 1024,
-      retrieval: "completed",
-      candidates: result.hits.slice(0, 5),
-      sourceSnapshotId: result.sourceSnapshotId,
-      retrievalBuildId: result.ranking?.adapterBuildId ?? "",
-      projectedQueries: [projection.query],
-    };
-    const {
-      preparation: quality,
-      value: { verification, verificationRecording },
-    } = await observeKnowledgeQueryArtifact(
-      preparation,
-      parsed.values["verify-artifact"]
-        ? {
-            artifactPath: parsed.values["verify-artifact"],
-            planDigest: parsed.values["expected-plan"]!,
-            ...(parsed.values.baseline ? { baselinePath: parsed.values.baseline } : {}),
-            ...(parsed.values["verification-definition"]
-              ? { definitionPath: parsed.values["verification-definition"] }
-              : {}),
-          }
-        : null,
-      roots.executionRoot,
-    );
+    const result = retrieval.status === "completed" ? retrieval.result : null;
+    const verificationRequest = parsed.values["verify-artifact"]
+      ? {
+          artifactPath: parsed.values["verify-artifact"],
+          planDigest: parsed.values["expected-plan"]!,
+          ...(parsed.values.baseline ? { baselinePath: parsed.values.baseline } : {}),
+          ...(parsed.values["verification-definition"]
+            ? { definitionPath: parsed.values["verification-definition"] }
+            : {}),
+        }
+      : null;
+    // Without recommendations, context quality has nothing to bind and an artifact nothing to be
+    // verified against: both are named as not prepared, never as empty or passed.
+    const observed =
+      result === null
+        ? null
+        : await observeKnowledgeQueryArtifact(
+            queryQualityInput({
+              repositoryRoot,
+              executionRoot: roots.executionRoot,
+              query,
+              projectedQuery: projection.query,
+              values: parsed.values,
+              result,
+            }),
+            verificationRequest,
+            roots.executionRoot,
+          );
+    const quality = observed?.preparation ?? null;
+    const verification = observed?.value.verification ?? null;
     const instructions =
-      quality.instructions ??
+      quality?.instructions ??
       (await queryAppliedInstructions(repositoryRoot, roots.executionRoot, parsed.values));
     const knowledgeBuild = (await repositoryKnowledgeBuilt(repositoryRoot)) ? "built" : "not_built";
     await recordKnowledgeQueryTurnSelection({
       root: repositoryRoot,
       executionRoot: roots.executionRoot,
       turn,
-      hits: result.hits,
+      hits: result?.hits ?? [],
     });
     io.stdout(
       parsed.values.json
-        ? `${JSON.stringify({ ...result, knowledgeBuild, evidence, query, projection, instructions, quality: quality.result, passages: quality.passages, recording: quality.recording, verification, verificationRecording }, null, 2)}\n`
+        ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
         : [
-            knowledgeQueryHeadline(result.hits.length),
-            ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
-            `Scan coverage: ${result.coverage}; skipped for budget: ${result.skippedForBudget.count} sources, ${result.skippedForBudget.bytes} bytes${result.skippedForBudget.classes.length ? `; classes: ${result.skippedForBudget.classes.join(", ")}` : ""}.`,
-            ...(result.retention.observedOnly.count === 0
-              ? []
+            ...(retrieval.status === "completed"
+              ? knowledgeQueryResultLines(retrieval.result, knowledgeBuild, evidence)
               : [
-                  `Find gap (repository scanner): ${result.retention.observedOnly.count} observed-only sources, ${result.retention.observedOnly.bytes} bytes (${result.retention.observedOnly.classes.join(", ")}) are hashed and change-tracked but not searched by symbol or section.`,
+                  knowledgeQueryUnpreparedLine(retrieval),
+                  ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
                 ]),
-            ...result.hits.map(knowledgeQueryHitLine),
             `Applied owner instructions: ${instructions.report.status}; ${instructions.report.preparedCount} complete clauses prepared; ${instructions.report.omittedCount ?? "unknown"} omitted; provider delivery unobserved.`,
             ...(instructions.report.status === "complete"
               ? []
               : [await appliedRulesHint(repositoryRoot)]),
             ...(instructions.context ? [instructions.context] : []),
-            `Context quality: ${quality.result.status}; ${quality.result.reasonCodes.join(", ")}.`,
+            ...(quality === null
+              ? []
+              : [
+                  `Context quality: ${quality.result.status}; ${quality.result.reasonCodes.join(", ")}.`,
+                ]),
             ...(verification
               ? [
                   `Artifact verification: ${verification.disposition}; ${verification.reasonCodes.join(", ")}.`,
                 ]
-              : []),
-            ...quality.passages.map(
+              : verificationRequest !== null && result === null
+                ? [
+                    "Artifact verification: not run; the recommendations it is verified against were not prepared.",
+                  ]
+                : []),
+            ...(quality?.passages ?? []).map(
               (passage) =>
                 `Exact evidence (${passage.path}; ${passage.contentHash}):\n${passage.content}`,
             ),
             "",
           ].join("\n"),
     );
+    if (result === null) return RECOMMENDATIONS_NOT_PREPARED_EXIT;
     return verification && verification.disposition !== "passed" ? 2 : 0;
   } catch (error) {
     io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
