@@ -22,7 +22,9 @@ import {
   RepositoryKnowledgeQueryIndex,
 } from "../src/index.js";
 import * as conceptRegistryRead from "../src/concept-registry-read.js";
+import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import * as publicationFiles from "../src/repository-publication-files.js";
+import type { PreparationCacheName } from "../src/types.js";
 
 const shardDirectory = ".lervo/state/knowledge/indexes/query-preparation/corpus.shards";
 const roots: string[] = [];
@@ -238,5 +240,32 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
     expect(after.results[1]!.hits.map((hit) => hit.path)).not.toContain(
       "docs/specifications/runtime.md",
     );
+  });
+
+  // Orin's M10 in the review of #1838: a witness names concept reads, so it is stored only after them.
+  it("stores no witness when the concept reads it names were not stored", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    const store = PreparationCacheStore.prototype as unknown as {
+      writeOne(name: PreparationCacheName, projection: unknown): Promise<unknown>;
+    };
+    const writeOne = store.writeOne;
+    vi.spyOn(store, "writeOne").mockImplementation(function (
+      this: unknown,
+      name: PreparationCacheName,
+      projection: unknown,
+    ) {
+      if (name === "corpus") return Promise.reject(new Error("corpus write refused by the test"));
+      return writeOne.call(this, name, projection);
+    });
+    const index = await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
+    expect(index.query({ query: "amberconcept" }).unstoredPreparationCaches).toContainEqual(
+      expect.objectContaining({ cache: "corpus", code: "preparation_cache_write_failed" }),
+    );
+    const stored = await readdir(resolve(root, shardDirectory, ".."));
+    expect(stored.filter((name) => name.startsWith("corpus-witness"))).toEqual([]);
+    vi.mocked(store.writeOne).mockRestore();
+    const after = await prepared(root);
+    expect(after.results).toEqual(after.expected);
   });
 });
