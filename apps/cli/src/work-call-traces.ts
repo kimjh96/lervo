@@ -1,7 +1,9 @@
 // What became of each call the work records ask for at a look (ADR-0700, pli_14bd4574): it went out,
 // or why it did not. A call held back is otherwise silent, so a late or missed turn could be traced
-// only from the core's memory, which ends with it. Each outcome of a call's revision is said once.
-import type { WorkCall } from "@lervo/repository-knowledge";
+// only from the core's memory, which ends with it. Each change of a call's outcome is said, with how
+// long the call has waited and what it did before (pli_85032d49): on 2026-12-18 pli_90a64ee6@4 was
+// said queued once and given 55 minutes later, and nothing said why it waited between.
+import type { WorkCall, WorkCallAbsence } from "@lervo/repository-knowledge";
 
 import { readFailureLine } from "./work-save-failures.js";
 
@@ -42,9 +44,18 @@ export type WorkOfferOutcome =
   | "writing"
   | "failed";
 
+/**
+ * Why a call a look found before is not pending now, as the records decide it; `unknown` when they
+ * list it as pending though the look did not.
+ */
+export type WorkCallLeft = WorkCallAbsence | "unknown";
+
+type CallKey = Pick<WorkCall, "itemId" | "revision">;
+
 export interface WorkCallTrace {
   readonly call: Pick<WorkCall, "itemId" | "revision" | "agent">;
-  readonly outcome: "given" | WorkCallHold;
+  /** `left`: the call is no longer pending, for the reason `left` names. */
+  readonly outcome: "given" | WorkCallHold | "left";
   /**
    * The digest of the session the outcome is about: the one given the turn, the running or held
    * one, or the one still writing. Null when there is none or its digest is unknown.
@@ -53,51 +64,101 @@ export interface WorkCallTrace {
   readonly offer?: WorkOfferOutcome;
   /** Why the look of a `failed` call threw. */
   readonly error?: unknown;
+  /** For `queued`: the call of the same agent that went out ahead of it at this look. */
+  readonly behind?: CallKey;
+  /** For `left`: why the call is no longer pending. */
+  readonly left?: WorkCallLeft;
+  /** Whole seconds since the change of its record that made the call; null when unknown. */
+  readonly waitedS: number | null;
+  /** The outcome said before this one for the call, and for how many whole seconds it held. */
+  readonly after?: { readonly outcome: string; readonly forS: number };
 }
 
-/** The outcomes this process remembers having said; the oldest are forgotten past it. */
-const TRACES_KEPT = 1_024;
+/** The calls this process follows; the oldest is forgotten past it. */
+const CALLS_FOLLOWED = 1_024;
+
+/** A call that left for one of these never comes back: its revision is over. */
+const OVER: ReadonlySet<WorkCallLeft> = new Set(["gone", "changed", "not_open", "called"]);
+
+/** How an outcome is named in another line's `after=`: `left` with its reason. */
+const labelOf = ({ outcome, left }: Pick<WorkCallTrace, "outcome" | "left">): string =>
+  outcome === "left" ? `left_${left ?? "unknown"}` : outcome;
 
 /**
- * `work_call_given` or `work_call_held reason=<hold>`, with `item=`, `revision=`, `agent=`,
- * `session=<digest>|none`, `offer=` for a running turn, and for a failed look `error=` and its causes
- * as {@link readFailureLine} says them. No words, no session ID, and no path.
+ * `work_call_given`, `work_call_held reason=<hold>`, or `work_call_left reason=<why>`, with `item=`,
+ * `revision=`, `agent=`, `session=<digest>|none` unless it left, `offer=` for a running turn,
+ * `behind=<item>@<revision>` for a queued one, `waited=<s>s|unknown`, and `after=<outcome>/<s>s`
+ * once the call had another outcome; for a failed look `error=` and its causes as
+ * {@link readFailureLine} says them. No words, no session ID, and no path.
  */
-export function workCallTraceLine({ call, outcome, session, offer, error }: WorkCallTrace): string {
+export function workCallTraceLine(trace: WorkCallTrace): string {
+  const { call, outcome, session, offer, error, behind, left, waitedS, after } = trace;
+  const head =
+    outcome === "given"
+      ? "work_call_given"
+      : outcome === "left"
+        ? `work_call_left reason=${left ?? "unknown"}`
+        : `work_call_held reason=${outcome}`;
   const line = [
-    outcome === "given" ? "work_call_given" : `work_call_held reason=${outcome}`,
+    head,
     `item=${call.itemId}`,
     `revision=${call.revision}`,
     `agent=${call.agent.agentId}`,
-    `session=${session ?? "none"}`,
+    ...(outcome === "left" ? [] : [`session=${session ?? "none"}`]),
     ...(offer === undefined ? [] : [`offer=${offer}`]),
+    ...(behind === undefined ? [] : [`behind=${behind.itemId}@${behind.revision}`]),
+    `waited=${waitedS === null ? "unknown" : `${waitedS}s`}`,
+    ...(after === undefined ? [] : [`after=${after.outcome}/${after.forS}s`]),
   ].join(" ");
   return outcome === "failed" ? readFailureLine(line, error) : line;
 }
 
 /** An outcome as a look finds it: the session by its ID, which never leaves this process. */
-export interface WorkCallNote extends Omit<WorkCallTrace, "session"> {
+export interface WorkCallNote extends Omit<
+  WorkCallTrace,
+  "session" | "waitedS" | "after" | "left"
+> {
   readonly sessionId: string | null;
+  /** The repository whose records ask for the call. */
+  readonly root: string;
+  /** When the change of its record that made the call was written. */
+  readonly dueAt: string;
 }
 
+/** A call this process followed, with the outcome it said last. */
+interface Followed {
+  readonly root: string;
+  readonly call: WorkCallTrace["call"];
+  readonly dueAt: string;
+  /** What decides a new line: the outcome with its session, offer, and the call ahead of it. */
+  readonly key: string;
+  readonly label: string;
+  readonly sinceMs: number;
+}
+
+const followKey = ({ itemId, revision, agent }: WorkCallTrace["call"]): string =>
+  `${itemId}@${revision} ${agent.agentId} ${agent.workspaceId}`;
+
 export class WorkCallTraces {
-  private readonly said = new Set<string>();
+  private readonly followed = new Map<string, Followed>();
 
   constructor(
     private readonly say: ((trace: WorkCallTrace) => void) | undefined,
     /** The digest of a session, read only for an outcome that is said. */
     private readonly digestOf: (sessionId: string) => Promise<string | null>,
+    private readonly now: () => string,
   ) {}
 
-  /** Says the outcome unless the same outcome of the same revision was said before. */
-  async note({ call, outcome, sessionId, offer, error }: WorkCallNote): Promise<void> {
+  /** Says the outcome unless it is the outcome said last for the same call. */
+  async note(note: WorkCallNote): Promise<void> {
     if (this.say === undefined) return;
+    const { call, outcome, sessionId, offer, error, behind, root, dueAt } = note;
     // An offer kept from an earlier look is the same outcome as the offer that wrote it.
     const offered = offer === "kept" ? "offered" : (offer ?? "");
-    const key = `${call.itemId}@${call.revision} ${outcome} ${sessionId ?? ""} ${offered}`;
-    if (this.said.has(key)) return;
-    this.said.add(key);
-    if (this.said.size > TRACES_KEPT) this.said.delete(this.said.values().next().value!);
+    const ahead = behind === undefined ? "" : `${behind.itemId}@${behind.revision}`;
+    const key = `${outcome} ${sessionId ?? ""} ${offered} ${ahead}`;
+    const timing = this.follow({ root, call, dueAt, key, label: outcome });
+    if (timing === null) return;
     // A digest that cannot be read is unknown, and the outcome is said without it.
     const session = sessionId === null ? null : await this.digestOf(sessionId).catch(() => null);
     this.say({
@@ -106,6 +167,60 @@ export class WorkCallTraces {
       session,
       ...(offer === undefined ? {} : { offer }),
       ...(outcome === "failed" ? { error } : {}),
+      ...(behind === undefined ? {} : { behind }),
+      ...timing,
     });
   }
+
+  /**
+   * The look of `root` listed `pending`: each call followed there that is not among them left,
+   * and is said once with why, as `why` reads it from the same records. A call given and then
+   * delivered leaves without a line, as its given line said it went out.
+   */
+  looked(
+    root: string,
+    pending: readonly WorkCall[],
+    why: (call: WorkCall) => WorkCallAbsence | null,
+  ): void {
+    if (this.say === undefined) return;
+    const listed = new Set(pending.map(followKey));
+    for (const [id, followed] of [...this.followed]) {
+      if (followed.root !== root || listed.has(id)) continue;
+      const left = why(followed.call) ?? "unknown";
+      if (left === "called" && followed.label === "given") {
+        this.followed.delete(id);
+        continue;
+      }
+      const label = labelOf({ outcome: "left", left });
+      const timing = this.follow({ ...followed, key: label, label });
+      // A call whose revision is over is said once and then forgotten.
+      if (OVER.has(left)) this.followed.delete(id);
+      if (timing !== null)
+        this.say({ call: followed.call, outcome: "left", session: null, left, ...timing });
+    }
+  }
+
+  /**
+   * Keeps the call's outcome, and the timing for a line when it changed; null when it did not. A
+   * call followed again moves to the end, so the one forgotten past the bound is the stalest.
+   */
+  private follow(next: Omit<Followed, "sinceMs">): Pick<WorkCallTrace, "waitedS" | "after"> | null {
+    const id = followKey(next.call);
+    const before = this.followed.get(id);
+    if (before?.key === next.key) return null;
+    const nowMs = Date.parse(this.now());
+    this.followed.delete(id);
+    this.followed.set(id, { ...next, sinceMs: nowMs });
+    if (this.followed.size > CALLS_FOLLOWED)
+      this.followed.delete(this.followed.keys().next().value!);
+    const dueMs = Date.parse(next.dueAt);
+    return {
+      waitedS: Number.isNaN(dueMs) || Number.isNaN(nowMs) ? null : seconds(nowMs - dueMs),
+      ...(before === undefined
+        ? {}
+        : { after: { outcome: before.label, forS: seconds(nowMs - before.sinceMs) } }),
+    };
+  }
 }
+
+const seconds = (ms: number): number => Math.max(0, Math.round(ms / 1_000));

@@ -78,46 +78,111 @@ export function knownToCalledTurn(
   return !waitEndCall(ledger, record);
 }
 
-function callable(ledger: WorkLedger, record: WorkRecord): boolean {
-  if (record.state !== "open" || record.with.kind !== "agent") return false;
+/**
+ * Why a record makes no call now, as a name a log can carry (pli_85032d49). `not_open`: it ended or
+ * was put aside. `final_miss`: its revision could not be delivered, finally. `called`: its call was
+ * delivered. `shown_with_parent` and `shown_with_reviewed`: its result rides on another record's
+ * call. `reviews_open`: its result waits for open reviews. `answered_by_wait`: a wait its worker
+ * handed Lervo answers the call. `waiting`: its worker waits for work under it. `not_owner`: the
+ * owner does not hold it for a delegate to act on. `own_work`: it is the delegate's own work.
+ */
+export type WorkCallBlock =
+  | "not_open"
+  | "final_miss"
+  | "called"
+  | "shown_with_parent"
+  | "shown_with_reviewed"
+  | "reviews_open"
+  | "answered_by_wait"
+  | "waiting"
+  | "not_owner"
+  | "own_work";
+
+/** Why a record held by an agent makes no call to it now; null when it does. */
+function agentCallBlock(ledger: WorkLedger, record: WorkRecord): WorkCallBlock | null {
+  if (record.state !== "open") return "not_open";
   const missed = ledger.undelivered.get(record.itemId);
-  if (missed?.final === true && missed.revision === record.revision) return false;
-  if (record.result !== null)
-    return (
-      !shownWithParent(ledger, record) &&
-      !shownWithReviewed(ledger, record) &&
-      record.revision > (ledger.called.get(record.itemId) ?? 0) &&
-      (record.urgent || openReviews(ledger, record.itemId).length === 0)
-    );
-  if (record.callRevision <= (ledger.called.get(record.itemId) ?? 0)) return false;
-  if (answeredByHandedWait(ledger, record)) return false;
+  if (missed?.final === true && missed.revision === record.revision) return "final_miss";
+  const called = ledger.called.get(record.itemId) ?? 0;
+  if (record.result !== null) {
+    if (shownWithParent(ledger, record)) return "shown_with_parent";
+    if (shownWithReviewed(ledger, record)) return "shown_with_reviewed";
+    if (record.revision <= called) return "called";
+    return record.urgent || openReviews(ledger, record.itemId).length === 0 ? null : "reviews_open";
+  }
+  if (record.callRevision <= called) return "called";
+  if (answeredByHandedWait(ledger, record)) return "answered_by_wait";
   // Only its worker waits for what is under it; whoever it went up to decides now.
-  if (!sameParty(record.with, record.worker) || record.urgent) return true;
+  if (!sameParty(record.with, record.worker) || record.urgent) return null;
   // The worker asked to be woken when the wait it handed Lervo ended, whatever else is open
   // (pli_d9c61bb4: four ends on 2026-12-07 woke nobody while a step under the record was open).
-  if (handedWaitCall(ledger, record)) return true;
-  return waitingFor(ledger, record).length === 0;
+  if (handedWaitCall(ledger, record)) return null;
+  return waitingFor(ledger, record).length === 0 ? null : "waiting";
 }
 
 /**
- * Whether a record the owner holds has a call to make on the owner's delegate, whoever that is
- * (ADR-0768). Whoever moved it there, rule 2, a removed conversation, or an agent that asked the
- * owner, it is called once at each revision.
+ * Why a record the owner holds makes no call on the owner's delegate now, whoever that is; null when
+ * it does (ADR-0768). Whoever moved it there, rule 2, a removed conversation, or an agent that asked
+ * the owner, it is called once at each revision.
  */
-function ownerHoldsCall(ledger: WorkLedger, record: WorkRecord): boolean {
-  if (record.state !== "open" || !delegateHolds(record, true)) return false;
+function ownerCallBlock(ledger: WorkLedger, record: WorkRecord): WorkCallBlock | null {
+  if (record.state !== "open") return "not_open";
+  if (!delegateHolds(record, true)) return "not_owner";
   const missed = ledger.undelivered.get(record.itemId);
-  if (missed?.final === true && missed.revision === record.revision) return false;
-  return record.revision > (ledger.called.get(record.itemId) ?? 0);
+  if (missed?.final === true && missed.revision === record.revision) return "final_miss";
+  return record.revision > (ledger.called.get(record.itemId) ?? 0) ? null : "called";
+}
+
+function ownerHoldsCall(ledger: WorkLedger, record: WorkRecord): boolean {
+  return ownerCallBlock(ledger, record) === null;
+}
+
+/** The agent a record calls: its own, or the owner's delegate for one the owner holds. */
+function calledAgent(record: WorkRecord, delegate: WorkAgent | null): WorkAgent | null {
+  if (record.with.kind === "agent") return record.with;
+  return record.with.kind === "owner" ? delegate : null;
 }
 
 /**
- * Whether the delegate is called on a record the owner holds. Work of the delegate's own is left
- * out: it never takes or sends back its own result, and its turns already went by before the work
- * came up.
+ * Why the record makes no call on `agent`, the one {@link calledAgent} names, now; null when it
+ * does. Work of the delegate's own is never called on the owner's behalf: it never takes or sends
+ * back its own result, and its turns already went by before the work came up.
  */
-function callsDelegate(ledger: WorkLedger, record: WorkRecord, delegate: WorkAgent): boolean {
-  return record.worker.agentId !== delegate.agentId && ownerHoldsCall(ledger, record);
+function callBlock(ledger: WorkLedger, record: WorkRecord, agent: WorkAgent): WorkCallBlock | null {
+  if (record.with.kind === "agent") return agentCallBlock(ledger, record);
+  if (record.worker.agentId === agent.agentId) return "own_work";
+  return ownerCallBlock(ledger, record);
+}
+
+/**
+ * Why a call a look found before is not among the calls pending now (pli_85032d49), by the same
+ * decisions that list them, so a log can say why a call left the list. `gone`: its record is not
+ * read. `called`: this revision was delivered. `changed`: its record changed before it was
+ * delivered, and a later revision calls. `moved`: the record calls
+ * another agent or conversation, or nobody. `hold_<reason>`: a hold of the agent is in force. Else
+ * the {@link WorkCallBlock} of its record. Null when the call is still pending.
+ */
+export type WorkCallAbsence =
+  WorkCallBlock | "gone" | "changed" | "moved" | `hold_${WorkHold["reason"]}`;
+
+export function whyNotCalled(
+  ledger: WorkLedger,
+  call: WorkCall,
+  now: string,
+  delegate: WorkAgent | null = null,
+): WorkCallAbsence | null {
+  const record = ledger.records.get(call.itemId);
+  if (record === undefined) return "gone";
+  // A call delivered before its record changed again was delivered, whatever came after.
+  if ((ledger.called.get(call.itemId) ?? 0) >= call.revision) return "called";
+  if (record.revision !== call.revision) return "changed";
+  if (record.state !== "open") return "not_open";
+  const agent = calledAgent(record, delegate);
+  if (agent === null || !sameParty(agent, call.agent)) return "moved";
+  const block = callBlock(ledger, record, agent);
+  if (block !== null) return block;
+  const hold = ledger.holds.get(partyKey(agent));
+  return hold !== undefined && holdInForce(hold, now) ? `hold_${hold.reason}` : null;
 }
 
 /**
@@ -142,10 +207,8 @@ export function pendingWorkCalls(
   const forOwner = (record: WorkRecord) => (record.with.kind === "owner" ? 1 : 0);
   return openRecords(ledger)
     .flatMap((record): { record: WorkRecord; agent: WorkAgent }[] => {
-      if (callable(ledger, record)) return [{ record, agent: record.with as WorkAgent }];
-      if (delegate !== null && callsDelegate(ledger, record, delegate))
-        return [{ record, agent: delegate }];
-      return [];
+      const agent = calledAgent(record, delegate);
+      return agent !== null && callBlock(ledger, record, agent) === null ? [{ record, agent }] : [];
     })
     .filter(({ agent }) => !holdInForce(ledger.holds.get(partyKey(agent)), now))
     .sort(

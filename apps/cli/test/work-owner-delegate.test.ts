@@ -448,9 +448,10 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
       },
       outcome: "held_end",
       session: "sha256:abc",
+      waitedS: 7,
     });
     expect(reported).toEqual([
-      "work_call_held reason=held_end item=pli_70ca9a7c revision=2 agent=agt_eren session=sha256:abc",
+      "work_call_held reason=held_end item=pli_70ca9a7c revision=2 agent=agt_eren session=sha256:abc waited=7s",
     ]);
   });
 

@@ -36,7 +36,7 @@ import { keepProblemReason, readProblemReasons } from "../src/work-problem-reaso
 import { keepAnswerWords } from "../src/work-answer-words.js";
 import type { WorkOfferPort } from "../src/work-room-port-contract.js";
 import { WorkOffers } from "../src/work-turn-offers.js";
-import type { WorkCallTrace } from "../src/work-call-traces.js";
+import { type WorkCallTrace, workCallTraceLine } from "../src/work-call-traces.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 /** The commit a landed wait waits for the default branch to hold. */
@@ -616,6 +616,36 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       [one, 1, "given", digestOf("juno"), undefined],
       [two, 1, "queued", null, undefined],
       [owners, 2, "queued", null, undefined],
+    ]);
+  });
+
+  it("says how long a late call waited and why at each change, as on 12-18 (pli_85032d49)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const one = host.assign("yuna", "juno", root, "one");
+    const two = host.assign("yuna", "juno", root, "two");
+    host.running.delete(session("yuna"));
+    const later = (s: number) => new Date(Date.parse(at) + s * 1_000).toISOString();
+    host.now = later(10);
+    await host.deliver(await host.room.due());
+    // Juno's turn for the first call hits a limit: the second leaves the calls until the reset.
+    host.now = later(600);
+    const until = later(3_312);
+    host.running.delete(session("juno"));
+    await host.room.ended(context("juno"), session("juno"), {
+      end: { kind: "limited", until },
+      text: null,
+      said: [],
+      shown: [],
+      background: false,
+    });
+    host.now = until;
+    await host.room.due();
+    expect(host.traces.filter(({ call }) => call.itemId === two).map(workCallTraceLine)).toEqual([
+      `work_call_held reason=queued item=${two} revision=1 agent=agt_juno session=none behind=${one}@1 waited=10s`,
+      `work_call_left reason=hold_limited item=${two} revision=1 agent=agt_juno waited=600s after=queued/590s`,
+      `work_call_given item=${two} revision=1 agent=agt_juno session=${digestOf("juno")} waited=3312s after=left_hold_limited/2712s`,
     ]);
   });
 
