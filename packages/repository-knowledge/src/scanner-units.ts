@@ -16,6 +16,19 @@ import type {
   RepositorySupplementalSource,
 } from "./types.js";
 
+/**
+ * How many sources extraction handles between turns it gives the event loop. A source whose text
+ * the scan holds or a cache serves waits on no read, so without these turns the whole extraction
+ * runs as one microtask chain: a retrieval deadline cannot fire, and the abort it would send is
+ * not seen, until every source is extracted (27s of a 52s rejected query under load, pli_1466de3c).
+ */
+const SOURCES_BETWEEN_TIMER_TURNS = 32;
+
+/** Resolves after pending timers and I/O callbacks have run. */
+function timerTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
 /** An included source whose text the scan holds, or reads where it needs it (ADR-0831). */
 export type UnitSource = RepositorySource & { contentHash: string };
 
@@ -31,7 +44,9 @@ export function unitSource(source: RepositorySource): source is UnitSource {
  * Extracts every unit of the included sources. Observed-only sources never reach here: their units
  * were computed before their text was released. A deferred source is served by the source-unit
  * cache when it holds the source's extraction; only otherwise is its text read, checked against
- * its hash, so the units always equal those of a full read.
+ * its hash, so the units always equal those of a full read. Every `SOURCES_BETWEEN_TIMER_TURNS`
+ * sources it lets due timers run and then stops with the signal's reason once the scan was
+ * abandoned.
  */
 export async function extractScanUnits(input: {
   scan: RepositoryKnowledgeScanInput;
@@ -68,7 +83,11 @@ export async function extractScanUnits(input: {
     skillDescriptorByPath.set(descriptor.path, values);
   }
   const units: RepositorySourceUnit[] = [];
-  for (const source of included) {
+  for (const [index, source] of included.entries()) {
+    if (index % SOURCES_BETWEEN_TIMER_TURNS === 0) {
+      await timerTurn();
+      scan.signal?.throwIfAborted();
+    }
     const supplemental = input.supplementalByPath.get(source.path);
     const descriptors = skillDescriptorByPath.get(source.path) ?? [];
     const stored =
