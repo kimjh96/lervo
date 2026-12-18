@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1a538f4911265591be9446f2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query stopped by its deadline or a failure keeps the file readings and source units its scan finished, so the next query does not start cold again."
