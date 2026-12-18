@@ -1,0 +1,457 @@
+{
+  "base": "2e02e9df5",
+  "candidate": "the change recorded by ADR-0835, built on 2e02e9df5",
+  "repository": {
+    "revision": "2e02e9df5",
+    "sources": 9351,
+    "fingerprintFiles": 9349
+  },
+  "conditions": {
+    "loadAverage": "one-minute load average 32.2 before the runs and 31.7 after them",
+    "nice": 10,
+    "processPerRun": true,
+    "alternating": true
+  },
+  "summary": {
+    "base": {
+      "runs": 12,
+      "walkMs": {
+        "p50": 4238,
+        "p95": 13928
+      },
+      "ms": {
+        "p50": 5237,
+        "p95": 15561
+      },
+      "cpuMs": {
+        "p50": 1137,
+        "p95": 1413
+      }
+    },
+    "candidate": {
+      "runs": 12,
+      "walkMs": {
+        "p50": 2100,
+        "p95": 4531
+      },
+      "ms": {
+        "p50": 3031,
+        "p95": 6198
+      },
+      "cpuMs": {
+        "p50": 799,
+        "p95": 855
+      }
+    }
+  },
+  "runs": [
+    {
+      "pair": 1,
+      "build": "base",
+      "walkMs": 5493,
+      "readSourcesMs": 6529,
+      "cpuMs": 1182,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 1,
+      "build": "candidate",
+      "walkMs": 4531,
+      "readSourcesMs": 6198,
+      "cpuMs": 819,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 2,
+      "build": "base",
+      "walkMs": 7407,
+      "readSourcesMs": 8708,
+      "cpuMs": 1160,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 2,
+      "build": "candidate",
+      "walkMs": 2231,
+      "readSourcesMs": 3377,
+      "cpuMs": 823,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 3,
+      "build": "base",
+      "walkMs": 4522,
+      "readSourcesMs": 5237,
+      "cpuMs": 1137,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 3,
+      "build": "candidate",
+      "walkMs": 1686,
+      "readSourcesMs": 2374,
+      "cpuMs": 755,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 4,
+      "build": "base",
+      "walkMs": 3783,
+      "readSourcesMs": 4640,
+      "cpuMs": 1094,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 4,
+      "build": "candidate",
+      "walkMs": 3400,
+      "readSourcesMs": 5202,
+      "cpuMs": 828,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 5,
+      "build": "base",
+      "walkMs": 4146,
+      "readSourcesMs": 4920,
+      "cpuMs": 1170,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 5,
+      "build": "candidate",
+      "walkMs": 2911,
+      "readSourcesMs": 3236,
+      "cpuMs": 811,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 6,
+      "build": "base",
+      "walkMs": 5211,
+      "readSourcesMs": 5800,
+      "cpuMs": 1149,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 6,
+      "build": "candidate",
+      "walkMs": 2100,
+      "readSourcesMs": 3031,
+      "cpuMs": 798,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 7,
+      "build": "base",
+      "walkMs": 4156,
+      "readSourcesMs": 5259,
+      "cpuMs": 923,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 7,
+      "build": "candidate",
+      "walkMs": 1636,
+      "readSourcesMs": 2189,
+      "cpuMs": 787,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 8,
+      "build": "base",
+      "walkMs": 4156,
+      "readSourcesMs": 4657,
+      "cpuMs": 1136,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 8,
+      "build": "candidate",
+      "walkMs": 1769,
+      "readSourcesMs": 2496,
+      "cpuMs": 819,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 9,
+      "build": "base",
+      "walkMs": 4238,
+      "readSourcesMs": 5130,
+      "cpuMs": 1051,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 9,
+      "build": "candidate",
+      "walkMs": 1422,
+      "readSourcesMs": 1845,
+      "cpuMs": 799,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 10,
+      "build": "base",
+      "walkMs": 3792,
+      "readSourcesMs": 4388,
+      "cpuMs": 1040,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 10,
+      "build": "candidate",
+      "walkMs": 3242,
+      "readSourcesMs": 4106,
+      "cpuMs": 790,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 11,
+      "build": "base",
+      "walkMs": 13928,
+      "readSourcesMs": 15561,
+      "cpuMs": 1413,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 11,
+      "build": "candidate",
+      "walkMs": 1697,
+      "readSourcesMs": 2144,
+      "cpuMs": 715,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 12,
+      "build": "base",
+      "walkMs": 6924,
+      "readSourcesMs": 7451,
+      "cpuMs": 1301,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    },
+    {
+      "pair": 12,
+      "build": "candidate",
+      "walkMs": 3538,
+      "readSourcesMs": 4103,
+      "cpuMs": 855,
+      "sources": 9351,
+      "fingerprintFiles": 9349,
+      "digests": {
+        "sources": "3873723f1dcef890",
+        "directories": "6b508ce5517eace0",
+        "nestedWorkingTrees": "4f53cda18c2baa0c",
+        "files": "ae1e12286ec271c3",
+        "coverage": "575951db5c63b1e7",
+        "skippedForBudget": "7e6e956259c5e1e7"
+      }
+    }
+  ]
+}
