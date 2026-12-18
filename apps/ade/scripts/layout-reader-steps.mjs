@@ -44,6 +44,8 @@ export const note = (step, after, { strays, writes, rests }) => {
       // Where it strayed: how far above the end, and the item the window ended at.
       fromEnd: Math.round(after.fromEnd),
       windowEnd: after.windowEnd,
+      // What changed in height from the held row down, which moved it by more than the scroll.
+      below: after.below,
     });
   if (after.writes > 0)
     writes.push({ step, writes: after.writes, took: after.took, wrote: after.wrote });
@@ -126,6 +128,7 @@ export const scrollDown = async (page, { open = true, rest = false } = {}) => {
         moved: after.kept ? after.moved - after.scrolled : null,
         left: after.left,
         scrolled: after.scrolled,
+        below: after.below,
       });
       landed = steps;
       // A reader who stops after a page landed: what waited lands while they rest, and the row

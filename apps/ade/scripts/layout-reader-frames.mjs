@@ -11,6 +11,7 @@
 /* global document, Element, getComputedStyle, requestAnimationFrame, WheelEvent -- handed to the page */
 
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { changedParts, watchShapes } from "./layout-row-shape.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
 /** How long after the reader's last input their scroll rests, the app's token. */
@@ -142,7 +143,8 @@ const watchWrites = (page) =>
  */
 export const turn = async (page, step) => {
   await watchWrites(page);
-  return page.evaluate(
+  await watchShapes(page);
+  const { shapes, ...read } = await page.evaluate(
     async ({ by, rest }) => {
       const log = document.querySelector('[role="log"]');
       let scroller = log;
@@ -178,6 +180,7 @@ export const turn = async (page, step) => {
         }
         globalThis.__held = row;
       }
+      const shaped = globalThis.__shape(row);
       const before = row?.getBoundingClientRect().top ?? null;
       const from = scroller.scrollTop;
       globalThis.__moved = performance.now();
@@ -203,6 +206,7 @@ export const turn = async (page, step) => {
       // WebKit held a row 31 px into the view and a 60 px step left it 29 px above (pli_39f42f88).
       const kept = before !== null && row.isConnected;
       globalThis.__heldAt = row?.isConnected === true ? row.getBoundingClientRect().top : null;
+      const shapes = kept ? { from: shaped, to: globalThis.__shape(row) } : null;
       const wrote = globalThis.__wrote.map((write) => ({
         ...write,
         at: Math.round(write.at - began),
@@ -225,6 +229,8 @@ export const turn = async (page, step) => {
       return {
         kept,
         moved: kept ? globalThis.__heldAt - before : null,
+        // The held row's shape before the step and in its painted frame (`watchShapes`).
+        shapes,
         // Why a held row was not kept: none was in view, or the list let it go.
         left: kept ? null : row === null ? "none" : "list",
         scrolled,
@@ -250,6 +256,8 @@ export const turn = async (page, step) => {
     },
     { by: step, rest: REST_MS },
   );
+  // The parts from the held row down whose height changed in the step, which name what moved it.
+  return { ...read, below: shapes === null ? null : changedParts(shapes.from, shapes.to) };
 };
 
 /**
