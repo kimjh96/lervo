@@ -248,6 +248,9 @@ export async function recordPreparedTerminalContext(input: {
       ...(judgeFrom === undefined ? {} : { judgeFrom }),
       ...(input.transcriptAbsent ? { transcriptAbsent: input.transcriptAbsent } : {}),
       executionRootDigest: terminalExecutionRootDigest(input.executionRoot ?? input.root),
+      ...(input.context.knowledgeSeqAtPrompt === undefined
+        ? {}
+        : { knowledgeSeqAtPrompt: input.context.knowledgeSeqAtPrompt }),
     });
     return result.event.eventId;
   } finally {

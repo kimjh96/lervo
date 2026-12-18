@@ -16,29 +16,48 @@ import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
  */
 const PAGE = 500;
 
+/** What one read of the deliveries found for a cycle's turns. */
+export interface ReachedItems {
+  /** For each turn, by `contextEventId`, the entries whose text reached its session. */
+  readonly byTurn: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * Turns whose prompt did not keep the store's sequence, so the read started at the store's first
+   * delivery for them; 0 when every turn's window was known.
+   */
+  readonly fromStart: number;
+}
+
 /**
  * For each turn, by `contextEventId`, the entries whose text a delivery gave its session between
  * its prompt and its `Stop`. The deliveries are read once for all the turns of a cycle: one read
  * per turn cost a full read of the store's deliveries each, 81 s under the resident's Background
  * priority on the axli store of 89,729 deliveries, so a cycle of 49 turns held its stage for over
- * an hour (pli_8eed97c4). A turn with no session digest reached nothing, and with no such turn
+ * an hour (pli_8eed97c4). The read lists only the deliveries after the lowest store sequence the
+ * turns kept at their prompts, through the store's per-type sequence index, so its cost follows
+ * the turns' windows, not the store's history (pli_0411f564). A turn that kept none is read from the
+ * store's start and counted. A turn with no session digest reached nothing, and with no such turn
  * nothing is read.
  */
 export function readReachedItems(
   store: KnowledgeStoreStorage,
   turns: readonly QueuedAgentMemoryTurn[],
-): ReadonlyMap<string, ReadonlySet<string>> {
+): ReachedItems {
   const bySession = new Map<string, { turn: QueuedAgentMemoryTurn; reached: Set<string> }[]>();
   const reached = new Map<string, Set<string>>();
+  let fromStart = 0;
+  let after = Infinity;
   for (const turn of turns) {
     const session = turn.knowledgeSessionDigest ?? null;
     if (session === null) continue;
     const items = new Set<string>();
     reached.set(turn.contextEventId, items);
     bySession.set(session, [...(bySession.get(session) ?? []), { turn, reached: items }]);
+    const seq = turn.knowledgeSeqAtPrompt ?? null;
+    if (seq === null) fromStart += 1;
+    after = Math.min(after, seq ?? 0);
   }
-  if (bySession.size === 0) return reached;
-  for (let afterSeq = 0; ;) {
+  if (bySession.size === 0) return { byTurn: reached, fromStart };
+  for (let afterSeq = after; ;) {
     const page = store.events.list({
       afterSeq,
       limit: PAGE,
@@ -62,7 +81,7 @@ export function readReachedItems(
           if (typeof load.itemId === "string" && load.form === "text") items.add(load.itemId);
       }
     }
-    if (page.length < PAGE) return reached;
+    if (page.length < PAGE) return { byTurn: reached, fromStart };
     afterSeq = page.at(-1)!.seq;
   }
 }

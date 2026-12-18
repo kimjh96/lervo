@@ -39,6 +39,12 @@ export interface QueuedAgentMemoryTurn {
    */
   knowledgeSessionDigest?: string | null;
   contextEventId: string;
+  /**
+   * The knowledge store's last event sequence when the turn's prompt came, so a delivery the turn
+   * received has a later one (pli_0411f564). Absent or null when the prompt could not read it, as
+   * on a turn queued before it was kept.
+   */
+  knowledgeSeqAtPrompt?: number | null;
   start: QueuedTerminalSkillTurn["start"];
   end: QueuedTerminalSkillTurn["end"];
   /** The turn's span: from its prompt to its `Stop`. */
@@ -61,6 +67,8 @@ function validTurn(value: unknown): value is QueuedAgentMemoryTurn {
     HASH.test(turn.providerSessionDigest) &&
     (turn.knowledgeSessionDigest == null || HASH.test(turn.knowledgeSessionDigest)) &&
     EVENT.test(turn.contextEventId) &&
+    (turn.knowledgeSeqAtPrompt == null ||
+      (Number.isSafeInteger(turn.knowledgeSeqAtPrompt) && turn.knowledgeSeqAtPrompt >= 0)) &&
     (turn.start === null || validTranscriptPosition(turn.start)) &&
     (turn.end === null || validTranscriptPosition(turn.end)) &&
     Number.isFinite(Date.parse(turn.startedAt)) &&
