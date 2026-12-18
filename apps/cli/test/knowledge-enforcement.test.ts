@@ -446,6 +446,45 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
   });
 
+  it("says only that the replay failed when the gates also let the action run unchecked (pli_05498a90)", async () => {
+    const root = await repository();
+    await corruptLaunchRecords();
+    await leaveFailedOpenMarker(root, "commit", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    const directory = resolve(root, ".git/lervo");
+    const replayFailed = failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }));
+    const gate = io(root);
+    const claim: string[] = [];
+    await chmod(directory, 0o000);
+    let status;
+    try {
+      status = await runKnowledgeGate(
+        ["--action", "push", "--root", root],
+        gate.value,
+        agentEnvironment(),
+        now,
+      );
+      await assertClaimAcknowledged(
+        root,
+        { stderr: (line) => claim.push(line) },
+        agentEnvironment(),
+      );
+    } finally {
+      await chmod(directory, 0o700);
+    }
+    // The push ran unchecked; the notice claims nothing about it.
+    expect(status).toBe(0);
+    expect(gate.stderr).toEqual([`${replayFailed}\n`]);
+    expect(replayFailed).not.toMatch(/\b(checked|allowed|held)\b/u);
+    expect(claim[0]).toBe(`${replayFailed}\n`);
+    expect(claim[1]).toContain("could not read the launch records");
+    expect(
+      (await checks(root)).map((check) => [check.action, check.enforcementPoint, check.outcome]),
+    ).toEqual([
+      ["push", "git_hook", "failed_open"],
+      ["claim", "lervo_cli", "failed_open"],
+    ]);
+  });
+
   it("refuses an acknowledgement whose session's launch records do not read", async () => {
     // `ack` would otherwise record an acknowledgement for an agent no record names.
     const root = await repository();
@@ -606,7 +645,7 @@ describe("the failed-open marker (Orin's condition 4)", () => {
       expect(await readdir(directory)).toEqual(["failed-open"]);
       // The notice names the failure's kind, never its message, which holds the checkout's path.
       expect(failedOpenReplayNotice(held.replayFailure!.error)).toBe(
-        "Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call, and this action was checked.",
+        "Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call.",
       );
 
       expect((await replay(root)).replayFailure).toBeNull();

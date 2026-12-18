@@ -58,9 +58,13 @@ export function failedOpenReplayKind(error: unknown): string {
     : typeof error;
 }
 
-/** What a gate or the pre-tool hook says when it could not replay the markers. */
+/**
+ * What a gate or the pre-tool hook says when it could not replay the markers. It says nothing of
+ * the action at hand, which a replay never decides: the gate's own answer says whether it was held,
+ * allowed, or let run unchecked.
+ */
 export function failedOpenReplayNotice(error: unknown): string {
-  return `Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, ${failedOpenReplayKind(error)}); their marker stays for a later call, and this action was checked.`;
+  return `Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, ${failedOpenReplayKind(error)}); their marker stays for a later call.`;
 }
 
 /**
