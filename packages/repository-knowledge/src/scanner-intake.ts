@@ -1,6 +1,8 @@
 import { lstat, readdir } from "node:fs/promises";
 import { extname, relative, resolve, sep } from "node:path";
 
+import type { DecisionTaxonomy } from "@lervo/project";
+
 import {
   agentArtifactFields,
   binaryExtensions,
@@ -108,7 +110,6 @@ export async function readRepositoryKnowledgeSources(
   fingerprint?.layout(sourceLineages, taxonomy);
   fingerprint?.git(revisionBefore, gitIgnored);
   const candidates: ScanRetentionCandidate[] = [];
-  const supplementalByPath = new Map<string, RepositorySupplementalSource>();
   let visitedFiles = 0;
 
   const walk = async (directory: string): Promise<void> => {
@@ -281,58 +282,16 @@ export async function readRepositoryKnowledgeSources(
       origin: "git_revision_adapter",
     });
   }
-  // A set keeps the collision check linear; event-heavy repositories supply thousands of units.
-  const repositorySourcePaths = new Set([...sources, ...candidates].map((source) => source.path));
-  const skippedSupplemental = { count: 0, bytes: 0 };
-  // Which sources survive the file count must not depend on the host locale.
-  for (const supplemental of [...(input.supplementalSources ?? [])].sort((left, right) =>
-    compareScanPaths(left.path, right.path),
-  )) {
-    if (
-      supplementalSourceMalformed(supplemental) ||
-      supplementalByPath.has(supplemental.path) ||
-      repositorySourcePaths.has(supplemental.path)
-    ) {
-      throw new RepositoryKnowledgeError(
-        "knowledge_evidence_source_invalid",
-        "The supplemental evidence source contract is invalid.",
-      );
-    }
-    const byteCount = Buffer.byteLength(supplemental.content);
-    // ADR-0554: evidence windows yield to repository files; sources past the count are skipped
-    // for budget instead of failing the scan, so a long history never stops knowledge.
-    if (visitedFiles >= input.policy.limits.maxFiles) {
-      skippedSupplemental.count += 1;
-      skippedSupplemental.bytes += byteCount;
-      continue;
-    }
-    visitedFiles += 1;
-    if (byteCount > input.policy.limits.maxFileBytes) {
-      throw new RepositoryKnowledgeError(
-        "knowledge_source_limit_exceeded",
-        "A supplemental evidence source exceeds the file byte limit.",
-      );
-    }
-    supplementalByPath.set(supplemental.path, supplemental);
-    const source: RepositorySource = {
-      sourceId: stableId("src", { projectId: input.projectId, path: supplemental.path }),
-      path: supplemental.path,
-      kind: supplemental.kind,
-      status: "included",
-      classification: supplemental.classification,
-      byteCount,
-      contentHash: sha256(supplemental.content),
-      content: supplemental.content,
-      origin: supplemental.origin,
-    };
-    candidates.push({
-      path: source.path,
-      byteCount,
-      priority: repositoryScanPriority(source.path, taxonomy),
-      read: async () => source,
-      supplemental,
-    });
-  }
+  const supplemental = supplementalCandidates({
+    supplementalSources: input.supplementalSources ?? [],
+    projectId: input.projectId,
+    limits: input.policy.limits,
+    visitedFiles,
+    // A set keeps the collision check linear; event-heavy repositories supply thousands of units.
+    repositorySourcePaths: new Set([...sources, ...candidates].map((source) => source.path)),
+    taxonomy,
+  });
+  candidates.push(...supplemental.candidates);
   const admitted = await admitRetainedContent({
     projectId: input.projectId,
     maxTotalBytes: input.policy.limits.maxTotalBytes,
@@ -348,14 +307,82 @@ export async function readRepositoryKnowledgeSources(
   return {
     sources,
     observedUnits: admitted.observedUnits,
-    supplementalByPath,
+    supplementalByPath: supplemental.byPath,
     sourceLineages,
     coverage: admitted.coverage,
     skippedForBudget: {
       ...admitted.skippedForBudget,
-      count: admitted.skippedForBudget.count + skippedSupplemental.count,
-      bytes: admitted.skippedForBudget.bytes + skippedSupplemental.bytes,
+      count: admitted.skippedForBudget.count + supplemental.skipped.count,
+      bytes: admitted.skippedForBudget.bytes + supplemental.skipped.bytes,
     },
     retention: admitted.retention,
   };
+}
+
+/**
+ * Supplemental evidence sources become retention candidates after the repository files: one past
+ * the file count is skipped for budget (ADR-0554), and a malformed or colliding one fails the scan.
+ */
+function supplementalCandidates(input: {
+  supplementalSources: readonly RepositorySupplementalSource[];
+  projectId: string;
+  limits: RepositoryKnowledgePolicy["limits"];
+  visitedFiles: number;
+  repositorySourcePaths: ReadonlySet<string>;
+  taxonomy: DecisionTaxonomy;
+}) {
+  const candidates: ScanRetentionCandidate[] = [];
+  const byPath = new Map<string, RepositorySupplementalSource>();
+  const skipped = { count: 0, bytes: 0 };
+  let visitedFiles = input.visitedFiles;
+  // Which sources survive the file count must not depend on the host locale.
+  for (const supplemental of [...input.supplementalSources].sort((left, right) =>
+    compareScanPaths(left.path, right.path),
+  )) {
+    if (
+      supplementalSourceMalformed(supplemental) ||
+      byPath.has(supplemental.path) ||
+      input.repositorySourcePaths.has(supplemental.path)
+    ) {
+      throw new RepositoryKnowledgeError(
+        "knowledge_evidence_source_invalid",
+        "The supplemental evidence source contract is invalid.",
+      );
+    }
+    const byteCount = Buffer.byteLength(supplemental.content);
+    // ADR-0554: evidence windows yield to repository files; sources past the count are skipped
+    // for budget instead of failing the scan, so a long history never stops knowledge.
+    if (visitedFiles >= input.limits.maxFiles) {
+      skipped.count += 1;
+      skipped.bytes += byteCount;
+      continue;
+    }
+    visitedFiles += 1;
+    if (byteCount > input.limits.maxFileBytes) {
+      throw new RepositoryKnowledgeError(
+        "knowledge_source_limit_exceeded",
+        "A supplemental evidence source exceeds the file byte limit.",
+      );
+    }
+    byPath.set(supplemental.path, supplemental);
+    const source: RepositorySource = {
+      sourceId: stableId("src", { projectId: input.projectId, path: supplemental.path }),
+      path: supplemental.path,
+      kind: supplemental.kind,
+      status: "included",
+      classification: supplemental.classification,
+      byteCount,
+      contentHash: sha256(supplemental.content),
+      content: supplemental.content,
+      origin: supplemental.origin,
+    };
+    candidates.push({
+      path: source.path,
+      byteCount,
+      priority: repositoryScanPriority(source.path, input.taxonomy),
+      read: async () => source,
+      supplemental,
+    });
+  }
+  return { candidates, byPath, skipped };
 }
