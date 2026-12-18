@@ -232,6 +232,44 @@ describe("turn governance", () => {
     expect(state!.turns.map((turn) => turn.turnKey)).toEqual(["evt_a", "evt_b", "evt_c"]);
   });
 
+  it("keeps both sessions' checks when their Stops overlap, and a shown mark beside an overlapping Stop (Orin, #1834)", async () => {
+    const stop = (root: string, session: string, at: string) =>
+      recordTurnGovernance({
+        root,
+        session,
+        turnKey: `evt_${session}`,
+        changedPaths: ["apps/cli/src/upgrade.ts"],
+        selectedPaths: [],
+        at,
+      });
+    for (let round = 0; round < 8; round += 1) {
+      const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
+      await writeGoverningIndex(root, index);
+      await Promise.all([
+        stop(root, "ses_a", "2026-11-01T01:00:00.000Z"),
+        stop(root, "ses_b", "2026-11-01T01:00:01.000Z"),
+      ]);
+      let state = await readTurnGovernance(root);
+      expect(state!.pending.map((entry) => entry.session).sort()).toEqual(["ses_a", "ses_b"]);
+      expect(state!.turns).toHaveLength(2);
+
+      // One session's prompt marks its check shown while another session's Stop records.
+      await Promise.all([
+        markTurnGovernanceShown(
+          root,
+          "ses_a",
+          "2026-11-01T01:00:00.000Z",
+          "2026-11-01T01:05:00.000Z",
+        ),
+        stop(root, "ses_c", "2026-11-01T01:05:00.000Z"),
+      ]);
+      state = await readTurnGovernance(root);
+      expect(pendingTurnGovernance(state, "ses_a")).toBeNull();
+      expect(pendingTurnGovernance(state, "ses_b")).not.toBeNull();
+      expect(pendingTurnGovernance(state, "ses_c")).not.toBeNull();
+    }
+  });
+
   it("keeps a bounded number of sessions' checks and reads version 1 turns without its unowned check", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
     await mkdir(join(root, ".lervo", "state"), { recursive: true });

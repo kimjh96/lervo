@@ -1,6 +1,13 @@
+import { resolve } from "node:path";
+
 import { governingDocumentsFor, type GoverningIndex } from "@lervo/repository-knowledge";
 
-import { readPrivateStateJson, writePrivateStateJson } from "./private-state-file.js";
+import { withPrivateFileLock } from "./private-file-lock.js";
+import {
+  PRIVATE_STATE_DIRECTORY,
+  readPrivateStateJson,
+  writePrivateStateJson,
+} from "./private-state-file.js";
 
 const INDEX = "governing-index.json";
 const STATE = "turn-governance.json";
@@ -100,46 +107,59 @@ export async function recordTurnGovernance(input: {
     for (const document of documents) governing.add(document);
   }
   const missed = [...governing].filter((document) => !consulted.has(document)).sort();
-  const previous = await readTurnGovernance(input.root);
-  // A retried Stop may have lost its turn selection, so only the first record of a turn counts.
-  if (previous?.turns.some((turn) => turn.turnKey === input.turnKey)) return;
-  const start = Date.parse(input.at) - WINDOW_MS;
-  const turns = [
-    ...(previous?.turns ?? []).filter((turn) => Date.parse(turn.at) >= start),
-    {
-      turnKey: input.turnKey,
-      at: input.at,
-      changedCount: changed.size,
-      governingCount: governing.size,
-      missedCount: missed.length,
-    },
-  ].slice(-MAXIMUM_TURNS);
-  // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
-  // unshown checks stay until their own next prompt or until they age out.
-  const pending = [
-    ...(previous?.pending ?? []).filter(
-      (entry) => entry.session !== input.session && Date.parse(entry.at) >= start,
-    ),
-    ...(missed.length === 0
-      ? []
-      : [
-          {
-            session: input.session,
-            turnKey: input.turnKey,
-            at: input.at,
-            changed: governedChanges.slice(0, MAXIMUM_SHOWN_CHANGES),
-            missed: missed.slice(0, MAXIMUM_SHOWN_DOCUMENTS),
-            shownAt: null,
-          },
-        ]),
-  ]
-    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
-    .slice(-MAXIMUM_PENDING_SESSIONS);
-  await writePrivateStateJson(input.root, STATE, {
-    schemaVersion: 2,
-    turns,
-    pending,
-  } satisfies TurnGovernanceState);
+  await updateTurnGovernance(input.root, (previous) => {
+    // A retried Stop may have lost its turn selection, so only the first record of a turn counts.
+    if (previous?.turns.some((turn) => turn.turnKey === input.turnKey)) return null;
+    const start = Date.parse(input.at) - WINDOW_MS;
+    const turns = [
+      ...(previous?.turns ?? []).filter((turn) => Date.parse(turn.at) >= start),
+      {
+        turnKey: input.turnKey,
+        at: input.at,
+        changedCount: changed.size,
+        governingCount: governing.size,
+        missedCount: missed.length,
+      },
+    ].slice(-MAXIMUM_TURNS);
+    // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
+    // unshown checks stay until their own next prompt or until they age out.
+    const pending = [
+      ...(previous?.pending ?? []).filter(
+        (entry) => entry.session !== input.session && Date.parse(entry.at) >= start,
+      ),
+      ...(missed.length === 0
+        ? []
+        : [
+            {
+              session: input.session,
+              turnKey: input.turnKey,
+              at: input.at,
+              changed: governedChanges.slice(0, MAXIMUM_SHOWN_CHANGES),
+              missed: missed.slice(0, MAXIMUM_SHOWN_DOCUMENTS),
+              shownAt: null,
+            },
+          ]),
+    ]
+      .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
+      .slice(-MAXIMUM_PENDING_SESSIONS);
+    return { schemaVersion: 2, turns, pending };
+  });
+}
+
+/**
+ * Reads, changes, and writes the state as one writer: each session's Stop and each prompt that
+ * showed a check write the whole file, so without the lock two that overlap lose one of their
+ * changes, such as another session's check or a shown mark (Orin, #1834). `change` returns null
+ * to write nothing.
+ */
+async function updateTurnGovernance(
+  root: string,
+  change: (state: TurnGovernanceState | null) => TurnGovernanceState | null,
+): Promise<void> {
+  await withPrivateFileLock(resolve(root, PRIVATE_STATE_DIRECTORY, STATE), async () => {
+    const next = change(await readTurnGovernance(root));
+    if (next !== null) await writePrivateStateJson(root, STATE, next);
+  });
 }
 
 /** The session's unshown check for its next owner turn, or null when it has none. */
@@ -163,18 +183,19 @@ export async function markTurnGovernanceShown(
   pendingAt: string,
   at: string,
 ): Promise<void> {
-  const state = await readTurnGovernance(root);
-  const index =
-    state?.pending.findIndex(
-      (entry) => entry.session === session && entry.at === pendingAt && entry.shownAt === null,
-    ) ?? -1;
-  if (state === null || index < 0) return;
-  await writePrivateStateJson(root, STATE, {
-    ...state,
-    pending: state.pending.map((entry, position) =>
-      position === index ? { ...entry, shownAt: at } : entry,
-    ),
-  } satisfies TurnGovernanceState);
+  await updateTurnGovernance(root, (state) => {
+    const index =
+      state?.pending.findIndex(
+        (entry) => entry.session === session && entry.at === pendingAt && entry.shownAt === null,
+      ) ?? -1;
+    if (state === null || index < 0) return null;
+    return {
+      ...state,
+      pending: state.pending.map((entry, position) =>
+        position === index ? { ...entry, shownAt: at } : entry,
+      ),
+    };
+  });
 }
 
 /** Seven-day turns whose changes canon governs, and the share that missed governing documents. */
