@@ -709,6 +709,54 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(await checks(root)).toMatchObject([{ action: "push", outcome: "failed_open" }]);
   });
+
+  /** A pre-tool hook call made while the marker directory is at mode 000. */
+  const unreadable = async <T>(root: string, call: () => Promise<T>): Promise<T> => {
+    const directory = resolve(root, ".git/lervo");
+    await chmod(directory, 0o000);
+    try {
+      return await call();
+    } finally {
+      await chmod(directory, 0o700);
+    }
+  };
+  const replayFailed = failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }));
+
+  it("tells a pre-tool hook's session once that the replay failed, and again after one runs (pli_376ccf8b)", async () => {
+    const root = await repository();
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    const read = () => tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    // Told after the call's rules, so their version line still leads the answer.
+    const first = (await unreadable(root, read)).hookSpecificOutput!.additionalContext!;
+    expect(first).toMatch(/^Lervo knowledge v0 \(sha256:[a-f0-9]{64}\)/u);
+    expect(first.endsWith(`\n\n${replayFailed}`)).toBe(true);
+    // The same failure again says nothing; the marker stays for a later call.
+    expect(await unreadable(root, read)).toEqual({});
+    expect(await checks(root)).toEqual([]);
+    // A replay that runs records the marker's action and forgets the failure it told.
+    expect(await read()).toEqual({});
+    expect(await checks(root)).toMatchObject([{ action: "push", outcome: "failed_open" }]);
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:10.000Z"));
+    expect((await unreadable(root, read)).hookSpecificOutput!.additionalContext).toBe(replayFailed);
+  });
+
+  it("still holds a held commit when the pre-tool hook cannot replay, and tells the failure at the next answer (pli_376ccf8b)", async () => {
+    const root = await repository();
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    const commit = () => tool(root, "Bash", { command: "git commit -m 'feat: x'" });
+    const held = (await unreadable(root, commit)).hookSpecificOutput!;
+    expect(held.permissionDecision).toBe("deny");
+    // The reason is the whole answer, so the failure waits for an answer that is not held.
+    expect(held.permissionDecisionReason).toContain("The commit did not run.");
+    expect(held.permissionDecisionReason).not.toContain("knowledge_failed_open_replay_failed");
+    expect((await checks(root)).map((check) => check.outcome)).toEqual(["held"]);
+    const grep = () => tool(root, "Grep", { path: resolve(root, "docs") });
+    expect((await unreadable(root, grep)).hookSpecificOutput!.additionalContext).toBe(replayFailed);
+    expect(await unreadable(root, grep)).toEqual({});
+  });
 });
 
 describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3)", () => {

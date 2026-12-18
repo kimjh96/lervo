@@ -14,9 +14,9 @@ import {
   recordKnowledgeDeliveryObservation,
 } from "@lervo/repository-knowledge-runtime";
 
+import { withKnowledgeObserver } from "./terminal-knowledge-observer-lock.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
-  acquireKnowledgeObserver,
   listPendingKnowledgeObservations,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
@@ -193,12 +193,21 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
   const observations = await listPendingKnowledgeObservations(evidenceRoot);
   if (observations.length === 0 && (await listEndedTurns(evidenceRoot)).length === 0) return 0;
   // One observer per checkout; another one running settles the same deliveries.
-  const release = await acquireKnowledgeObserver(evidenceRoot);
-  if (release === null) return 0;
-  const storage = await openKnowledgeStoreStorage(evidenceRoot).catch(async (error) => {
-    await release();
-    throw error;
-  });
+  return (
+    (await withKnowledgeObserver(evidenceRoot, () =>
+      observeAsTheObserver(evidenceRoot, executionRoot, observations, now),
+    )) ?? 0
+  );
+}
+
+/** What the checkout's one observer records, while it holds the observer slot. */
+async function observeAsTheObserver(
+  evidenceRoot: string,
+  executionRoot: string,
+  observations: readonly TerminalKnowledgeObservation[],
+  now: Date,
+): Promise<number> {
+  const storage = await openKnowledgeStoreStorage(evidenceRoot);
   try {
     if (!knowledgeStoreWritable(storage)) return 0;
     await recordEndedTurnRuleChecks(storage, evidenceRoot, now).catch(() => 0);
@@ -257,6 +266,5 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
     return recorded;
   } finally {
     await storage.close();
-    await release();
   }
 }

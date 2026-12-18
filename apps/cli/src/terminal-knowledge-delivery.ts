@@ -18,6 +18,7 @@ import type { SessionAgentLookup } from "./session-agent.js";
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
 import {
   enforceBeforeToolCall,
+  tellReplayFailure,
   withSessionEnforcementState,
 } from "./terminal-knowledge-enforcement.js";
 import {
@@ -190,6 +191,7 @@ export async function deliverTerminalKnowledge(
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
+    let replayFailure: { error: unknown } | null = null;
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
     // session has not acknowledged leads the call's own rules and memory under one version line.
     if (input.enforcement !== undefined) {
@@ -200,6 +202,7 @@ export async function deliverTerminalKnowledge(
       session = enforced.session;
       texts.push(...enforced.texts);
       denied = enforced.denied;
+      replayFailure = enforced.replayFailure;
     }
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied
@@ -251,6 +254,10 @@ export async function deliverTerminalKnowledge(
       await step("call_writes", () =>
         appendCallWrites(input, { ...rules, triggers, delivered: adjusted.delivered }),
       );
+    // pli_376ccf8b: a replay that failed is told after the call's own rules, which lead with the
+    // version line, and only on an answer the call is not held by; the session remembers its kind.
+    const replayTold = !denied && answering() ? tellReplayFailure(session, replayFailure) : null;
+    if (replayTold !== null) session = replayTold.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
     if (JSON.stringify(kept) !== JSON.stringify(stored))
@@ -263,6 +270,7 @@ export async function deliverTerminalKnowledge(
         ),
       );
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
+    if (replayTold !== null) texts.push(replayTold.notice);
     if (launched.notice !== null && !denied && answering()) {
       texts.push(launched.notice);
       await step("told", () => launched.told());
@@ -300,7 +308,12 @@ async function enforceAndTell(
     };
     record: (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession>;
   },
-): Promise<{ session: TerminalKnowledgeSession; texts: string[]; denied: boolean }> {
+): Promise<{
+  session: TerminalKnowledgeSession;
+  texts: string[];
+  denied: boolean;
+  replayFailure: { error: unknown } | null;
+}> {
   const { input } = context;
   const enforced = await enforceBeforeToolCall({
     storage: context.storage,
@@ -330,7 +343,12 @@ async function enforceAndTell(
         });
   const texts = told === null ? [] : [told.text];
   if (enforced.held !== null || enforcement.call === undefined)
-    return { session, texts, denied: enforced.held !== null };
+    return {
+      session,
+      texts,
+      denied: enforced.held !== null,
+      replayFailure: enforced.replayFailure,
+    };
   const refused = await refuseRuleDeniedCall({
     evidenceRoot: input.evidenceRoot,
     provider: input.provider,
@@ -341,5 +359,5 @@ async function enforceAndTell(
     now: input.now,
   });
   if (refused !== null) texts.push(refused);
-  return { session, texts, denied: refused !== null };
+  return { session, texts, denied: refused !== null, replayFailure: enforced.replayFailure };
 }
