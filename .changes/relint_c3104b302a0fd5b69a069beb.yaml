@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c3104b302a0fd5b69a069beb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge query lists and stats each directory's entries concurrently and records them in sorted order, so its walk waits less under load and its sources and failures stay the same."

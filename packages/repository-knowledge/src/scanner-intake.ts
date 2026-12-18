@@ -1,5 +1,4 @@
-import { lstat, readdir } from "node:fs/promises";
-import { extname, relative, resolve, sep } from "node:path";
+import { extname, resolve } from "node:path";
 
 import type { DecisionTaxonomy } from "@lervo/project";
 
@@ -9,7 +8,6 @@ import {
   repositorySourceKindForPath,
   secretCandidatePath,
 } from "./repository-source-classification.js";
-import { isIgnorableFilesystemMetadata, isNestedGitWorkingTree } from "./filesystem-metadata.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
 import { sha256, stableId } from "./integrity.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
@@ -35,6 +33,7 @@ import { compareScanPaths, repositoryScanPriority } from "./scan-priority.js";
 import { admitRetainedContent, type ScanRetentionCandidate } from "./scan-retention.js";
 import type { RepositoryFileReadCache } from "./file-read-cache.js";
 import type { SourceUnitCache } from "./source-unit-cache.js";
+import { walkRepositoryScanTree } from "./scan-walk.js";
 
 import {
   concurrentSourceChange,
@@ -64,12 +63,6 @@ function abandonable<T>(signal: AbortSignal | undefined, read: () => T): () => T
     signal?.throwIfAborted();
     return read();
   };
-}
-
-/** Lists one directory of the walk unless its scan was abandoned (ADR-0825). */
-async function listUnlessAbandoned(directory: string, signal: AbortSignal | undefined) {
-  signal?.throwIfAborted();
-  return readdir(directory, { withFileTypes: true });
 }
 
 /** A supplemental evidence source breaks its contract, apart from colliding with another path. */
@@ -112,113 +105,98 @@ export async function readRepositoryKnowledgeSources(
   const candidates: ScanRetentionCandidate[] = [];
   let visitedFiles = 0;
 
-  const walk = async (directory: string): Promise<void> => {
-    const entries = await listUnlessAbandoned(directory, input.signal);
-    fingerprint?.directory(directory, entries);
-    entries.sort((left, right) => left.name.localeCompare(right.name));
-    for (const entry of entries) {
-      if (isIgnorableFilesystemMetadata(entry)) continue;
-      const absolute = resolve(directory, entry.name);
-      const path = relative(root, absolute).split(sep).join("/");
-      const identityPath = sourceLineages.identityPathByCurrentPath.get(path);
-      const identityFields = identityPath === undefined ? {} : { identityPath };
-      const sourceId = stableId("src", { projectId: input.projectId, path: identityPath ?? path });
-      if (path.startsWith("../") || path === "..") {
-        throw new RepositoryKnowledgeError(
-          "knowledge_source_unsafe",
-          `${path} escapes the repository root.`,
-        );
-      }
-      if (excludes(path)) {
-        if (entry.isFile() || entry.isSymbolicLink()) {
-          sources.push({
-            sourceId,
-            path,
-            ...identityFields,
-            kind: repositorySourceKindForPath(path),
-            ...agentArtifactFields(path),
-            status: "excluded",
-            classification: "ordinary",
-            byteCount: 0,
-            contentHash: null,
-            reason: "policy_excluded",
-          });
-        }
-        continue;
-      }
-      if (gitIgnored.ignores(path, entry.isDirectory())) continue;
-      if (entry.isSymbolicLink()) {
-        sources.push({
-          sourceId,
-          path,
-          ...identityFields,
-          kind: repositorySourceKindForPath(path),
-          ...agentArtifactFields(path),
-          status: "unsupported",
-          classification: "unsupported",
-          byteCount: 0,
-          contentHash: null,
-          reason: "symbolic_link",
-        });
-        continue;
-      }
-      if (entry.isDirectory()) {
-        if (!(await isNestedGitWorkingTree(absolute))) await walk(absolute);
-        else fingerprint?.nestedWorkingTree(absolute);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-      visitedFiles += 1;
-      if (visitedFiles > input.policy.limits.maxFiles) {
-        throw new RepositoryKnowledgeError(
-          "knowledge_source_limit_exceeded",
-          "The repository file count exceeds the policy limit.",
-        );
-      }
-      const exactStats = await lstat(absolute, { bigint: true }).catch(
-        (error: NodeJS.ErrnoException) => {
-          throw error.code === "ENOENT" ? concurrentSourceChange(path) : error;
-        },
-      );
-      const stats = { size: Number(exactStats.size) };
-      const id = sourceId;
-      if (input.generatedPaths?.has(path)) {
-        continue;
-      }
-      fingerprint?.file(path, absolute, exactStats);
-      if (secretCandidatePath(path)) {
-        sources.push({
-          sourceId: id,
-          path,
-          ...identityFields,
-          kind: repositorySourceKindForPath(path),
-          ...agentArtifactFields(path),
-          status: "excluded",
-          classification: "secret_candidate",
-          byteCount: stats.size,
-          contentHash: null,
-          reason: "secret_candidate_bytes_not_read",
-        });
-        continue;
-      }
-      const artifactProfile = repositoryAgentArtifactForPath(path);
-      const boundedOpaqueResource = artifactProfile?.contentHandling === "opaque_resource";
-      if (stats.size > input.policy.limits.maxFileBytes && !boundedOpaqueResource) {
-        sources.push({
-          sourceId: id,
-          path,
-          ...identityFields,
-          kind: repositorySourceKindForPath(path),
-          ...agentArtifactFields(path),
-          status: "unsupported",
-          classification: "unsupported",
-          byteCount: stats.size,
-          contentHash: null,
-          reason: "file_size_limit",
-        });
-        continue;
-      }
-      const source: RepositorySource = {
+  const fileLimitExceeded = () =>
+    new RepositoryKnowledgeError(
+      "knowledge_source_limit_exceeded",
+      "The repository file count exceeds the policy limit.",
+    );
+  const walked = await walkRepositoryScanTree({
+    root,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    excluded: excludes,
+    ignored: (path, isDirectory) => gitIgnored.ignores(path, isDirectory),
+    maxFiles: input.policy.limits.maxFiles,
+  });
+  // The steps come in sorted depth-first order, so sources, candidates, the fingerprint, and the
+  // file count are recorded exactly as a sequential walk records them.
+  for (const step of walked.steps) {
+    if (step.kind === "failure") throw step.error;
+    if (step.kind === "listing") {
+      fingerprint?.directory(step.directory, step.entries);
+      continue;
+    }
+    if (step.kind === "nested_working_tree") {
+      fingerprint?.nestedWorkingTree(step.absolute);
+      continue;
+    }
+    const path = step.path;
+    const identityPath = sourceLineages.identityPathByCurrentPath.get(path);
+    const identityFields = identityPath === undefined ? {} : { identityPath };
+    const sourceId = stableId("src", { projectId: input.projectId, path: identityPath ?? path });
+    if (step.kind === "excluded") {
+      sources.push({
+        sourceId,
+        path,
+        ...identityFields,
+        kind: repositorySourceKindForPath(path),
+        ...agentArtifactFields(path),
+        status: "excluded",
+        classification: "ordinary",
+        byteCount: 0,
+        contentHash: null,
+        reason: "policy_excluded",
+      });
+      continue;
+    }
+    if (step.kind === "symbolic_link") {
+      sources.push({
+        sourceId,
+        path,
+        ...identityFields,
+        kind: repositorySourceKindForPath(path),
+        ...agentArtifactFields(path),
+        status: "unsupported",
+        classification: "unsupported",
+        byteCount: 0,
+        contentHash: null,
+        reason: "symbolic_link",
+      });
+      continue;
+    }
+    visitedFiles += 1;
+    if (visitedFiles > input.policy.limits.maxFiles) throw fileLimitExceeded();
+    if (step.stat.kind === "skipped") throw fileLimitExceeded();
+    if (step.stat.kind === "failed") {
+      const error = step.stat.error as NodeJS.ErrnoException;
+      throw error.code === "ENOENT" ? concurrentSourceChange(path) : error;
+    }
+    const absolute = step.absolute;
+    const exactStats = step.stat.stats;
+    const stats = { size: Number(exactStats.size) };
+    const id = sourceId;
+    if (input.generatedPaths?.has(path)) {
+      continue;
+    }
+    fingerprint?.file(path, absolute, exactStats);
+    if (secretCandidatePath(path)) {
+      sources.push({
+        sourceId: id,
+        path,
+        ...identityFields,
+        kind: repositorySourceKindForPath(path),
+        ...agentArtifactFields(path),
+        status: "excluded",
+        classification: "secret_candidate",
+        byteCount: stats.size,
+        contentHash: null,
+        reason: "secret_candidate_bytes_not_read",
+      });
+      continue;
+    }
+    const artifactProfile = repositoryAgentArtifactForPath(path);
+    const boundedOpaqueResource = artifactProfile?.contentHandling === "opaque_resource";
+    if (stats.size > input.policy.limits.maxFileBytes && !boundedOpaqueResource) {
+      sources.push({
         sourceId: id,
         path,
         ...identityFields,
@@ -228,24 +206,37 @@ export async function readRepositoryKnowledgeSources(
         classification: "unsupported",
         byteCount: stats.size,
         contentHash: null,
-      };
-      if (binaryExtensions.has(extname(path).toLowerCase()) && !boundedOpaqueResource) {
-        sources.push({ ...source, kind: "other", reason: "binary_file" });
-        continue;
-      }
-      candidates.push({
-        path,
-        byteCount: stats.size,
-        priority: repositoryScanPriority(path, taxonomy),
-        read: abandonable(input.signal, () =>
-          fileReadCache === undefined
-            ? readRepositoryFileSource(absolute, source)
-            : fileReadCache.source(absolute, exactStats, source),
-        ),
+        reason: "file_size_limit",
       });
+      continue;
     }
-  };
-  await walk(root);
+    const source: RepositorySource = {
+      sourceId: id,
+      path,
+      ...identityFields,
+      kind: repositorySourceKindForPath(path),
+      ...agentArtifactFields(path),
+      status: "unsupported",
+      classification: "unsupported",
+      byteCount: stats.size,
+      contentHash: null,
+    };
+    if (binaryExtensions.has(extname(path).toLowerCase()) && !boundedOpaqueResource) {
+      sources.push({ ...source, kind: "other", reason: "binary_file" });
+      continue;
+    }
+    candidates.push({
+      path,
+      byteCount: stats.size,
+      priority: repositoryScanPriority(path, taxonomy),
+      read: abandonable(input.signal, () =>
+        fileReadCache === undefined
+          ? readRepositoryFileSource(absolute, source)
+          : fileReadCache.source(absolute, exactStats, source),
+      ),
+    });
+  }
+  if (walked.passedFileLimit) throw fileLimitExceeded();
   const revisionSourceId = stableId("src", {
     projectId: input.projectId,
     path: GIT_REVISION_SOURCE_PATH,
