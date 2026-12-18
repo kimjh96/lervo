@@ -19,9 +19,12 @@ import {
   analyzeLexicalV2Field,
   lexicalV2IdentifierTerms,
   lexicalV2Trigrams,
+  normalizeLexicalV2Field,
   type LexicalV2IndexedField,
 } from "./features.js";
 import type { LexicalV2FieldAnalysisCache } from "./field-analysis-cache.js";
+import { LexicalV2TermPostings, type LexicalV2FrequencyProjection } from "./term-postings.js";
+import { vocabularyGrams, type VocabularyGrams } from "./vocabulary-grams.js";
 export const LEXICAL_V2_SEARCH_ENGINE = { id: "lexical", version: 2 } as const;
 const LEXICAL_V2_ADAPTER_IMPLEMENTATION_REVISION = 6;
 const RRF_RANK_CONSTANT = 60;
@@ -60,7 +63,7 @@ function compareText(left: string, right: string): number {
 function weightedFrequency(
   source: IndexedSource,
   term: string,
-  projection: "exactFrequencies" | "identifierFrequencies",
+  projection: LexicalV2FrequencyProjection,
 ): number {
   return source.fields.reduce(
     (sum, item) => sum + (item[projection].get(term) ?? 0) * item.weight,
@@ -90,10 +93,9 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
   readonly corpusDigest: string;
   private readonly sources: IndexedSource[];
   private readonly averageLength: number;
-  private readonly exactPostings = new Map<string, ReadonlyMap<number, number>>();
-  private readonly identifierPostings = new Map<string, ReadonlyMap<number, number>>();
-  private readonly vocabularyGrams = new Map<string, ReadonlySet<string>>();
-  private readonly termGramCounts = new Map<string, number>();
+  private readonly vocabulary: ReadonlySet<string>;
+  private vocabularyGrams: VocabularyGrams | undefined;
+  private readonly normalizedFields = new Map<LexicalV2IndexedField, string>();
 
   constructor(
     inputs: readonly SearchSourceInput[],
@@ -125,47 +127,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
           Math.max(1, this.sources.length),
       ),
     );
-    const mutableExactPostings = new Map<string, Map<number, number>>();
-    const mutableIdentifierPostings = new Map<string, Map<number, number>>();
-    const addPostings = (
-      target: Map<string, Map<number, number>>,
-      sourceIndex: number,
-      frequencies: ReadonlyMap<string, number>,
-      weight: number,
-    ): void => {
-      for (const [term, count] of frequencies) {
-        const postings = target.get(term) ?? new Map<number, number>();
-        postings.set(sourceIndex, (postings.get(sourceIndex) ?? 0) + count * weight);
-        target.set(term, postings);
-      }
-    };
-    this.sources.forEach((source, sourceIndex) => {
-      for (const item of source.fields) {
-        addPostings(mutableExactPostings, sourceIndex, item.exactFrequencies, item.weight);
-        addPostings(
-          mutableIdentifierPostings,
-          sourceIndex,
-          item.identifierFrequencies,
-          item.weight,
-        );
-      }
-    });
-    for (const [term, postings] of mutableExactPostings) this.exactPostings.set(term, postings);
-    for (const [term, postings] of mutableIdentifierPostings) {
-      this.identifierPostings.set(term, postings);
-    }
-    const mutableGrams = new Map<string, Set<string>>();
-    for (const term of [...vocabulary].sort()) {
-      const grams = lexicalV2Trigrams(term);
-      if (grams.length === 0) continue;
-      this.termGramCounts.set(term, grams.length);
-      for (const gram of grams) {
-        const terms = mutableGrams.get(gram) ?? new Set<string>();
-        terms.add(term);
-        mutableGrams.set(gram, terms);
-      }
-    }
-    for (const [gram, terms] of mutableGrams) this.vocabularyGrams.set(gram, terms);
+    this.vocabulary = vocabulary;
     this.corpusDigest = corpus.corpusDigest;
     this.indexId = contentId("sidx", {
       engine: LEXICAL_V2_SEARCH_ENGINE,
@@ -175,15 +137,14 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
   }
 
   private rankTerms(
+    postingsOf: LexicalV2TermPostings,
     terms: readonly string[],
-    projection: "exactFrequencies" | "identifierFrequencies",
+    projection: LexicalV2FrequencyProjection,
   ): RankedSource[] {
     if (terms.length === 0) return [];
-    const index = projection === "exactFrequencies" ? this.exactPostings : this.identifierPostings;
     const scores = new Map<number, number>();
     for (const term of terms) {
-      const postings = index.get(term);
-      if (postings === undefined) continue;
+      const postings = postingsOf.get(term, projection);
       const documentFrequency = postings.size;
       for (const [sourceIndex, frequency] of postings) {
         const source = this.sources[sourceIndex]!;
@@ -208,10 +169,14 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       .slice(0, RRF_WINDOW);
   }
 
-  private rankLegacy(terms: readonly string[], phrase: string): RankedSource[] {
+  private rankLegacy(
+    postingsOf: LexicalV2TermPostings,
+    terms: readonly string[],
+    phrase: string,
+  ): RankedSource[] {
     const candidates = new Set<number>();
     for (const term of terms) {
-      for (const sourceIndex of this.exactPostings.get(term)?.keys() ?? []) {
+      for (const sourceIndex of postingsOf.get(term, "exactFrequencies").keys()) {
         candidates.add(sourceIndex);
       }
     }
@@ -219,11 +184,12 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       .map((sourceIndex) => {
         const source = this.sources[sourceIndex]!;
         const score = source.fields.reduce((sourceScore, item) => {
-          let fieldScore = item.normalized.includes(phrase) ? item.weight * 2 : 0;
+          const normalized = this.normalized(item);
+          let fieldScore = normalized.includes(phrase) ? item.weight * 2 : 0;
           for (const term of terms) {
             const exactCount = item.exactFrequencies.get(term) ?? 0;
             if (exactCount > 0) fieldScore += item.weight * exactCount;
-            else if (item.normalized.includes(term)) {
+            else if (normalized.includes(term)) {
               fieldScore += Math.max(1, Math.floor(item.weight / 2));
             }
           }
@@ -243,14 +209,26 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       .slice(0, RRF_WINDOW);
   }
 
+  /** A candidate field's normalized text, kept once computed; a search reads only candidates. */
+  private normalized(field: LexicalV2IndexedField): string {
+    const known = this.normalizedFields.get(field);
+    if (known !== undefined) return known;
+    const normalized = normalizeLexicalV2Field(field.value);
+    this.normalizedFields.set(field, normalized);
+    return normalized;
+  }
+
   private fuzzyAliases(queryTerms: readonly string[]): Map<string, number> {
     const aliases = new Map<string, number>();
+    if (queryTerms.length === 0) return aliases;
+    this.vocabularyGrams ??= vocabularyGrams(this.vocabulary);
+    const grams = this.vocabularyGrams;
     for (const queryTerm of queryTerms) {
       const queryGrams = lexicalV2Trigrams(queryTerm);
       if (queryGrams.length === 0) continue;
       const overlaps = new Map<string, number>();
       for (const gram of queryGrams) {
-        for (const term of this.vocabularyGrams.get(gram) ?? []) {
+        for (const term of grams.terms.get(gram) ?? []) {
           overlaps.set(term, (overlaps.get(term) ?? 0) + 1);
         }
       }
@@ -258,7 +236,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
         .map(([term, overlap]) => ({
           term,
           similarity: Math.floor(
-            (2 * overlap * 10_000) / (queryGrams.length + this.termGramCounts.get(term)!),
+            (2 * overlap * 10_000) / (queryGrams.length + grams.gramCounts.get(term)!),
           ),
         }))
         .filter(
@@ -276,10 +254,13 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
     return aliases;
   }
 
-  private rankFuzzy(aliases: ReadonlyMap<string, number>): RankedSource[] {
+  private rankFuzzy(
+    postingsOf: LexicalV2TermPostings,
+    aliases: ReadonlyMap<string, number>,
+  ): RankedSource[] {
     if (aliases.size === 0) return [];
     const terms = [...aliases.keys()];
-    return this.rankTerms(terms, "exactFrequencies").map((item) => ({
+    return this.rankTerms(postingsOf, terms, "exactFrequencies").map((item) => ({
       ...item,
       score: Math.max(
         1,
@@ -315,17 +296,20 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
     }
     const exactTerms = [...new Set(searchTerms(query, "invalid_query"))];
     const exactTermSet = new Set(exactTerms);
-    const unmatchedTerms = exactTerms.filter((term) => !this.exactPostings.has(term));
+    const postings = new LexicalV2TermPostings(this.sources);
+    const unmatchedTerms = exactTerms.filter(
+      (term) => postings.get(term, "exactFrequencies").size === 0,
+    );
     const expandedTerms = [
       ...new Set([...unmatchedTerms, ...lexicalV2IdentifierTerms(query, exactTermSet)]),
     ].filter((term) => [...term].length > 1);
     const aliases = this.fuzzyAliases(unmatchedTerms);
     const branches: WeightedBranch[] = [
-      { ranks: this.rankLegacy(exactTerms, normalizeSearchText(query)), weight: 3 },
-      { ranks: this.rankTerms(exactTerms, "exactFrequencies"), weight: 1 },
-      { ranks: this.rankTerms(expandedTerms, "exactFrequencies"), weight: 1 },
-      { ranks: this.rankTerms(expandedTerms, "identifierFrequencies"), weight: 1 },
-      { ranks: this.rankFuzzy(aliases), weight: 1 },
+      { ranks: this.rankLegacy(postings, exactTerms, normalizeSearchText(query)), weight: 3 },
+      { ranks: this.rankTerms(postings, exactTerms, "exactFrequencies"), weight: 1 },
+      { ranks: this.rankTerms(postings, expandedTerms, "exactFrequencies"), weight: 1 },
+      { ranks: this.rankTerms(postings, expandedTerms, "identifierFrequencies"), weight: 1 },
+      { ranks: this.rankFuzzy(postings, aliases), weight: 1 },
     ].filter((branch) => branch.ranks.length > 0);
     const fused = new Map<number, number>();
     for (const branch of branches) {

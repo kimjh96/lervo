@@ -2,7 +2,6 @@ import { canonicalHash } from "@lervo/search";
 
 import {
   analyzeLexicalV2Field,
-  normalizeLexicalV2Field,
   type LexicalV2FieldName,
   type LexicalV2IndexedField,
 } from "./features.js";
@@ -74,7 +73,7 @@ export class LexicalV2FieldAnalysisCache {
       return {
         name,
         weight,
-        normalized: normalizeLexicalV2Field(value),
+        value,
         exactFrequencies: analysis[0],
         identifierFrequencies: analysis[1],
       };
