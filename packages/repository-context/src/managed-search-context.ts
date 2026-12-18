@@ -152,7 +152,7 @@ export async function prepareManagedSearchContext(input: {
     targetPaths: input.expectedPaths ?? [],
   }).query;
   const nonce = input.nonce ?? randomBytes(16).toString("hex");
-  const operational = await withRetrievalPreparationBudget(() =>
+  const operational = await withRetrievalPreparationBudget((signal) =>
     runLocalOperationalSearch({
       repositoryRoot: input.repositoryRoot,
       projectId: input.projectId,
@@ -160,6 +160,7 @@ export async function prepareManagedSearchContext(input: {
       ...(input.productDefault === undefined ? {} : { productDefault: input.productDefault }),
       query,
       limit: 5,
+      signal,
     }),
   );
   const attempt = createSearchAttempt({
