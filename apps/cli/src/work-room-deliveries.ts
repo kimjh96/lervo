@@ -5,6 +5,8 @@ import {
   partyKey,
   pendingWorkCalls,
   sameParty,
+  whyNotCalled,
+  callMadeAt,
   shownResults,
   type WorkAgent,
   type WorkCall,
@@ -118,8 +120,10 @@ export class WorkDeliveries {
     /** Whether a session's ended turn still waits for what it started, and holds its calls back. */
     private readonly waits: (sessionId: string, ledger: WorkLedger) => boolean,
   ) {
-    this.traces = new WorkCallTraces(ports.callTraced?.bind(ports), (id) =>
-      ports.sessionDigest(id),
+    this.traces = new WorkCallTraces(
+      ports.callTraced?.bind(ports),
+      (id) => ports.sessionDigest(id),
+      () => ports.now(),
     );
   }
 
@@ -162,24 +166,31 @@ export class WorkDeliveries {
     );
     await stopUnwaitedRunners(this.ports, root, ledger);
     ledger = await closeLanded(this.ports, root, ledger);
-    const taken = new Set<string>();
+    // By the agent's conversation: the call that went out to it at this look.
+    const taken = new Map<string, WorkCall>();
     const delegate = await ownerDelegateOf(this.ports, root, ledger);
-    for (const call of pendingWorkCalls(ledger, this.ports.now(), delegate)) {
-      const key = partyKey(call.agent);
-      if (taken.has(key)) {
-        await this.traces.note({ call, outcome: "queued", sessionId: null });
+    const now = this.ports.now();
+    const pending = pendingWorkCalls(ledger, now, delegate);
+    for (const call of pending) {
+      const at = { root, dueAt: callMadeAt(ledger, call) };
+      const ahead = taken.get(partyKey(call.agent));
+      if (ahead !== undefined) {
+        const behind = { itemId: ahead.itemId, revision: ahead.revision };
+        await this.traces.note({ call, outcome: "queued", sessionId: null, behind, ...at });
         continue;
       }
       const turn = await this.deliveryOf(root, ledger, call, contexts).catch(
         async (error: unknown) => {
-          await this.traces.note({ call, outcome: "failed", sessionId: null, error });
+          await this.traces.note({ call, outcome: "failed", sessionId: null, error, ...at });
           return null;
         },
       );
       if (turn === null) continue;
-      taken.add(key);
+      taken.set(partyKey(call.agent), call);
       made.push(turn);
     }
+    // A call an earlier look found that this one does not list is said with why (pli_85032d49).
+    this.traces.looked(root, pending, (call) => whyNotCalled(ledger, call, now, delegate));
   }
 
   private async deliveryOf(
@@ -188,9 +199,10 @@ export class WorkDeliveries {
     call: WorkCall,
     contexts: LookContexts,
   ): Promise<RoomDelivery | null> {
+    const traced = { root, dueAt: callMadeAt(ledger, call) };
     const context = await contexts.of(call.agent.workspaceId);
     if (context === null) {
-      await this.traces.note({ call, outcome: "no_conversation", sessionId: null });
+      await this.traces.note({ call, outcome: "no_conversation", sessionId: null, ...traced });
       return null;
     }
     const { agentId, workspaceId } = call.agent;
@@ -204,36 +216,36 @@ export class WorkDeliveries {
     const running = sessions.filter((id) => this.ports.runs(id)).at(-1);
     if (running !== undefined) {
       const offer = await this.offer(at, running);
-      await this.traces.note({ call, outcome: "running", sessionId: running, offer });
+      await this.traces.note({ call, outcome: "running", sessionId: running, offer, ...traced });
       return null;
     }
     const held = sessions.find((id) => this.waits(id, ledger));
     if (held !== undefined) {
-      await this.traces.note({ call, outcome: "held_end", sessionId: held });
+      await this.traces.note({ call, outcome: "held_end", sessionId: held, ...traced });
       return null;
     }
     // Its end is judged first, with its own words and on its own turn's calls (pli_3c0801e7); the
     // step that judges it gives this call out.
     const ending = sessions.find((id) => this.ports.judging(id));
     if (ending !== undefined) {
-      await this.traces.note({ call, outcome: "end_unjudged", sessionId: ending });
+      await this.traces.note({ call, outcome: "end_unjudged", sessionId: ending, ...traced });
       return null;
     }
     const last = await lastWorked(this.ports, ledger, sessions);
     const sessionId = last ?? sessions.at(-1) ?? null;
     // Decided before the call is said to go out: a call held here after that went unsaid (Bora, #1740).
     if (this.ports.stopUnsaved(call.agent, sessionId)) {
-      await this.traces.note({ call, outcome: "stop_unsaved", sessionId });
+      await this.traces.note({ call, outcome: "stop_unsaved", sessionId, ...traced });
       return null;
     }
     const made = await this.callOf(at);
     if ("writing" in made) {
-      await this.traces.note({ call, outcome: "writing", sessionId: made.writing });
+      await this.traces.note({ call, outcome: "writing", sessionId: made.writing, ...traced });
       return null;
     }
     const deliveryId = deliveryIdOf(call);
     this.senders.keep(deliveryId, made.sender, made.text, made.relation);
-    await this.traces.note({ call, outcome: "given", sessionId });
+    await this.traces.note({ call, outcome: "given", sessionId, ...traced });
     return { deliveryId, workspaceId, agentId, sessionId, text: made.text };
   }
 

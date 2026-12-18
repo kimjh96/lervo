@@ -185,7 +185,7 @@ export class Room {
   pending(now = at): WorkCall[] {
     return pendingWorkCalls(this.ledger, now);
   }
-  deliver({ itemId, revision }: WorkCall): void {
+  deliver({ itemId, revision }: Pick<WorkCall, "itemId" | "revision" | "agent">): void {
     this.ledger = foldWorkLedger(
       [{ type: "plan.work.called", payload: { itemId, revision } }],
       this.ledger,

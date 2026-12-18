@@ -327,7 +327,12 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(asked).toHaveLength(1);
     const calls = pendingWorkCalls(ledger, new Date().toISOString(), party(at.yuna));
     expect(calls).toEqual([
-      { itemId, revision: ledger.records.get(itemId)!.revision, agent: party(at.yuna) },
+      {
+        itemId,
+        revision: ledger.records.get(itemId)!.revision,
+        made: ledger.records.get(itemId)!.revision,
+        agent: party(at.yuna),
+      },
     ]);
     // A conversation that starts may be the delegate's newest, so it is read again.
     const later = `wsp_${"e".repeat(24)}`;
@@ -444,13 +449,15 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
       call: {
         itemId: "pli_70ca9a7c",
         revision: 2,
+        made: 2,
         agent: { kind: "agent", agentId: "agt_eren", workspaceId: "wsp_room" },
       },
       outcome: "held_end",
       session: "sha256:abc",
+      waitedS: 7,
     });
     expect(reported).toEqual([
-      "work_call_held reason=held_end item=pli_70ca9a7c revision=2 agent=agt_eren session=sha256:abc",
+      "work_call_held reason=held_end item=pli_70ca9a7c revision=2 agent=agt_eren session=sha256:abc waited=7s",
     ]);
   });
 
