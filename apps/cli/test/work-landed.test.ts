@@ -271,7 +271,7 @@ describe("onDefaultBranch (ADR-0737)", () => {
 });
 
 describe("the default branch's answers kept while its tips stay (pli_48ffcee4)", () => {
-  it("asks Git again only when a tip moved, and keeps no answer Git could not give", async () => {
+  it("asks Git again when a tip moved or for what it did not hold, and keeps no answer Git could not give", async () => {
     const work = await commitIn(own, "a\nb\nc\nd\n");
     const unread = "f".repeat(40);
     const kept = new DefaultBranchAnswers();
@@ -279,15 +279,61 @@ describe("the default branch's answers kept while its tips stay (pli_48ffcee4)",
     expect(await onDefaultBranch(root, [work, unread], kept)).toEqual(notHeld);
     asked.length = 0;
     expect(await onDefaultBranch(root, [work, unread], kept)).toEqual(notHeld);
-    // One read of the tips; `refs/remotes/origin/main` is not there, so only `unread` is asked.
-    expect(asked).toEqual(["for-each-ref", "merge-base"]);
+    // One read of the tips; `refs/remotes/origin/main` is not there. `not held` is asked again.
+    expect(asked).toEqual(["for-each-ref", "merge-base", "merge-base"]);
     const merge = await land();
     asked.length = 0;
-    expect(await onDefaultBranch(root, [work, merge], kept)).toEqual({
-      held: new Set([work, merge]),
+    const held = { held: new Set([work, merge]), unknown: new Set() };
+    expect(await onDefaultBranch(root, [work, merge], kept)).toEqual(held);
+    expect(asked).toEqual(["for-each-ref", "merge-base", "merge-base"]);
+    asked.length = 0;
+    expect(await onDefaultBranch(root, [work, merge], kept)).toEqual(held);
+    expect(asked).toEqual(["for-each-ref"]);
+  });
+
+  it("answers as Git does once a shallow clone is deepened under the same tip (Orin, #1827)", async () => {
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    await land();
+    await commitIn(root, "after the landing", "after.txt");
+    const clone = resolve(base, "clone");
+    await execute("git", [
+      "clone",
+      "-q",
+      "--depth",
+      "1",
+      "--no-single-branch",
+      `file://${root}`,
+      clone,
+    ]);
+    const kept = new DefaultBranchAnswers();
+    const shallow = await onDefaultBranch(clone, [work], kept);
+    expect(shallow).toEqual({ held: new Set(), unknown: new Set() });
+    const tip = await gitIn(clone, "rev-parse", "refs/heads/main");
+    await gitIn(clone, "fetch", "-q", "--unshallow");
+    expect(await gitIn(clone, "rev-parse", "refs/heads/main")).toBe(tip);
+    expect(await onDefaultBranch(clone, [work], kept)).toEqual(
+      await onDefaultBranch(clone, [work]),
+    );
+    expect(await onDefaultBranch(clone, [work], kept)).toEqual({
+      held: new Set([work]),
       unknown: new Set(),
     });
-    expect(asked).toEqual(["for-each-ref", "merge-base", "merge-base"]);
+  });
+
+  it("drops every kept answer when a replace ref changes what the tip's history is", async () => {
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    const merge = await land();
+    const kept = new DefaultBranchAnswers();
+    expect((await onDefaultBranch(root, [work], kept)).held).toEqual(new Set([work]));
+    // The tip stays where it was, but Git now reads it as a commit with no parents.
+    const tree = await gitIn(root, "rev-parse", `${merge}^{tree}`);
+    const orphan = await gitIn(root, "commit-tree", tree, "-m", "no parents");
+    await gitIn(root, "replace", merge, orphan);
+    expect(await gitIn(root, "rev-parse", "refs/heads/main")).toBe(merge);
+    expect(await onDefaultBranch(root, [work], kept)).toEqual({
+      held: new Set(),
+      unknown: new Set(),
+    });
   });
 
   it("keeps at most a bounded number of answers per tip, dropping the oldest", async () => {
@@ -295,8 +341,10 @@ describe("the default branch's answers kept while its tips stay (pli_48ffcee4)",
     const commits = Array.from({ length: DEFAULT_BRANCH_ANSWERS_KEPT + 1 }, (_, index) =>
       index.toString(16).padStart(40, "0"),
     );
-    for (const commit of commits) at.keep("refs/heads/main", commit, false);
+    for (const commit of commits) at.keep("refs/heads/main", commit, true);
     expect(at.known("refs/heads/main", commits[0]!)).toBeUndefined();
-    expect(at.known("refs/heads/main", commits[1]!)).toBe(false);
+    expect(at.known("refs/heads/main", commits[1]!)).toBe(true);
+    at.keep("refs/heads/main", "e".repeat(40), false);
+    expect(at.known("refs/heads/main", "e".repeat(40))).toBeUndefined();
   });
 });
