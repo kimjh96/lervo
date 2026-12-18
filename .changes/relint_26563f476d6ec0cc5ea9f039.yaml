@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_26563f476d6ec0cc5ea9f039"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The core advertises transcript.resume: a read's last page carries the mark of its latest settled point, a read after a mark gives only what follows it, and a mark the transcript no longer holds answers afterLost."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b0cb82a734a5db1b0fd686f8"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Count whole terminal hook times per day in the context server from the hook process start (launcher 11), and report each kind's p50 and p95 with lervo terminal hook-times, judging the tool p95 against 200 ms and saying unknown while a file is unreadable."

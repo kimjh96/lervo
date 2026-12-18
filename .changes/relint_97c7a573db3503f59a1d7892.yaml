@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_97c7a573db3503f59a1d7892"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The core no longer logs a call as given when the agent's unsaved stop holds it; it logs work_call_held reason=stop_unsaved, so the diagnostic matches the turns that started"

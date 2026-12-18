@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_409cbf1f794919f6ed38f75c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A work call whose look fails is now logged with its error (work_call_held reason=failed), a look that fails before any call is logged as work_look_failed, and the look goes on with the other calls and repositories instead of holding them back without a line"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_da1006e82f906fd575b4a7f1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn for no record now counts the commits it made for work it was told about, so that work stays with its worker instead of going back to its requester a turn early."

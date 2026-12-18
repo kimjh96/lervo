@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9a3f693e2d55e5a84820f8ff"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A new work call now reaches an agent's running turn even while an earlier turn of that agent waits on a held end, and the core logs why each call did or did not go out (work_call_given, work_call_held with its reason) once per record revision"

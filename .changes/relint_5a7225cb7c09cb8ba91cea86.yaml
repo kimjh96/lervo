@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5a7225cb7c09cb8ba91cea86"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "One-shot work commands start from a work ledger fold kept beside the store and read only the work events after it, instead of every work event"

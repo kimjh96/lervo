@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_540f5a6dff405aef7d92b9c7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo upgrade keeps each repository's work ledger fold with the installed code, so the first work command after an install reads on from it instead of every work event"

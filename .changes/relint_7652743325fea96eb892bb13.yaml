@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7652743325fea96eb892bb13"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Work commands start from the work ledger fold kept as rows and read only the records they show or change, so a start no longer grows with every record and a large ledger keeps a fold; the tool-call hook and turn judgment read only records changed since"
