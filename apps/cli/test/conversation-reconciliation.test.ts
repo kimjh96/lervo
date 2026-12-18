@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentWorkforceError,
   CONVERSATION_TASK_TYPE,
+  listAgents,
   listAssignments,
   listConversationChangedPaths,
   readConversationChangedPaths,
@@ -14,6 +15,7 @@ import {
 } from "@lervo/agent-workforce";
 import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 
+import { runAgentCommand } from "../src/agent-command.js";
 import { claimLogPath } from "../src/claim-log.js";
 import { claimWriterSessionId } from "../src/claim-conversation.js";
 import {
@@ -403,6 +405,49 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     expect(await turnCheckWaitOf(path, first.sessionId)).not.toBeNull();
     expect(await stop(first.sessionId, first.worktree, true)).toBeNull();
     expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
+  });
+
+  it("holds no clean worktree of a suspended agent as unchecked, and still holds its uncommitted work (pli_da176abc)", async () => {
+    const { first } = app;
+    // Committed work holds nothing (ADR-0679), so the worktree has nothing uncommitted.
+    await writeFile(resolve(first.worktree, "src/g.ts"), "export const g = 1;\n");
+    await git(first.worktree, "add", "-A");
+    await git(first.worktree, "commit", "-m", "g");
+    const { revision } = (await listAgents(app.repository)).find(
+      (agent) => agent.agentId === first.leadAgentId,
+    )!;
+    const errors: string[] = [];
+    const suspended = await runAgentCommand(
+      [
+        ...["status", "--agent", first.leadAgentId, "--status", "suspended"],
+        ...["--revision", `${revision}`, "--write"],
+      ],
+      {
+        cwd: app.repository,
+        stdout: () => undefined,
+        stderr: (message) => errors.push(message),
+      },
+    );
+    expect(suspended, errors.join("")).toBe(0);
+    const path = turnCheckWaitsPath();
+    // The claim after the listing fails for the suspended agent every time.
+    expect(await reconcileWaitingSession(first.sessionId)).toEqual({
+      blockReason: null,
+      reconciliation: { status: "deferred", code: "agent_state_conflict", uncommittedPaths: [] },
+    });
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
+    expect(await stop(first.sessionId, first.worktree, true)).toBeNull();
+    expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
+    // Uncommitted work is still unchecked: the first Stop holds it and the last one records it.
+    await writeFile(resolve(first.worktree, "src/h.ts"), "export const h = 1;\n");
+    expect((await stop(first.sessionId, first.worktree))?.reason).toContain(
+      "Lervo could not finish checking this turn's changes against other conversations' work (agent_state_conflict)",
+    );
+    expect(await stop(first.sessionId, first.worktree, true)).toBeNull();
+    expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
+      code: "agent_state_conflict",
+      uncommittedPaths: ["src/h.ts"],
+    });
   });
 
   it("checks a waiting session for the resident and records no conflict its agent has not seen", async () => {

@@ -114,6 +114,22 @@ describe("checking again after a turn that ended unchecked", () => {
     ]);
   });
 
+  it("ends the wait quietly when a deferred check lists nothing uncommitted (pli_da176abc)", async () => {
+    // A suspended agent's claim always fails after the listing; its clean worktree has nothing
+    // left to check, so no further check runs and no turn reaches the paused agent.
+    const { retries, timers, delivered, fire, waiting } = harness([
+      {
+        blockReason: null,
+        reconciliation: { status: "deferred", code: "agent_state_conflict", uncommittedPaths: [] },
+      },
+    ]);
+    await retries.ended("s-ciel");
+    await fire();
+    expect(delivered).toEqual([]);
+    expect(waiting()).toBeNull();
+    expect(timers).toHaveLength(1);
+  });
+
   it("says the work waits on Lervo and names its files when the check still cannot run", async () => {
     const { retries, timers, delivered, fire, waiting } = harness([]);
     await retries.ended("s-ciel");

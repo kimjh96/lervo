@@ -69,6 +69,19 @@ export interface TurnReconciliation {
 const NOTHING: TurnReconciliation = { blockReason: null, reconciliation: null };
 
 /**
+ * Whether a reconciliation left the turn's changes unchecked: it could not finish, and no listing
+ * that finished first showed that nothing is uncommitted. Only uncommitted paths are judged
+ * (ADR-0679), so a clean worktree has nothing left to check even when the claim after its listing
+ * failed, as one always does for a suspended agent (`agent_state_conflict`). Its lease keeps its
+ * entries until a reconciliation that finishes narrows them or the lease expires.
+ */
+export function leftTurnUnchecked(reconciliation: ConversationReconciliation | null): boolean {
+  if (reconciliation === null) return true;
+  if (reconciliation.status !== "deferred") return false;
+  return reconciliation.uncommittedPaths?.length !== 0;
+}
+
+/**
  * Reconciles the conversation the session writes for, settles the session's pending claims in the
  * claim log, and answers whether the `Stop` blocks. A session that writes for no conversation, or
  * a closed coordination gate, reconciles nothing. It never throws. A reconciliation that could
@@ -124,7 +137,7 @@ export async function reconcileConversationTurn(
       now,
       ...(input.reconciliationPorts === undefined ? {} : { ports: input.reconciliationPorts }),
     });
-    if (reconciliation.status === "deferred")
+    if (reconciliation.status === "deferred" && leftTurnUnchecked(reconciliation))
       return await unverified(reconciliation.code, reconciliation);
     if (input.waitsPath !== undefined)
       await clearTurnCheckWait(input.waitsPath, input.providerSessionId).catch(() => undefined);
