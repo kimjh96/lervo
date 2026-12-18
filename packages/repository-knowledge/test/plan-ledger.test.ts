@@ -69,6 +69,19 @@ describe("plan ledger fold (ADR-0563)", () => {
     expect([...ledger.items.values()].map((item) => item.parentId)).toEqual([null, a, null]);
   });
 
+  it("breaks a cycle captured at one time at the smaller item id only", () => {
+    const at = "2026-11-22T00:00:00Z";
+    for (const events of [
+      [capture(a, b, at), capture(b, a, at)],
+      [capture(b, a, at), capture(a, b, at)],
+    ]) {
+      const items = foldPlanLedger(events).items;
+      const [first, second] = [a, b].sort();
+      expect(items.get(first!)!.parentId).toBeNull();
+      expect(items.get(second!)!.parentId).toBe(first);
+    }
+  });
+
   it("lists open items with the closed ancestors that hold them", () => {
     const ledger = foldPlanLedger([
       capture(a, null, "2026-11-22T00:00:00Z"),
