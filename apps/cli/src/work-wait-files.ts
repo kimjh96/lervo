@@ -170,19 +170,28 @@ export async function listHandedRuns(root: string): Promise<HandedRunFiles[]> {
 }
 
 /**
+ * What asking a runner to stop did: its program had `ended`, as its exit says, and the runner
+ * never runs again; it was `signalled`; or it was `not_signalled`, not being known alive.
+ */
+export type HandedRunnerStop = "ended" | "signalled" | "not_signalled";
+
+/**
  * Asks the runner of a wait nobody waits for any more to end its program, which it then ends with
  * its whole group, `SIGKILL` after the grace. Only a runner known alive, by number and start time,
- * and without an exit is signalled, so no other process is. True when it was signalled.
+ * and without an exit is signalled, so no other process is.
  */
-export async function stopHandedRunner(root: string, files: HandedRunFiles): Promise<boolean> {
+export async function stopHandedRunner(
+  root: string,
+  files: HandedRunFiles,
+): Promise<HandedRunnerStop> {
   const directory = join(waitsDirectory(root), `${files.itemId}-${files.sinceMs}`);
-  if ((await exitOf(directory)) !== null) return false;
+  if ((await exitOf(directory)) !== null) return "ended";
   const { alive, pid } = await runnerAlive(directory);
-  if (alive !== true || pid === null) return false;
+  if (alive !== true || pid === null) return "not_signalled";
   try {
     process.kill(pid, "SIGTERM");
-    return true;
+    return "signalled";
   } catch {
-    return false;
+    return "not_signalled";
   }
 }

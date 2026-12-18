@@ -126,5 +126,5 @@ export async function stopUnwaitedRunners(
   const now = Date.parse(ports.now());
   const stop = ports.stopRunner ?? stopHandedRunner;
   for (const files of runs)
-    if (!waitedFor(ledger, files, now)) await stop(root, files).catch(() => false);
+    if (!waitedFor(ledger, files, now)) await stop(root, files).catch(() => "not_signalled");
 }

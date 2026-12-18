@@ -4,9 +4,26 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  DEFAULT_BRANCH_ANSWERS_KEPT,
+  DefaultBranchAnswers,
+} from "../src/work-default-branch-answers.js";
 import { landedBy, onDefaultBranch } from "../src/work-landed.js";
+
+/** What the code under test asked Git, by subcommand. */
+const asked = vi.hoisted(() => [] as string[]);
+vi.mock("../src/workspace-base-git.js", async (original) => {
+  const git = await original<typeof import("../src/workspace-base-git.js")>();
+  return {
+    ...git,
+    runGit: (...call: Parameters<typeof git.runGit>) => {
+      asked.push(call[1][0]!);
+      return git.runGit(...call);
+    },
+  };
+});
 
 const execute = promisify(execFile);
 let base = "";
@@ -250,5 +267,36 @@ describe("onDefaultBranch (ADR-0737)", () => {
       held: new Set([first]),
       unknown: new Set(),
     });
+  });
+});
+
+describe("the default branch's answers kept while its tips stay (pli_48ffcee4)", () => {
+  it("asks Git again only when a tip moved, and keeps no answer Git could not give", async () => {
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    const unread = "f".repeat(40);
+    const kept = new DefaultBranchAnswers();
+    const notHeld = { held: new Set(), unknown: new Set([unread]) };
+    expect(await onDefaultBranch(root, [work, unread], kept)).toEqual(notHeld);
+    asked.length = 0;
+    expect(await onDefaultBranch(root, [work, unread], kept)).toEqual(notHeld);
+    // One read of the tips; `refs/remotes/origin/main` is not there, so only `unread` is asked.
+    expect(asked).toEqual(["for-each-ref", "merge-base"]);
+    const merge = await land();
+    asked.length = 0;
+    expect(await onDefaultBranch(root, [work, merge], kept)).toEqual({
+      held: new Set([work, merge]),
+      unknown: new Set(),
+    });
+    expect(asked).toEqual(["for-each-ref", "merge-base", "merge-base"]);
+  });
+
+  it("keeps at most a bounded number of answers per tip, dropping the oldest", async () => {
+    const at = (await new DefaultBranchAnswers().at(root, ["refs/heads/main"]))!;
+    const commits = Array.from({ length: DEFAULT_BRANCH_ANSWERS_KEPT + 1 }, (_, index) =>
+      index.toString(16).padStart(40, "0"),
+    );
+    for (const commit of commits) at.keep("refs/heads/main", commit, false);
+    expect(at.known("refs/heads/main", commits[0]!)).toBeUndefined();
+    expect(at.known("refs/heads/main", commits[1]!)).toBe(false);
   });
 });
