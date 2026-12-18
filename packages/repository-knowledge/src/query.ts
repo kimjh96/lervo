@@ -8,6 +8,7 @@ import { assertNoKnowledgeMaterializationTransaction } from "./materialization-o
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import {
   evaluateKnowledgeQuery,
+  PreparedEntryTerms,
   type KnowledgeQueryInput,
   type PreparedKnowledgeEntry,
   type PreparedKnowledgeQueryData,
@@ -166,6 +167,7 @@ export class RepositoryKnowledgeQueryIndex {
       sourceSnapshotId: scan.snapshotId,
       impactReportId: impact.reportId,
       entries,
+      entryTerms: new PreparedEntryTerms(),
       ...(ranker === undefined ? {} : { ranker }),
     });
   }

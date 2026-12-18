@@ -9,7 +9,7 @@ export interface VocabularyGrams {
 export function vocabularyGrams(vocabulary: ReadonlySet<string>): VocabularyGrams {
   const terms = new Map<string, Set<string>>();
   const gramCounts = new Map<string, number>();
-  for (const term of [...vocabulary].sort()) {
+  for (const term of vocabulary) {
     const grams = lexicalV2Trigrams(term);
     if (grams.length === 0) continue;
     gramCounts.set(term, grams.length);

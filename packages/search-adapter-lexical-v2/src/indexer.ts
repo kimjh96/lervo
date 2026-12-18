@@ -94,6 +94,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
   private readonly sources: IndexedSource[];
   private readonly averageLength: number;
   private readonly vocabulary: ReadonlySet<string>;
+  private readonly postings: LexicalV2TermPostings;
   private vocabularyGrams: VocabularyGrams | undefined;
   private readonly normalizedFields = new Map<LexicalV2IndexedField, string>();
 
@@ -128,6 +129,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       ),
     );
     this.vocabulary = vocabulary;
+    this.postings = new LexicalV2TermPostings(this.sources);
     this.corpusDigest = corpus.corpusDigest;
     this.indexId = contentId("sidx", {
       engine: LEXICAL_V2_SEARCH_ENGINE,
@@ -137,14 +139,13 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
   }
 
   private rankTerms(
-    postingsOf: LexicalV2TermPostings,
     terms: readonly string[],
     projection: LexicalV2FrequencyProjection,
   ): RankedSource[] {
     if (terms.length === 0) return [];
     const scores = new Map<number, number>();
     for (const term of terms) {
-      const postings = postingsOf.get(term, projection);
+      const postings = this.postings.get(term, projection);
       const documentFrequency = postings.size;
       for (const [sourceIndex, frequency] of postings) {
         const source = this.sources[sourceIndex]!;
@@ -169,14 +170,10 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       .slice(0, RRF_WINDOW);
   }
 
-  private rankLegacy(
-    postingsOf: LexicalV2TermPostings,
-    terms: readonly string[],
-    phrase: string,
-  ): RankedSource[] {
+  private rankLegacy(terms: readonly string[], phrase: string): RankedSource[] {
     const candidates = new Set<number>();
     for (const term of terms) {
-      for (const sourceIndex of postingsOf.get(term, "exactFrequencies").keys()) {
+      for (const sourceIndex of this.postings.get(term, "exactFrequencies").keys()) {
         candidates.add(sourceIndex);
       }
     }
@@ -254,13 +251,10 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
     return aliases;
   }
 
-  private rankFuzzy(
-    postingsOf: LexicalV2TermPostings,
-    aliases: ReadonlyMap<string, number>,
-  ): RankedSource[] {
+  private rankFuzzy(aliases: ReadonlyMap<string, number>): RankedSource[] {
     if (aliases.size === 0) return [];
     const terms = [...aliases.keys()];
-    return this.rankTerms(postingsOf, terms, "exactFrequencies").map((item) => ({
+    return this.rankTerms(terms, "exactFrequencies").map((item) => ({
       ...item,
       score: Math.max(
         1,
@@ -296,20 +290,19 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
     }
     const exactTerms = [...new Set(searchTerms(query, "invalid_query"))];
     const exactTermSet = new Set(exactTerms);
-    const postings = new LexicalV2TermPostings(this.sources);
     const unmatchedTerms = exactTerms.filter(
-      (term) => postings.get(term, "exactFrequencies").size === 0,
+      (term) => this.postings.get(term, "exactFrequencies").size === 0,
     );
     const expandedTerms = [
       ...new Set([...unmatchedTerms, ...lexicalV2IdentifierTerms(query, exactTermSet)]),
     ].filter((term) => [...term].length > 1);
     const aliases = this.fuzzyAliases(unmatchedTerms);
     const branches: WeightedBranch[] = [
-      { ranks: this.rankLegacy(postings, exactTerms, normalizeSearchText(query)), weight: 3 },
-      { ranks: this.rankTerms(postings, exactTerms, "exactFrequencies"), weight: 1 },
-      { ranks: this.rankTerms(postings, expandedTerms, "exactFrequencies"), weight: 1 },
-      { ranks: this.rankTerms(postings, expandedTerms, "identifierFrequencies"), weight: 1 },
-      { ranks: this.rankFuzzy(postings, aliases), weight: 1 },
+      { ranks: this.rankLegacy(exactTerms, normalizeSearchText(query)), weight: 3 },
+      { ranks: this.rankTerms(exactTerms, "exactFrequencies"), weight: 1 },
+      { ranks: this.rankTerms(expandedTerms, "exactFrequencies"), weight: 1 },
+      { ranks: this.rankTerms(expandedTerms, "identifierFrequencies"), weight: 1 },
+      { ranks: this.rankFuzzy(aliases), weight: 1 },
     ].filter((branch) => branch.ranks.length > 0);
     const fused = new Map<number, number>();
     for (const branch of branches) {

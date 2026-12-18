@@ -37,4 +37,46 @@ describe("lexical term postings", () => {
       postings.get("cache", "exactFrequencies"),
     );
   });
+
+  it("builds every term's postings once single-term reads would cost more, with equal results", () => {
+    const reads = { count: 0 };
+    /** Counts each frequency a posting reads, by lookup or by walking a field's frequencies. */
+    class CountedFrequencies extends Map<string, number> {
+      override get(term: string) {
+        reads.count++;
+        return super.get(term);
+      }
+      override *[Symbol.iterator](): MapIterator<[string, number]> {
+        for (const entry of super.entries()) {
+          reads.count++;
+          yield entry;
+        }
+      }
+    }
+    const counted = sources.map((source) => ({
+      fields: source.fields.map((field) => ({
+        ...field,
+        exactFrequencies: new CountedFrequencies(field.exactFrequencies),
+      })),
+    }));
+    const fieldCount = counted.reduce((sum, source) => sum + source.fields.length, 0);
+    const entries = counted.reduce(
+      (sum, source) =>
+        sum + source.fields.reduce((inner, field) => inner + field.exactFrequencies.size, 0),
+      0,
+    );
+    const postings = new LexicalV2TermPostings(counted);
+    const terms = ["cache", "store", "runtime", "match", "docs", "preparationcache"];
+    const absent = Array.from({ length: 50 }, (_, index) => `absent${index}`);
+
+    for (const term of [...terms, ...absent]) postings.get(term, "exactFrequencies");
+
+    expect(reads.count).toBeLessThanOrEqual(2 * entries + fieldCount);
+    const single = new LexicalV2TermPostings(sources);
+    for (const term of [...terms, ...absent]) {
+      expect([...postings.get(term, "exactFrequencies")]).toEqual([
+        ...single.get(term, "exactFrequencies"),
+      ]);
+    }
+  });
 });

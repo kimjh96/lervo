@@ -26,20 +26,40 @@ function hasLexicalTerm(values: ReadonlySet<string>, term: string): boolean {
   return /^[가-힣]{2,}$/u.test(term) && [...values].some((value) => value.startsWith(term));
 }
 
+interface EntryTermSets {
+  title: ReadonlySet<string>;
+  path: ReadonlySet<string>;
+  body: ReadonlySet<string>;
+}
+
 /**
- * The query terms one entry holds in its title, path, and search text. Only entries a query
- * returns or scores need them, so they are read from the entry when asked, not at preparation:
- * with a ranker that is the returned page, not every publication (ADR-0831).
+ * The terms each entry holds in its title, path, and search text. Only entries a query returns
+ * or scores need them, so preparation does not compute them: with a ranker a query reads its
+ * returned page, not every publication (ADR-0833). An entry's sets are kept once computed, so an
+ * index that answers many queries reads each entry's text at most once, as preparation did.
  */
-function entryMatches(entry: PreparedKnowledgeEntry, queryTerms: readonly string[]) {
-  const title = new Set(terms(entry.hit.title));
-  const path = new Set(terms(entry.hit.path));
-  const body = new Set(terms(entry.searchText));
+export class PreparedEntryTerms {
+  private readonly sets = new WeakMap<PreparedKnowledgeEntry, EntryTermSets>();
+
+  of(entry: PreparedKnowledgeEntry): EntryTermSets {
+    const known = this.sets.get(entry);
+    if (known !== undefined) return known;
+    const sets = {
+      title: new Set(terms(entry.hit.title)),
+      path: new Set(terms(entry.hit.path)),
+      body: new Set(terms(entry.searchText)),
+    };
+    this.sets.set(entry, sets);
+    return sets;
+  }
+}
+
+function entryMatches(sets: EntryTermSets, queryTerms: readonly string[]) {
   return queryTerms.map((term) => ({
     term,
-    title: hasLexicalTerm(title, term),
-    path: hasLexicalTerm(path, term),
-    body: hasLexicalTerm(body, term),
+    title: hasLexicalTerm(sets.title, term),
+    path: hasLexicalTerm(sets.path, term),
+    body: hasLexicalTerm(sets.body, term),
   }));
 }
 
@@ -61,6 +81,7 @@ export interface PreparedKnowledgeQueryData {
   sourceSnapshotId: string;
   impactReportId: string;
   entries: readonly PreparedKnowledgeEntry[];
+  entryTerms: PreparedEntryTerms;
   ranker?: PreparedRepositoryKnowledgeQueryRanker;
 }
 
@@ -128,7 +149,7 @@ export function evaluateKnowledgeQuery(
     ...entry.hit,
     ...historicalLabel(entry),
     score,
-    matchedTerms: matchedTermsOf(entryMatches(entry, queryTerms)),
+    matchedTerms: matchedTermsOf(entryMatches(data.entryTerms.of(entry), queryTerms)),
   });
   if (data.ranker !== undefined) {
     const byConcept = new Map(data.entries.map((entry) => [entry.hit.conceptId, entry]));
@@ -160,7 +181,7 @@ export function evaluateKnowledgeQuery(
   } else {
     for (const entry of data.entries) {
       if (!eligible(entry)) continue;
-      const matches = entryMatches(entry, queryTerms);
+      const matches = entryMatches(data.entryTerms.of(entry), queryTerms);
       const matchedTerms = matchedTermsOf(matches);
       if (matchedTerms.length === 0) continue;
       const score = matches.reduce(
