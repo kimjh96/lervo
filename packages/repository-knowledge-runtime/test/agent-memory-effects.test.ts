@@ -146,7 +146,7 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
       entry: feedback,
       checkEvidence: async () => ({ verdict: "verified" }),
     });
-    const reached = readReachedItems(storage, [turn]).get(turn.contextEventId)!;
+    const reached = readReachedItems(storage, [turn]).byTurn.get(turn.contextEventId)!;
     expect([...reached]).toEqual([itemId]);
     await settleTurnEffects({ store: storage, turn, read: read(), reached, now });
     await settleTurnEffects({ store: storage, turn, read: read(), reached, now });
@@ -174,7 +174,7 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
       entry: result,
       checkEvidence: async () => ({ verdict: "verified" }),
     });
-    const reached = readReachedItems(storage, [turn]).get(turn.contextEventId)!;
+    const reached = readReachedItems(storage, [turn]).byTurn.get(turn.contextEventId)!;
     expect(reached.size).toBe(0);
     await settleTurnEffects({ store: storage, turn, read: read({ reverts: [] }), reached, now });
     expect(
@@ -185,7 +185,7 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
 });
 
 describe("which entries each queued turn reached (pli_8eed97c4)", () => {
-  it("reads the deliveries once, from the earliest window on, and gives each turn only its own window", async () => {
+  it("reads the deliveries once, only after the lowest sequence a turn kept at its prompt, and gives each turn only its own window", async () => {
     const storage = await project();
     const other = `sha256:${"6".repeat(64)}`;
     const subject = `mem_${"9".repeat(24)}`;
@@ -215,17 +215,24 @@ describe("which entries each queued turn reached (pli_8eed97c4)", () => {
         },
         new Date(at),
       );
-    const [first, second, elsewhere, before] = ["1", "2", "3", "4"].map(
+    const [first, second, elsewhere, earlier] = ["1", "2", "3", "4"].map(
       (digit) => `mem_${digit.repeat(24)}`,
     );
-    deliver(session, `mem_${"5".repeat(24)}`, "2026-11-01T11:10:00.000Z");
-    const firstInWindow = deliver(session, first!, "2026-12-01T11:10:00.000Z");
+    // Recorded before the prompt: one inside the turn's time span, as a clock that ran behind
+    // would write it, so only the kept sequence leaves it out.
+    const unread = [
+      deliver(session, `mem_${"5".repeat(24)}`, "2026-11-01T11:10:00.000Z"),
+      deliver(session, earlier!, "2026-12-01T11:20:00.000Z"),
+    ];
+    const atPrompt = storage.events.latestSeq!()!;
+    deliver(session, first!, "2026-12-01T11:10:00.000Z");
     deliver(session, second!, "2026-12-01T11:40:00.000Z");
     deliver(other, elsewhere!, "2026-12-01T11:10:00.000Z");
-    deliver(session, before!, "2026-12-01T10:59:59.000Z");
+    const kept = { ...turn, knowledgeSeqAtPrompt: atPrompt };
     const later = {
-      ...turn,
+      ...kept,
       contextEventId: `evt_${"f".repeat(24)}`,
+      knowledgeSeqAtPrompt: atPrompt + 2,
       startedAt: "2026-12-01T11:31:00.000Z",
       enqueuedAt: "2026-12-01T12:00:00.000Z",
     };
@@ -235,23 +242,26 @@ describe("which entries each queued turn reached (pli_8eed97c4)", () => {
       knowledgeSessionDigest: null,
     };
     const list = vi.spyOn(storage.events, "list");
-    const reached = readReachedItems(storage, [turn, later, unsessioned]);
+    const reached = readReachedItems(storage, [kept, later, unsessioned]);
     expect(list).toHaveBeenCalledTimes(1);
-    // The read starts at the first delivery of the earliest window, not at the store's start.
-    expect(list.mock.calls[0]![0]!.afterSeq).toBe(storage.events.get(firstInWindow)!.seq - 1);
-    expect([...reached.get(turn.contextEventId)!]).toEqual([first]);
-    expect([...reached.get(later.contextEventId)!]).toEqual([second]);
-    expect(reached.has(unsessioned.contextEventId)).toBe(false);
+    expect(list.mock.calls[0]![0]!.afterSeq).toBe(atPrompt);
+    const listed = list.mock.results.flatMap(({ value }) =>
+      (value as { eventId: string }[]).map(({ eventId }) => eventId),
+    );
+    expect(listed).toHaveLength(3);
+    for (const eventId of unread) expect(listed).not.toContain(eventId);
+    expect(reached.fromStart).toBe(0);
+    expect([...reached.byTurn.get(kept.contextEventId)!]).toEqual([first]);
+    expect([...reached.byTurn.get(later.contextEventId)!]).toEqual([second]);
+    expect(reached.byTurn.has(unsessioned.contextEventId)).toBe(false);
     list.mockClear();
-    expect(readReachedItems(storage, [unsessioned]).size).toBe(0);
+    expect(readReachedItems(storage, [unsessioned]).byTurn.size).toBe(0);
     expect(list).not.toHaveBeenCalled();
-    const quiet = {
-      ...turn,
-      startedAt: "2026-12-02T11:00:00.000Z",
-      enqueuedAt: "2026-12-02T12:00:00.000Z",
-    };
-    expect([...readReachedItems(storage, [quiet]).get(turn.contextEventId)!]).toEqual([]);
-    expect(list).not.toHaveBeenCalled();
+    // A turn whose prompt kept no sequence is read from the store's start, and counted.
+    const unknown = readReachedItems(storage, [kept, turn]);
+    expect(list.mock.calls[0]![0]!.afterSeq).toBe(0);
+    expect(unknown.fromStart).toBe(1);
+    expect([...unknown.byTurn.get(turn.contextEventId)!]).toEqual([earlier, first]);
   });
 });
 

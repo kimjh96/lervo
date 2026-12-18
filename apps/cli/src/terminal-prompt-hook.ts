@@ -70,6 +70,7 @@ async function promptContextWithKnowledge(input: {
     }),
   ).catch(() => null);
   const agent = sessionAgent.then((found) => found?.agentId ?? null);
+  let knowledgeSeqAtPrompt: number | undefined;
   const [assembled, knowledge, memory, oldMessages] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
@@ -116,6 +117,7 @@ async function promptContextWithKnowledge(input: {
         prompt: input.prompt,
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        opened: (seq) => (knowledgeSeqAtPrompt = seq),
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
@@ -136,10 +138,14 @@ async function promptContextWithKnowledge(input: {
   const extra = [knowledge, memory, oldMessages?.text ?? null, proposals.text].filter(
     (part): part is string => part !== null,
   );
+  const kept = {
+    ...assembled,
+    ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
+  };
   return extra.length === 0
-    ? assembled
+    ? kept
     : {
-        ...assembled,
+        ...kept,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
         ...(oldMessages === null ? {} : { oldMessages }),
         proposalsShown: () => proposals.shown(),

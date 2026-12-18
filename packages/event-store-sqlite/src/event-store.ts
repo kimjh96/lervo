@@ -349,11 +349,6 @@ export class SQLiteEventStore implements OutboxStore {
     return this.events.list(options);
   }
 
-  firstSeqOccurredFrom(options: { types: readonly string[]; occurredAt: string }) {
-    this.assertOpen();
-    return this.events.firstSeqOccurredFrom(options);
-  }
-
   listNewestFirst(options: { types: readonly string[]; beforeSeq?: number; limit?: number }) {
     this.assertOpen();
     return this.events.listNewestFirst(options);

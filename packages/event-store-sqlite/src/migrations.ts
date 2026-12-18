@@ -75,8 +75,6 @@ export const storageSchemaVersion = migrations.length;
  */
 const supplementalIndexes = `
   CREATE INDEX IF NOT EXISTS events_type_seq ON events (project_id, type, seq);
-  CREATE INDEX IF NOT EXISTS events_type_occurred
-    ON events (project_id, type, julianday(occurred_at));
 `;
 
 export function configureDatabase(database: DatabaseSync): void {

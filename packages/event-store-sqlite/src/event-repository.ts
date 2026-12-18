@@ -374,30 +374,6 @@ export class SQLiteEventRepository {
     return linkedPage(rows);
   }
 
-  /**
-   * Reads only the window through `events_type_occurred`. `+seq` keeps SQLite from answering
-   * `min(seq)` by walking `events_type_seq` from the oldest row, which it prefers once the store
-   * has statistics and which reads the whole history when the window is recent.
-   */
-  firstSeqOccurredFrom(options: { types: readonly string[]; occurredAt: string }): number | null {
-    const types = [...new Set(options.types)];
-    if (types.length < 1 || types.length > maximumListedTypes || types.some((type) => !type))
-      throw new RangeError(
-        `types must name between 1 and ${maximumListedTypes} non-empty event types.`,
-      );
-    if (!Number.isFinite(Date.parse(options.occurredAt)))
-      throw new RangeError("occurredAt must be an ISO 8601 instant.");
-    const row = sqliteRow(
-      preparedStatement(
-        this.database,
-        `SELECT min(+seq) AS seq FROM events WHERE project_id = ? AND type IN (${types
-          .map(() => "?")
-          .join(", ")}) AND julianday(occurred_at) >= julianday(?)`,
-      ).get(this.projectId, ...types, options.occurredAt),
-    );
-    return typeof row?.seq === "number" ? row.seq : null;
-  }
-
   verifyIntegrity(): EventChainReport {
     return this.chainVerifier.verify();
   }

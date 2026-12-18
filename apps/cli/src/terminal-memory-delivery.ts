@@ -220,11 +220,18 @@ export async function deliverPromptMemory(input: {
   characterLimit: number;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
+  /**
+   * Receives the store's last event sequence as soon as the store opens, before the recall, so a
+   * recall the deadline cuts still keeps where the turn's deliveries start (pli_0411f564).
+   */
+  opened?: (knowledgeSeq: number) => void;
   now: Date;
 }): Promise<string | null> {
   if (input.agentId === null) return null;
   const storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   try {
+    const seq = storage.events.latestSeq?.();
+    if (seq !== undefined) input.opened?.(seq ?? 0);
     if (!agentMemoryWritable(storage)) return null;
     const session = await readTerminalKnowledgeSession(
       input.evidenceRoot,
