@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdtemp, realpath, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -334,6 +334,64 @@ describe("the default branch's answers kept while its tips stay (pli_48ffcee4)",
       held: new Set(),
       unknown: new Set(),
     });
+  });
+
+  it("answers as Git does once a full clone is made shallow under the same tip (Orin, #1827)", async () => {
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    await land();
+    await commitIn(root, "after the landing", "after.txt");
+    const clone = resolve(base, "clone");
+    await execute("git", ["clone", "-q", `file://${root}`, clone]);
+    const kept = new DefaultBranchAnswers();
+    expect((await onDefaultBranch(clone, [work], kept)).held).toEqual(new Set([work]));
+    const tip = await gitIn(clone, "rev-parse", "refs/heads/main");
+    await gitIn(clone, "fetch", "-q", "--depth", "1", "origin", "main");
+    expect(await gitIn(clone, "rev-parse", "refs/heads/main")).toBe(tip);
+    const now = await onDefaultBranch(clone, [work]);
+    expect(now).toEqual({ held: new Set(), unknown: new Set() });
+    expect(await onDefaultBranch(clone, [work], kept)).toEqual(now);
+  });
+
+  it("answers as Git does once a graft takes the tip's parents away (Orin, #1827)", async () => {
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    const merge = await land();
+    const kept = new DefaultBranchAnswers();
+    expect((await onDefaultBranch(root, [work], kept)).held).toEqual(new Set([work]));
+    await writeFile(resolve(root, ".git", "info", "grafts"), `${merge}\n`);
+    const now = await onDefaultBranch(root, [work]);
+    expect(now).toEqual({ held: new Set(), unknown: new Set() });
+    expect(await onDefaultBranch(root, [work], kept)).toEqual(now);
+  });
+
+  it("asks about the tip it read, not where the ref points by the time it asks (Orin, #1827)", async () => {
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    const read = await gitIn(root, "rev-parse", "refs/heads/main");
+    /** Moves `main` to the work once, just after the reading tells its tip. */
+    class MovedAfterReading extends DefaultBranchAnswers {
+      moved = false;
+      override async at(repository: string, refs: readonly string[]) {
+        const at = await super.at(repository, refs);
+        if (at === null) return null;
+        return {
+          ...at,
+          tip: (ref: string) => {
+            const tip = at.tip(ref);
+            if (!this.moved && ref === "refs/heads/main") {
+              this.moved = true;
+              execFileSync("git", ["-C", root, "update-ref", "refs/heads/main", work]);
+            }
+            return tip;
+          },
+        };
+      }
+    }
+    const kept = new MovedAfterReading();
+    const notHeld = { held: new Set(), unknown: new Set() };
+    expect(await onDefaultBranch(root, [work], kept)).toEqual(notHeld);
+    expect(kept.moved).toBe(true);
+    // Back at the tip that was read, which does not hold the work: nothing wrong was kept for it.
+    await gitIn(root, "update-ref", "refs/heads/main", read);
+    expect(await onDefaultBranch(root, [work], kept)).toEqual(notHeld);
   });
 
   it("keeps at most a bounded number of answers per tip, dropping the oldest", async () => {

@@ -2,9 +2,14 @@
 // where it was. `merge-base --is-ancestor <commit> <ref>` depends on the commit, the commit the ref
 // names, and the history Git can walk from it. A moved tip drops what was kept. Only `held` is kept:
 // deepening a shallow clone keeps the tip and turns a `not held` at the shallow boundary into `held`
-// (Orin, #1827), while more history never takes a parent away. Replace refs can rewrite a parent
-// either way, so any change to them drops every answer of the repository. The work room asks this
-// for the same commits at every look, and the merged ones grow with history (pli_48ffcee4).
+// (Orin, #1827), while more history never takes a parent away. Replace refs, the shallow boundary,
+// and grafts can each take a parent away under the same tip (Orin, #1827), so any change to them
+// drops every answer of the repository. The work room asks this for the same commits at every look,
+// and the merged ones grow with history (pli_48ffcee4).
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import { runGit } from "./workspace-base-git.js";
 
 /** How many answers one ref keeps at most; past it, the oldest go first. */
@@ -17,8 +22,8 @@ interface RefAnswers {
 }
 
 interface RootAnswers {
-  /** Each replace ref with the commit it names, as one string; empty when there are none. */
-  readonly replaced: string;
+  /** The replace refs, the shallow boundary, and the grafts, as one digest. */
+  readonly history: string;
   readonly refs: Map<string, RefAnswers>;
 }
 
@@ -34,23 +39,28 @@ export interface RefAnswersAt {
 
 export class DefaultBranchAnswers {
   readonly #byRoot = new Map<string, RootAnswers>();
+  /** Where each repository keeps its shallow boundary and grafts, asked of Git once. */
+  readonly #historyFiles = new Map<string, readonly string[]>();
 
   /**
-   * Reads where the refs and the replace refs point now, with one Git call, and drops the answers of
-   * each ref that moved or is gone, or all of them when the replace refs changed; null when Git
-   * cannot read the refs, and nothing is known or kept.
+   * Reads where the refs and the replace refs point now, with one Git call, and the shallow and
+   * graft files, and drops the answers of each ref that moved or is gone, or all of them when the
+   * history changed; null when Git or the files cannot be read, and nothing is known or kept.
    */
   async at(root: string, refs: readonly string[]): Promise<RefAnswersAt | null> {
-    const read = await refTips(root, refs);
-    if (read === null) {
+    const [read, files] = await Promise.all([refTips(root, refs), this.#filesOf(root)]);
+    const history =
+      read === null || files === null ? null : await historyDigest(read.replaced, files);
+    if (read === null || history === null) {
       this.#byRoot.delete(root);
+      this.#historyFiles.delete(root);
       return null;
     }
     const before = this.#byRoot.get(root);
-    const kept = before?.replaced === read.replaced ? before.refs : new Map<string, RefAnswers>();
+    const kept = before?.history === history ? before.refs : new Map<string, RefAnswers>();
     for (const [ref, answers] of kept) if (read.tips.get(ref) !== answers.tip) kept.delete(ref);
     for (const [ref, tip] of read.tips) if (!kept.has(ref)) kept.set(ref, { tip, held: new Set() });
-    this.#byRoot.set(root, { replaced: read.replaced, refs: kept });
+    this.#byRoot.set(root, { history, refs: kept });
     // This reading's tips: a later reading that drops one leaves this reading's answers apart.
     const reading = new Map(kept);
     return {
@@ -64,6 +74,43 @@ export class DefaultBranchAnswers {
       },
     };
   }
+
+  async #filesOf(root: string): Promise<readonly string[] | null> {
+    const known = this.#historyFiles.get(root);
+    if (known !== undefined) return known;
+    const out = await runGit(root, [
+      "rev-parse",
+      ...HISTORY_FILES.flatMap((file) => ["--git-path", file]),
+    ]).catch(() => null);
+    const files = out
+      ?.split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .map((path) => resolve(root, path));
+    if (files?.length !== HISTORY_FILES.length) return null;
+    this.#historyFiles.set(root, files);
+    return files;
+  }
+}
+
+/** The files besides replace refs that change which parents Git walks: `shallow` and `info/grafts`. */
+const HISTORY_FILES = ["shallow", "info/grafts"] as const;
+
+/** The replace refs and each history file's bytes, as one digest; null when a file cannot be read. */
+async function historyDigest(replaced: string, files: readonly string[]): Promise<string | null> {
+  const contents = await Promise.all(
+    files.map((file) =>
+      readFile(file).catch((error: NodeJS.ErrnoException) =>
+        error.code === "ENOENT" ? null : Promise.reject(error),
+      ),
+    ),
+  ).catch(() => undefined);
+  if (contents === undefined) return null;
+  const hash = createHash("sha256").update(replaced);
+  // An absent file and an empty one stay apart.
+  for (const content of contents)
+    hash.update(content === null ? "\0absent" : `\0${content.length}\0`).update(content ?? "");
+  return hash.digest("hex");
 }
 
 const REPLACE_REFS = "refs/replace/";
