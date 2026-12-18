@@ -186,6 +186,26 @@ The simulation now opens and closes the store in every hook, as the context serv
 
 Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process then still folded the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does; [a fresh process's first read](#a-fresh-processs-first-read) names each part of that cost, and [the Git hook gate](#the-git-hook-gate) how a new process now starts from a kept fold.
 
+**Linked worktrees (pli_6c6bca77).** Coordinates were reused only for plain checkouts. Agents work in linked worktrees, so each hook the context server served there spawned `git rev-parse` twice: once to find the coordination home and once to find the terminal's evidence root. Both now use one implementation (`coordination-git-coordinates.ts`). It also reuses a linked worktree's coordinates while these inputs are unchanged (`coordination-git-checkout-inputs.ts`):
+
+- the worktree's `.git` file and the `commondir` file of the directory it names, both exact;
+- the real Git and common directories they lead to, owned by the user;
+- the shared `config` and the worktree's `config.worktree`;
+- a HEAD that Git accepts.
+
+Git's answer is kept only when it names the directories those inputs lead to. The terminal's lookup still finds the repository from the path alone, without `GIT_DIR`, `GIT_WORK_TREE`, or `GIT_COMMON_DIR`. Each of the two lookups keeps its own answer. A fresh process still asks Git once.
+
+The same 160 replayed tool calls were profiled in a linked worktree on 2026-12-18, with this change, without it, and with it again, at load 14 to 16:
+
+| Measure                                     | Without     | With (two runs)      |
+| ------------------------------------------- | ----------- | -------------------- |
+| Sampled time in those two Git processes     | 1,381 ms    | none                 |
+| Sampled time resolving the terminal's roots | 784 ms      | 29 and 43 ms         |
+| Total sampled time of the run               | 21.7 s      | 12.9 and 30.5 s      |
+| Call latency, p50 and p95                   | 111, 247 ms | 56, 174; 114, 614 ms |
+
+The latencies follow the whole run's sampled time, which moved with the host's load, so they do not isolate this change. The Git processes left on this path belong to the knowledge store view, knowledge proposals, and the Git hook installer: 66 and 179 sampled ms in the two runs with the change.
+
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
 The run found three defects, fixed with it:

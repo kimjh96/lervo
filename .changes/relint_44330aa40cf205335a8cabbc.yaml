@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_44330aa40cf205335a8cabbc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Served hooks in a linked worktree reuse its Git coordinates while the worktree's .git file, commondir, configuration, and HEAD validity are unchanged, instead of spawning git twice per call."
