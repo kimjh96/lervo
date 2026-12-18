@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8961c13035aea1cad32fd5fe"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Say why Git ignored paths were unavailable in the knowledge worker failure line"

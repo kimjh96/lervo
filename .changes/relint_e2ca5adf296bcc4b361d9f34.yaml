@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e2ca5adf296bcc4b361d9f34"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo knowledge query builds lexical postings only for the terms it searches and reuses every concept sidecar that decodes to plain data, so an unchanged query parses no sidecar YAML again."
