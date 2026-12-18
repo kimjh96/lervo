@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_293f93727ea3c2108628d2d1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When the detached knowledge observer fails after a Stop, for example on an observer slot lock it cannot open, the attention report now shows the failed step, its error code, and how often it failed, until the step succeeds again."

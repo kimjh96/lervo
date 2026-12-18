@@ -14,6 +14,10 @@ import {
   recordKnowledgeDeliveryObservation,
 } from "@lervo/repository-knowledge-runtime";
 
+import {
+  keepKnowledgeObserverStep,
+  knowledgeObserverFailureCode,
+} from "./knowledge-observer-failures.js";
 import { withKnowledgeObserver } from "./terminal-knowledge-observer-lock.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
@@ -186,18 +190,33 @@ function observedTurns(storage: Awaited<ReturnType<typeof openKnowledgeStoreStor
  * Records `knowledge.delivery.observed` for every delivery of this checkout's sessions that its
  * transcript can settle, and each ended turn's `knowledge.turn.rules_checked` (pli_c15a8772), and
  * returns how many deliveries it observed. Below writer schema 19 nothing can be recorded, so the
- * deliveries and ended turns stay pending.
+ * deliveries and ended turns stay pending. A failed run, rule check record, or session is kept in
+ * `knowledge-observer-failures` until that step next succeeds (pli_85ab3e21); a failed run is also
+ * thrown, and only a checkout whose roots do not resolve has nowhere to keep it.
  */
 export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new Date()) {
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
-  const observations = await listPendingKnowledgeObservations(evidenceRoot);
-  if (observations.length === 0 && (await listEndedTurns(evidenceRoot)).length === 0) return 0;
-  // One observer per checkout; another one running settles the same deliveries.
-  return (
-    (await withKnowledgeObserver(evidenceRoot, () =>
+  let recorded: number | null;
+  try {
+    const observations = await listPendingKnowledgeObservations(evidenceRoot);
+    if (observations.length === 0 && (await listEndedTurns(evidenceRoot)).length === 0) return 0;
+    // One observer per checkout; another one running settles the same deliveries.
+    recorded = await withKnowledgeObserver(evidenceRoot, () =>
       observeAsTheObserver(evidenceRoot, executionRoot, observations, now),
-    )) ?? 0
-  );
+    );
+  } catch (error) {
+    // pli_85ab3e21: nobody reads a detached run's output, so its failure is kept for the report.
+    await keepKnowledgeObserverStep(
+      evidenceRoot,
+      "observer",
+      knowledgeObserverFailureCode(error),
+      now,
+    );
+    throw error;
+  }
+  // A run that found the slot held observed nothing, so it neither failed nor succeeded.
+  if (recorded !== null) await keepKnowledgeObserverStep(evidenceRoot, "observer", null, now);
+  return recorded ?? 0;
 }
 
 /** What the checkout's one observer records, while it holds the observer slot. */
@@ -210,7 +229,15 @@ async function observeAsTheObserver(
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
   try {
     if (!knowledgeStoreWritable(storage)) return 0;
-    await recordEndedTurnRuleChecks(storage, evidenceRoot, now).catch(() => 0);
+    await keepKnowledgeObserverStep(
+      evidenceRoot,
+      "rule_checks",
+      await recordEndedTurnRuleChecks(storage, evidenceRoot, now).then(
+        () => null,
+        knowledgeObserverFailureCode,
+      ),
+      now,
+    );
     // A hook that rewrote a session's state may bring back a delivery already settled; it is
     // dropped without a second record.
     const observed = observedTurns(storage);
@@ -236,6 +263,8 @@ async function observeAsTheObserver(
       ),
     );
     let recorded = 0;
+    // A session that fails leaves the others observed; the first failure's code is kept.
+    let sessionFailure: string | null = null;
     for (const observation of observations)
       recorded += await observeSession(
         evidenceRoot,
@@ -262,7 +291,12 @@ async function observeAsTheObserver(
         },
         currentRules,
         currentMemory,
-      ).catch(() => 0);
+      ).catch((error: unknown) => {
+        sessionFailure ??= knowledgeObserverFailureCode(error);
+        return 0;
+      });
+    if (observations.length > 0)
+      await keepKnowledgeObserverStep(evidenceRoot, "session", sessionFailure, now);
     return recorded;
   } finally {
     await storage.close();

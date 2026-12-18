@@ -21,6 +21,7 @@ import { readDocumentFreshnessAttention } from "./document-freshness-attention.j
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
+import { readKnowledgeObserverFailures } from "./knowledge-observer-failures.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
@@ -145,6 +146,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ownerRules,
       agentMemoryUnattributed,
       agentMemoryStepFailures,
+      knowledgeObserverFailures,
       conversationCleanup,
       knowledgeProposals,
       work,
@@ -182,6 +184,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readAgentMemoryStepFailures(input.repositoryRoot).catch(() => null),
+      readKnowledgeObserverFailures(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
@@ -247,6 +250,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ...ownerRules,
       agentMemoryUnattributed,
       agentMemoryStepFailures,
+      knowledgeObserverFailures,
       conversationCleanup,
       cliResidents,
       checkSlots: readCheckSlotSnapshot(observedAt),

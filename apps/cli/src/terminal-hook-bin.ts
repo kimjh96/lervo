@@ -28,8 +28,12 @@ if (
   await prefetchTerminalPromptContext(process.cwd()).catch(() => undefined);
 } else if (process.argv[2] === "observe-knowledge") {
   // ADR-0687: records which delivered rules the transcript shows reached the model; a failure
-  // leaves them pending, and injection stays unknown.
-  await observeTerminalKnowledgeDeliveries(process.cwd()).catch(() => 0);
+  // leaves them pending, injection stays unknown, and the observer keeps it for the attention
+  // report (pli_85ab3e21). The exit status says so to whoever reads it.
+  await observeTerminalKnowledgeDeliveries(process.cwd()).catch((error: unknown) => {
+    process.stderr.write(`Lervo could not observe knowledge deliveries: ${String(error)}\n`);
+    process.exitCode = 1;
+  });
 } else if (process.argv[2] === "settle-turns") {
   // Schema 12: records the turns that ended without a Stop hook, from their settlement requests.
   await settleTerminalTurns(process.cwd()).catch(() => 0);
