@@ -24,7 +24,7 @@ interface ScanCoordinates {
 const SOURCE_UNIT_CACHE_SCHEMA_VERSION = 3;
 
 /**
- * What the cache keeps of a unit (ADR-0841): only what a query reads, so a query after an edit
+ * What the cache keeps of a unit (ADR-0842): only what a query reads, so a query after an edit
  * decodes no locator, range, or title of a source it did not reextract.
  */
 type PackedUnitIdentity = [id: string, version: string, kind: RepositorySourceUnit["unitKind"]];

@@ -4,7 +4,7 @@ import { scanRepositoryKnowledgeFingerprinted } from "../src/scanner.js";
 import type { SourceUnitCache } from "../src/source-unit-cache.js";
 import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "../src/types.js";
 
-/** A scan that takes its units from `cache`, as a query preparation does (ADR-0841). */
+/** A scan that takes its units from `cache`, as a query preparation does (ADR-0842). */
 export async function scanWithUnitCache(
   input: RepositoryKnowledgeScanInput,
   cache: SourceUnitCache,

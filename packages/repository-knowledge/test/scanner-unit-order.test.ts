@@ -12,7 +12,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-// ADR-0841: the scan orders units by code units. A snapshot id hashes the unit versions in that
+// ADR-0842: the scan orders units by code units. A snapshot id hashes the unit versions in that
 // order, so it stays the id a locale comparison gave only while every id keeps its hexadecimal form.
 it("orders units as a locale comparison did, because every unit id is one prefix and hex", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-unit-order-"));

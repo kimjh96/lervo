@@ -42,7 +42,7 @@ export function unitSource(source: RepositorySource): source is UnitSource {
 }
 
 /**
- * Where a scan gets the units of an ordinary source (ADR-0841): what a store kept for its bytes, or
+ * Where a scan gets the units of an ordinary source (ADR-0842): what a store kept for its bytes, or
  * else an extraction. The query preparation cache keeps unit identities only, so a scan that uses
  * it holds `RepositorySourceUnitIdentity` units; a scan without it holds whole units.
  */

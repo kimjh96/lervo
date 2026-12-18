@@ -208,7 +208,7 @@ async function scanKeepingFileCaches(
   store: PreparationCacheStore,
   observations: RepositoryScanObservations,
 ): Promise<{
-  /** Units the cache served hold only their identities (ADR-0841). */
+  /** Units the cache served hold only their identities (ADR-0842). */
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   fingerprint: RepositoryScanFingerprint | null;
   unstoredScanCaches: UnstoredPreparationCache[];

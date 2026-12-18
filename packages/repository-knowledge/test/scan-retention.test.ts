@@ -83,7 +83,7 @@ function scan(root: string, maxTotalBytes: number) {
   return scanRepositoryKnowledge(scanInput(root, maxTotalBytes));
 }
 
-/** A scan with the query preparation's unit cache, as a query reads it (ADR-0841). */
+/** A scan with the query preparation's unit cache, as a query reads it (ADR-0842). */
 async function scanWithCache(root: string, maxTotalBytes: number, cache: SourceUnitCache) {
   return unitIdentities(await scanWithUnitCache(scanInput(root, maxTotalBytes), cache));
 }

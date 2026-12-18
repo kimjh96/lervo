@@ -161,7 +161,7 @@ export interface RepositorySourceUnit {
 }
 
 /**
- * What a scan whose units come from the query preparation cache holds of each unit (ADR-0841):
+ * What a scan whose units come from the query preparation cache holds of each unit (ADR-0842):
  * its identity, version, source, and kind. A query reads nothing else of a unit.
  */
 export type RepositorySourceUnitIdentity = Pick<

@@ -41,7 +41,7 @@ export async function scanRepositoryKnowledge(
  * A fresh scan and its fingerprint, for a caller that keeps what it derives from the scan beyond
  * this process (ADR-0837). The fingerprint is null when an input cannot be observed again exactly.
  * The scan reads what `observations` already holds, such as a missed reuse check's listings, and
- * takes the units of an ordinary source from `units` (ADR-0841).
+ * takes the units of an ordinary source from `units` (ADR-0842).
  */
 export async function scanRepositoryKnowledgeFingerprinted<
   Unit extends RepositorySourceUnitIdentity,
@@ -124,7 +124,7 @@ async function scanRepositoryKnowledgeOnce<Unit extends RepositorySourceUnitIden
   });
   units.push(...observedUnits);
   // Unit ids are lowercase hexadecimal after one prefix, so code-unit order is the order a locale
-  // comparison gave before ADR-0841 and the snapshot ids stay the same; it costs no collation.
+  // comparison gave before ADR-0842 and the snapshot ids stay the same; it costs no collation.
   units.sort(
     (left, right) =>
       codeUnitOrder(left.unitId, right.unitId) ||
