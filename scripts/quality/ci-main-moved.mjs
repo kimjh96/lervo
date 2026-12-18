@@ -17,7 +17,10 @@
 //           A failed run whose plan chose no base, as for a head that conflicts with `main`,
 //           fails the holds. When a call still fails after its retries, it fails the job instead
 //           of admitting it.
-//   sweep   On a schedule, a dispatch, and after `hold`: reruns the run that the newest open hold
+//           A pull request whose base changed with no run since is held the same way (below).
+//   sweep   On a schedule and a dispatch, first holds each open pull request into `main` whose base
+//           changed with no Code quality run since, as GitHub's `edited` event for it can be
+//           missing (pli_57ba1bc5). Then, also after `hold`, it reruns the run that the newest open hold
 //           of each open head names, once that run ended with the hold open, or fails the holds
 //           when GitHub will not run it again. A run whose pull request moved to another head is
 //           not rerun: the rerun would cancel the run of the current head.
@@ -27,13 +30,9 @@ import {
   PULL_REQUEST_FILE_LIMIT,
   affectedPullRequests,
   changedPaths,
-  headSuperseded,
   isRevision,
-  newestPullRequestRun,
-  runPredatesSettle,
   settleDecision,
   sharedInput,
-  verificationMayHaveSettled,
 } from "./lib/ci-main-moved.mjs";
 import {
   BudgetSpentError,
@@ -42,13 +41,13 @@ import {
   readCoreBudget,
   retryTransient,
 } from "./lib/ci-github-rest.mjs";
+import { holdBaseChanges } from "./lib/ci-main-moved-base-changes.mjs";
+import { holdOne, lazySettleSince } from "./lib/ci-main-moved-hold-one.mjs";
 import { completeHold, holdSummary, holdsOf, openHold } from "./lib/ci-main-moved-holds.mjs";
-import { CODE_QUALITY_WORKFLOW, sweep } from "./lib/ci-main-moved-sweep.mjs";
+import { MAIN_MOVED_WORKFLOW, sweep } from "./lib/ci-main-moved-sweep.mjs";
 import { GITHUB_API_RELEASE_RESERVE, spendableGitHubApi } from "./lib/github-api-budget.mjs";
 
 export { sweep };
-
-const MAIN_MOVED_WORKFLOW = "code-quality-main-moved.yml";
 
 /** The paths a pull request changes, or null when GitHub may not list them all or a read fails. */
 async function pullRequestFiles(api, repository, number) {
@@ -62,65 +61,6 @@ async function pullRequestFiles(api, repository, number) {
     if (error instanceof BudgetSpentError) throw error;
     return null;
   }
-}
-
-/** Starts the verification of a finished `run`; returns who settles the hold. */
-async function verifyAgain({ api, repository, run, jobs, totalCount, log }) {
-  if (run.status === "completed") {
-    try {
-      await api(`repos/${repository}/actions/runs/${run.id}/rerun`, { method: "POST" });
-      return "rerun";
-    } catch (error) {
-      if (error instanceof BudgetSpentError) throw error;
-      // Another rerun may have started it already; the sweep reruns it once it ends, if needed.
-      log(`rerun of ${run.id} refused (${error.message}); the sweep reruns it once it ends`);
-      return "sweep";
-    }
-  }
-  // A verification job that has not started reads the hold and settles it. One that has may have
-  // read the holds already, so the sweep reruns the run once it ends with the hold open.
-  return verificationMayHaveSettled(run, jobs, totalCount) ? "sweep" : "pending";
-}
-
-/**
- * Holds one affected pull request head. The rerun is asked for first and the hold opened last, so
- * a budget or call that ends between them never leaves a hold nothing settles: a rerun alone still
- * verifies the head on the new `main`. The hold comes milliseconds later, while the rerun's plan or
- * the running verification job takes minutes to reach the settle step.
- */
-async function holdOne({ api, repository, after, runUrl, pullRequest, settleSince, log }) {
-  const headSha = pullRequest.head;
-  const { workflow_runs: runs } = await api(
-    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?event=pull_request&head_sha=${headSha}&per_page=20`,
-  );
-  const run = newestPullRequestRun(runs, headSha);
-  if (!run) {
-    log(`#${pullRequest.number}: no Code quality pull request run to verify ${headSha}; not held`);
-    return "unheld";
-  }
-  // A push moved the pull request after it was listed. Its new head's own run started after this
-  // push to `main`, so it tests the new `main`; a rerun here would cancel that run.
-  if (headSuperseded(run)) {
-    log(`#${pullRequest.number}: moved past ${headSha} since it was listed; not held`);
-    return "superseded";
-  }
-  const { jobs, total_count: totalCount } = await api(
-    `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
-  );
-  if (runPredatesSettle({ run, jobs, settleSince })) {
-    log(`#${pullRequest.number}: run ${run.id} predates ADR-0786 and settles nothing; not held`);
-    return "predates";
-  }
-  const outcome = await verifyAgain({ api, repository, run, jobs, totalCount, log });
-  await openHold(api, repository, {
-    headSha,
-    mainSha: after,
-    runUrl,
-    summary: holdSummary(pullRequest, after),
-    rerunId: run.id,
-  });
-  log(`#${pullRequest.number}: held ${headSha}; run ${run.id}: ${outcome}`);
-  return outcome;
 }
 
 /**
@@ -156,24 +96,25 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
   );
   log(`${open.length} open pull requests; ${affected.length} affected by ${after}`);
   const outcomes = [];
-  if (affected.length > 0) {
-    let settleSince = null;
-    try {
-      ({ created_at: settleSince } = await api(
-        `repos/${repository}/actions/workflows/${MAIN_MOVED_WORKFLOW}`,
-      ));
-    } catch (error) {
-      if (error instanceof BudgetSpentError) throw error;
-      log(`When ${MAIN_MOVED_WORKFLOW} began could not be read (${error.message})`);
-    }
-    for (const pullRequest of affected) {
-      outcomes.push({
-        number: pullRequest.number,
-        reason: pullRequest.reason,
-        outcome: await holdOne({ api, repository, after, runUrl, pullRequest, settleSince, log }),
-      });
-    }
+  const settleSince = lazySettleSince(api, repository, log);
+  for (const pullRequest of affected) {
+    outcomes.push({
+      number: pullRequest.number,
+      reason: pullRequest.reason,
+      outcome: await holdOne({
+        api,
+        repository,
+        after,
+        runUrl,
+        pullRequest,
+        summary: holdSummary(pullRequest, after),
+        settleSince: await settleSince(),
+        log,
+      }),
+    });
   }
+  const skip = new Set(affected.map(({ number }) => number));
+  outcomes.push(...(await holdBaseChanges({ api, repository, runUrl, skip, settleSince, log })));
   await sweep({ api, repository, pullRequests, sleep, log });
   return outcomes;
 }
@@ -336,13 +277,19 @@ async function main() {
   // Both stop before the release reserve (ADR-0718); `settle` runs in a pull request's own job.
   const limit = spendableGitHubApi(await readCoreBudget(githubApi()), GITHUB_API_RELEASE_RESERVE);
   if (mode === "sweep") {
-    const swept = await sweep({ api: githubApi({ limit }), repository });
+    const api = githubApi({ limit });
+    const held = await holdBaseChanges({ api, repository, runUrl });
+    const swept = await sweep({ api, repository });
+    writeSummary(
+      "| Pull request | Reason | Outcome |",
+      held.map(({ number, reason, outcome }) => `| #${number} | ${reason} | ${outcome} |`),
+    );
     writeSummary(
       "| Pull request | Sweep |",
       swept.map(({ number, outcome }) => `| #${number} | ${outcome} |`),
     );
     // A head the sweep could not read may hold a run nobody reruns; the failed run shows it.
-    if (swept.some(({ outcome }) => outcome === "error")) process.exitCode = 1;
+    if ([...held, ...swept].some(({ outcome }) => outcome === "error")) process.exitCode = 1;
     return;
   }
   if (mode !== "hold") throw new Error("ci_main_moved_mode");
@@ -357,6 +304,7 @@ async function main() {
     "| Pull request | Reason | Outcome |",
     outcomes.map(({ number, reason, outcome }) => `| #${number} | ${reason} | ${outcome} |`),
   );
+  if (outcomes.some(({ outcome }) => outcome === "error")) process.exitCode = 1;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

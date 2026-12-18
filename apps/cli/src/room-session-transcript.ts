@@ -12,12 +12,21 @@ import { resolveHostedSessionAdapter } from "./hosted-session-adapters.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
 /**
- * The transcript of `sessionId`, or null when any step fails: no launch record names the session,
- * its repository or worktree is gone, or its provider keeps no transcript Lervo can read.
+ * Reads a session's transcript from `sinceMs` on, or null when it cannot. Items created before
+ * `sinceMs` may be left out, so the read costs what the session wrote since, never the whole
+ * transcript, which runs to gigabytes (pli_03e6289a). Every read names its start.
  */
-export async function sessionTranscript(
+export type ReadSessionTranscript = (
   sessionId: string,
-): Promise<AsyncIterable<HostedTranscriptItem> | null> {
+  sinceMs: number,
+) => Promise<AsyncIterable<HostedTranscriptItem> | null>;
+
+/**
+ * The transcript of `sessionId` from `sinceMs` on, or null when any step fails: no launch record
+ * names the session, its repository or worktree is gone, or its provider keeps no transcript Lervo
+ * can read.
+ */
+export const sessionTranscript: ReadSessionTranscript = async (sessionId, sinceMs) => {
   const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
   if (record === null) return null;
   const repository = await resolveRegisteredRepository({
@@ -29,5 +38,5 @@ export async function sessionTranscript(
   if (workingDirectory === null) return null;
   const adapter = await resolveHostedSessionAdapter(record.provider);
   if (!hasTranscriptReader(adapter)) return null;
-  return adapter.readTranscript({ sessionId, workingDirectory });
-}
+  return adapter.readTranscript({ sessionId, workingDirectory, sinceMs });
+};

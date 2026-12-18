@@ -43,6 +43,12 @@ export const TERMINAL_SKILL_TURNS_PER_CYCLE = TERMINAL_SKILL_QUEUE_MAXIMUM;
 export async function runTerminalSkillObservationCycle(input: {
   storage: ProjectStorage;
   now: Date;
+  /**
+   * ADR-0832: a resident cycle's signal that an upgrade waits. Each turn settles on its own, its
+   * events appended and its queue entry removed, so the observation stops before the next turn
+   * and leaves the rest queued for a later cycle.
+   */
+  signal?: AbortSignal;
 }): Promise<{ assessedCount: number }> {
   const { storage, now } = input;
   const root = storage.paths.repositoryRoot;
@@ -53,6 +59,7 @@ export async function runTerminalSkillObservationCycle(input: {
   );
   let assessedCount = 0;
   for (const turn of queue.slice(0, TERMINAL_SKILL_TURNS_PER_CYCLE)) {
+    if (input.signal?.aborted === true) break;
     const assessedId = terminalSkillEventId(turn.contextEventId, "assessed");
     if (storage.events.get(assessedId) !== null) {
       await removeTerminalSkillTurn(root, turn.contextEventId);

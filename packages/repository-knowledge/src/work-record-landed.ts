@@ -7,12 +7,13 @@ import { unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, WorkDraft, type WorkMove } from "./work-record-draft.js";
 import { reviewWhatLanded } from "./work-record-landed-review.js";
 import { pushedLandingCommits, pushesLanded } from "./work-record-pushed.js";
+import { openRecords } from "./work-record-links.js";
 
 /** The commits of open results, and the heads pushed for open records, that a look asks Git about. */
 export function landingCommits(ledger: WorkLedger): string[] {
   const commits = new Set<string>();
-  for (const record of ledger.records.values())
-    if (record.state === "open" && record.result?.commit != null) commits.add(record.result.commit);
+  for (const record of openRecords(ledger))
+    if (record.result?.commit != null) commits.add(record.result.commit);
   for (const commit of pushedLandingCommits(ledger)) commits.add(commit);
   return [...commits];
 }
@@ -43,9 +44,9 @@ export function resultsLanded(
   const landed = look.landed ?? NOTHING_LANDED;
   const draft = new WorkDraft(ledger, LERVO);
   const ended: string[] = [];
-  for (const record of ledger.records.values()) {
+  for (const record of openRecords(ledger)) {
     const commit = record.result?.commit;
-    if (record.state !== "open" || commit == null || !onMain.has(commit)) continue;
+    if (commit == null || !onMain.has(commit)) continue;
     if (record.stopped !== null) continue;
     const holding = unapprovedWords(draft.ledger, record, commit, landed);
     if (holding.length > 0) {

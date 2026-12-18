@@ -1,6 +1,6 @@
 // The knowledge pre-tool hook's part in capping heavy checks (ADR-0717): it decides the rewrite
 // before any deadline, from the call alone, and every answer that lets the call run carries it.
-import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import { HOOK_NO_ANSWER, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 
 import {
   type CheckSlotRuntime,
@@ -41,6 +41,40 @@ export function heavyCheckHookRewrite(
   }
 }
 
+/** Between two contexts of one answer. */
+const CONTEXT_SEPARATOR = "\n\n";
+
+/**
+ * The context the answer carries: the contexts, the rewrite's own line, then the ending; null for
+ * none. Its length is what a provider's context limit counts.
+ */
+function heavyCheckContext(
+  rewrite: HeavyCheckRewrite,
+  contexts: readonly string[],
+  ending: string | null,
+): string | null {
+  const all = [
+    ...contexts,
+    ...(rewrite.kind === "none" ? [] : [rewrite.context]),
+    ...(ending === null ? [] : [ending]),
+  ];
+  return all.length === 0 ? null : all.join(CONTEXT_SEPARATOR);
+}
+
+/**
+ * The characters one more context may take in the answer, within the provider's `limit`, beside the
+ * contexts, the rewrite's line, and the ending it carries already.
+ */
+export function contextRoom(
+  limit: number,
+  rewrite: HeavyCheckRewrite,
+  contexts: readonly string[],
+  ending: string | null,
+): number {
+  const context = heavyCheckContext(rewrite, contexts, ending);
+  return limit - (context === null ? 0 : context.length + CONTEXT_SEPARATOR.length);
+}
+
 /**
  * The hook's answer for a call it lets run: the replaced command with the contexts and the
  * rewrite's own line, or the contexts alone, or nothing.
@@ -53,12 +87,7 @@ export function answerWithHeavyCheck(
   /** ADR-0728: the rules for every reply, which end the answer after all other context. */
   ending: string | null = null,
 ): string {
-  const all = [
-    ...contexts,
-    ...(rewrite.kind === "none" ? [] : [rewrite.context]),
-    ...(ending === null ? [] : [ending]),
-  ];
-  const context = all.length === 0 ? null : all.join("\n\n");
+  const context = heavyCheckContext(rewrite, contexts, ending);
   if (rewrite.kind === "rewrite" && reading.shellRewrite !== undefined)
     return reading.shellRewrite.rewriteAnswer(
       toolInput,
@@ -66,5 +95,5 @@ export function answerWithHeavyCheck(
       context,
       rewrite.waitSeconds * 1000,
     );
-  return context === null ? "{}\n" : reading.contextAnswer(context);
+  return context === null ? HOOK_NO_ANSWER : reading.contextAnswer(context);
 }

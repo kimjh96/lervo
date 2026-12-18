@@ -3,7 +3,8 @@
 // so `scripts/layout-marks.mjs` can leave the launch view, pin a row, and unfold a conversation
 // while the first frame comes late, and read whether each fade ran to its end. It also brings a
 // conversation and moves another to the top by its activity, so the scene can read whether a row
-// the list reorders after its fade fades again.
+// the list reorders after its fade fades again. Its working rows show their agents' marks in the
+// working ring, as the app's frame draws them, so the scene can read where each mark sits in it.
 import { Fragment, type ReactNode, useLayoutEffect } from "react";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -11,6 +12,7 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import "../../src/app/launch.css";
 import { useLaunchViewLeaves } from "../../src/app/launch";
+import { useAgentStore, WorkingMarks } from "../../src/features/agents";
 import { useWorkspaceStore, type Workspace, WorkspaceList } from "../../src/features/workspaces";
 import { type Adapters, AdaptersProvider } from "../../src/ports";
 
@@ -63,6 +65,11 @@ function Launch(props: { launched: boolean }) {
 /** How many times the list was shown: each showing mounts it anew, so no scene inherits a move. */
 let shown = 0;
 
+/** The row signs the app's frame draws: the working agents' marks in their ring. */
+const working = (workspace: Workspace, folded: readonly Workspace[]) => (
+  <WorkingMarks workspace={workspace} folded={folded} />
+);
+
 function render(root: Root, intl: IntlShape, children: ReactNode): void {
   flushSync(() => {
     root.render(
@@ -70,7 +77,7 @@ function render(root: Root, intl: IntlShape, children: ReactNode): void {
         <AdaptersProvider adapters={NOTHING as Adapters}>
           <Fragment key={shown}>
             <div style={{ width: "260px" }}>
-              <WorkspaceList projectId={PROJECT} />
+              <WorkspaceList projectId={PROJECT} connected rowSigns={working} />
             </div>
             {children}
           </Fragment>
@@ -91,6 +98,42 @@ export function marks(root: Root, intl: IntlShape): void {
   document.getElementById("launch")?.remove();
   shown += 1;
   render(root, intl, <Launch launched={false} />);
+}
+
+/** Five agents, as many as a row's group shows places for and two more. */
+const AGENTS = ["Ada", "Ben", "Cleo", "Dev", "Eli"];
+
+/**
+ * Shows two working rows: one with three agents at work, a place each, and one with five, whose
+ * last place counts the two past it.
+ */
+export function marksWorking(root: Root, intl: IntlShape): void {
+  const at = (workspaceId: string, minute: number, count: number): Workspace =>
+    ({
+      ...conversation(workspaceId, minute),
+      sessions: AGENTS.slice(0, count).map((name) => ({
+        agentId: `agt_${name}`,
+        sessionId: `${workspaceId}_${name}`,
+      })),
+    }) as Workspace;
+  const workspaces = [at("wsp_three", 2, 3), at("wsp_crowd", 1, AGENTS.length)];
+  useAgentStore.setState({
+    agents: AGENTS.map((name) => ({ agentId: `agt_${name}`, displayName: name, mark: null })),
+  } as unknown as Parameters<typeof useAgentStore.setState>[0]);
+  useWorkspaceStore.setState({
+    workspaces,
+    loaded: true,
+    arrived: new Set(),
+    folded: new Set(),
+    statuses: Object.fromEntries(
+      workspaces.flatMap((workspace) =>
+        (workspace.sessions ?? []).map((session) => [session.sessionId, "working"] as const),
+      ),
+    ),
+  });
+  document.getElementById("launch")?.remove();
+  shown += 1;
+  render(root, intl, null);
 }
 
 /** Leaves the launch view, as the frame's first paint does. */

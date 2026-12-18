@@ -43,6 +43,7 @@ import {
   closeTerminalTurn,
   openTurnTranscriptStart,
   sessionOpenTerminalTurn,
+  type OpenTerminalTurn,
 } from "./terminal-open-turns.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 
@@ -219,11 +220,7 @@ export async function recordObservedTerminalTurn(input: {
       context: { eventId: context.eventId, occurredAt: context.occurredAt },
       turnEventId,
       repositoryRevision,
-      // The transcript range starts at this turn's own prompt only when its marker is proven.
-      start:
-        marker?.contextEventId === context.eventId
-          ? openTurnTranscriptStart(marker, transcriptEnd, input.hookInput.transcriptPath)
-          : null,
+      ownMarker: marker?.contextEventId === context.eventId ? marker : null,
       end: transcriptEnd,
     });
     return {
@@ -266,10 +263,16 @@ async function queueSettledTurn(turn: {
   context: { eventId: string; occurredAt: string };
   turnEventId: string;
   repositoryRevision: string | null;
-  start: TranscriptPosition | null;
+  /** The open-turn marker only when it is proven to be this turn's own prompt's. */
+  ownMarker: OpenTerminalTurn | null;
   end: TranscriptPosition | null;
 }): Promise<void> {
-  const { input } = turn;
+  const { input, ownMarker } = turn;
+  // The transcript range and the knowledge delivery read start at this turn's own prompt only.
+  const start =
+    ownMarker === null
+      ? null
+      : openTurnTranscriptStart(ownMarker, turn.end, input.hookInput.transcriptPath);
   await enqueueTerminalSkillTurn(input.root, {
     provider: input.provider,
     providerSessionDigest: input.coordinates.providerSessionDigest,
@@ -277,7 +280,7 @@ async function queueSettledTurn(turn: {
     contextEventId: turn.context.eventId,
     turnEventId: turn.turnEventId,
     repositoryRevision: turn.repositoryRevision,
-    start: turn.start,
+    start,
     end: turn.end,
     enqueuedAt: input.occurredAt,
   });
@@ -298,7 +301,8 @@ async function queueSettledTurn(turn: {
     providerSessionDigest: input.coordinates.providerSessionDigest,
     knowledgeSessionDigest: sha256(input.hookInput.providerSessionId),
     contextEventId: turn.context.eventId,
-    start: turn.start,
+    knowledgeSeqAtPrompt: ownMarker?.knowledgeSeqAtPrompt ?? null,
+    start,
     end: turn.end,
     startedAt: turn.context.occurredAt,
     enqueuedAt: input.occurredAt,

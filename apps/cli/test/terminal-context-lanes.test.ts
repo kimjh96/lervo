@@ -98,12 +98,15 @@ it("runs no lane until a hook overflows, then starts one lane at a time", () => 
   expect(started[0]!.sent).toHaveLength(2);
   // Stats messages reach the server; anything malformed does not.
   started[1]!.emit("message", { type: "served", kind: "stop", launcher: "host" });
-  started[1]!.emit("message", { type: "answered", kind: "stop", milliseconds: 40 });
+  started[1]!.emit("message", { type: "timed", kind: "stop", milliseconds: 40 });
+  started[1]!.emit("message", { type: "timed", kind: "tool", milliseconds: null });
+  started[1]!.emit("message", { type: "timed", kind: "tool" });
   started[1]!.emit("message", { type: "served", kind: "other" });
   started[1]!.emit("message", "idle");
-  expect(messages.slice(-2)).toEqual([
+  expect(messages.slice(-3)).toEqual([
     [3, { type: "served", kind: "stop", launcher: "host" }],
-    [3, { type: "answered", kind: "stop", milliseconds: 40 }],
+    [3, { type: "timed", kind: "stop", milliseconds: 40 }],
+    [3, { type: "timed", kind: "tool", milliseconds: null }],
   ]);
 });
 
@@ -226,6 +229,42 @@ it("releases a passed connection whether or not anything watches the release", (
   started[0]!.emit("message", { type: "received", id: 1 });
   expect(passed.destroyed).toBe(true);
   expect(started[0]!.sent.at(-1)).toEqual({ type: "released", id: 1, rest: "" });
+});
+
+it("owes one time for each hook a lane holds, and counts it lost when the lane exits first", async () => {
+  const { start, started } = fakeLanes();
+  const lost: number[] = [];
+  const lanes = startTerminalContextLanes({
+    start,
+    count: 1,
+    onTimeLost: (lane) => lost.push(lane),
+  });
+  expect(hand(lanes)).toBe(false);
+  ready(started[0]!);
+  // Passed but not held yet: the client falls back if the lane dies, so no time is owed.
+  expect(hand(lanes)).toBe(true);
+  expect(lanes.owedTimes()).toBe(0);
+  started[0]!.emit("message", { type: "received", id: 1 });
+  expect(lanes.owedTimes()).toBe(1);
+  // The hook's time arrived: nothing is owed and nothing is lost.
+  started[0]!.emit("message", { type: "timed", kind: "prompt", milliseconds: 40 });
+  expect(lanes.owedTimes()).toBe(0);
+  started[0]!.emit("message", { type: "idle" });
+  expect(hand(lanes)).toBe(true);
+  started[0]!.emit("message", { type: "received", id: 2 });
+  expect(lanes.owedTimes()).toBe(1);
+  // The lane exits holding the hook, before its time reached this process.
+  started[0]!.exit(OVERRUN);
+  expect(lost).toEqual([2]);
+  expect(lanes.owedTimes()).toBe(0);
+  // Its replacement owes nothing, and a finish that ends a lane holding a hook counts it too.
+  ready(started[1]!);
+  expect(hand(lanes)).toBe(true);
+  started[1]!.emit("message", { type: "received", id: 3 });
+  const finished = lanes.finish();
+  started[1]!.exit(0);
+  await finished;
+  expect(lost).toEqual([2, 2]);
 });
 
 it("gives up a connection whose client left before the lane held it, and tells the lane", async () => {

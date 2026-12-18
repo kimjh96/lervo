@@ -47,12 +47,18 @@ export interface KnowledgeWorkerCycleInput {
 export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
+      reason?: "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold";
+    }
+  | {
+      status: "busy";
       /** ADR-0610 and ADR-0704 name the two base-branch reasons. */
-      reason?:
-        | "knowledge_cycle_yielded_to_upgrade"
-        | "repository_owner_hold"
-        | "repository_not_on_base"
-        | "repository_base_has_other_commits";
+      reason: "repository_not_on_base" | "repository_base_has_other_commits";
+      /**
+       * Owner-turn work still runs while the cycle waits for the base branch, so its result is kept
+       * here as it is on every other cycle: without it, a checkout whose base holds the owner's
+       * commits for days showed no agent memory read in the host log (pli_0411f564).
+       */
+      ownerTurns: OwnerTurnCaptureWorkResult;
     }
   | {
       status: "waiting_owner";

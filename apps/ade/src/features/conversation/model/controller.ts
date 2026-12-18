@@ -9,14 +9,28 @@ import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
-import { dataUrl } from "./images";
+import {
+  type ReadPage,
+  readEarlier,
+  readEarlierAgain,
+  readLater,
+  readLatest,
+} from "./history-reads";
 import { appendLive } from "./live-append";
-import { openFailureCode, openFailureProcess } from "./open-failure";
+import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
+import { openFailed, openStep, type Shown } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
-import { useConversationStore } from "./store";
-import { applyDelta, applyLatest, applyPage, emptyWindow, PAGE_ITEMS } from "./window";
+import { type ConversationStoreHold, holdConversationStore, useConversationStore } from "./store";
+import {
+  applyDelta,
+  applyLatest,
+  applyReaderAtLiveEnd,
+  applyPage,
+  emptyWindow,
+  PAGE_ITEMS,
+} from "./window";
 
 /** A workspace's session, whose conversation the controller shows. */
 export interface SessionTarget {
@@ -42,6 +56,13 @@ const recentWindows = new RecentWindows();
 /** A reply that failed so reached no provider: the session it was for had ended. */
 const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
 
+/** The hold of a controller that has not opened, whose writes land nowhere. */
+const NOT_HELD: ConversationStoreHold = {
+  holds: () => false,
+  set: () => undefined,
+  release: () => undefined,
+};
+
 /**
  * Shows one workspace's native conversation. It attaches to the session, loads the newest page,
  * and applies live items and frame-bound deltas. When the session is not running, it shows the
@@ -54,6 +75,8 @@ export class ConversationController implements ConversationSource {
   private readonly deltas: DeltaBuffer;
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
+  /** What the conversation shows, which names the step a failed open says it could not do. */
+  private shown: Shown = "nothing";
   private closed = false;
   /** The open under way, which another reason to open joins instead of running beside it. */
   private opening: Promise<void> | null = null;
@@ -61,6 +84,8 @@ export class ConversationController implements ConversationSource {
   private openAgain = false;
   /** The newest sequence this session's items reached; an item an attach repeats is not news. */
   private heard = 0;
+  /** The store while this conversation is open; a write after another opened lands nowhere. */
+  private hold = NOT_HELD;
 
   constructor(
     private readonly client: SessionHost,
@@ -70,9 +95,11 @@ export class ConversationController implements ConversationSource {
   ) {
     this.sessionId = target.sessionId;
     this.deltas = new DeltaBuffer((deltas, arrived) => {
-      let window = useConversationStore.getState().window;
-      for (const [itemId, text] of deltas) window = applyDelta(window, itemId, text);
-      useConversationStore.setState({ window, grownAt: Object.fromEntries(arrived) });
+      this.hold.set((current) => {
+        let window = current.window;
+        for (const [itemId, text] of deltas) window = applyDelta(window, itemId, text);
+        return { window, grownAt: Object.fromEntries(arrived) };
+      });
     }, nextFrame);
   }
 
@@ -83,18 +110,24 @@ export class ConversationController implements ConversationSource {
   async open(): Promise<void> {
     performance.mark("lervo:conversation-open");
     const first = this.target.firstMessage;
-    useConversationStore.setState({
-      sessionId: null,
+    const recent = first === undefined ? this.recent.get(this.target.sessionId) : undefined;
+    // A recent window holds rows the live session sent when it was last open.
+    const resumes = recent !== undefined && recent.items.length > 0;
+    if (resumes) this.shown = "live";
+    this.hold = holdConversationStore();
+    this.hold.set({
+      sessionId: resumes ? this.target.sessionId : null,
       window:
         first === undefined
-          ? (this.recent.get(this.target.sessionId) ?? emptyWindow)
+          ? (recent ?? emptyWindow)
           : standInWindow(first, Date.now(), this.target.firstImages),
       loadingEarlier: false,
+      earlierFailure: null,
       loadingLater: false,
+      latestFailure: null,
       arrived: new Set(),
       grownAt: {},
       error: null,
-      errorProcess: null,
     });
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
@@ -109,8 +142,9 @@ export class ConversationController implements ConversationSource {
     this.closed = true;
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
     const state = useConversationStore.getState();
-    if (state.sessionId === this.sessionId)
+    if (this.live && this.hold.holds() && state.sessionId === this.sessionId)
       this.recent.remember(this.target.sessionId, state.window);
+    this.hold.release();
     void this.client
       .send({ kind: "session.detach", sessionId: this.sessionId })
       .catch(() => undefined);
@@ -152,68 +186,40 @@ export class ConversationController implements ConversationSource {
     }
   }
 
-  async readImage(imageId: string): Promise<string> {
-    const answer = await this.client.request({
-      kind: "image.read",
-      sessionId: this.sessionId,
-      imageId,
-    });
-    if (answer.kind !== "image.data") throw new RequestFailure("answer_unexpected");
-    return dataUrl(answer.mediaType, answer.data);
+  readImage(imageId: string): Promise<string> {
+    return readSessionImage(this.client, this.sessionId, imageId);
   }
 
-  async checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent"> {
-    const answer = await this.client.request({ kind: "message.check", messageId });
-    if (answer.kind !== "message.checked") throw new RequestFailure("answer_unexpected");
-    return answer.outcome;
+  checkMessage(messageId: string): ReturnType<typeof checkSentMessage> {
+    return checkSentMessage(this.client, messageId);
   }
 
-  async readMessage(messageId: string): Promise<string> {
-    const answer = await this.client.request({ kind: "message.read", messageId });
-    if (answer.kind !== "message.text") throw new RequestFailure("answer_unexpected");
-    return answer.text;
+  readMessage(messageId: string): Promise<string> {
+    return readSentMessage(this.client, messageId);
   }
 
   async interrupt(): Promise<void> {
     await this.client.request({ kind: "session.interrupt", sessionId: this.sessionId });
   }
 
-  async loadEarlier(): Promise<void> {
-    const state = useConversationStore.getState();
-    const first = state.window.items[0];
-    if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
-    useConversationStore.setState({ loadingEarlier: true });
-    try {
-      const page = await this.range("before", first.itemId);
-      useConversationStore.setState({
-        window: applyPage(useConversationStore.getState().window, page, "before"),
-      });
-    } finally {
-      useConversationStore.setState({ loadingEarlier: false });
-    }
+  loadEarlier(): Promise<void> {
+    return readEarlier(this.read, this.hold);
   }
 
-  /** Loads the page after the window's last item, when the window does not reach the live end. */
-  async loadLater(): Promise<void> {
-    const state = useConversationStore.getState();
-    const last = state.window.items.at(-1);
-    if (!state.window.hasLater || state.loadingLater || last === undefined) return;
-    useConversationStore.setState({ loadingLater: true });
-    try {
-      const page = await this.range("after", last.itemId);
-      useConversationStore.setState({
-        window: applyPage(useConversationStore.getState().window, page, "after"),
-      });
-    } finally {
-      useConversationStore.setState({ loadingLater: false });
-    }
+  retryEarlier(): Promise<void> {
+    return readEarlierAgain(this.read, this.hold);
   }
 
-  /** Replaces the window with the newest page, for "Jump to latest" after reading history. */
-  async showLatest(): Promise<void> {
-    if (!useConversationStore.getState().window.hasLater) return;
-    const page = await this.range("latest");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+  loadLater(): Promise<void> {
+    return readLater(this.read, this.hold);
+  }
+
+  readerAtLiveEnd(live: boolean): void {
+    this.hold.set((current) => ({ window: applyReaderAtLiveEnd(current.window, live) }));
+  }
+
+  showLatest(): Promise<boolean> {
+    return readLatest(this.read, this.hold);
   }
 
   /**
@@ -254,10 +260,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({
-          error: openFailureCode(failure),
-          errorProcess: openFailureProcess(failure),
-        });
+        this.hold.set({ error: openFailed(failure, openStep(this.shown)) });
         return;
       }
       try {
@@ -265,10 +268,7 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({
-          error: openFailureCode(reopening),
-          errorProcess: openFailureProcess(reopening),
-        });
+        this.hold.set({ error: openFailed(reopening, openStep(this.shown)) });
       }
     }
   }
@@ -305,10 +305,11 @@ export class ConversationController implements ConversationSource {
     // reopened it) keeps the window, so the reader's place and earlier pages stay.
     const again = this.live && state.sessionId === this.sessionId;
     this.live = true;
+    this.shown = "live";
     const current = state.window;
     // Until the session reports the first message, the stand-in stays.
     const waiting = page.items.length === 0 && current.items[0]?.itemId === FIRST_MESSAGE_ID;
-    useConversationStore.setState({
+    this.hold.set({
       sessionId: this.sessionId,
       window: waiting
         ? current
@@ -316,7 +317,6 @@ export class ConversationController implements ConversationSource {
           ? applyLatest(current, page)
           : applyPage(emptyWindow, page, "latest"),
       error: null,
-      errorProcess: null,
     });
   }
 
@@ -329,8 +329,17 @@ export class ConversationController implements ConversationSource {
     if (this.live || this.closed || page.stored !== true || page.items.length === 0) return;
     if (current.items[0]?.itemId === FIRST_MESSAGE_ID) return;
     performance.mark("lervo:conversation-stored");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+    this.shown = "saved";
+    // The index can answer after the open failed: the failure then names the saved rows.
+    this.hold.set(({ error }) => ({
+      sessionId: this.sessionId,
+      window: applyPage(emptyWindow, page, "latest"),
+      ...(error === null ? {} : { error: { ...error, step: openStep(this.shown) } }),
+    }));
   }
+
+  /** Reads one page of the session the controller shows, for the history reads. */
+  private readonly read: ReadPage = (side, anchor) => this.range(side, anchor);
 
   private async range(side: "latest" | "before" | "after", anchor?: string) {
     const answer = await this.client.request({
@@ -377,9 +386,9 @@ export class ConversationController implements ConversationSource {
     this.deltas.release();
     const state = useConversationStore.getState();
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
-    useConversationStore.setState({ window, arrived });
+    this.hold.set({ window, arrived });
     forgetArrivals(added, (done) =>
-      useConversationStore.setState((current) => ({
+      this.hold.set((current) => ({
         arrived: withoutArrivals(current.arrived, done),
       })),
     );

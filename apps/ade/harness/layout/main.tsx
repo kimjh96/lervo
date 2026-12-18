@@ -1,10 +1,11 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
-// sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), and a finished
-// conversation to open lines in (`following.tsx`), the launch view over the sidebar's list,
+// sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
+// speaker (`speakers.tsx`), and a finished conversation to open lines in (`following.tsx`), the
+// launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
-// (`mentions.tsx`), and a finished turn whose line tells its time (`turn-time.tsx`).
+// (`mentions.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -25,15 +26,24 @@ import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
+import { MAX_WINDOW_ITEMS, PAGE_ITEMS } from "../../src/features/conversation/model/window";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
 import { earlier } from "./earlier";
-import { following, followingAppend } from "./following";
-import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
+import { following, followingAppend, followingGrow, followingStream } from "./following";
+import {
+  marks,
+  marksActive,
+  marksArrive,
+  marksLaunch,
+  marksPin,
+  marksUnfold,
+  marksWorking,
+} from "./marks";
 import { mentions } from "./mentions";
+import { noticeDetail } from "./notice-detail";
 import { speakers } from "./speakers";
-import { type TurnCore, turnTime } from "./turn-time";
 
 /** What each agent does, in the order their turns started; the first leads. */
 const DOING: readonly (readonly [name: string, activity: string])[] = [
@@ -242,8 +252,8 @@ function notice(): void {
   });
 }
 
-/** The working agent's next delta in the earlier-pages scene, once it opens. */
-let earlierDelta: () => void = () => undefined;
+/** The working agent's next delta in the earlier-pages scene, and where its window ends. */
+let earlierScene: ReturnType<typeof earlier> | undefined;
 
 (
   globalThis as {
@@ -252,20 +262,40 @@ let earlierDelta: () => void = () => undefined;
       unsure: typeof unsure;
       tools: typeof tools;
       notice: typeof notice;
+      noticeDetail: () => Promise<void>;
       speakers: () => void;
       following: () => void;
       followingAppend: () => void;
-      earlier: () => void;
+      followingGrow: (itemId: string) => void;
+      followingStream: (itemId: string) => void;
+      earlier: (opened?: number) => void;
+      windowItems: () => { page: number; most: number };
       earlierDelta: () => void;
+      earlierReconnect: () => void;
+      earlierHoldsStart: () => boolean;
+      earlierMostItems: () => number;
+      earlierEnd: () => string | undefined;
+      earlierLaterLanded: () => number;
+      earlierHoldsLiveEnd: () => boolean;
+      earlierHoldLater: () => void;
+      earlierLaterAsked: () => boolean;
+      earlierLandLater: () => boolean;
+      earlierHoldEarlier: () => void;
+      earlierEarlierAsked: () => boolean;
+      earlierFailEarlier: () => boolean;
+      earlierHoldLatest: () => void;
+      earlierLatestAsked: () => boolean;
+      earlierLandLatest: () => boolean;
+      earlierFailLatest: () => boolean;
       marks: () => void;
       marksLaunch: () => void;
+      marksWorking: () => void;
       marksPin: typeof marksPin;
       marksUnfold: typeof marksUnfold;
       marksArrive: typeof marksArrive;
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       mentions: () => void;
-      turnTime: (core: TurnCore) => void;
     };
   }
 ).__layout = {
@@ -273,20 +303,40 @@ let earlierDelta: () => void = () => undefined;
   unsure,
   tools,
   notice,
+  noticeDetail: () => noticeDetail(root, intl),
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,
-  earlier: () => {
-    earlierDelta = earlier(root, intl);
+  followingGrow,
+  followingStream,
+  earlier: (opened?: number) => {
+    earlierScene = earlier(root, intl, opened);
   },
-  earlierDelta: () => earlierDelta(),
+  windowItems: () => ({ page: PAGE_ITEMS, most: MAX_WINDOW_ITEMS }),
+  earlierDelta: () => earlierScene?.delta(),
+  earlierReconnect: () => earlierScene?.reconnect(),
+  earlierHoldsStart: () => earlierScene?.holdsStart() ?? false,
+  earlierMostItems: () => earlierScene?.mostItems() ?? 0,
+  earlierEnd: () => earlierScene?.windowEnd(),
+  earlierLaterLanded: () => earlierScene?.laterLanded() ?? 0,
+  earlierHoldsLiveEnd: () => earlierScene?.holdsLiveEnd() ?? true,
+  earlierHoldLater: () => earlierScene?.holdLater(),
+  earlierLaterAsked: () => earlierScene?.laterAsked() ?? false,
+  earlierLandLater: () => earlierScene?.landLater() ?? false,
+  earlierHoldEarlier: () => earlierScene?.holdEarlier(),
+  earlierEarlierAsked: () => earlierScene?.earlierAsked() ?? false,
+  earlierFailEarlier: () => earlierScene?.failEarlier() ?? false,
+  earlierHoldLatest: () => earlierScene?.holdLatest(),
+  earlierLatestAsked: () => earlierScene?.latestAsked() ?? false,
+  earlierLandLatest: () => earlierScene?.landLatest() ?? false,
+  earlierFailLatest: () => earlierScene?.failLatest() ?? false,
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
+  marksWorking: () => marksWorking(root, intl),
   marksPin,
   marksUnfold,
   marksArrive,
   marksActive,
   arrivals: arrivals(root, intl),
   mentions: () => mentions(root, intl),
-  turnTime: (core: TurnCore) => turnTime(root, intl, core),
 };

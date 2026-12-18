@@ -34,6 +34,7 @@ async function serverWith(
   const directory = await mkdtemp(resolve(tmpdir(), "lvlater-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
+    now: Date.now,
     socketPath,
     runtimeHash,
     environment,
@@ -136,7 +137,7 @@ it("lets a lane finish only once its parked work ended", async () => {
   });
   const lane = serveTerminalContextLane({
     channel,
-    runner: { run: async () => ({ stdout: "{}\n", stderr: "", exitCode: 0 }) },
+    runner: { run: async () => ({ stdout: "{}\n", stderr: "", exitCode: 0 }), now: Date.now },
     onFinish: () => undefined,
   });
   const judgment = deferred<void>();
@@ -149,12 +150,12 @@ it("lets a lane finish only once its parked work ended", async () => {
   await finishing;
 });
 
-it("answers {} when the waiting answer fails", async () => {
+it("answers with nothing when the waiting answer fails", async () => {
   const failed = Promise.reject(new Error("store"));
   failed.catch(() => undefined);
   const { socketPath } = await serverWith(stopWithLater(failed));
   expect(JSON.parse((await exchange(socketPath, request("stop"))).slice(1))).toMatchObject({
     ok: true,
-    stdout: "{}\n",
+    stdout: "",
   });
 });

@@ -32,6 +32,7 @@ import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
+import { isUpgradePreemption, withUpgradeSignal } from "./upgrade-preemption.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
@@ -46,6 +47,10 @@ import type {
 const MATERIALIZATION_BUSY = Symbol("materialization_busy");
 /** ADR-0574: an upgrade waits for the host's full-cycle admission; the cycle stopped between stages. */
 const YIELDED_TO_UPGRADE = Symbol("yielded_to_upgrade");
+const yieldedToUpgrade = {
+  status: "busy",
+  reason: "knowledge_cycle_yielded_to_upgrade",
+} as const;
 import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withLintFailureStatus } from "./stage-lint-failure.js";
@@ -87,11 +92,19 @@ async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise
  * ADR-0706: a cycle's discovery, currency, layout, lint and freshness inspections each scan the
  * repository. One cycle shares one scan among them while its fingerprint holds (ADR-0582), and
  * releases it when the cycle ends.
+ *
+ * ADR-0832: a stage that a waiting upgrade abandoned, such as a repository observation, ends the
+ * cycle as a yield to the upgrade, like the checks between stages (ADR-0574), wherever it was.
  */
-export function runAutonomousKnowledgeWorker(
+export async function runAutonomousKnowledgeWorker(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
-  return withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
+  try {
+    return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
+  } catch (error) {
+    if (isUpgradePreemption(error)) return yieldedToUpgrade;
+    throw error;
+  }
 }
 
 /**
@@ -111,6 +124,40 @@ function ownerRuleApply(
     await withProcessCostScope("owner_rules", async () => apply());
   };
 }
+/** Why a convergence pass stopped before its stages settled; any other failure propagates. */
+async function convergenceStopReason(
+  error: unknown,
+  root: string,
+): Promise<"recovery_required" | "busy"> {
+  // Another process's transaction can begin while discovery reads knowledge currency.
+  if ((error as { code?: unknown } | null)?.code !== "knowledge_recovery_required") throw error;
+  return (await materializationTransactionState(root)) === "recovery_required"
+    ? "recovery_required"
+    : "busy";
+}
+
+/**
+ * Transcript evidence is host-local observation; it requires no provider call or convergence
+ * authority. ADR-0832: a waiting upgrade stops it between turns and the rest stay queued; the
+ * answer is whether it ran to its end.
+ */
+function observeTerminalSkillsUnlessUpgradeWaits(input: KnowledgeWorkerCycleInput) {
+  return withProcessCostScope("terminal_skills", () =>
+    withUpgradeSignal(input, async (upgrade) => {
+      await withRepositoryKnowledgeWorkerLock(input.storage.paths.repositoryRoot, async () => {
+        // Keep resident parsing lazy: hooks import the package's observation-only queue exports.
+        const { runTerminalSkillObservationCycle } = await import("./terminal-skill-stage.js");
+        return runTerminalSkillObservationCycle({
+          storage: input.storage,
+          now: new Date(),
+          signal: upgrade,
+        });
+      }).catch(() => {});
+      return !upgrade.aborted;
+    }),
+  );
+}
+
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
@@ -119,14 +166,7 @@ async function runKnowledgeWorkerCycle(
   // lost: queued owner turns and pending stages stay due until the owner releases the hold.
   if ((await readRepositoryHold(root)) !== null)
     return { status: "busy", reason: "repository_owner_hold" };
-  // Transcript evidence is host-local observation; it requires no provider call or convergence authority.
-  await withProcessCostScope("terminal_skills", () =>
-    withRepositoryKnowledgeWorkerLock(root, async () => {
-      // Keep resident parsing lazy: hooks import the package's observation-only queue exports.
-      const { runTerminalSkillObservationCycle } = await import("./terminal-skill-stage.js");
-      return runTerminalSkillObservationCycle({ storage: input.storage, now: new Date() });
-    }),
-  ).catch(() => {});
+  if (!(await observeTerminalSkillsUnlessUpgradeWaits(input))) return yieldedToUpgrade;
   const signal = input.signal ?? new AbortController().signal;
   const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
   const providerQuantum = {
@@ -162,12 +202,11 @@ async function runKnowledgeWorkerCycle(
   // ADR-0610, ADR-0704: every later stage can write or commit here, so the cycle stops off the base
   // branch or on the owner's commits there. Owner-turn capture writes no repository bytes, so it
   // still runs: its queue holds 32 turns for a day, and an owner who stays off base must not lose
-  // their rules or the plan items those turns carry. Every other stage stays due until then.
+  // their rules or the plan items those turns carry. Every other stage stays due until then. Each
+  // of its parts keeps its own failure in the result, which the cycle returns as every cycle does.
   const offBase = await checkoutBaseHold(root);
-  if (offBase !== null) {
-    await ownerTurnWork().catch(() => undefined);
-    return { status: "busy", reason: `repository_${offBase}` };
-  }
+  if (offBase !== null)
+    return { status: "busy", reason: `repository_${offBase}`, ownerTurns: await ownerTurnWork() };
   // ADR-0610: an older repository still tracks its host-local delegation; untrack it once.
   await keepConvergenceDelegationHostLocal(root).catch(() => undefined);
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
@@ -180,10 +219,6 @@ async function runKnowledgeWorkerCycle(
     }),
   ).catch((error: unknown) => recordCasRetentionFailure(input.storage, error));
   const upgradeWaiting = async () => (await input.yieldToUpgrade?.()) ?? false;
-  const yieldedToUpgrade = {
-    status: "busy",
-    reason: "knowledge_cycle_yielded_to_upgrade",
-  } as const;
   const owner = input.owner === undefined ? null : await input.owner();
   if (owner !== null && owner.role !== "owner")
     return runNonOwnerCycle({
@@ -309,15 +344,9 @@ async function runKnowledgeWorkerCycle(
         }),
       );
     } catch (error) {
-      // Another process's transaction can begin while discovery reads knowledge currency.
-      if ((error as { code?: unknown } | null)?.code !== "knowledge_recovery_required") throw error;
-      if ((await materializationTransactionState(root)) === "recovery_required")
-        return {
-          outcomes,
-          convergence: convergenceRecoveryStatus(input.storage),
-          ownerTurns,
-        };
-      return MATERIALIZATION_BUSY;
+      const stopped = await convergenceStopReason(error, root);
+      if (stopped === "busy") return MATERIALIZATION_BUSY;
+      return { outcomes, convergence: convergenceRecoveryStatus(input.storage), ownerTurns };
     }
     // Freshness runs after intake and convergence (ADR-0463) and only while convergence is parked,
     // so its commit never lands inside an ADR-0465 batch boundary; its failure never blocks them.
@@ -325,7 +354,11 @@ async function runKnowledgeWorkerCycle(
     const freshness: DocumentFreshnessCycleResult = documentFreshnessMayRun(convergence)
       ? await withProcessCostScope("freshness", () =>
           runDocumentFreshnessCycleByWriteRoute({ context: freshnessContext }),
-        ).catch((): DocumentFreshnessCycleResult => ({ status: "unavailable" }))
+        ).catch((error: unknown): DocumentFreshnessCycleResult => {
+          // ADR-0832: an abandoned scan yields the cycle; any other failure defers freshness.
+          if (isUpgradePreemption(error)) throw error;
+          return { status: "unavailable" };
+        })
       : { status: "yielded" };
     return { outcomes, convergence, freshness, ownerTurns };
   });

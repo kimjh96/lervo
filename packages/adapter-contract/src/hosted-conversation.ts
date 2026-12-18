@@ -252,6 +252,12 @@ export interface HostedTranscriptItem {
    * end too. A reader that cannot tell omits it.
    */
   readonly endsAnswer?: true;
+  /**
+   * Where a read can resume to continue right after this item ({@link HostedTranscriptResuming}):
+   * an opaque mark, set only where every item before it is final, so a later read from the mark
+   * yields what a whole read yields after the item. A reader that cannot resume omits it.
+   */
+  readonly resumeAfter?: string;
 }
 
 /**
@@ -260,11 +266,44 @@ export interface HostedTranscriptItem {
  * host rebuilds the native conversation's index from it.
  */
 export interface HostedTranscriptReading {
-  /** The session's items, oldest first; none when the provider kept no transcript. */
+  /**
+   * The session's items, oldest first; none when the provider kept no transcript. With `sinceMs`,
+   * items created before that time may be left out: a reader that can find where they end starts
+   * there, so a read costs what came since, not the session's whole history. So may an item made
+   * of more than one record when the first lies before the start, such as a tool's activity whose
+   * call began well before the time and ended after it; the agent's and the person's messages are
+   * each one record and are never left out.
+   */
   readTranscript(session: {
     readonly sessionId: string;
     readonly workingDirectory: string;
+    readonly sinceMs?: number;
   }): AsyncIterable<HostedTranscriptItem>;
+}
+
+/**
+ * A transcript reader that continues a read from an item's {@link HostedTranscriptItem.resumeAfter}
+ * mark, so a read of a long session costs what came after the mark, not the session's history
+ * (rule_e340d7b8, ADR-0824).
+ */
+export interface HostedTranscriptResuming {
+  /**
+   * The session's items after the mark, oldest first, or null when the mark no longer names a
+   * point of the session's transcript: the transcript was replaced, cut, or is gone, or the mark is
+   * not one this reader made. The caller then reads the transcript whole.
+   */
+  resumeTranscript(session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+    readonly after: string;
+  }): Promise<AsyncIterable<HostedTranscriptItem> | null>;
+}
+
+/** Whether `adapter` can resume a read of its provider's transcript from a mark. */
+export function hasTranscriptResumer(
+  adapter: HostedSessionAdapter,
+): adapter is HostedSessionAdapter & HostedTranscriptResuming {
+  return typeof (adapter as Partial<HostedTranscriptResuming>).resumeTranscript === "function";
 }
 
 /** Whether `adapter` can read its provider's transcript. */
@@ -275,23 +314,36 @@ export function hasTranscriptReader(
 }
 
 /**
- * A hosted-session adapter that can tell whether its provider holds a record of a session. A
+ * A hosted-session adapter that can measure and remove its provider's record of a session. A
  * session the core prepared but that never ran, such as a newly hired agent's, has none, and a
- * provider fails a resume of it before its first turn.
+ * provider fails a resume of it before its first turn. A record grows with every resumed turn, so
+ * the core starts a new session past a bound and removes the old record (ADR-0821).
  */
 export interface HostedSessionRecords {
-  /** Whether the provider holds a record of the session that a resume can continue. */
-  hasSessionRecord(session: {
+  /**
+   * The size in bytes of the provider's record of the session that a resume continues, or null
+   * when the provider holds none.
+   */
+  sessionRecordBytes(session: {
     readonly sessionId: string;
     readonly workingDirectory: string;
-  }): Promise<boolean>;
+  }): Promise<number | null>;
+  /** Removes the provider's record of the session; a record already gone is no failure. */
+  removeSessionRecord(session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+  }): Promise<void>;
 }
 
-/** Whether `adapter` can tell if its provider holds a record of a session. */
+/** Whether `adapter` can measure and remove its provider's record of a session. */
 export function hasSessionRecords(
   adapter: HostedSessionAdapter,
 ): adapter is HostedSessionAdapter & HostedSessionRecords {
-  return typeof (adapter as Partial<HostedSessionRecords>).hasSessionRecord === "function";
+  const records = adapter as Partial<HostedSessionRecords>;
+  return (
+    typeof records.sessionRecordBytes === "function" &&
+    typeof records.removeSessionRecord === "function"
+  );
 }
 
 /** Whether `adapter` can decode the native conversation it declares. */

@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "rea
 import { motion } from "@lervo/design-tokens";
 import { moveSpace, Presence, useScrollFocus, ViewPresence } from "@lervo/ui";
 
-import { FooterNotices } from "../features/connection";
+import { FooterNotices, useConnectionStore } from "../features/connection";
 import { preloadConversation, WorkspaceConversation } from "../features/conversation";
 import {
   AgentList,
@@ -148,6 +148,7 @@ function useClosesFinished() {
 export function Frame() {
   const surface = useSurface();
   const project = useCurrentProject();
+  const connected = useConnectionStore((store) => store.state === "connected");
   // An older core answers no agent command: the sidebar then lists conversations alone.
   const agentsManaged = useWorkspaceStore((store) => managesAgents(store.advertisedCommands));
   const turns = useWorkspaceStore((store) => turnsRunning(store.workspaces, store.statuses));
@@ -184,6 +185,7 @@ export function Frame() {
         <Presence>{project === null ? null : <ProjectSwitcher />}</Presence>
         <WorkspaceList
           projectId={project?.projectId ?? null}
+          connected={connected}
           beforeRows={<AgentList projectId={project?.projectId ?? null} />}
           rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}
           conversationsHeading={agentsManaged && agentsShown}

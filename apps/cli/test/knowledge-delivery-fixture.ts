@@ -142,7 +142,10 @@ export async function hook(root: string, args: string[], input: Record<string, u
       },
     ),
   ).toBe(0);
-  return JSON.parse(output.stdout.join("")) as {
+  // A hook with no answer prints nothing, never `{}` (ADR-0827); it reads here as an empty answer.
+  const answer = output.stdout.join("");
+  expect(answer.trim()).not.toBe("{}");
+  return JSON.parse(answer === "" ? "{}" : answer) as {
     hookSpecificOutput?: {
       additionalContext?: string;
       permissionDecision?: string;

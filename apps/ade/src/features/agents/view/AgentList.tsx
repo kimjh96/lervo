@@ -12,6 +12,7 @@ import {
   useItemSpace,
 } from "@lervo/ui";
 
+import { ChunkFailure, VIEW_UNAVAILABLE } from "../../../chunks";
 import { useApplicationCommands } from "../../../ports";
 import { AgentMark } from "./AgentMark";
 import { statusMessages, useWorkspaceStore } from "../../workspaces";
@@ -159,7 +160,9 @@ function Agents(props: { shown: string }) {
         </div>
       </Presence>
       <Presence dwell={false} className={styles.failure}>
-        {failure === null ? null : (
+        {failure === null ? null : failure === VIEW_UNAVAILABLE ? (
+          <ChunkFailure code={failure} size="caption" place="inline" />
+        ) : (
           <InlineAlert size="caption">
             <FormattedMessage id="agents.failed" values={{ code: failure }} />
           </InlineAlert>

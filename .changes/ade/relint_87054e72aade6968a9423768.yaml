@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_87054e72aade6968a9423768"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Show each turn's time at its end even when the core has no summary, and leave no empty band under a turn with nothing to show"

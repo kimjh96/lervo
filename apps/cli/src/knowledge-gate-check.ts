@@ -43,6 +43,12 @@ export interface KnowledgeGateCheck {
   reason: string | null;
   /** Whether `knowledge.action.checked` was written. */
   recorded: boolean;
+  /**
+   * Why the failed-open markers a gate left before could not be replayed, or null. The markers
+   * stay for a later call, and this action is checked all the same: a replay of past actions never
+   * decides the current one (pli_9d2785db).
+   */
+  replayFailure: { error: unknown } | null;
 }
 
 export async function checkKnowledgeAction(input: {
@@ -56,9 +62,16 @@ export async function checkKnowledgeAction(input: {
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(input.workingDirectory);
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
   try {
-    await replayFailedOpenMarker(storage, executionRoot, knowledgeCheckoutDigest(executionRoot));
+    const replayFailure = await replayFailedOpenMarker(
+      storage,
+      executionRoot,
+      knowledgeCheckoutDigest(executionRoot),
+    ).then(
+      () => null,
+      (error: unknown) => ({ error }),
+    );
     if (!knowledgeStoreWritable(storage))
-      return { outcome: "inactive", reason: null, recorded: false };
+      return { outcome: "inactive", reason: null, recorded: false, replayFailure };
     const found = await knowledgeCommandIdentity(input.environment);
     if (found.status === "unreadable") {
       const recorded = recordUnidentifiedCheck(
@@ -66,7 +79,7 @@ export async function checkKnowledgeAction(input: {
         { executionRoot, action: input.action, enforcementPoint: input.enforcementPoint },
         input.now,
       );
-      return { outcome: "failed_open", reason: null, recorded };
+      return { outcome: "failed_open", reason: null, recorded, replayFailure };
     }
     const identity = found.status === "agent" ? found : null;
     const rules = await readDeliverableKnowledgeRules(
@@ -111,7 +124,7 @@ export async function checkKnowledgeAction(input: {
       },
       input.now,
     );
-    return { outcome: gated.decision.outcome, reason: gated.reason, recorded };
+    return { outcome: gated.decision.outcome, reason: gated.reason, recorded, replayFailure };
   } finally {
     await storage.close();
   }

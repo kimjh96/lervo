@@ -84,6 +84,30 @@ describe("lexical v2 search evaluation adapter", () => {
     );
   });
 
+  it("compares a query term inside a word against the field's normalized text", () => {
+    // Both documents hold "steps", so both are candidates, and every other branch scores them the
+    // same. Only the legacy branch finds "cach" inside "PRECACHING", and only on normalized text;
+    // without it the tie falls to source order and doc_a comes first.
+    const document = (sourceId: string, text: string): SearchSourceInput => ({
+      kind: "document",
+      sourceId,
+      contentHash: HASH_A,
+      path: `docs/${sourceId}.md`,
+      title: "Steps",
+      labels: [],
+      text,
+    });
+    const index = new LexicalV2SearchIndex([
+      document("doc_a", "RECOUNTING STEPS"),
+      document("doc_b", "PRECACHING STEPS"),
+    ]);
+
+    expect(index.search("steps cach", 10).hits.map((hit) => hit.source.sourceId)).toEqual([
+      "doc_b",
+      "doc_a",
+    ]);
+  });
+
   it("does not pretend that character similarity provides cross-language recall", () => {
     expect(new LexicalV2SearchIndex(sources).search("배포 승인", 10).hits).toEqual([]);
   });
@@ -136,12 +160,17 @@ describe("lexical v2 search evaluation adapter", () => {
     const cold = new LexicalV2FieldAnalysisCache();
     const full = new LexicalV2SearchIndex(sources, { fieldCache: cold });
     const broken = structuredClone(cold.snapshot()) as {
-      build: string;
+      header: { build: string };
       entries: Array<[string, [Map<string, number>, Map<string, number>]]>;
     };
     const frequencies = broken.entries[0]![1][0];
     frequencies.set(frequencies.keys().next().value!, 0);
-    for (const snapshot of [broken, { ...broken, build: "old-analysis" }, { build: "invalid" }]) {
+    for (const snapshot of [
+      broken,
+      { ...broken, header: { build: "old-analysis" } },
+      { header: { build: "invalid" } },
+      { build: "lexical-v2-field-analysis-v2", entries: broken.entries },
+    ]) {
       const cache = new LexicalV2FieldAnalysisCache(snapshot);
       const recovered = new LexicalV2SearchIndex(sources, { fieldCache: cache });
       expect(recovered.search("runtime recovery")).toEqual(full.search("runtime recovery"));

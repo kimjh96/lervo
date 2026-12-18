@@ -1,14 +1,16 @@
 // The layout harness's long conversation, read back through its earlier pages (ADE motion,
 // "Following the stream"; pli_8ba71878, pli_293eb314). It mounts the real `Conversation` over the
 // real store with the newest page of a conversation eight pages long, of replies, messages, and tool
-// lines of many heights, and loads each earlier page and each turn's summary a moment after the list
-// asks, as the session host and the core answer. Eight pages pass the window's bound, so reading
-// back drops the newest pages, and an agent keeps working at the live end the whole time: its reply
+// lines of many heights, with a notice no later item ends and a turn longer than a page, and loads
+// each earlier page a moment after the list asks, as the session host answers. The window keeps every
+// page the reader reads back, and an agent keeps working at the live end the whole time: its reply
 // grows by a few words each frame, as the session host streams it, and its items keep arriving.
-// `scripts/layout-earlier.mjs` scrolls up through the pages and back down through the later pages
-// the bound dropped, to the live end, and reads, in every frame, whether the row the reader holds
-// moved by anything but the scroll.
-import type { ConversationItem, TurnSummary } from "@lervo/session-host-contract";
+// A reconnect that missed more than a page of them leaves the window ending before the live end, the
+// one way a window has later pages to read.
+// `scripts/layout-earlier.mjs` scrolls up through the pages, reconnects, and reads back down through
+// the later pages to the live end, and reads, in every frame, whether the row the reader holds moved
+// by anything but the scroll.
+import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
@@ -17,24 +19,39 @@ import { useConversationStore } from "../../src/features/conversation/model/stor
 import {
   applyAppended,
   applyDelta,
-  applyPage,
+  applyLatest,
   PAGE_ITEMS,
 } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
-import { TurnSummariesProvider } from "../../src/features/conversation/view/TurnSummariesProvider";
+import { answers, earlierReads, laterOf, latestOf, liveEnd } from "./earlier-pages";
 
 const PAGES = 8;
-/** How long the session host takes to answer a page. */
-const ANSWER_MS = 40;
 
 const sentence = "The change reads the limit from the configuration and keeps the old default.";
+
+/**
+ * Where the line that the repository has no work records stands. Only a newer such line ends it,
+ * and none comes, so a later page never decides it (Bora on #1678).
+ */
+const INACTIVE_AT = 3 * PAGE_ITEMS + 10;
+/** A turn longer than a page: the owner writes nothing from its start to its end. */
+const LONG_TURN = { from: 4 * PAGE_ITEMS, to: 5 * PAGE_ITEMS + 40 };
 
 /** The conversation's `position`th item: a mix of heights, the same on every run. */
 function item(position: number): ConversationItem {
   const id = String(position);
   const kind = position % 7;
-  if (kind === 0)
+  if (position === INACTIVE_AT)
+    return {
+      kind: "lervo_notice",
+      itemId: `n${id}`,
+      createdAtMs: position,
+      state: "complete",
+      code: "work_inactive",
+      parameters: {},
+    };
+  if (kind === 0 && !(position > LONG_TURN.from && position < LONG_TURN.to))
     return {
       kind: "user_message",
       itemId: `u${id}`,
@@ -85,49 +102,20 @@ const range = (from: number, to: number) =>
 const LINES = {};
 const nothing = () => undefined;
 
-/** An ordinary turn's summary, which shows as the line under the turn's last item. */
-const SUMMARY: TurnSummary = {
-  given: { documents: 0 },
-  searched: { documents: 0, paths: [] },
-  cited: 0,
-  outcome: { repositoryChanged: false, completion: "allowed" },
-};
-
-/**
- * Answers a turn's summary a moment after its line asks, as the core does: the line mounts empty
- * and opens its space when the answer comes, often while its row stands above the view.
- */
-const summarize = () =>
-  new Promise<TurnSummary>((answer) => setTimeout(() => answer(SUMMARY), ANSWER_MS));
-
-/** Loads the page before the window's first item, a moment later, as the controller does. */
-function loadEarlier(): void {
-  const state = useConversationStore.getState();
-  const first = state.window.items[0];
-  if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
-  useConversationStore.setState({ loadingEarlier: true });
-  const start = Number(first.itemId.slice(1));
-  setTimeout(() => {
-    const from = Math.max(0, start - PAGE_ITEMS);
-    useConversationStore.setState({
-      window: applyPage(
-        useConversationStore.getState().window,
-        { items: range(from, start), hasEarlier: from > 0, hasLater: false },
-        "before",
-      ),
-      loadingEarlier: false,
-    });
-  }, ANSWER_MS);
-}
-
 /** How often the working agent's reply grows, the session host's delta pace. */
 const STREAM_MS = 50;
 /** How many of those deltas pass before the working agent's next item arrives. */
 const DELTAS_PER_ITEM = 20;
+/** The items a reconnect missed: more than a page, so the newest page no longer joins the window. */
+const MISSED_ITEMS = 2 * PAGE_ITEMS + 30;
 
-/** The working agent at the live end: its next delta, and its replies as the session host keeps them. */
+/**
+ * The working agent at the live end: its next delta, its replies as the session host keeps them,
+ * and a reconnect that missed `MISSED_ITEMS` of them.
+ */
 interface Work {
   readonly delta: () => void;
+  readonly reconnect: () => void;
   readonly replies: ReadonlyMap<number, ConversationItem>;
 }
 
@@ -170,71 +158,123 @@ function work(from: number): Work {
       arrive();
     }
   };
+  // The session host keeps the replies the window missed, and the controller applies the newest page
+  // on reconnect: it no longer holds the window's last item, so the window ends before the live end.
+  const reconnect = () => {
+    for (const end = next + MISSED_ITEMS; next < end; next += 1) {
+      replies.set(next, {
+        kind: "agent_message",
+        itemId: `a${String(next)}`,
+        createdAtMs: next,
+        state: "complete",
+        text: `${sentence}\n\n${sentence}`,
+      });
+    }
+    replies.set(next, streaming(next));
+    const newest = Array.from({ length: PAGE_ITEMS }, (_, index) =>
+      replies.get(next - PAGE_ITEMS + 1 + index),
+    ).filter((reply) => reply !== undefined);
+    const { window } = useConversationStore.getState();
+    useConversationStore.setState({
+      window: applyLatest(window, { items: newest, hasEarlier: true, hasLater: false }),
+    });
+  };
   setInterval(delta, STREAM_MS);
-  return { delta, replies };
+  return { delta, reconnect, replies };
 }
 
 /**
- * Loads the page after the window's last item a moment later, as the controller does: the
- * conversation's items up to `total`, then the working agent's replies as they stand.
+ * Shows the conversation's newest page at its live end, the window's full height. Returns the
+ * working agent's next delta, a reconnect that missed more than a page, whether the window holds the
+ * conversation's start, the item the window ends at, which moves on as a later page lands,
+ * and the hold on later pages: `holdLater` keeps the next one the list asks for, `laterAsked` says
+ * whether one waits, and `landLater` lands it at once and says whether one waited. `holdEarlier`,
+ * `earlierAsked`, and `failEarlier` do the same for earlier pages, failing the read that waits.
+ * `holdLatest`, `latestAsked`, `landLatest`, and `failLatest` do the same for the newest page a jump
+ * asks for. The window opens with `opened` items, a page by default; `measure-list-mount.mjs`
+ * opens it with as many as a reconnect's window holds (`MAX_WINDOW_ITEMS`). `mostItems` is the most
+ * items the window has held since it opened, which the bound keeps at `MAX_WINDOW_ITEMS` however
+ * many pages the reader reads (pli_3245e595).
  */
-function laterOf(total: number, replies: ReadonlyMap<number, ConversationItem>): () => void {
-  return () => {
-    const state = useConversationStore.getState();
-    const last = state.window.items.at(-1);
-    if (!state.window.hasLater || state.loadingLater || last === undefined) return;
-    useConversationStore.setState({ loadingLater: true });
-    const from = Number(last.itemId.slice(1)) + 1;
-    setTimeout(() => {
-      const newest = total + replies.size;
-      const to = Math.min(newest, from + PAGE_ITEMS);
-      const items = Array.from({ length: to - from }, (_, index) => {
-        const position = from + index;
-        return position < total ? item(position) : replies.get(position);
-      }).filter((shown) => shown !== undefined);
-      useConversationStore.setState({
-        window: applyPage(
-          useConversationStore.getState().window,
-          { items, hasEarlier: true, hasLater: to < newest },
-          "after",
-        ),
-        loadingLater: false,
-      });
-    }, ANSWER_MS);
-  };
-}
-
-/** Shows the conversation's newest page at its live end, the window's full height. */
-export function earlier(root: Root, intl: IntlShape): () => void {
+export function earlier(
+  root: Root,
+  intl: IntlShape,
+  opened: number = PAGE_ITEMS,
+): {
+  delta: () => void;
+  reconnect: () => void;
+  holdsStart: () => boolean;
+  mostItems: () => number;
+  windowEnd: () => string | undefined;
+  laterLanded: () => number;
+  holdsLiveEnd: () => boolean;
+  holdLater: () => void;
+  laterAsked: () => boolean;
+  landLater: () => boolean;
+  holdEarlier: () => void;
+  earlierAsked: () => boolean;
+  failEarlier: () => boolean;
+  holdLatest: () => void;
+  latestAsked: () => boolean;
+  landLatest: () => boolean;
+  failLatest: () => boolean;
+} {
   const total = PAGES * PAGE_ITEMS;
   useConversationStore.setState({
     sessionId: "ses_earlier",
-    window: { items: range(total - PAGE_ITEMS, total), hasEarlier: true, hasLater: false },
+    window: { items: range(total - opened, total), hasEarlier: true, hasLater: false },
     arrived: new Set(),
     grownAt: {},
     loadingEarlier: false,
     loadingLater: false,
+    earlierFailure: null,
+    latestFailure: null,
   });
-  const { delta, replies } = work(total);
+  const { delta, reconnect, replies } = work(total);
+  const at = (position: number) => (position < total ? item(position) : replies.get(position));
+  const newest = () => total + replies.size;
+  const later = answers();
+  const latest = answers();
+  const reads = earlierReads(at);
+  let most = opened;
+  useConversationStore.subscribe((state) => {
+    most = Math.max(most, state.window.items.length);
+  });
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
         <ToolLinesProvider conversation={LINES}>
-          <TurnSummariesProvider conversation={LINES} summarize={summarize}>
-            <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
-              {/* The agent works the whole scene, as the app passes `turnOpen={working}`. */}
-              <Conversation
-                turnOpen
-                onLoadEarlier={loadEarlier}
-                onLoadLater={laterOf(total, replies)}
-                onJumpToLatest={nothing}
-                dock={() => null}
-              />
-            </div>
-          </TurnSummariesProvider>
+          <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+            <Conversation
+              onLoadEarlier={reads.load}
+              onRetryEarlier={nothing}
+              onLoadLater={laterOf(at, newest, later)}
+              onLiveEnd={liveEnd}
+              onJumpToLatest={latestOf(at, newest, latest)}
+              dock={() => null}
+            />
+          </div>
         </ToolLinesProvider>
       </RawIntlProvider>,
     );
   });
-  return delta;
+  return {
+    delta,
+    reconnect: () => flushSync(reconnect),
+    holdsStart: () => !useConversationStore.getState().window.hasEarlier,
+    mostItems: () => most,
+    windowEnd: () => useConversationStore.getState().window.items.at(-1)?.itemId,
+    laterLanded: later.landed,
+    holdsLiveEnd: () => !useConversationStore.getState().window.hasLater,
+    holdLater: later.hold,
+    laterAsked: later.asked,
+    landLater: () => flushSync(later.land),
+    holdEarlier: reads.hold,
+    earlierAsked: reads.asked,
+    failEarlier: () => flushSync(reads.fail),
+    holdLatest: latest.hold,
+    latestAsked: latest.asked,
+    landLatest: () => flushSync(latest.land),
+    failLatest: () => flushSync(latest.fail),
+  };
 }

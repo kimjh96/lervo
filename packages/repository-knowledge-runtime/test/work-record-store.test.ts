@@ -26,7 +26,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readPlanLedger } from "../src/plan-ledger-store.js";
+import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
 import { agentOpenWorkRecords } from "../src/turn-promise-open-work.js";
 import {
   moveWork,
@@ -281,6 +281,43 @@ describe("the work record store (ADR-0700)", () => {
       .filter(({ payload }) => (payload as { itemId: string }).itemId === review);
     expect(closes).toHaveLength(1);
     expect(readPlanLedger(storage).items.get(review)!.closed!.evidence[0]!.ref).toBe(closedBy);
+  });
+
+  it("makes a planned item work without capturing it again", async () => {
+    const root = await project();
+    const storage = await open(root);
+    const planned = capturePlanItem(storage, {
+      parentId: null,
+      kind: "plan",
+      title: "Planned before it was work",
+      source: {
+        origin: "agent_command",
+        provider: null,
+        sessionDigest: null,
+        transcriptOffset: null,
+      },
+    });
+    const assigned = moveWork(
+      storage,
+      (ledger) =>
+        assignWork(ledger, {
+          itemId: planned.itemId,
+          by: yuna,
+          to: juno,
+          parentId: null,
+          title: "Do the planned item",
+          doneWhen: "It is done",
+          after: [],
+          now,
+        }),
+      { now },
+    );
+    expect(assigned.ok).toBe(true);
+    const captures = storage.events
+      .list({ types: ["plan.item.captured"] })
+      .filter(({ payload }) => (payload as { itemId: string }).itemId === planned.itemId);
+    expect(captures).toHaveLength(1);
+    expect(readPlanLedger(storage).items.get(planned.itemId)!.title).toBe(planned.title);
   });
 
   it("delivers a call once, across a restart", async () => {

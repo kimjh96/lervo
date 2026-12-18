@@ -70,6 +70,7 @@ async function promptContextWithKnowledge(input: {
     }),
   ).catch(() => null);
   const agent = sessionAgent.then((found) => found?.agentId ?? null);
+  let knowledgeSeqAtPrompt: number | undefined;
   const [assembled, knowledge, memory, oldMessages] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
@@ -116,6 +117,8 @@ async function promptContextWithKnowledge(input: {
         prompt: input.prompt,
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        opened: (seq) => (knowledgeSeqAtPrompt = seq),
+        deadlineMs: input.deadlineMs,
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
@@ -136,10 +139,14 @@ async function promptContextWithKnowledge(input: {
   const extra = [knowledge, memory, oldMessages?.text ?? null, proposals.text].filter(
     (part): part is string => part !== null,
   );
+  const kept = {
+    ...assembled,
+    ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
+  };
   return extra.length === 0
-    ? assembled
+    ? kept
     : {
-        ...assembled,
+        ...kept,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
         ...(oldMessages === null ? {} : { oldMessages }),
         proposalsShown: () => proposals.shown(),
@@ -277,7 +284,9 @@ export async function prepareAndRecordTerminalPrompt({
   await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
-    await markTurnGovernanceShown(root, governance.pendingAt, occurredAt).catch(() => undefined);
+    await markTurnGovernanceShown(root, governance.session, governance.pendingAt, occurredAt).catch(
+      () => undefined,
+    );
   await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(() => undefined);
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
@@ -298,7 +307,13 @@ async function endedPromptContext(
   timing: TerminalStageObservationPort,
 ): Promise<PreparedTerminalPromptContext> {
   const now = new Date(input.occurredAt);
-  const ending = everyReplyEndingFor({ ...input, evidenceRoot: input.root, hook: "prompt", now });
+  const ending = everyReplyEndingFor({
+    ...input,
+    evidenceRoot: input.root,
+    hook: "prompt",
+    form: "full",
+    now,
+  });
   const prepared = await timing.measure("context_assembly", assemble);
   // A fresh clone has no generated knowledge; say so instead of implying no matches.
   const bootstrapNotice = await terminalKnowledgeBootstrapNotice({

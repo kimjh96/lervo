@@ -1,6 +1,8 @@
 // The answers the context server writes for a run that failed or that answers after its hook ended.
 import type { Socket } from "node:net";
 
+import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
+
 import type { TerminalContextKind, TerminalContextRequest } from "./terminal-context-request.js";
 import { parkTerminalWork } from "./terminal-parked-work.js";
 
@@ -10,7 +12,7 @@ import { parkTerminalWork } from "./terminal-parked-work.js";
  */
 export function failedRunAnswer(kind: TerminalContextKind): string {
   const answer =
-    kind === "tool" ? { ok: false } : { ok: true, stdout: "{}\n", stderr: "", exitCode: 0 };
+    kind === "tool" ? { ok: false } : { ok: true, stdout: HOOK_NO_ANSWER, stderr: "", exitCode: 0 };
   return `${JSON.stringify(answer)}\n`;
 }
 

@@ -271,3 +271,25 @@ export function headSuperseded(run) {
     !pullRequests.some((pullRequest) => pullRequest.head?.sha === run.head_sha)
   );
 }
+
+/**
+ * Whether anything verifies `headSha` on the base it got at `changedAt` (pli_57ba1bc5): a Code
+ * quality or base-change `pull_request` run of the head whose latest attempt started then or later,
+ * so its plan read the new base, or a hold opened then or later, which the sweep follows to its
+ * verdict. A base-change run that skipped its jobs was a title or body edit and verified nothing.
+ * An unreadable change time proves nothing, so nothing counts as verifying it.
+ */
+export function verifiedSinceBaseChange({ headSha, changedAt, runs = [], holds = [] }) {
+  const since = Date.parse(changedAt ?? "");
+  if (!Number.isFinite(since)) return false;
+  const startedSince = (value) => Date.parse(value ?? "") >= since;
+  return (
+    runs.some(
+      (run) =>
+        run.head_sha === headSha &&
+        run.event === "pull_request" &&
+        run.conclusion !== "skipped" &&
+        startedSince(run.run_started_at ?? run.created_at),
+    ) || holds.some((hold) => startedSince(hold.started_at))
+  );
+}

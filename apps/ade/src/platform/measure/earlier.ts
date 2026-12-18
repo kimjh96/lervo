@@ -1,116 +1,167 @@
-// A reader scrolling up through the long conversation's earlier pages in the real window (ADE
-// motion, "Following the stream"; pli_8ba71878). The headless check
-// (`scripts/layout-earlier.mjs`) turns the wheel over a scripted page source; this scenario reads
-// the same in the release shell's own webview, while the scripted core's 100,000-item
-// conversation lands its earlier pages above the reader. A row the reader holds moves by exactly
-// what they scrolled; a row that moves by anything else is the view jumping under the reader.
+// A reader moving up through the long conversation's earlier pages in the real window and back
+// down through its later ones (ADE motion, "Following the stream"; pli_8ba71878, pli_39f42f88):
+// with a slow wheel and a quick one, or with Page Up and Page Down. The headless check
+// (`scripts/layout-earlier.mjs`) turns the wheel over a scripted page source; these scenes read the
+// same in the release shell's own webview, while the scripted core's 100,000-item conversation
+// lands its earlier pages above the reader and the later pages the window let go below them. Given
+// a room's title, they read that conversation of the app's own session host instead, by scrolling
+// only, so they never write into it.
 
-import { LOG, nextPaint, openWorkspace, quantile, type Report, rounded, waitFor } from "./page";
+import { LOG, openWorkspace, quantile, type Report, rounded, shownProject, waitFor } from "./page";
+import { ALERT, fromStart, pageOf, type Read, read, strayCount } from "./reading";
+import { countWrites } from "./writes";
 
 /** The scripted core's workspace over its 100,000 seeded items. */
-const HISTORY = "Design the desktop app";
+export const HISTORY = "Design the desktop app";
 /** Past the view's crossing from the start screen and the list's placing at its end. */
-const SETTLE_MS = 1_000;
-/** How far one step scrolls, a quick wheel. */
+export const SETTLE_MS = 1_000;
+/** How far one step of a quick wheel scrolls. */
 const STEP_PX = 60;
-/** How far a row may stray in a step and still read as standing still: subpixel rounding. */
-const STILL_PX = 1;
-/** The steps, enough for several earlier pages to land and within the harness's report wait. */
-const STEPS = 1_200;
-/** The strays a report names one by one; the count covers them all. */
-const NAMED_STRAYS = 12;
-
-/** Where a row stands in the window. */
-const topOf = (row: Element) => row.getBoundingClientRect().top;
-
-/** The row nearest the middle of the view, which the reader holds while it stays in view. */
-function middleRow(log: HTMLElement): Element | null {
-  const view = log.getBoundingClientRect();
-  const middle = (view.top + view.bottom) / 2;
-  let nearest: Element | null = null;
-  for (const row of log.querySelectorAll("[data-index]")) {
-    const box = row.getBoundingClientRect();
-    if (box.bottom < view.top || box.top > view.bottom) continue;
-    if (nearest === null || Math.abs(box.top - middle) < Math.abs(topOf(nearest) - middle))
-      nearest = row;
-  }
-  return nearest;
-}
-
-/** Whether `row` still stands in the view, its top above the view's last line. */
-function inView(log: HTMLElement, row: Element): boolean {
-  if (!row.isConnected) return false;
-  const view = log.getBoundingClientRect();
-  const top = topOf(row);
-  return top >= view.top && top <= view.bottom - 40;
-}
+/** How far one step of a slow wheel scrolls, a trackpad drawn gently. */
+const SLOW_STEP_PX = 4;
+/** The steps of a slow wheel, at each end of the quick read up and back down. */
+const SLOW_STEPS = 300;
+/**
+ * The quick steps each way: far enough up that the window lets go of later pages, so the read back
+ * down has them land below the reader, and within the harness's report wait.
+ */
+const STEPS = 3_000;
+/** The pages read each way with the page keys: far enough up that later pages are let go. */
+const PAGES = 120;
+/** The frames a reader rests on each page before the next press, as the headless check does. */
+const PAGE_REST_FRAMES = 11;
+/** The strays a report names one by one, an even share from each read; the count covers them all. */
+const NAMED_STRAYS = 40;
 
 /**
- * How far the log stands below its start. The log lays out from its end, whose scroll position is
- * zero, and scrolls up to negative positions.
+ * Opens the conversation titled `title` in `theme`, in `project` when one is named, and waits until
+ * its list is placed at the live end. A room that opened under another project refuses, so a report
+ * never reads one project's room as another's.
  */
-function fromStart(log: HTMLElement): number {
-  return log.scrollTop + log.scrollHeight - log.clientHeight;
-}
-
-/**
- * The painted frame. A row measured anew is kept in place after layout, before the paint, so a
- * read in the frame's callbacks could see a space that grew before the view kept the reader's row.
- */
-async function paintedFrame(): Promise<number> {
-  const at = await nextPaint();
-  await new Promise((resolve) => setTimeout(resolve));
-  return at;
-}
-
-/**
- * Opens the long conversation in `theme` and scrolls it up step by step. Each step turns the wheel
- * and moves the list the way a wheel does, before its scroll event reaches the view, and reads in
- * the painted frame where the held row stands. Each step whose held row moved by anything but the scroll is a stray.
- */
-export async function earlierPages(theme: "light" | "dark"): Promise<Report> {
+export async function openHistory(
+  theme: "light" | "dark",
+  title = HISTORY,
+  project?: string,
+): Promise<HTMLElement> {
   document.documentElement.dataset.theme = theme;
-  await openWorkspace(HISTORY);
+  await openWorkspace(title, project);
   const log = await waitFor(() => document.querySelector<HTMLElement>(`${LOG}:has([data-placed])`));
+  if (project !== undefined && shownProject() !== project)
+    throw new Error("measure_room_other_project");
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
-  const named: string[] = [];
-  const frames: number[] = [];
-  let strays = 0;
-  let landings = 0;
-  let held = middleRow(log);
-  let top = held === null ? null : topOf(held);
-  let left = fromStart(log);
-  let height = log.scrollHeight;
-  let previous = await paintedFrame();
-  let steps = 0;
-  for (; steps < STEPS && left > 0; steps += 1) {
-    // A wheel says it turned before it moves the list. Without it the view reads every step as
-    // its own and keeps following the end, which reads as the reader's rows snapping back.
-    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -STEP_PX, bubbles: true }));
-    log.scrollTop -= STEP_PX;
-    const at = await paintedFrame();
-    frames.push(at - previous);
-    previous = at;
-    if (log.scrollHeight > height) landings += 1;
-    height = log.scrollHeight;
-    if (held !== null && top !== null && inView(log, held)) {
-      const moved = topOf(held) - top;
-      if (Math.abs(moved - Math.min(STEP_PX, left)) >= STILL_PX) {
-        strays += 1;
-        if (named.length < NAMED_STRAYS) named.push(`step ${steps} moved ${rounded(moved)} px`);
-      }
-    } else held = middleRow(log);
-    top = held === null ? null : topOf(held);
-    left = fromStart(log);
-  }
+  return log;
+}
+
+/** The marks the conversation leaves at each step of opening it, a reopen's steps included. */
+const OPEN_MARK = "lervo:conversation-";
+
+/**
+ * When the conversation passed each step of opening, read as `step@ms` from the page's start, and
+ * when the reads ended: a step missing before a failure names the request that ran out.
+ */
+function openSteps(): string {
+  return performance
+    .getEntriesByType("mark")
+    .filter((mark) => mark.name.startsWith(OPEN_MARK))
+    .map((mark) => `${mark.name.slice(OPEN_MARK.length)}@${String(rounded(mark.startTime))}`)
+    .join(" ");
+}
+
+/** What a scene's reads found together: their steps, strays, writes, and frames. */
+export function readsReport(reads: readonly Read[]): Report {
+  const frames = reads.flatMap((found) => found.frames);
   return {
-    theme,
-    steps,
-    landings,
-    fromStart: rounded(left),
-    strayCount: strays,
-    strays: named.join("; "),
+    project: shownProject(),
+    openSteps: openSteps(),
+    readsEndedMs: rounded(performance.now()),
+    // What the window says failed when the reads end, its code included, or none.
+    alerts:
+      Array.from(document.querySelectorAll(ALERT), (alert) => alert.textContent.trim()).join(
+        "; ",
+      ) || "none",
+    // The read and step at which each alert first showed, so a stray can be matched to it.
+    alertsAt:
+      reads
+        .flatMap((found, index) =>
+          found.alertStep === null ? [] : [`read ${String(index)} step ${String(found.alertStep)}`],
+        )
+        .join("; ") || "none",
+    anchoring: CSS.supports("overflow-anchor", "auto"),
+    pastEndMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastEndMaxPx))),
+    pastEndSteps: reads.reduce((sum, found) => sum + found.pastEndSteps, 0),
+    pastZeroMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastZeroMaxPx))),
+    steps: reads.reduce((sum, found) => sum + found.steps, 0),
+    readSteps: reads.reduce((sum, found) => sum + found.readSteps, 0),
+    strayCount: strayCount(...reads),
+    strayMaxPx: rounded(Math.max(0, ...reads.map((found) => found.maxPx))),
+    // Strays whose row the list removed: how far they went is unknown, not zero.
+    strayLetGoCount: reads.reduce((sum, found) => sum + found.letGo, 0),
+    listWrites: reads.reduce((sum, found) => sum + found.writes, 0),
+    // The writes over the reader's moving scroll, apart from those at their rests.
+    movingWrites: reads.reduce((sum, found) => sum + found.movingWrites, 0),
+    movingNamed: reads.flatMap((found) => found.movingNamed).join("; ") || "none",
+    strays: reads
+      .flatMap((found) => found.named.slice(0, Math.ceil(NAMED_STRAYS / reads.length)))
+      .join("; "),
     frameP95Ms: rounded(quantile(frames, 0.95)),
     frameMaxMs: rounded(Math.max(...frames)),
+  };
+}
+
+/**
+ * Opens the long conversation in `theme`, reads it up through its earlier pages, a slow wheel and
+ * then a quick one, and back down through the later pages the window let go, a slow wheel and then
+ * a quick one. Each read counts the steps whose held row moved by anything but the scroll.
+ */
+export async function earlierPages(
+  theme: "light" | "dark",
+  title = HISTORY,
+  project?: string,
+): Promise<Report> {
+  const log = await openHistory(theme, title, project);
+  const writes = countWrites(log);
+  const slowUp = await read(log, writes, "slow up", [-SLOW_STEP_PX], SLOW_STEPS);
+  const up = await read(log, writes, "up", [-STEP_PX], STEPS);
+  const slowDown = await read(log, writes, "slow down", [SLOW_STEP_PX], SLOW_STEPS);
+  const down = await read(log, writes, "down", [STEP_PX], STEPS);
+  writes.stop();
+  return {
+    theme,
+    workspace: title,
+    ...readsReport([slowUp, up, slowDown, down]),
+    landings: up.landings,
+    landingsDown: slowDown.landings + down.landings,
+    fromStart: rounded(fromStart(log)),
+    slowStrayCount: strayCount(slowUp, slowDown),
+    downStrayCount: strayCount(slowDown, down),
+  };
+}
+
+/**
+ * Opens the long conversation in `theme` and pages it up with Page Up, resting on each page, then
+ * back down with Page Down through the later pages the window let go. A row the reader rests on
+ * holds still while a page lands above or below it.
+ */
+export async function pageKeys(
+  theme: "light" | "dark",
+  title = HISTORY,
+  project?: string,
+): Promise<Report> {
+  const log = await openHistory(theme, title, project);
+  const page = pageOf(log);
+  const rest = Array.from({ length: PAGE_REST_FRAMES }, () => 0);
+  const writes = countWrites(log);
+  const steps = PAGES * (1 + PAGE_REST_FRAMES);
+  const up = await read(log, writes, "page up", [-page, ...rest], steps, "page key");
+  const down = await read(log, writes, "page down", [page, ...rest], steps, "page key");
+  writes.stop();
+  return {
+    theme,
+    workspace: title,
+    ...readsReport([up, down]),
+    pagePx: rounded(page),
+    landings: up.landings,
+    landingsDown: down.landings,
+    downStrayCount: strayCount(down),
   };
 }

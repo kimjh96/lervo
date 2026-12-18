@@ -175,8 +175,10 @@ function Workspace(props: { working: boolean }) {
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
             onLoadEarlier={nothing}
+            onRetryEarlier={nothing}
             onLoadLater={nothing}
-            onJumpToLatest={nothing}
+            onLiveEnd={nothing}
+            onJumpToLatest={() => Promise.resolve(true)}
             dock={() => (
               <>
                 {props.working ? (

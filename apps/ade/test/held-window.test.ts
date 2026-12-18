@@ -1,142 +1,153 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
+import type { ConversationWindow } from "../src/features/conversation/model/window";
 import {
-  applyAppended,
-  applyDelta,
-  applyPage,
-  type ConversationWindow,
-  MAX_WINDOW_ITEMS,
-  PAGE_ITEMS,
-} from "../src/features/conversation/model/window";
-import { heldWindow } from "../src/features/conversation/view/held-window";
+  type Held,
+  heldWindow,
+  holdChanges,
+  holdsRow,
+} from "../src/features/conversation/view/held-window";
 
-function said(position: number, state: "streaming" | "completed" = "completed"): ConversationItem {
+function agent(position: number, text = `item ${position}`): ConversationItem {
   return {
     kind: "agent_message",
-    itemId: `a${String(position)}`,
+    itemId: `i${position}`,
     createdAtMs: position,
-    state,
-    text: "",
+    state: "complete",
+    text,
   };
 }
 
-function range(from: number, count: number): ConversationItem[] {
-  return Array.from({ length: count }, (_, offset) => said(from + offset));
-}
+const window = (
+  items: readonly ConversationItem[],
+  flags: Partial<ConversationWindow> = {},
+): ConversationWindow => ({ items, hasEarlier: true, hasLater: false, ...flags });
 
-const ids = (window: ConversationWindow) => window.items.map((item) => item.itemId);
+const holding = (shown: ConversationWindow, owed: readonly ConversationItem[] = []): Held => ({
+  window: shown,
+  owed,
+});
 
-describe("the window the list holds while the reader scrolls", () => {
-  const shown: ConversationWindow = {
-    items: [...range(100, 99), said(199, "streaming")],
-    hasEarlier: true,
-    hasLater: false,
-  };
+describe("heldWindow", () => {
+  const shown = window([agent(5), agent(6), agent(7, "a reply")]);
 
-  it("keeps the reply an agent streams at the live end as it was", () => {
-    const current = applyDelta(shown, "a199", "The limit ");
-    expect(heldWindow(shown, current, "moving")).toBe(shown);
+  it("holds the items the agent adds at the live end, and shows each item it shows as it is", () => {
+    const current = window([agent(5), agent(6), agent(7, "a reply grown"), agent(8)]);
+    const held = heldWindow(holding(shown), current).window.items;
+    expect(held.map((item) => item.itemId)).toEqual(["i5", "i6", "i7"]);
+    expect(held[0]).toBe(current.items[0]);
+    expect(held[2]).toBe(current.items[2]);
   });
 
-  it("keeps out an item an agent adds at the live end", () => {
-    const current = applyAppended(shown, [said(200)]);
-    expect(heldWindow(shown, current, "moving")).toBe(shown);
+  it("stays the array it held while nothing it shows changes", () => {
+    const current = window([...shown.items, agent(8)]);
+    expect(heldWindow(holding(shown), current).window.items).toBe(shown.items);
   });
 
-  it("takes the items an earlier page adds before what it shows", () => {
-    const current = applyPage(
-      applyDelta(shown, "a199", "The limit "),
-      { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: false },
-      "before",
-    );
-    const held = heldWindow(shown, current, "moving");
-    expect(ids(held)).toEqual([...range(0, 200)].map((item) => item.itemId));
-    expect(held.items.at(-1)).toBe(shown.items.at(-1));
+  it("takes the earlier items a page adds above the items it shows, with the page's flags", () => {
+    const current = window([agent(3), agent(4), agent(5), agent(6), agent(7, "a reply grown")], {
+      hasEarlier: false,
+      readBack: true,
+    });
+    const held = heldWindow(holding(shown), current).window;
+    expect(held.items.map((item) => item.itemId)).toEqual(["i3", "i4", "i5", "i6", "i7"]);
+    expect(held.items.at(-1)).toBe(current.items.at(-1));
     expect(held.hasEarlier).toBe(false);
-    expect(heldWindow(held, current, "moving")).toBe(held);
+    expect(held.readBack).toBe(true);
   });
 
-  it("keeps the newest items an earlier page past the bound drops", () => {
-    const full: ConversationWindow = {
-      items: range(PAGE_ITEMS, MAX_WINDOW_ITEMS),
-      hasEarlier: true,
-      hasLater: false,
-    };
-    const current = applyPage(
-      full,
-      { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: false },
-      "before",
-    );
-    const held = heldWindow(full, current, "moving");
-    expect(held.items).toHaveLength(MAX_WINDOW_ITEMS + PAGE_ITEMS);
-    expect(held.hasLater).toBe(false);
+  it("keeps the items the window dropped from its start while it holds", () => {
+    const current = window([agent(6), shown.items[2] as ConversationItem, agent(8)]);
+    const held = heldWindow(holding(shown), current).window.items;
+    expect(held.map((item) => item.itemId)).toEqual(["i5", "i6", "i7"]);
+    expect(held[0]).toBe(shown.items[0]);
   });
 
-  it("keeps the oldest items the window drops when an agent adds one past the bound", () => {
-    const full: ConversationWindow = {
-      items: range(0, MAX_WINDOW_ITEMS),
-      hasEarlier: false,
-      hasLater: false,
-    };
-    const current = applyAppended(full, [said(MAX_WINDOW_ITEMS)]);
-    expect(heldWindow(full, current, "moving").items).toEqual(full.items);
+  it("shows another place in the conversation as it is, as after a jump", () => {
+    const current = window([agent(40), agent(41)]);
+    expect(heldWindow(holding(shown), current)).toEqual({ window: current, owed: [] });
   });
 
-  it("shows another place in the conversation as it is", () => {
-    const current: ConversationWindow = {
-      items: range(1000, PAGE_ITEMS),
-      hasEarlier: true,
-      hasLater: false,
-    };
-    expect(heldWindow(shown, current, "moving")).toBe(current);
+  it("tells a gap after the items it shows, and holds the later page that fills it", () => {
+    const reconnected = window([agent(5), agent(6), agent(7, "a reply grown")], { hasLater: true });
+    const held = heldWindow(holding(shown), reconnected);
+    expect(held.window.items).toEqual(reconnected.items);
+    expect(held.window.hasLater).toBe(true);
+    const filled = window([...reconnected.items, agent(8)]);
+    const after = heldWindow(held, filled).window;
+    expect(after.items).toBe(held.window.items);
+    expect(after.hasLater).toBe(false);
   });
 
-  it("keeps the agent's turn open as it showed it, even as an earlier page lands", () => {
-    const working = { ...shown, turnOpen: true };
-    expect(heldWindow(working, { ...shown, turnOpen: false }, "moving")).toBe(working);
-    const current = applyPage(
-      shown,
-      { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: false },
-      "before",
-    );
-    expect(heldWindow(working, { ...current, turnOpen: false }, "moving").turnOpen).toBe(true);
+  it("follows the newest items an earlier page drops, and owes them below its end", () => {
+    // An earlier page past the bound drops the newest items, which stood below the reader.
+    const read = window([agent(3), agent(4), agent(5)], { hasLater: true, readBack: true });
+    const held = heldWindow(holding(shown), read);
+    expect(held.window.items.map((item) => item.itemId)).toEqual(["i3", "i4", "i5"]);
+    expect(held.owed).toEqual([shown.items[1], shown.items[2]]);
+    // Another drops more; the rows dropped first stay owed after them.
+    const again = heldWindow(held, window([agent(2), agent(3), agent(4)], { hasLater: true }));
+    expect(again.owed.map((item) => item.itemId)).toEqual(["i5", "i6", "i7"]);
   });
 
-  it("keeps what an agent does at the live end out while the reader rests away from it", () => {
-    const current = applyAppended(applyDelta(shown, "a199", "The limit "), [said(200)]);
-    expect(heldWindow(shown, current, "resting")).toBe(shown);
+  it("takes back the rows it owes as a later page lands them, and holds what arrived live", () => {
+    const owing = holding(window([agent(3), agent(4)], { hasLater: true }), [
+      agent(5),
+      agent(6),
+      agent(7, "a reply"),
+    ]);
+    const page = window([agent(3), agent(4), agent(5), agent(6, "a change")], { hasLater: true });
+    const landed = heldWindow(owing, page);
+    expect(landed.window.items).toEqual(page.items);
+    expect(landed.window.items[3]).toBe(page.items[3]);
+    expect(landed.owed.map((item) => item.itemId)).toEqual(["i7"]);
+    // The last row it owes comes with an item that arrived live, which waits.
+    const end = window([...page.items, agent(7, "a reply grown"), agent(8)]);
+    const settled = heldWindow(landed, end);
+    expect(settled.window.items.map((item) => item.itemId)).toEqual(["i3", "i4", "i5", "i6", "i7"]);
+    expect(settled.window.items[4]).toBe(end.items[4]);
+    expect(settled.owed).toEqual([]);
   });
 
-  it("lands the newest page an earlier one dropped once the reader rests", () => {
-    const full: ConversationWindow = {
-      items: range(PAGE_ITEMS, MAX_WINDOW_ITEMS),
-      hasEarlier: true,
-      hasLater: false,
-    };
-    const current = applyPage(
-      full,
-      { items: range(0, PAGE_ITEMS), hasEarlier: false, hasLater: false },
-      "before",
-    );
-    const held = heldWindow(full, current, "moving");
-    expect(heldWindow(held, current, "resting")).toBe(current);
+  it("stays the same while nothing it owes lands", () => {
+    const owing = holding(window([agent(3), agent(4)], { hasLater: true }), [agent(5)]);
+    const same = heldWindow(owing, window([...owing.window.items], { hasLater: true }));
+    expect(same.window.items).toBe(owing.window.items);
+    expect(same.owed).toBe(owing.owed);
+  });
+});
+
+describe("holdsRow", () => {
+  // The view's bottom stands 1000 px from the list's end and the view is 600 px tall, so the
+  // reader reads 1300 px from the end.
+  it("holds a row whose bottom stands below the middle of the view", () => {
+    expect(holdsRow({ holding: true, offset: 1000, view: 600 }, 1299)).toBe(true);
+    expect(holdsRow({ holding: true, offset: 1000, view: 600 }, 200)).toBe(true);
   });
 
-  it("lands the later page the reader scrolls into once they rest", () => {
-    const early: ConversationWindow = {
-      items: range(0, MAX_WINDOW_ITEMS),
-      hasEarlier: false,
-      hasLater: true,
-    };
-    const current = applyPage(
-      early,
-      { items: range(MAX_WINDOW_ITEMS, PAGE_ITEMS), hasEarlier: true, hasLater: false },
-      "after",
-    );
-    const held = heldWindow(early, current, "moving");
-    expect(held.items).toEqual(early.items);
-    expect(held.hasLater).toBe(true);
-    expect(heldWindow(held, current, "resting")).toBe(current);
+  it("lets a row above the middle of the view grow, and every row once the list holds nothing", () => {
+    expect(holdsRow({ holding: true, offset: 1000, view: 600 }, 1300)).toBe(false);
+    expect(holdsRow({ holding: false, offset: 1000, view: 600 }, 200)).toBe(false);
+  });
+});
+
+describe("holdChanges", () => {
+  const judged = { holding: true, offset: 1000, view: 600 };
+  const unheld = { ...judged, holding: false };
+
+  it("changes when a scroll moves the reader's middle across a row's bottom", () => {
+    // The reader's middle moves from 1300 px to 1296 px, under the bottom at 1298 px.
+    expect(holdChanges(judged, [200, 1298, 1500], { ...judged, offset: 996 })).toBe(true);
+    expect(holdChanges(judged, [200, 1298, 1500], { ...judged, offset: 1004 })).toBe(false);
+  });
+
+  it("changes when the view's height moves the middle across a row's bottom", () => {
+    expect(holdChanges(judged, [1350], { ...judged, view: 720 })).toBe(true);
+  });
+
+  it("never changes while the list holds nothing, nor when no row's bottom lies between", () => {
+    expect(holdChanges(unheld, [1298], { ...unheld, offset: 900 })).toBe(false);
+    expect(holdChanges(judged, [200, 1500], { ...judged, offset: 900 })).toBe(false);
   });
 });

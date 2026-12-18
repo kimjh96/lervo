@@ -233,7 +233,7 @@ impl<C: Core> Host<C> {
                         direction,
                         limit: range.limit.get(),
                     };
-                    stored_range::answer(directory, stored, reply);
+                    stored_range::answer(directory, stored, reply, self.diagnostics.clone());
                 }
             }
         }

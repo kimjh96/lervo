@@ -41,29 +41,34 @@ function isAnchor(value: unknown): value is ExecutionEvidenceAnchor {
   );
 }
 
-/** The recorded anchor, or null when there is none or it cannot be read. */
+/**
+ * The recorded anchor, or null when there is none or its bytes are not an anchor; either costs one
+ * full walk. A file that cannot be read for another reason, such as a permission, throws as itself.
+ */
 export function readExecutionEvidenceAnchor(root: string): ExecutionEvidenceAnchor | null {
+  let text: string;
   try {
-    const value: unknown = JSON.parse(
-      readFileSync(resolve(root, EXECUTION_EVIDENCE_ANCHOR_PATH), "utf8"),
-    );
+    text = readFileSync(resolve(root, EXECUTION_EVIDENCE_ANCHOR_PATH), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const value: unknown = JSON.parse(text);
     return isAnchor(value) ? value : null;
   } catch {
+    // Bytes that do not parse are no anchor, as bytes of another shape are not.
     return null;
   }
 }
 
-/** Replaces the anchor whole; a failed write only costs the next collection a full walk. */
+/** Replaces the anchor whole. A failed write throws as itself, so it never repeats unseen. */
 export function writeExecutionEvidenceAnchor(root: string, anchor: ExecutionEvidenceAnchor): void {
   const path = resolve(root, EXECUTION_EVIDENCE_ANCHOR_PATH);
   const temporary = `${path}.${process.pid}.tmp`;
-  try {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileSync(temporary, `${JSON.stringify(anchor)}\n`, { mode: 0o600 });
-    renameSync(temporary, path);
-  } catch {
-    // The anchor only saves work.
-  }
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(temporary, `${JSON.stringify(anchor)}\n`, { mode: 0o600 });
+  renameSync(temporary, path);
 }
 
 /** The anchor that records `head`, keeping the audit time of the walk that verified the prefix. */

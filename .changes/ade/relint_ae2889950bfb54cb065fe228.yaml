@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae2889950bfb54cb065fe228"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When the session host asks a new core for the turns, it first tells the core it asked before with turns.unwatch, so a draining core stops giving out calls it drops."

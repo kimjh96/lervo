@@ -80,8 +80,8 @@ function instant(value: string, option: string): string {
 }
 
 // Named in both outputs, so a reader never takes a measure the report does not compute for one
-// that passed: no event records how long a whole hook ran, which the delivery cost target's second
-// half compares with its baseline.
+// that passed: no event records how long a whole hook ran, so this report cannot compare a window with
+// the delivery cost baseline; `lervo terminal hook-times` reports each day from the context server.
 const NOT_MEASURED = ["whole hook p95 against its baseline"];
 
 const percent = (share: number | null) =>
@@ -187,7 +187,7 @@ export function formatAgentMemoryReport(report: AgentMemoryReport): string {
       `no agent was given ${AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED} texts`,
     )}.`,
     ...deliveryLines(targets),
-    `Not measured, as no event records how long a whole hook ran: ${NOT_MEASURED.join(", ")}. Its target is on the performance page.`,
+    `Not measured, as no event records how long a whole hook ran: ${NOT_MEASURED.join(", ")}. Its target is on the performance page; lervo terminal hook-times reports each day.`,
   ];
   return `${lines.join("\n")}\n`;
 }

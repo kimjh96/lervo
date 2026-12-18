@@ -8,7 +8,35 @@
 
 use serde_json::json;
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
-use tauri::{Emitter, Runtime, Webview, WebviewWindow, Window, WindowEvent};
+use tauri::{Emitter, Manager, Runtime, State, Webview, WebviewWindow, Window, WindowEvent};
+
+/// Whether this launch takes focus from the app a person is using. A person's launch does. A
+/// measured run, which a harness starts beside the person's work, shows its window without taking
+/// focus, at launch or when the window shows: both activate the app over every other app
+/// (pli_be273a55).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchFocus {
+    Take,
+    Leave,
+}
+
+impl LaunchFocus {
+    /// A measured launch leaves focus where it is; every other launch takes it.
+    pub fn for_launch(measured: bool) -> Self {
+        if measured { Self::Leave } else { Self::Take }
+    }
+
+    pub fn takes(self) -> bool {
+        self == Self::Take
+    }
+}
+
+/// Puts the window on screen, focusing it when this launch takes focus.
+fn show<R: Runtime>(window: &Window<R>, focus: LaunchFocus) {
+    if window.show().is_ok() && focus.takes() {
+        let _ = window.set_focus();
+    }
+}
 
 /// How long a transparent window waits for its page's first frame before it turns opaque anyway.
 const PAINT_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
@@ -17,15 +45,13 @@ const PAINT_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
 /// `public/launch.js` calls it as soon as the document's stylesheets have loaded, and
 /// `window_painted` once a frame has landed.
 #[tauri::command]
-pub fn window_ready(window: WebviewWindow) {
+pub fn window_ready(window: WebviewWindow, focus: State<'_, LaunchFocus>) {
     let window = window.as_ref().window();
     if window.is_visible().unwrap_or(false) {
         return;
     }
     set_opacity(&window, 0.0);
-    if window.show().is_ok() {
-        let _ = window.set_focus();
-    }
+    show(&window, *focus);
     // A page whose frame never reports still turns opaque.
     std::thread::spawn(move || {
         std::thread::sleep(PAINT_WAIT);
@@ -45,8 +71,8 @@ pub fn on_page_load<R: Runtime>(webview: &Webview<R>, payload: &PageLoadPayload<
         return;
     }
     let window = webview.window();
-    if !window.is_visible().unwrap_or(false) && window.show().is_ok() {
-        let _ = window.set_focus();
+    if !window.is_visible().unwrap_or(false) {
+        show(&window, *webview.state::<LaunchFocus>());
     }
     reveal(&window);
 }
@@ -87,7 +113,6 @@ fn set_opacity<R: Runtime>(_window: &Window<R>, _alpha: f64) {}
 /// setting would change it. Release builds ignore it.
 #[cfg(debug_assertions)]
 pub fn apply_development_appearance<R: Runtime>(app: &tauri::App<R>) {
-    use tauri::Manager;
     let theme = match std::env::var("LERVO_ADE_APPEARANCE").as_deref() {
         Ok("light") => tauri::Theme::Light,
         Ok("dark") => tauri::Theme::Dark,
@@ -150,4 +175,17 @@ fn clicked_just_now() -> bool {
 #[cfg(not(target_os = "macos"))]
 fn clicked_just_now() -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LaunchFocus;
+
+    #[test]
+    fn a_measured_launch_leaves_focus_and_a_persons_launch_takes_it() {
+        assert_eq!(LaunchFocus::for_launch(true), LaunchFocus::Leave);
+        assert!(!LaunchFocus::for_launch(true).takes());
+        assert_eq!(LaunchFocus::for_launch(false), LaunchFocus::Take);
+        assert!(LaunchFocus::for_launch(false).takes());
+    }
 }

@@ -61,8 +61,9 @@ export function packSourceUnits(units: readonly RepositorySourceUnit[]): PackedS
   ]);
 }
 
+/** Unpacking reads only a source's identity and hash, never its text. */
 export function unpackSourceUnits(
-  source: ReadableSource,
+  source: RepositorySource & { contentHash: string },
   units: PackedSourceUnit[],
 ): RepositorySourceUnit[] {
   return units.map(

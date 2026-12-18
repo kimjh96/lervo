@@ -57,6 +57,12 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   agent_memory_step_failed: (item) =>
     `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  knowledge_observer_failed: (item) =>
+    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  turn_settlement_failed: (item) =>
+    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  detached_run_record_unreadable: (item) =>
+    `${item.worker} · ${item.path} · ${item.reason} · failures unknown`,
   workspace_worktree_foreign: (item) =>
     `${item.path} · not a worktree of the repository · ${item.workspaceId}`,
   git_hook_skipped_user_owned: (item) =>
@@ -121,6 +127,14 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   work_records_unmoved: (item) =>
     `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
   work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
+  work_ledger_fold_unkept: (item) =>
+    [
+      item.path,
+      item.reason,
+      ...(item.code === null ? [] : [item.code]),
+      ...(item.bytes === null ? [] : [`${item.bytes} bytes`]),
+      ...(item.seq === null ? [] : [`at event ${item.seq}`]),
+    ].join(" · "),
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };

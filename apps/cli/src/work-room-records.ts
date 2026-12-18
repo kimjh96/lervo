@@ -8,7 +8,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { deliveredTextDigest } from "./room-envelope.js";
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { approvedCommitsOf } from "./work-landed.js";
 
 /** The commits the results among these records name. */

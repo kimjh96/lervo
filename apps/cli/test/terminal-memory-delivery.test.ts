@@ -19,6 +19,7 @@ import { sessionWorkPaths } from "../src/session-work-paths.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
+import { sessionOpenTerminalTurn } from "../src/terminal-open-turns.js";
 import type { MemorySelectionMeter } from "../src/terminal-memory-meter.js";
 import {
   deliveries,
@@ -102,6 +103,23 @@ const sessionEnvironment = (): Record<string, string> => ({
   LERVO_USER_STATE_DIRECTORY: stateDirectory,
   CLAUDE_CODE_SESSION_ID: sessionId,
 });
+
+/** The knowledge store's last sequence, and that of its latest prompt delivery. */
+async function storeSeqs(root: string): Promise<{ latest: number; promptDelivery?: number }> {
+  const store = await openKnowledgeStoreStorage(root);
+  try {
+    const prompt = store.events
+      .list({ afterSeq: 0, limit: 1000, types: ["knowledge.delivery.recorded"] })
+      .filter((event) => (event.payload as { trigger?: unknown }).trigger === "prompt")
+      .at(-1);
+    return {
+      latest: store.events.latestSeq!() ?? 0,
+      ...(prompt === undefined ? {} : { promptDelivery: prompt.seq }),
+    };
+  } finally {
+    await store.close();
+  }
+}
 
 async function remember(root: string, args: string[]) {
   const output = io(root);
@@ -214,6 +232,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       agentId,
       prompt: "How should apps/layout keep its commands?",
       characterLimit: 1500,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date(),
     });
     expect(recalled).toContain("apps/layout");
@@ -274,6 +293,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         occasion,
         agentId,
         memoryMeter: meter,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       });
 
@@ -344,6 +364,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     ]);
     await launchSession(hookSession);
     servedBy(null);
+    const before = await storeSeqs(root);
     const prompt = await hook(root, [], {
       hook_event_name: "UserPromptSubmit",
       prompt: "Where is PR #888 now?",
@@ -352,6 +373,11 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(prompt.hookSpecificOutput?.additionalContext).toContain(
       "commitment review/888: Ask Orin to review the schema pull request.",
     );
+    // The turn's marker keeps where the store stood before the prompt's own delivery (pli_0411f564).
+    const marker = await sessionOpenTerminalTurn(root, sha256(`claude\0${hookSession}`));
+    const after = await storeSeqs(root);
+    expect(marker?.knowledgeSeqAtPrompt).toBeGreaterThanOrEqual(before.latest);
+    expect(marker?.knowledgeSeqAtPrompt).toBeLessThan(after.promptDelivery!);
   });
 
   it("gives an agent's session its room again after compaction, so its persona holds", async () => {
@@ -417,6 +443,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         agentId,
         prompt,
         characterLimit: 1500,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       });
     expect(await recall("Did anyone review the schema?")).toBeNull();
@@ -432,11 +459,68 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         agentId: null,
         prompt: "pr 888",
         characterLimit: 1500,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       }),
     ).toBeNull();
     const recorded = await deliveries(root);
     expect(recorded.at(-1)).toMatchObject({ trigger: "prompt", selectedRuleIds: [] });
+  });
+
+  it("keeps the store's last sequence at the prompt, before its recall, so the turn's deliveries come after it (pli_0411f564)", async () => {
+    const root = await agentRepository();
+    await promisify(execFile)("git", [
+      "-C",
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/o/r.git",
+    ]);
+    const latest = async () => {
+      const store = await openKnowledgeStoreStorage(root);
+      try {
+        return store.events.latestSeq!() ?? 0;
+      } finally {
+        await store.close();
+      }
+    };
+    const recall = (prompt: string, opened: (seq: number) => void) =>
+      deliverPromptMemory({
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "session-window",
+        agentId,
+        prompt,
+        characterLimit: 1500,
+        opened,
+        deadlineMs: Number.POSITIVE_INFINITY,
+        now: new Date(),
+      });
+    const quiet = vi.fn();
+    const before = await latest();
+    expect(await recall("Did anyone review the schema?", quiet)).toBeNull();
+    expect(quiet.mock.calls).toEqual([[before]]);
+    const kept = vi.fn();
+    const atPrompt = await latest();
+    expect(await recall("Where is PR #888 now?", kept)).toContain("commitment review/888");
+    expect(kept.mock.calls).toEqual([[atPrompt]]);
+    // The prompt's own delivery is the first after the kept sequence.
+    expect(await latest()).toBe(atPrompt + 1);
+    const nobody = vi.fn();
+    await deliverPromptMemory({
+      ...{ evidenceRoot: root, executionRoot: root },
+      provider: "claude",
+      providerSessionId: "s",
+      agentId: null,
+      prompt: "pr 888",
+      characterLimit: 1500,
+      opened: nobody,
+      deadlineMs: Number.POSITIVE_INFINITY,
+      now: new Date(),
+    });
+    expect(nobody).not.toHaveBeenCalled();
   });
 
   it("hands over another agent's subject lines when the prompt names what they hold", async () => {
@@ -458,6 +542,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       agentId: haru,
       prompt: "Take over PR #888 from Noel.",
       characterLimit: 1500,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date(),
     });
     expect(text).toContain(`- commitment review/888 (agent ${agentId}, agent_record in ${here})`);

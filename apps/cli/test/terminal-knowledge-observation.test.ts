@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -9,9 +9,12 @@ import {
   observeTerminalKnowledgeDeliveries,
   settleKnowledgeObservations,
 } from "../src/terminal-knowledge-observation.js";
+import { readKnowledgeObserverFailures } from "../src/knowledge-observer-failures.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
+import { withKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.js";
 import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
 import {
+  knowledgeDeliveryStateDirectory,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
@@ -21,6 +24,14 @@ import {
   withoutUnobservedDeliveries,
 } from "../src/terminal-knowledge-unobserved.js";
 import { pathRule, repository, required, storeEvents, tool } from "./knowledge-delivery-fixture.js";
+
+/** The kept failures; a record that does not read fails the test. */
+const keptFailures = async (root: string) => {
+  const reading = await readKnowledgeObserverFailures(root);
+  if (reading.status !== "read")
+    throw new Error(`the failure record does not read: ${reading.reason}`);
+  return reading.failures;
+};
 
 /** A Claude Code transcript record of the context a hook added, as the model received it. */
 function contextRecord(content: string): string {
@@ -143,6 +154,50 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     expect(
       (await readTerminalKnowledgeSession(root, "claude", "session-1")).observation?.pending,
     ).toEqual([]);
+  });
+
+  it("keeps a run that cannot open the observer slot lock until a run succeeds (pli_85ab3e21)", async () => {
+    const root = await repository();
+    const transcriptPath = resolve(
+      await mkdtemp(resolve(tmpdir(), "lervo-observe-transcript-")),
+      "session-1.jsonl",
+    );
+    await writeFile(transcriptPath, "");
+    const read = await tool(
+      root,
+      "Read",
+      { file_path: resolve(root, "apps/a.ts") },
+      { transcript_path: transcriptPath },
+    );
+    await appendFile(transcriptPath, contextRecord(read.hookSpecificOutput!.additionalContext!));
+    // The slot lock exists once an observer took it; another user's lock reads like this one.
+    const lock = resolve(
+      (await knowledgeDeliveryStateDirectory(root, true))!,
+      "observer-slot.lock",
+    );
+    await withKnowledgeObserver(root, async () => null);
+    await chmod(lock, 0o000);
+    try {
+      for (const at of ["2026-12-18T09:00:00.000Z", "2026-12-18T09:10:00.000Z"])
+        await expect(observeTerminalKnowledgeDeliveries(root, new Date(at))).rejects.toMatchObject({
+          code: "EACCES",
+        });
+    } finally {
+      await chmod(lock, 0o600);
+    }
+    expect(await keptFailures(root)).toEqual([
+      {
+        step: "observer",
+        code: expect.stringContaining("EACCES"),
+        firstAt: "2026-12-18T09:00:00.000Z",
+        lastAt: "2026-12-18T09:10:00.000Z",
+        failures: 2,
+      },
+    ]);
+    // Nothing was observed meanwhile; the next run observes it and clears the failure.
+    expect(await storeEvents(root, "knowledge.delivery.observed")).toEqual([]);
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
+    expect(await keptFailures(root)).toEqual([]);
   });
 
   it("queues nothing to observe for a provider without a knowledge reading", async () => {
@@ -313,6 +368,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
         characterLimit: 1500,
         occasion,
         agentId: null,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
         answering,
       });

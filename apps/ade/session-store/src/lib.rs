@@ -141,6 +141,72 @@ impl ConversationStore {
         Ok(position)
     }
 
+    /// Removes the items at `length` and after, so the next append is at `length`. The cut is
+    /// found before anything changes; later segments then go first, highest first, so an
+    /// interrupted truncation leaves a shorter index, never a gap. `Corrupt`, with nothing
+    /// changed, when the segment that holds `length` lacks the items before it.
+    pub fn truncate(&mut self, length: u64) -> Result<(), StoreError> {
+        if self.read_only {
+            return Err(StoreError::ReadOnly);
+        }
+        if length > self.total {
+            return Err(StoreError::OutOfRange);
+        }
+        if length == self.total {
+            return Ok(());
+        }
+        let location = locate(length);
+        let path = segment_path(&self.directory, location.segment);
+        let cut = match location.slot.checked_sub(1) {
+            None => None,
+            Some(last) => {
+                let bytes = fs::read(&path)?;
+                let end = usize::try_from(last)
+                    .ok()
+                    .and_then(|last| spans(&bytes).spans.get(last).copied())
+                    .map(|(_, end)| end)
+                    .ok_or(StoreError::Corrupt {
+                        segment: location.segment,
+                    })?;
+                Some(end)
+            }
+        };
+        self.writer = None;
+        for id in segment_ids(&self.directory)?.into_iter().rev() {
+            if id < location.segment {
+                break;
+            }
+            self.cache.remove(&id);
+            if id > location.segment || cut.is_none() {
+                fs::remove_file(segment_path(&self.directory, id))?;
+            }
+        }
+        if let Some(end) = cut {
+            OpenOptions::new()
+                .write(true)
+                .open(&path)?
+                .set_len(end as u64)?;
+        }
+        self.total = length;
+        Ok(())
+    }
+
+    /// The leading records of `segment` that read back whole, which `read` refuses for a damaged
+    /// segment: what a cut into that segment can keep when `truncate` finds it damaged. A segment
+    /// with no file has none.
+    pub fn intact(&self, segment: u64) -> Result<Vec<Vec<u8>>, StoreError> {
+        let bytes = match fs::read(segment_path(&self.directory, segment)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(spans(&bytes)
+            .spans
+            .into_iter()
+            .filter_map(|(start, end)| bytes.get(start..end).map(<[u8]>::to_vec))
+            .collect())
+    }
+
     /// The encoded items at positions `[start, end)`.
     pub fn read(&mut self, start: u64, end: u64) -> Result<Vec<Vec<u8>>, StoreError> {
         if start > end || end > self.total {

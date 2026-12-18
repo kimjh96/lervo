@@ -1,9 +1,8 @@
-<!-- lervo-release package="@lervo/cli" version="0.99.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.102.6" schema="1" -->
 
 ## What's changed
 
-- A background review whose instructions could not load, naming no document, now retries and then reevaluates every six hours; before, it stopped convergence until the next source change. Private evidence keeps the original cause.
-- A branch claim refusal names the room a seat holder works in, the ID lervo work assign --in accepts, instead of the seat's own workspace.
-- A path claim refusal names the room a holder's seat works in, so the claim log and the ADE room line open a conversation the ADE lists.
-- An agent answers, with lervo work return --answer, a question its own other conversation asked it on the record, and the asking conversation reads the answer. Before, the answer was refused as the asker's own change.
-- Restate an owner rule whose cited section changed: the knowledge resident states it again from the owner's words and the sections as they are now, replaces the old rule only when the cross-check agrees, and otherwise holds it with a reason while the old rule stays in force.
+- A knowledge query stopped by its deadline or a failure keeps the file readings and source units its scan finished, so the next query does not start cold again.
+- A turn's end is judged with its own words before its session gets the next work call; a look meanwhile holds the call as end_unjudged.
+- A work look no longer reads the exit of every ended run wait or asks Git again about commits whose default-branch tips did not move, so its cost no longer grows with kept waits
+- The event store, interaction, and conversation deliberation stores read their iterated rows through the one statement holder in the SQLite connection package, so a garbage collection on Node 22.13 cannot finalize a statement mid-read through a separate copy

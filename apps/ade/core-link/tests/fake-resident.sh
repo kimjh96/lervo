@@ -16,15 +16,20 @@
 # also advertises `decoder.message_id`, `decoder.pressed_at`, `core.notices`, `core.work_next`
 # (which the adapter never asks for), and `message.read`, and keeps one message; "numbers" advertises `decoder.message_id` alone. "ending" is "calling" that
 # also advertises `turns.ended`, answers it, and adds "<pid> turns.ended <sessionId>" to the trace.
+# "draining" is "ending" that also advertises `turns.unwatch`, answers it, and adds
+# "<pid> turns.unwatch -" to the trace.
 # "fragile" is "watching" and "brittle" is "current", except that the first process of either
 # exits as it starts, as a resident core that is not ready yet does.
 # "joins" also advertises `room.join`, and "running" `room.join` and `room.running`; both record
-# each `room.join` and answer it with a joined session.
+# each `room.join` and answer it with a joined session. "continuing" also advertises `room.join`
+# and `session.continues`; it and "joins" record each `core.open` too.
 # "naming" also advertises `session.decoder`, and "closing" `session.decoder` and `room.interrupted`.
 # "origins" also advertises `decoder.peer_origin`, and answers a `transcript.read` that asks for
 # `peerOrigin` with one peer message that names the conversation it came from. "senders" also
 # advertises `decoder.peer_sender`, and adds the sending agent to that message for a read that asks
-# for `peerSender`.
+# for `peerSender`. "resumes" also advertises `decoder.peer_origin` and `transcript.resume`, answers a
+# read that asks for `resume` with a mark, a read after mark "m1" with what follows it, and a read
+# after mark "gone" as a lost mark.
 # "signals" also advertises `session.background` and `session.activity`, and answers output
 # "work\n" (`d29yawo=`) with a retry's activity and one background command.
 # Every release records each `decoder.close`.
@@ -98,15 +103,18 @@ while IFS= read -r line; do
             closing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder","room.interrupted"]}}\n' "$id" ;;
             watching|unwatching|fragile) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","changes.watch"]}}\n' "$id" ;;
             ending) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input","turns.ended"]}}\n' "$id" ;;
+            draining) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input","turns.ended","turns.unwatch"]}}\n' "$id" ;;
             calling|uncalling|unsaving|mutestops) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input"]}}\n' "$id" ;;
             numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id","decoder.questions","message.read","decoder.pressed_at","core.notices","core.work_next"]}}\n' "$id" ;;
             numbers) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id"]}}\n' "$id" ;;
             joins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join"]}}\n' "$id" ;;
+            continuing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","session.continues"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
             questions) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.questions"]}}\n' "$id" ;;
             origins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin"]}}\n' "$id" ;;
             senders) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin","decoder.peer_sender"]}}\n' "$id" ;;
+            resumes) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin","transcript.resume"]}}\n' "$id" ;;
             *) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt"]}}\n' "$id" ;;
           esac ;;
         *'"room.join"'*)
@@ -117,7 +125,9 @@ while IFS= read -r line; do
         *'"provider.list"'*) printf '{"kind":"core.result","id":%s,"result":{"providers":[{"provider":"claude","displayName":"Claude Code","capabilities":{"nativeConversation":true,"sessionIdBinding":true,"hooks":false,"mcp":false,"systemPromptFile":false,"resume":true},"conversationModes":["native","cli"],"preferredMode":"native","installed":true}],"defaultProvider":"claude"}}\n' "$id" ;;
         *) printf '{"kind":"core.result","id":%s,"result":{"workspaceId":"wsp_1","sessionId":"0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c","provider":"claude"},"launch":%s}\n' "$id" "$launch" ;;
       esac ;;
-    core.open) printf '{"kind":"core.failed","id":%s,"code":"workspace_not_found"}\n' "$id" ;;
+    core.open)
+      case "$release" in joins|continuing) [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports" ;; esac
+      printf '{"kind":"core.failed","id":%s,"code":"workspace_not_found"}\n' "$id" ;;
     decoder.open)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release:$line" in older:*'"sessionId"'*) exit 1 ;; esac
@@ -137,7 +147,7 @@ while IFS= read -r line; do
     turns.watch)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in
-        calling|ending|unsaving|mutestops|numbering|numbers)
+        calling|ending|draining|unsaving|mutestops|numbering|numbers)
           printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
           printf '{"kind":"core.turns","deliveries":[{"deliveryId":"call_pli_1_4","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}]}\n'
           [ "$release" = numbering ] && printf '{"kind":"core.notices","notices":[{"sessionId":"ses_said","code":"work_stop_unsaved","parameters":{"reason":"busy"},"createdAtMs":7}]}\n' ;;
@@ -146,16 +156,21 @@ while IFS= read -r line; do
     session.stopped)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in
-        calling|ending|uncalling) printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
+        calling|ending|draining|uncalling) printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
         mutestops) ;;
         unsaving) printf '{"kind":"core.failed","id":%s,"code":"work_stop_unsaved"}\n' "$id" ;;
         *) exit 1 ;;
       esac ;;
     turns.ended)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
-      [ "$release" = ending ] || exit 1
+      case "$release" in ending|draining) ;; *) exit 1 ;; esac
       session=$(printf '%s' "$line" | sed -n 's/.*"sessionId":"\([^"]*\)".*/\1/p')
       [ -n "$trace" ] && printf '%s turns.ended %s\n' "$$" "$session" >> "$trace"
+      printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
+    turns.unwatch)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
+      [ "$release" = draining ] || exit 1
+      [ -n "$trace" ] && printf '%s turns.unwatch -\n' "$$" >> "$trace"
       printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
     turns.report)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
@@ -165,7 +180,11 @@ while IFS= read -r line; do
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       printf '{"kind":"core.result","id":%s,"result":{"status":"recorded"}}\n' "$id" ;;
     transcript.read)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$line" in
+        *'"after":"gone"'*) printf '{"kind":"transcript.page","id":%s,"items":[],"complete":true,"afterLost":true}\n' "$id" ;;
+        *'"after":"m1"'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"user_message","text":"after the mark"},"createdAtMs":6}],"complete":true,"resume":{"after":"m2","settled":0}}\n' "$id" ;;
+        *'"resume":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"user_message","text":"from the terminal"},"createdAtMs":5}],"complete":true,"resume":{"after":"m1","settled":1}}\n' "$id" ;;
         *'"peerSender":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"peer_message","from":"Yuna","text":"Ship it.","origin":{"workspaceId":"wsp_room"},"fromAgentId":"agt_yuna"},"createdAtMs":5}],"complete":true}\n' "$id" ;;
         *'"peerOrigin":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"peer_message","from":"Yuna","text":"Ship it.","origin":{"workspaceId":"wsp_room"}},"createdAtMs":5}],"complete":true}\n' "$id" ;;
         *'"offset":0'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"user_message","text":"from the terminal"},"createdAtMs":5}],"complete":false}\n' "$id" ;;

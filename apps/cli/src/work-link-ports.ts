@@ -2,7 +2,7 @@
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
-import type { DeliverySender, EndedWorkTurn, OwnerMessage } from "./work-room.js";
+import type { DeliverySender, EndedWorkTurn, MessageRead, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
 export interface WorkLinkRoom {
@@ -13,7 +13,7 @@ export interface WorkLinkRoom {
     message?: OwnerMessage,
   ): Promise<void>;
   /** No agent is known to have got the message: its record is not called by itself. */
-  messageNotGiven(context: RoomContext, messageId: string): Promise<void>;
+  messageNotGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void>;
   /** Its agent never got the message, and the app gave its words back. */
   messageReturned(context: RoomContext, sessionId: string, messageId: string): Promise<void>;
   began(context: RoomContext, sessionId: string, deliveryId: string): Promise<void>;
@@ -63,12 +63,14 @@ export interface WorkLinkPorts {
     "left" | "leftUnread" | "keep" | "settled" | "unsure" | "later" | "textOf"
   >;
   newItemId(): string;
-  /** Whether the session's transcript shows the message. */
-  given?(arrival: WorkArrival): Promise<boolean>;
+  /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
+  given?(arrival: WorkArrival): Promise<boolean | null>;
 }
 
 /**
- * What could not be saved, or cannot be recorded in this repository yet. `work_message_unsure`: nobody
+ * What could not be saved, or cannot be recorded in this repository yet. `work_turn_late`: a turn's
+ * end took the records past the core link's bound, so its names and the turns it starts come late
+ * (rule_71ba2fb3). `work_message_unsure`: nobody
  * knows whether the agent got the owner's message, which the line shows. `work_mentions` shows no
  * line: it says which names of the turn's messages a record backs (rule_5a63f674); nor does
  * `work_next`, which says which records the turn named as its next steps (ADR-0731).
@@ -79,6 +81,7 @@ export type WorkNotice =
   | "work_message_unsure"
   | "work_call_unrecorded"
   | "work_turn_unrecorded"
+  | "work_turn_late"
   | "owner_words_unsaved"
   | "work_inactive"
   | "work_mentions"

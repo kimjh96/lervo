@@ -3,6 +3,9 @@ import type {
   AgentMemoryUnattributedAttentionItemV1,
 } from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
+import type { KnowledgeObserverFailedAttentionItemV1 } from "./knowledge-observer-attention.js";
+import type { TurnSettlementFailedAttentionItemV1 } from "./turn-settlement-attention.js";
+import type { DetachedRunRecordUnreadableAttentionItemV1 } from "./detached-run-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
   SessionBlockLargeAttentionItemV1,
@@ -34,6 +37,7 @@ import type {
 } from "./conversation-cleanup-attention.js";
 import type {
   WorkForOwnerAttentionItemV1,
+  WorkLedgerFoldUnkeptAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
   WorkRecordsUnmovedAttentionItemV1,
 } from "./work-attention.js";
@@ -260,15 +264,20 @@ export interface InstructionCaptureBlockedAttentionItemV1 extends OperatingAtten
 
 /**
  * A foreground effect Lervo held instead of applying (ADR-0561): an upgrade stage whose
- * cross-check disagreed, could not run, or did not verify after a restored backup, or a capability
- * package whose stronger check disagreed. Lervo debt shown with its age, never owner work.
+ * cross-check disagreed, could not run, or did not verify after a restored backup, a capability
+ * package whose stronger check disagreed, or a provider transcript a rotated session continues that
+ * could not be removed (ADR-0821). Lervo debt shown with its age, never owner work.
  */
 export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "held_effect";
   state: "lervo_debt";
   effect:
-    "upgrade_knowledge" | "upgrade_terminal_integration" | "capability_install" | "repository_hold";
-  /** A plan ID or capability coordinate; never a path or content. */
+    | "upgrade_knowledge"
+    | "upgrade_terminal_integration"
+    | "capability_install"
+    | "repository_hold"
+    | "provider_transcript_removal";
+  /** A plan ID, a capability coordinate, or a provider session digest; never a path or content. */
   subject: string;
   /** `owner_hold` and `owner_restored` are the owner's own holds; the rest are Lervo debt. */
   reasonCode:
@@ -279,6 +288,7 @@ export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 
     | "user_owned_content"
     | "paths_uncommitted"
     | "commit_unavailable"
+    | "removal_failed"
     | "owner_hold"
     | "owner_restored";
   attempts: number;
@@ -490,8 +500,12 @@ export type OperatingAttentionItemV1 =
   | KnowledgeProposalUncheckedAttentionItemV1
   | KnowledgeLinksProposedAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
+  | WorkLedgerFoldUnkeptAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | AgentMemoryStepFailedAttentionItemV1
+  | KnowledgeObserverFailedAttentionItemV1
+  | TurnSettlementFailedAttentionItemV1
+  | DetachedRunRecordUnreadableAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1

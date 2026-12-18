@@ -4,7 +4,11 @@
 // store's violation events, a `required` raise, and an `owner_rule_repeated` item for the owner.
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
-import type { TurnJudgmentEntry, TurnJudgmentViolation } from "./owner-rule-turn-judgments.js";
+import type {
+  TurnJudgmentEntry,
+  TurnJudgmentSession,
+  TurnJudgmentViolation,
+} from "./owner-rule-turn-judgments.js";
 
 /** How far back a repeat counts. */
 export const OWNER_RULE_REPEAT_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -17,6 +21,8 @@ export interface OwnerRuleRepeatTurn {
   turnKey: string;
   at: string;
   quote: string;
+  /** Where the turn ran, or null when its entry did not record it. */
+  session: TurnJudgmentSession | null;
   /**
    * The digest of the turn and its violation's judgment and check digests. A check's own answer
    * names only its verdict, so its digest is the same for every confirmed violation; the turn key
@@ -87,6 +93,7 @@ export function ownerRuleRepeats(
         turnKey: entry.turnKey,
         at: entry.at,
         quote: ofRule.at(-1)!.quote,
+        session: entry.session ?? null,
         evidenceDigest: turnViolationEvidenceDigest(entry.turnKey, ofRule[0]!),
       });
       groups.set(key, group);

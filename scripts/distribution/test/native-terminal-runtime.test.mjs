@@ -103,7 +103,7 @@ it("installs the launcher and host native bytes, runs both providers from a subd
     for (const provider of ["codex", "claude"])
       expect(await hook(entry, provider, child, environment)).toMatchObject({
         code: 0,
-        stdout: "{}\n",
+        stdout: "",
       });
     await executeFile("git", ["init", "--quiet"], { cwd: root });
     const cli = resolve(repositoryRoot, "apps/cli/dist/bin.js");

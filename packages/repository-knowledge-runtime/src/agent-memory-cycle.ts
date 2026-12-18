@@ -2,7 +2,7 @@ import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/pr
 
 import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
 import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
-import { settleTurnEffects } from "./agent-memory-effects.js";
+import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
 import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
@@ -27,6 +27,11 @@ export type AgentMemoryCycleResult =
       read: number;
       /** Turns whose transcript range no longer verifies, taken out without a read. */
       unreadable: number;
+      /**
+       * Queued turns with a session whose prompt kept no store sequence, so the cycle's one delivery
+       * read started at the store's first delivery for them (pli_0411f564).
+       */
+      readFromStart: number;
       expired: number;
       /** Entries a check against the owner rules held back or released this cycle. */
       heldAgainstCanon: number;
@@ -53,6 +58,7 @@ export async function runAgentMemoryCycle(
     const result = {
       read: 0,
       unreadable: 0,
+      readFromStart: 0,
       expired,
       heldAgainstCanon: 0,
       releasedByCanon: 0,
@@ -76,11 +82,15 @@ export async function runAgentMemoryCycle(
     });
     if (origins?.status === "completed") result.subjectOrigins = origins.changed;
     if (origins?.status === "failed") result.subjectOriginsFailure = origins.reason.slice(0, 400);
+    // One read of the deliveries for every queued turn, never one per turn (pli_8eed97c4).
+    const reached = readReachedItems(store, turns);
+    result.readFromStart = reached.fromStart;
     for (const turn of turns) {
       const read = await readAgentMemoryTurn({ root, turn });
       if (read === null) result.unreadable += 1;
       else {
-        await settleTurnEffects({ store, turn, read, now });
+        const items = reached.byTurn.get(turn.contextEventId) ?? new Set<string>();
+        await settleTurnEffects({ store, turn, read, reached: items, now });
         result.read += 1;
       }
       await removeAgentMemoryTurn(root, turn.contextEventId);

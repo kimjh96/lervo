@@ -1,12 +1,13 @@
 // ADR-0728: every prompt answer and every covered tool answer ends with the owner rules placed in
-// `every_reply` (ADR-0729), in full, after all other Lervo context; the second `PreToolUse` group
-// prints only those rules.
+// `every_reply` (ADR-0729), after all other Lervo context; the second `PreToolUse` group prints
+// only those rules. ADR-0822: a prompt answer carries them in full, a tool answer by title.
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  EVERY_REPLY_RULE_TITLES_HEADING,
   EVERY_REPLY_RULES_HEADING,
   withPolicyKnowledgeAuthority,
 } from "@lervo/repository-knowledge";
@@ -103,7 +104,12 @@ async function hook(root: string, flag: string[], input: Record<string, unknown>
     { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
   );
   expect(code).toBe(0);
-  const answer = JSON.parse(stdout.join("")) as {
+  const text = stdout.join("");
+  if (text === "") {
+    lastDecision = null;
+    return null;
+  }
+  const answer = JSON.parse(text) as {
     hookSpecificOutput?: {
       additionalContext?: string;
       permissionDecision?: string;
@@ -127,22 +133,25 @@ const tool = (name: string, toolInput: Record<string, unknown>) => ({
 });
 
 const ENDING = `${EVERY_REPLY_RULES_HEADING}\n\nOwner rule ${ruleId}:\n# Keep replies short\n\nReply in two sentences.`;
+const TOOL_ENDING = `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${ruleId}: Keep replies short`;
 
 describe("the endings of every prompt and tool answer (ADR-0728)", () => {
-  it("ends the answer of a file tool, Bash, WebFetch, and an MCP tool with every placed rule", async () => {
+  it("ends the answer of a file tool, Bash, WebFetch, and an MCP tool with every placed rule's title", async () => {
     const root = await checkout(true);
     const read = await hook(root, ["--knowledge"], tool("Read", { file_path: "README.md" }));
-    expect(read?.endsWith(ENDING)).toBe(true);
+    expect(read?.endsWith(TOOL_ENDING)).toBe(true);
     const bash = await hook(root, ["--knowledge"], tool("Bash", { command: "ls" }));
-    expect(bash?.endsWith(ENDING)).toBe(true);
+    expect(bash?.endsWith(TOOL_ENDING)).toBe(true);
+    // ADR-0822: the body came with the prompt and the session's set, not with each tool answer.
+    expect(bash).not.toContain("Reply in two sentences.");
     // The second group carries nothing but the rules.
     expect(await hook(root, ["--every-reply"], tool("WebFetch", { url: "https://x" }))).toBe(
-      ENDING,
+      TOOL_ENDING,
     );
-    expect(await hook(root, ["--every-reply"], tool("mcp__docs__read", {}))).toBe(ENDING);
+    expect(await hook(root, ["--every-reply"], tool("mcp__docs__read", {}))).toBe(TOOL_ENDING);
   });
 
-  it("ends a deny with the placed rules, after the rules that held the call", async () => {
+  it("ends a deny with the placed rules' titles, after the rules that held the call", async () => {
     const root = await checkout(true);
     const commitRuleId = `rule_${"d".repeat(24)}`;
     const storage = await openKnowledgeStoreStorage(root);
@@ -159,10 +168,10 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     const denied = await hook(root, ["--knowledge"], tool("Bash", { command: "git commit -m x" }));
     expect(lastDecision).toBe("deny");
     expect(denied).toContain("Sign every commit.");
-    expect(denied?.endsWith(ENDING)).toBe(true);
+    expect(denied?.endsWith(TOOL_ENDING)).toBe(true);
   });
 
-  it("ends a prompt answer with the placed rules, after all other context", async () => {
+  it("ends a prompt answer with the placed rules in full, after all other context", async () => {
     const root = await checkout(true);
     // The fixture's stray lineage file degrades a prompt's knowledge inspection; a degraded
     // answer carries no owner rule (ADR-0719), so it goes first.
@@ -180,7 +189,7 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     const root = await checkout(false);
     expect(await hook(root, ["--every-reply"], tool("WebFetch", { url: "https://x" }))).toBeNull();
     const bash = await hook(root, ["--knowledge"], tool("Bash", { command: "ls" }));
-    expect(bash ?? "").not.toContain(EVERY_REPLY_RULES_HEADING);
+    expect(bash ?? "").not.toContain(EVERY_REPLY_RULE_TITLES_HEADING);
   });
 
   it("ends no cached base: a base up to 30 minutes old could carry a retired rule (ADR-0719)", () => {

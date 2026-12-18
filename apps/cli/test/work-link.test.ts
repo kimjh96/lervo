@@ -43,8 +43,21 @@ function link(
     cutOffFails?: number;
     /** Settles when the first end may be saved. */
     firstSaved?: Promise<void>;
-    /** What may go out, as the room judges it from which sessions this link counts as running. */
-    dueOf?: (runs: (sessionId: string) => boolean) => RoomDelivery[];
+    /** Settles when a stop may be saved. */
+    stopSaved?: Promise<void>;
+    /**
+     * What may go out, as the room judges it from which sessions this link counts as running and
+     * which wait for an end to be judged. Given, a turn's end gives out what it says too.
+     */
+    dueOf?: (
+      runs: (sessionId: string) => boolean,
+      judging: (sessionId: string) => boolean,
+    ) => RoomDelivery[];
+    /**
+     * Settles when a look may read what is due. Given, each look is told in `did` as `due`; the
+     * other tests leave it out, so what they compare holds no look.
+     */
+    looking?: () => Promise<void>;
   } = {},
 ) {
   const did: string[] = [];
@@ -59,7 +72,17 @@ function link(
   const turnMessages: (readonly string[])[] = [];
   const turnAnswers: (readonly string[])[] = [];
   let due = options.due ?? [];
-  const dueNow = () => options.dueOf?.((sessionId) => made.runs(sessionId)) ?? due;
+  // As the room does, it asks the link whether an agent's stop waits to be saved (Bora, #1740).
+  // As the room does, it gives nothing out once this process no longer hands calls out (pli_3c8d04bb).
+  const free = (turns: RoomDelivery[]) =>
+    made.handsOut() ? turns.filter((turn) => !made.stopUnsaved(turn, turn.sessionId ?? null)) : [];
+  const dueNow = () =>
+    free(
+      options.dueOf?.(
+        (sessionId) => made.runs(sessionId),
+        (sessionId) => made.judging(sessionId),
+      ) ?? due,
+    );
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
     senderOf: () => null,
@@ -87,13 +110,14 @@ function link(
       did.push(
         `ended ${sessionId} ${end.kind} ${text ?? "-"} ${background ? "background" : "done"}`,
       );
-      return due;
+      return options.dueOf === undefined ? free(due) : dueNow();
     },
     backgroundEnded: async (_c, sessionId) => {
       did.push(`background ${sessionId}`);
-      return due;
+      return free(due);
     },
     stopped: async (_c) => {
+      await options.stopSaved;
       did.push("stopped");
       if (failing > 0) {
         failing -= 1;
@@ -112,7 +136,13 @@ function link(
       did.push(`reported ${deliveryId} ${outcome}`);
       return deliveryId !== "wrk_9";
     },
-    due: async () => dueNow(),
+    due: async () => {
+      if (options.looking !== undefined) {
+        did.push("due");
+        await options.looking();
+      }
+      return dueNow();
+    },
     lastWorked: async () => null,
     nextReset: async () => options.resetAt ?? null,
   };
@@ -196,6 +226,40 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     await Promise.all([first, next]);
     expect(did).toEqual(["ended s normal B done", "ended s normal - done"]);
     expect(made.runs("s")).toBe(true);
+  });
+
+  // pli_17bfc1cb: a late end's log line names what its turn was of and what it waited behind.
+  it("says where a session's next output stands: what its turn is of, and the steps before it", async () => {
+    let save: () => void = () => undefined;
+    const { end, made } = link({ firstSaved: new Promise<void>((settle) => (save = settle)) });
+    expect(made.placeOf("juno")).toEqual({ given: [], ahead: 0 });
+    const message = `msg_${"c".repeat(24)}`;
+    made.sent("juno", undefined, true, "hello", message);
+    made.sent("juno", CALL, false);
+    await made.settled();
+    expect(made.placeOf("juno")).toEqual({ given: [message, CALL], ahead: 0 });
+    const ending = end("juno", [{ kind: "normal" }], [finished]);
+    // The end and its saving wait; another session's output stands behind both.
+    expect(made.placeOf("haru")).toEqual({ given: [], ahead: 2 });
+    expect(made.placeOf("juno").given).toEqual([]);
+    save();
+    await ending;
+    await made.settled();
+    expect(made.placeOf("haru").ahead).toBe(0);
+  });
+
+  it("names for a stopped turn's late end only what came before the stop, as the end takes it (Bora, #1787)", async () => {
+    const { made, end } = link();
+    const later = `wrk_${"d".repeat(24)}_1`;
+    made.sent("juno", CALL, false);
+    await made.stop("juno");
+    // Given after the stop: the turn that takes it is the next one, not the stopped one.
+    made.sent("juno", later, false);
+    await made.settled();
+    expect(made.placeOf("juno").given).toEqual([CALL]);
+    await end("juno", [{ kind: "stopped" }], [finished]);
+    await made.settled();
+    expect(made.placeOf("juno").given).toEqual([later]);
   });
 
   it("knows what still runs behind a turn, and when that has ended", async () => {
@@ -288,6 +352,22 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     made.exited("orin");
     await made.settled();
     expect(did).toEqual([`began juno ${CALL}`, "ended juno cut_off - done"]);
+  });
+
+  it("counts no turn as running once its process ended without the turn's end (pli_14bd4574)", async () => {
+    const { made } = link();
+    // A call's turn, a turn the provider began by itself, and one the app said runs.
+    made.sent("juno", CALL, false);
+    await made.output("orin", [begins], [], null);
+    made.watch(() => undefined, { running: ["noel"], unknown: [] });
+    await made.settled();
+    for (const sessionId of ["juno", "orin", "noel"]) {
+      expect(made.runs(sessionId)).toBe(true);
+      made.exited(sessionId);
+      expect(made.runs(sessionId)).toBe(false);
+      expect(made.runs(sessionId, "2026-12-02T10:01:00.000Z")).toBe(false);
+    }
+    await made.settled();
   });
 });
 
@@ -432,6 +512,34 @@ describe("what cannot be read or saved (ADR-0700)", () => {
 });
 
 describe("an agent that is stopped (ADR-0700)", () => {
+  it("gives a turn end's calls before a stop pressed after that end can hold them (Bora, #1740)", async () => {
+    // The room judges a turn end's calls in one step and logs them as given. They went out only
+    // after that step, so a stop pressed meanwhile held the agent before its calls left, which
+    // then went to the stopped session all the same.
+    let save = () => {};
+    const juno = { ...turn(1), sessionId: "juno" };
+    const { made, end, did } = link({
+      due: [juno],
+      stopSaved: new Promise<void>((settle) => (save = settle)),
+    });
+    const sent: { turns: RoomDelivery[]; held: boolean }[] = [];
+    made.watch(
+      (turns) => sent.push({ turns: [...turns], held: made.stopUnsaved(juno, "juno") }),
+      NONE,
+    );
+    await made.settled();
+    sent.length = 0;
+    made.sent("juno", CALL, false);
+    await made.settled();
+    const ended = end("juno", [{ kind: "normal" }], [finished]);
+    const stopped = made.stop("juno");
+    expect(await ended).toEqual([]);
+    expect(sent).toEqual([{ turns: [juno], held: false }]);
+    save();
+    expect(await stopped).toBe(true);
+    expect(did.slice(-2)).toEqual(["ended juno normal - done", "stopped"]);
+  });
+
   it("lets what it already gave a teammate start when its turn has ended", async () => {
     const { made, end, setDue } = link();
     made.sent("juno", undefined, true);
@@ -465,6 +573,114 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     change();
     await made.settled();
     expect(sent).toHaveLength(2);
+  });
+
+  // pli_f3a66916: every change of the records queued one more look, and each look reads every
+  // repository; once looks took longer than changes came, a turn's end waited up to 150 minutes.
+  it("queues one look for every change said while a look waits, and no more", async () => {
+    let free = () => {};
+    let freed = Promise.resolve();
+    const hold = () => (freed = new Promise<void>((settle) => (free = settle)));
+    const { made, did, change, end } = link({ due: [turn(1)], looking: () => freed });
+    made.watch(() => undefined, NONE);
+    await made.settled();
+    did.length = 0;
+    hold();
+    change();
+    // The first look has begun and waits; what changes now waits for it.
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    for (let n = 0; n < 50; n += 1) change();
+    free();
+    await made.settled();
+    expect(did).toEqual(["due", "due"]);
+    // A change after something else that waits is looked at after it, as it may change the look.
+    did.length = 0;
+    hold();
+    change();
+    change();
+    const ended = end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    change();
+    change();
+    free();
+    await ended;
+    await made.settled();
+    expect(did).toEqual(["due", "ended juno normal done done", "due"]);
+  });
+
+  it("gives a session nothing while its end waits behind a look, and judges that end before its next call (pli_3c0801e7)", async () => {
+    // On 0.101.1 a look queued before Bora's 02:37Z end gave her the next call at 03:24:06Z; the
+    // end, judged at 03:24:53Z, took the calls that new turn was told for its own.
+    let free = () => {};
+    let freed = Promise.resolve();
+    const hold = () => (freed = new Promise<void>((settle) => (free = settle)));
+    const toJuno = turn(1);
+    const { made, did, change, end } = link({
+      dueOf: (runs, judging) => (runs("juno") || judging("juno") ? [] : [toJuno]),
+      looking: () => freed,
+    });
+    made.watch(
+      (turns) => did.push(`given ${turns.map(({ deliveryId }) => deliveryId).join(",")}`),
+      { ...NONE, running: ["juno"] },
+    );
+    await made.settled();
+    did.length = 0;
+    hold();
+    change();
+    // The look has begun and waits; Juno's end comes now and waits behind it.
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    const ended = end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    expect(made.runs("juno")).toBe(false);
+    expect(made.judging("juno")).toBe(true);
+    free();
+    await ended;
+    await made.settled();
+    // The look gave Juno nothing; the step that judged the end, with its own words, gave the call.
+    expect(did).toEqual(["due", "ended juno normal done done", "given wrk_1"]);
+    expect(made.judging("juno")).toBe(false);
+  });
+
+  it("holds the next call of a session whose process exited until the cut-off end is judged (Orin, #1823)", async () => {
+    // The link stops following a session when its process exits, but the next call may still go to
+    // that session's ID; the cut-off end must hold it just as an end the session told of does.
+    let free = () => {};
+    let freed = Promise.resolve();
+    const hold = () => (freed = new Promise<void>((settle) => (free = settle)));
+    const toJuno = turn(1);
+    const { made, did, change } = link({
+      dueOf: (runs, judging) => (runs("juno") || judging("juno") ? [] : [toJuno]),
+      looking: () => freed,
+    });
+    made.watch(
+      (turns) => did.push(`given ${turns.map(({ deliveryId }) => deliveryId).join(",")}`),
+      { ...NONE, running: ["juno"] },
+    );
+    await made.settled();
+    did.length = 0;
+    hold();
+    change();
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    made.exited("juno");
+    expect(made.runs("juno")).toBe(false);
+    expect(made.judging("juno")).toBe(true);
+    free();
+    await made.settled();
+    expect(did).toEqual(["due", "ended juno cut_off - done", "given wrk_1"]);
+    expect(made.judging("juno")).toBe(false);
+  });
+
+  it("frees a session's call when its end cannot be judged (pli_3c0801e7)", async () => {
+    // An end whose conversation cannot be read is never judged; it must not hold the session.
+    const toJuno = turn(1);
+    const { made, did, end } = link({
+      contextFails: 2,
+      dueOf: (runs, judging) => (runs("juno") || judging("juno") ? [] : [toJuno]),
+    });
+    made.watch(() => undefined, { ...NONE, running: ["juno"] });
+    await made.settled();
+    await end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    await made.settled();
+    expect(did.some((line) => line.startsWith("ended"))).toBe(false);
+    expect(made.judging("juno")).toBe(false);
   });
 
   it("watches the records even when they cannot be read as the app asks, and sends what is due once they can (pli_16b57b59)", async () => {
@@ -573,6 +789,51 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     none.made.watch(() => undefined, NONE);
     await none.made.settled();
     expect(none.timers).toEqual([]);
+  });
+});
+
+describe("a process the app no longer asks for the turns (pli_3c8d04bb)", () => {
+  it("stops looking and waiting for a reset, and still judges a turn's end", async () => {
+    const { made, did, timers, change, end } = link({
+      due: [turn(1)],
+      resetAt: "2026-12-02T13:00:00.000Z",
+      looking: async () => undefined,
+    });
+    const sent: RoomDelivery[][] = [];
+    made.watch((turns) => sent.push([...turns]), NONE);
+    await made.settled();
+    expect(made.handsOut()).toBe(true);
+    expect(timers).toHaveLength(1);
+    made.unwatch();
+    expect(made.handsOut()).toBe(false);
+    expect(timers).toEqual([]);
+    did.length = 0;
+    change();
+    await made.settled();
+    expect(await end("juno", [{ kind: "normal" }], [said("done"), finished])).toEqual([]);
+    expect(sent).toEqual([[turn(1)]]);
+    expect(did).not.toContain("due");
+    expect(did).toContain("ended juno normal done done");
+  });
+
+  it("gives calls out again once the app asks it for the turns again (Orin, #1842)", async () => {
+    const { made, timers, change } = link({
+      due: [turn(1)],
+      resetAt: "2026-12-02T13:00:00.000Z",
+      looking: async () => undefined,
+    });
+    const sent: RoomDelivery[][] = [];
+    made.watch((turns) => sent.push([...turns]), NONE);
+    await made.settled();
+    made.unwatch();
+    sent.length = 0;
+    made.watch((turns) => sent.push([...turns]), NONE);
+    await made.settled();
+    expect(made.handsOut()).toBe(true);
+    expect(timers).toHaveLength(1);
+    change();
+    await made.settled();
+    expect(sent.flat()).toContainEqual(turn(1));
   });
 });
 

@@ -11,7 +11,7 @@ import {
   type WorkRecord,
 } from "./work-record.js";
 import type { HoldingWord } from "./work-record-approval.js";
-import { oneStepUp, waitingFor } from "./work-record-links.js";
+import { oneStepUp, waitingFor, openRecords } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
 /**
@@ -142,9 +142,14 @@ export const FRESH = {
 } as const;
 
 /** Moves the record one step up, with its result or its question; at the top it calls nobody. */
-export function moveUp(draft: WorkDraft, record: WorkRecord, from: WorkParty): void {
+export function moveUp(
+  draft: WorkDraft,
+  record: WorkRecord,
+  from: WorkParty,
+  cause: Extract<WorkCause, "up" | "unread"> = "up",
+): void {
   const to = oneStepUp(draft.ledger, record, from);
-  draft.change(record.itemId, "up", { with: to, again: false }, to.kind === "agent");
+  draft.change(record.itemId, cause, { with: to, again: false }, to.kind === "agent");
 }
 
 /**
@@ -171,9 +176,8 @@ export function callWaiting(
 ): void {
   const reviewed = ended.reviews === null ? undefined : draft.ledger.records.get(ended.reviews);
   if (reviewed !== undefined) callReviewed(draft, reviewed, problem);
-  const waiting = [...draft.ledger.records.values()].filter(
+  const waiting = openRecords(draft.ledger).filter(
     (item) =>
-      item.state === "open" &&
       item.result === null &&
       (item.itemId === ended.parentId ||
         item.itemId === reviewed?.parentId ||

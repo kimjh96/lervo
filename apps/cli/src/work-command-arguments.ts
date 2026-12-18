@@ -17,6 +17,7 @@ export const workUsage = [
   "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
   "  lervo work wait [<item-id>] --until <time> [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --for <item-id> [--root <path>] [--json]",
+  "  lervo work wait [<item-id>] --landed <commit> [--root <path>] [--json]",
   "  lervo work next <item-id>... | none [--root <path>] [--json]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
@@ -26,7 +27,8 @@ export const workUsage = [
   "    measurement or your own pull request's check watch, or waits for the time (a timestamp, or 90m or 2h). Your next",
   "    turn starts when it ends, within 24 hours; end your turn after it. --for makes your record wait for another",
   "    record it is not linked to, such as your merge for the release record: no step of rule 2 runs while it is open,",
-  "    and your next turn starts when it ends (ADR-0737).",
+  "    and your next turn starts when it ends (ADR-0737). --landed waits until the default branch holds that commit, as",
+  "    of the last fetch, within 24 hours; Git must know the commit, and it must not be on the default branch yet.",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
   "    --rule-kept and --rule-violated name the owner rules with a review point that the verdict judged (ADR-0743); the day's rule report counts them. An approval names no violated rule.",
@@ -97,6 +99,7 @@ function parseOptions(args: string[]) {
       within: { type: "string" },
       until: { type: "string" },
       for: { type: "string" },
+      landed: { type: "string" },
       learned: { type: "string" },
       "learned-kind": { type: "string" },
       "learned-path": { type: "string", multiple: true },
@@ -143,7 +146,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   return: ["answer", "commit", "branch", "next", ...LEARNED],
   drop: ["aside", "next"],
   next: [],
-  wait: ["run", "within", "until", "for"],
+  wait: ["run", "within", "until", "for", "landed"],
 };
 
 /** `none`, or the records named as next steps; undefined when none were named (pli_a0cabb24). */

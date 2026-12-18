@@ -7,173 +7,215 @@ import {
   createContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
 
-import { atLiveEnd, endWithinReach } from "./live-end";
-import { readerInput } from "./reader-input";
-
-interface ShownWindow {
-  readonly items: readonly ConversationItem[];
-  readonly hasEarlier: boolean;
-  readonly hasLater: boolean;
-}
+import type { ConversationWindow } from "../model/window";
+import { standsAtEnd } from "./live-end";
 
 /**
- * Whether the reader's scroll holds what the list shows. A row that grows on its own while it
- * shows the same item, as a streaming reply's pace reveals text that already arrived, waits while
- * this holds, so its growth lands with the rest of what waited (pli_293eb314).
+ * Whether the list holds a row for the reader: it holds what it shows, and the row stands below the
+ * middle of the view, where the reader reads (`holdsRow`). A streaming reply's pace, which reveals
+ * text that already arrived, waits while this holds, so the reply grows below the reader only once
+ * they return to the end.
  */
 export const ReaderHolds = createContext(false);
 
-/**
- * Whether the reader's scroll still moves the list, or rests away from the live end. While it
- * moves, a change that needs a scroll write would land against it; at rest, only the pages the
- * reader scrolls into or past land.
- */
-type ReaderScroll = "moving" | "resting";
-
-/** What the reader's scroll holds: the window the list showed, and whether their scroll rests. */
-interface Hold<Window> {
-  readonly window: Window;
-  readonly scroll: ReaderScroll;
+/** The view the rows render at: whether the list holds, the scroll from its end, and the height. */
+export interface ReaderView {
+  readonly holding: boolean;
+  readonly offset: number;
+  readonly view: number;
 }
 
 /**
- * What the list shows of `current` while the reader is away from the live end: the items an
- * earlier page adds before the first item it shows, then every item it shows as it showed them,
- * including any the window dropped from its start, and everything else as it showed it, such as
- * whether the agent still works on the last turn. A `current` that shares no item with what the
- * list shows is another place in the conversation, as after a jump, and is shown as it is.
- *
- * At rest, a window that ends before the live end, or one that newly does, as when an earlier page
- * passed the window's bound or a later page reached the live end, is shown as it is: what changed
- * below the reader is a page they scroll into, which lands once. Between two windows that both
- * reach the live end, what changed below the reader is what the agent did there, which waits
- * until they return to it.
+ * Whether the list, holding what it shows, holds the row whose bottom stands `start` px from the
+ * list's end, with the view's bottom `offset` px from it and the view `view` px tall. The list lays
+ * out from its end, so a row's growth moves only the rows above it: a row whose bottom stands above
+ * the middle of the view, where the reader reads, grows above them and moves nothing they read.
+ * Holding every row froze a reply that grew above the reader's row (layout check, "a row that grows
+ * above the reader's middle row").
  */
-export function heldWindow<Window extends ShownWindow>(
-  shown: Window,
-  current: Window,
-  scroll: ReaderScroll,
-): Window {
-  if (scroll === "resting" && (shown.hasLater || current.hasLater)) return current;
-  const ids = new Set(shown.items.map((item) => item.itemId));
+export function holdsRow({ holding, offset, view }: ReaderView, start: number): boolean {
+  return holding && start < offset + view / 2;
+}
+
+/**
+ * Whether `now` holds any of the rows whose bottoms stand at `starts` otherwise than the view they
+ * rendered at (`judged`) did (`holdsRow`).
+ */
+export function holdChanges(
+  judged: ReaderView,
+  starts: Iterable<number>,
+  now: ReaderView,
+): boolean {
+  for (const start of starts) if (holdsRow(judged, start) !== holdsRow(now, start)) return true;
+  return false;
+}
+
+/** What the list shows while it holds for the reader, and what it owes them below its end. */
+export interface Held {
+  readonly window: ConversationWindow;
+  /**
+   * The items the list showed below its end that the window dropped for an earlier page
+   * (`applyPage`), in order, and that a later page has not brought back: the list keeps their room
+   * (`laterRoom`), so they take it again as they land.
+   */
+  readonly owed: readonly ConversationItem[];
+}
+
+/** No item owed. */
+const NONE: readonly ConversationItem[] = [];
+
+/**
+ * What the list shows of `current` while it holds `shown` for the reader: the items an earlier page
+ * adds before the first item it shows, then every item it shows that `current` still holds at its
+ * end, each as `current` has it, with the flags of `current`, so a reconnect's gap after them still
+ * asks for and waits on the later pages. The items the agent adds at the live end and the later
+ * pages that land wait, but for the rows the window dropped below the reader for an earlier page,
+ * which land back into the room they left (`owed`). An item that changes in place shows its change,
+ * and a reply that streams below the reader waits by its row (`ReaderHolds`). The window drops none
+ * of the rows read while the reader is away (`readBack`), so a `current` that shares no item with
+ * `shown` is another place in the conversation, as after a jump, and shows as it is.
+ */
+export function heldWindow(shown: Held, current: ConversationWindow): Held {
+  const ids = new Set(shown.window.items.map((item) => item.itemId));
   const at = current.items.findIndex((item) => ids.has(item.itemId));
-  if (at === -1) return current;
-  if (at === 0 && current.hasEarlier === shown.hasEarlier) return shown;
+  if (at === -1) return { window: current, owed: NONE };
+  const last = current.items.at(-1)?.itemId;
+  const end = shown.window.items.findIndex((item) => item.itemId === last);
+  const kept = end === -1 ? shown.window.items : shown.window.items.slice(0, end + 1);
+  const now = new Map(current.items.slice(at).map((item) => [item.itemId, item]));
+  const held = kept.map((item) => now.get(item.itemId) ?? item);
+  const owing =
+    kept.length === shown.window.items.length
+      ? shown.owed
+      : [...shown.window.items.slice(kept.length), ...shown.owed];
+  const back = landedBack(current.items, kept.at(-1)?.itemId, owing);
+  // Unchanged, it stays the array it was, so the list holds it without rendering again.
+  const same =
+    back.length === 0 &&
+    held.length === shown.window.items.length &&
+    held.every((item, index) => item === shown.window.items[index]);
+  const rows = same ? shown.window.items : [...held, ...back];
+  const items = at === 0 ? rows : [...current.items.slice(0, at), ...rows];
   return {
-    ...shown,
-    items: [...current.items.slice(0, at), ...shown.items],
-    hasEarlier: current.hasEarlier,
+    window: { ...current, items },
+    owed: back.length === 0 ? owing : owing.slice(back.length),
   };
 }
 
 /**
- * The window the list shows (ADE motion, "Following the stream"). The list lays out from its end,
- * so the browser keeps the reader's place when anything changes above them, but nothing it does
- * keeps their place when the list changes below them: the reply an agent streams at the live end,
- * the items it adds there, the line that closes the agent's turn when it stops, and the newest page
- * dropped when an earlier one passes the window's bound. Each of those needs a scroll write, and a
- * write made while the platform scrolls the list on its own thread lands a frame late or over the
- * reader's next step (pli_40fa7ee0, pli_293eb314).
- *
- * So from the reader's input until they return to the live end, the list holds what it showed and
- * takes only the earlier items a page adds above it. What the agent does at the live end waits for
- * them, as the view stays put while they read (ADE motion, "Following the stream"). Taken whenever
- * the reader's scroll rested, each streamed word needed a write, and one fell in the frame of the
- * reader's next input (pli_293eb314). Below the reader, only a page they scroll into or past lands,
- * once, at rest, and so does what waited at the live end once their scroll rests within the reach
- * where the next page loads: it lands out of sight, before they read down to it. Held until they
- * reached the live end, all of it landed there at once, and what they had not read yet jumped past.
- *
- * The reader's scroll starts with their input, not with the scroll event the browser sends a frame
- * later: a reply that grew in that frame was taken as the list followed the live end, and either
- * grew below the reader or pulled them back to the end (pli_293eb314). So their input holds what
- * the list last showed, at once. `holding` says whether it holds, for the rows' own growth
- * (`ReaderHolds`).
+ * The items of `items` after the one `after` names that are the first of `owed`, in its order: the
+ * rows a later page brings back, each as the page has it.
  */
-export function useHeldWindow<Window extends ShownWindow>(
-  current: Window,
+function landedBack(
+  items: readonly ConversationItem[],
+  after: string | undefined,
+  owed: readonly ConversationItem[],
+): readonly ConversationItem[] {
+  if (owed.length === 0) return NONE;
+  const from = items.findIndex((item) => item.itemId === after) + 1;
+  if (from === 0) return NONE;
+  let count = 0;
+  while (count < owed.length && items[from + count]?.itemId === owed[count]?.itemId) count += 1;
+  return items.slice(from, from + count);
+}
+
+/** The reader's own inputs that start their scroll before the scroll event a frame later. */
+const READER_INPUTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+/**
+ * The window the list shows (ADE motion, "Following the stream"). The list lays out from its end, so
+ * the browser keeps the reader's place for every change above them, but a change below them moves
+ * every row they read: the reply an agent streams at the live end and the items it adds there grew
+ * below a reader who left the end, and the list's size adjustment wrote the scroll over theirs as
+ * they scrolled (pli_43039226).
+ *
+ * So from the reader's first input or scroll away from the end until they stand at the end again,
+ * the list holds what it showed and takes only the earlier items a page adds above it
+ * (`heldWindow`), and `holding` tells the rows' own growth (`ReaderHolds`). Their input holds at
+ * once, before the browser's scroll event a frame later, so nothing that arrives in that frame
+ * grows under them. Once the reader rests at the end (`motion.scrollRestMs`), what waited lands
+ * there, and the list follows it.
+ */
+export function useHeldWindow(
+  current: ConversationWindow,
   scroller: RefObject<HTMLDivElement | null>,
-): { readonly window: Window; readonly holding: boolean } {
+): {
+  readonly window: ConversationWindow;
+  readonly holding: boolean;
+  /** The rows the list owes the reader below its end (`Held.owed`). */
+  readonly owed: readonly ConversationItem[];
+} {
   // What the list showed last, which the reader's input holds.
   const shown = useRef(current);
-  // The newest window, which lands when the reader's scroll rests near the end of what it shows.
-  const latest = useRef(current);
-  const [hold, setHold] = useState<Hold<Window> | null>(null);
-  useReaderScroll(scroller, shown, latest, setHold);
-  const next = hold === null ? current : heldWindow(hold.window, current, hold.scroll);
-  if (hold !== null && next !== hold.window) setHold({ window: next, scroll: hold.scroll });
+  const [hold, setHold] = useState<Held | null>(null);
+  useReaderAway(scroller, shown, setHold);
+  const next = useMemo(() => (hold === null ? null : heldWindow(hold, current)), [hold, current]);
+  // Holds what it shows now, so the next window is measured against it.
+  if (
+    hold !== null &&
+    next !== null &&
+    (next.window.items !== hold.window.items ||
+      next.window.hasLater !== hold.window.hasLater ||
+      next.owed !== hold.owed)
+  )
+    setHold(next);
+  const window = next?.window ?? current;
   useLayoutEffect(() => {
-    shown.current = next;
-    latest.current = current;
+    shown.current = window;
   });
-  return { window: next, holding: hold !== null };
+  return { window, holding: hold !== null, owed: next?.owed ?? NONE };
 }
 
 /**
- * Holds what the list showed from the reader's own input, a wheel, including a trackpad's
- * momentum, a scroll key, or a press on the scroll bar, until the list reaches the live end. Their
- * scroll moves until it rests, and a scroll event extends it only while it moves, or while they
- * keep the scroll bar pressed, which moves the list with no input. At rest, only their next input
- * moves it again, so the write of a page that lands at rest holds nothing (pli_293eb314). A rest
- * within reach of the end of what the list shows takes the newest window once.
+ * Holds what the list showed from the reader's input on the scroller, or from a scroll that leaves
+ * the end, and lets go once the reader rests at the end (`motion.scrollRestMs`), whether they
+ * scrolled there or pressed a key there: what landed at a scroll into the end, before it rested,
+ * grew below a reader still moving. A press holds only on the scroller
+ * itself, its scroll bar; a press on a row presses a line or a control there.
  */
-function useReaderScroll<Window extends ShownWindow>(
+function useReaderAway(
   scroller: RefObject<HTMLDivElement | null>,
-  shown: RefObject<Window>,
-  latest: RefObject<Window>,
-  setHold: Dispatch<SetStateAction<Hold<Window> | null>>,
+  shown: RefObject<ConversationWindow>,
+  setHold: Dispatch<SetStateAction<Held | null>>,
 ): void {
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    // Set while the reader's scroll moves, until it rests.
     let rest: ReturnType<typeof setTimeout> | undefined;
-    const release = () => {
-      clearTimeout(rest);
-      rest = undefined;
-      setHold(null);
-    };
     const rested = () => {
       rest = undefined;
-      if (atLiveEnd(element, shown.current.hasLater)) setHold(null);
-      else {
-        const lands = endWithinReach(element);
-        setHold((hold) =>
-          hold === null
-            ? null
-            : { window: lands ? latest.current : hold.window, scroll: "resting" },
-        );
-      }
+      if (standsAtEnd(element)) setHold(null);
     };
-    const move = () => {
+    const away = () => {
       const what = shown.current;
-      // Committed before the input's own task ends, so no change that arrives after the input
-      // renders unheld, or lands as at rest, before it.
-      if (rest === undefined) {
-        flushSync(() =>
-          setHold((hold) =>
-            hold?.scroll === "moving" ? hold : { window: hold?.window ?? what, scroll: "moving" },
-          ),
-        );
+      // Committed within the input's own task, so nothing that arrives after it renders unheld.
+      flushSync(() => setHold((hold) => hold ?? { window: what, owed: NONE }));
+      clearTimeout(rest);
+      rest = setTimeout(rested, motion.scrollRestMs);
+    };
+    const input = (event: Event) => {
+      if (event.type !== "pointerdown" || event.target === element) away();
+    };
+    const scrolled = () => {
+      if (!standsAtEnd(element)) {
+        away();
+        return;
       }
       clearTimeout(rest);
       rest = setTimeout(rested, motion.scrollRestMs);
     };
-    const input = readerInput(element, move);
-    const scrolled = () => {
-      if (atLiveEnd(element, shown.current.hasLater)) release();
-      else if (rest !== undefined || input.pressed()) move();
-    };
+    for (const name of READER_INPUTS) element.addEventListener(name, input, { passive: true });
     element.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       clearTimeout(rest);
-      input.stop();
+      for (const name of READER_INPUTS) element.removeEventListener(name, input);
       element.removeEventListener("scroll", scrolled);
     };
-  }, [scroller, shown, latest, setHold]);
+  }, [scroller, shown, setHold]);
 }

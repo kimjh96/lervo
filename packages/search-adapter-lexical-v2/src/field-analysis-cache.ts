@@ -2,7 +2,6 @@ import { canonicalHash } from "@lervo/search";
 
 import {
   analyzeLexicalV2Field,
-  normalizeLexicalV2Field,
   type LexicalV2FieldName,
   type LexicalV2IndexedField,
 } from "./features.js";
@@ -20,6 +19,16 @@ function validFrequencies(value: unknown): value is Frequencies {
   return true;
 }
 
+/**
+ * A keyed field-analysis projection: `header` names the analysis build, and each entry's key is
+ * the hash of the field it analyzed, so a key always determines its frequencies. A store can
+ * therefore keep an unchanged entry without writing it again.
+ */
+export interface LexicalV2FieldAnalysisProjection {
+  header: { build: string };
+  entries: [key: string, analysis: Analysis][];
+}
+
 /** Input-bound token frequencies only; normalized document bodies are never persisted. */
 export class LexicalV2FieldAnalysisCache {
   private readonly previous = new Map<string, unknown>();
@@ -28,8 +37,8 @@ export class LexicalV2FieldAnalysisCache {
   readonly statistics = { reusedFields: 0, analyzedFields: 0 };
 
   constructor(loaded: unknown = null) {
-    const snapshot = loaded as { build?: unknown; entries?: unknown } | null;
-    if (snapshot?.build !== BUILD || !Array.isArray(snapshot.entries)) {
+    const snapshot = loaded as { header?: { build?: unknown }; entries?: unknown } | null;
+    if (snapshot?.header?.build !== BUILD || !Array.isArray(snapshot.entries)) {
       this.changed = true;
       return;
     }
@@ -64,7 +73,7 @@ export class LexicalV2FieldAnalysisCache {
       return {
         name,
         weight,
-        normalized: normalizeLexicalV2Field(value),
+        value,
         exactFrequencies: analysis[0],
         identifierFrequencies: analysis[1],
       };
@@ -76,8 +85,8 @@ export class LexicalV2FieldAnalysisCache {
     return field;
   }
 
-  snapshot(): unknown | null {
+  snapshot(): LexicalV2FieldAnalysisProjection | null {
     if (!this.changed && this.current.size === this.previous.size) return null;
-    return { build: BUILD, entries: [...this.current] };
+    return { header: { build: BUILD }, entries: [...this.current] };
   }
 }

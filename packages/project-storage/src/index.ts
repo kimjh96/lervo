@@ -1,5 +1,11 @@
 export * from "./bootstrap.js";
 export * from "./coordination-home.js";
+export {
+  gitCoordinates,
+  type GitCoordinates,
+  type GitCoordinatesOptions,
+  type GitDiscovery,
+} from "./coordination-git-coordinates.js";
 export * from "./coordination-records.js";
 export * from "./layout.js";
 export * from "./repository-source-gate.js";

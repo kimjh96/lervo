@@ -21,6 +21,8 @@ import { readDocumentFreshnessAttention } from "./document-freshness-attention.j
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
+import { readKnowledgeObserverFailures } from "./knowledge-observer-failures.js";
+import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
@@ -35,6 +37,7 @@ import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapsho
 import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-lifecycle-cache.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
+import { readKnowledgeStoreFoldAttention } from "./knowledge-store-fold-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
@@ -144,6 +147,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ownerRules,
       agentMemoryUnattributed,
       agentMemoryStepFailures,
+      knowledgeObserverFailures,
+      turnSettlementFailures,
       conversationCleanup,
       knowledgeProposals,
       work,
@@ -168,6 +173,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       Promise.all([
         readCasRetentionAttention(input.repositoryRoot, observedAt),
         readKnowledgeStoreViewAttention(input.repositoryRoot),
+        readKnowledgeStoreFoldAttention(input.repositoryRoot),
       ]).then((issues) => issues.flat()),
       readStaleGitIndexLock(input.repositoryRoot),
       observeCliResidents(),
@@ -180,6 +186,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readAgentMemoryStepFailures(input.repositoryRoot).catch(() => null),
+      readKnowledgeObserverFailures(input.repositoryRoot).catch(() => null),
+      terminalTurnSettlementFailures.read(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
@@ -224,6 +232,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
                 ...wakeChannel,
                 // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
                 // ADR-0687: what convergence harvest could not carry to the store.
+                // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
                 ...casRetention,
               ],
             },
@@ -244,6 +253,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ...ownerRules,
       agentMemoryUnattributed,
       agentMemoryStepFailures,
+      knowledgeObserverFailures,
+      turnSettlementFailures,
       conversationCleanup,
       cliResidents,
       checkSlots: readCheckSlotSnapshot(observedAt),

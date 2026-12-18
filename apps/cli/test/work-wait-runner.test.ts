@@ -273,13 +273,13 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
       const identity = { ...localProcessIdentity(), pid: child.pid! };
       // Another process once had this number: its start time differs.
       await writeJson(runnerPath(at), { identity, started: "Thu Jan  1 00:00:00 1970" });
-      expect(await stopHandedRunner(root, files)).toBe(false);
+      expect(await stopHandedRunner(root, files)).toBe("not_signalled");
       const started = hostProcessStartedAt(child.pid!);
       await writeJson(runnerPath(at), { identity, started });
       await writeJson(exitPath(at), { exitCode: 0, signal: null, endedAt: "x", timedOut: false });
-      expect(await stopHandedRunner(root, files)).toBe(false);
+      expect(await stopHandedRunner(root, files)).toBe("ended");
       await rm(exitPath(at));
-      expect(await stopHandedRunner(root, files)).toBe(true);
+      expect(await stopHandedRunner(root, files)).toBe("signalled");
       await gone;
       expect(child.signalCode).toBe("SIGTERM");
       expect(await listHandedRuns(root)).toEqual([files]);

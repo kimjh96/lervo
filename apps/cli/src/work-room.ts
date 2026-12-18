@@ -3,12 +3,14 @@
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
 // only what a turn is for, what it was shown, and the words of the turns that made changes.
 import {
+  ownerMessageUnread,
   ownerMessageUnsure,
   ownerStopped,
   ownerTookBack,
   ownerWrote,
   shownResults,
   type WorkAgent,
+  type WorkLedger,
   workOf,
   type WorkTurnEnding,
 } from "@lervo/repository-knowledge";
@@ -25,14 +27,12 @@ import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
 import { persistWorkWords } from "./work-words-store.js";
 import { lastWorked, nextRecordTime, readable, recordedSenders } from "./work-room-records.js";
-import {
-  callOf,
-  WorkDeliveries,
-  type DeliverySender,
-  type WorkRoomPorts,
-} from "./work-room-deliveries.js";
+import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
+import { LookTimer } from "./work-look-cost.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
-export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+export { deliveryIdOf } from "./work-room-deliveries.js";
+export type { WorkRoomPorts } from "./work-room-port-contract.js";
 export type { DeliverySender } from "./work-room-deliveries.js";
 
 /**
@@ -59,6 +59,9 @@ interface Turn {
   readonly shown: readonly { readonly itemId: string; readonly revision: number }[];
   readonly startedMs: number;
 }
+
+/** Whether the agent read the owner's message: unknown, or never, as its transcript showed. */
+export type MessageRead = "unknown" | "unread";
 
 const partyOf = (context: RoomContext): WorkAgent => ({
   kind: "agent",
@@ -141,14 +144,17 @@ export class WorkRoom {
   }
 
   /** No agent is known to have got the owner's message: its record is not called by itself. */
-  messageNotGiven(context: RoomContext, messageId: string): Promise<void> {
+  messageNotGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void> {
+    const mark = (ledger: WorkLedger) =>
+      read === "unread"
+        ? ownerMessageUnread(ledger, messageId, partyOf(context))
+        : ownerMessageUnsure(ledger, messageId);
     return this.inOrder(async () => {
       const root = context.repositoryRoot;
       if (root === undefined) return;
       // Nothing to mark writes nothing, also while the records cannot be written.
-      const marks = ownerMessageUnsure(await this.ports.ledger(root), messageId);
-      if (marks.ok && marks.events.length > 0)
-        await this.ports.move(root, (ledger) => ownerMessageUnsure(ledger, messageId));
+      const marks = mark(await this.ports.ledger(root));
+      if (marks.ok && marks.events.length > 0) await this.ports.move(root, mark);
     });
   }
 
@@ -230,20 +236,35 @@ export class WorkRoom {
       this.held.hold(sessionId, ended, this.ports.now(), context);
       await this.held.saving(sessionId, () => this.save(context, sessionId, ended, "names"));
     } else await this.judge(context, sessionId, ended, "whole");
-    return this.dueNow();
+    return this.dueAfterCutOffs();
   }
 
-  /** The end is saved by now: calls that cannot be read go out with the next change. */
-  private dueNow(): Promise<RoomDelivery[]> {
-    return this.dueAfterCutOffs().catch(() => []);
-  }
-
-  /** Turns cut off before are settled first; a repository still owed gives out nothing yet. */
+  /**
+   * Turns cut off before are settled first; a repository still owed gives out nothing yet. When they
+   * cannot be settled, nothing goes out, the failure is said, and the next look tries again: a call
+   * held back without a word is the miss pli_14bd4574 could not trace.
+   */
   private async dueAfterCutOffs(): Promise<RoomDelivery[]> {
+    // A process the app no longer asks for the turns looks at nothing: what it gave would be
+    // dropped, while its lines said the calls went out (pli_3c8d04bb). The core link said so once.
+    if (!this.ports.handsOut()) return [];
     const judge = (context: RoomContext, id: string, ended: EndedWorkTurn) =>
       this.judge(context, id, ended, "held");
-    await judgeHeldEndsBehindCalls(this.ports, this.held, judge);
-    return this.deliveries.due(await this.cutOffs.settle());
+    // Each look says what it read and how long it took, a failed one too (pli_0f27aa00).
+    const timer = new LookTimer(() => this.ports.now());
+    let held: ReadonlySet<string>;
+    try {
+      await judgeHeldEndsBehindCalls(this.ports, this.held, judge);
+      held = await this.cutOffs.settle();
+    } catch (error) {
+      this.ports.lookFailed?.(error);
+      this.ports.looked?.(timer.ended());
+      return [];
+    }
+    timer.settled();
+    const { calls, repositories } = await this.deliveries.due(held);
+    this.ports.looked?.(timer.ended(repositories, held.size, calls.length));
+    return calls;
   }
 
   /** Nothing the session's last turn started runs any more, and no new turn began. */
@@ -264,7 +285,7 @@ export class WorkRoom {
     // now, whose own end is judged (Bora, #1057).
     const current = running ? (this.turns.get(sessionId)?.itemId ?? null) : null;
     if (root !== undefined) await endWatchedWaits(this.ports, root, partyOf(context), current);
-    return running ? [] : this.dueNow();
+    return running ? [] : this.dueAfterCutOffs();
   }
 
   /** Saves the part of a turn's end that is due ({@link TurnEndPart}). */
@@ -318,7 +339,9 @@ export class WorkRoom {
   async waitingForOwner(context: RoomContext): Promise<string[]> {
     if (context.repositoryRoot === undefined) return [];
     const ledger = await this.ports.ledger(context.repositoryRoot);
-    return workOf(ledger, partyOf(context)).waitingForOwner.map(ownerLine);
+    return workOf(ledger, partyOf(context)).waitingForOwner.map((record) =>
+      ownerLine(record, ledger.causes.get(record.itemId)),
+    );
   }
 
   /** The app came back and says which sessions run ({@link CutOffTurns}). */

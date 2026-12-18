@@ -1,9 +1,11 @@
+import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
+
 import type { CliIo } from "./types.js";
 
-/** The `Stop` answer: `{}`, or a block with its reason, which the provider gives the model. */
+/** The `Stop` answer: no answer, or a block with its reason, which the provider gives the model. */
 export function stopAnswer(blockReason: string | null): string {
   return blockReason === null
-    ? "{}\n"
+    ? HOOK_NO_ANSWER
     : `${JSON.stringify({ decision: "block", reason: blockReason })}\n`;
 }
 

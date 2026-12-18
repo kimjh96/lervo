@@ -49,6 +49,10 @@ routes:
     path: knowledge/maintenance/wakes
     priority: 98
     description: "What wakes a knowledge resident and starts a full cycle: which events and local state enter its change fence, and which work falls due by time instead of by arrival."
+  - id: knowledge.maintenance.preparation
+    path: knowledge/maintenance/preparation
+    priority: 98
+    description: "What a knowledge query keeps between processes to prepare its index: which rebuildable projections it stores, what proves each one current, and when it reads the repository again."
   - id: knowledge.maintenance
     path: knowledge/maintenance
     priority: 97

@@ -52,10 +52,22 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       status: "judged",
       held: true,
       agentId: "agt_noel",
+      // Where the turn ran, so a notice quoting it can name it after the transcript is gone.
+      session: { id: "session-1", conversationId: "wsp_1" },
       basis: "turn",
       judge: { provider: "claude", model: "haiku" },
       rules: [{ ruleId: RULE.ruleId, result: "violated", contentHash: RULE.contentHash }],
       violations: [{ ruleId: RULE.ruleId, kind: "message", index: 0, quote: "Now the diffs." }],
+    });
+  });
+
+  it("records a session no Lervo agent runs with no conversation", async () => {
+    const { root, ports, input } = await setUp({ lines: [assistant("m1", "Now the diffs.")] });
+    await turnJudgmentAtStop(input, { ...ports, agent: async () => null });
+    const [entry] = await record(root);
+    expect(entry).toMatchObject({
+      agentId: null,
+      session: { id: "session-1", conversationId: null },
     });
   });
 

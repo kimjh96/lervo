@@ -33,17 +33,21 @@ export async function within(work: Promise<unknown>, milliseconds: number): Prom
 
 /**
  * Answers with what `work` gives when it settles within `milliseconds`, and with nothing at the
- * bound, once either way. Gives back the answer and `work` itself, which goes on past the bound.
+ * bound, once either way; `late` says that the bound came first. Gives back the answer and `work`
+ * itself, which goes on past the bound.
  */
 export function answerWithin<T>(
   work: Promise<readonly T[]>,
   milliseconds: number,
-  answer: (value: readonly T[]) => void,
+  answer: (value: readonly T[], late: boolean) => void,
 ): readonly Promise<void>[] {
   let value: readonly T[] = [];
-  const settled = work.then(
-    (given) => void (value = given),
-    () => undefined,
-  );
-  return [settled, within(settled, milliseconds).then(() => answer(value))];
+  let done = false;
+  const settled = work
+    .then(
+      (given) => void (value = given),
+      () => undefined,
+    )
+    .finally(() => void (done = true));
+  return [settled, within(settled, milliseconds).then(() => answer(value, !done))];
 }

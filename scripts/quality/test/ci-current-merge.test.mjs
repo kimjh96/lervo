@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -10,9 +11,33 @@ import { mergeExactly } from "../ci-current-merge.mjs";
 
 const script = resolve(import.meta.dirname, "../ci-current-merge.mjs");
 const roots = [];
+const servers = [];
 afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => new Promise((done) => server.close(done))));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
+
+/**
+ * A local GitHub API that answers the pull request read with `baseRef`, or with `status` when
+ * given. `paths` records what the plan asked for.
+ */
+async function pullRequestApi({ baseRef = "main", status = 200 } = {}) {
+  const paths = [];
+  const server = createServer((request, response) => {
+    paths.push(request.url);
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(status === 200 ? { number: 1, base: { ref: baseRef } } : {}));
+  });
+  servers.push(server);
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const env = {
+    GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+    GITHUB_REPOSITORY: "kimjh96/lervo",
+    PULL_REQUEST: "1",
+    GH_TOKEN: "test-token",
+  };
+  return { env, paths };
+}
 
 const identity = {
   GIT_AUTHOR_NAME: "t",
@@ -84,13 +109,19 @@ function checkout({ root, origin, stale }, name, depth) {
   return dir;
 }
 
+/** Runs the script as the workflow does; asynchronously, so a local API in this process answers. */
 async function run(cwd, mode, env) {
   const outputFile = join(cwd, "..", `${mode}-${Math.random()}.out`);
-  const result = spawnSync(process.execPath, [script, mode], {
+  const { GITHUB_BASE_REF: _inherited, ...inherited } = process.env;
+  const child = spawn(process.execPath, [script, mode], {
     cwd,
-    encoding: "utf8",
-    env: { ...process.env, ...env, GITHUB_OUTPUT: outputFile },
+    env: { ...inherited, ...env, GITHUB_OUTPUT: outputFile },
   });
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+  child.stdout.resume();
+  const status = await new Promise((done) => child.on("close", done));
+  const result = { status, stderr };
   const output = Object.fromEntries(
     (await readFile(outputFile, "utf8").catch(() => ""))
       .split("\n")
@@ -104,8 +135,10 @@ describe("the merge a pull request run verifies", () => {
   it("merges the head into the base as it is now when GitHub's merge commit predates it", async () => {
     const repo = await forge();
     const planDir = checkout(repo, "plan");
-    const plan = await run(planDir, "plan", { HEAD_SHA: repo.head, BASE_REF: "main" });
+    const api = await pullRequestApi();
+    const plan = await run(planDir, "plan", { HEAD_SHA: repo.head, ...api.env });
     assert.equal(plan.status, 0, plan.stderr);
+    assert.deepEqual(api.paths, ["/repos/kimjh96/lervo/pulls/1"]);
     assert.equal(plan.output.testedBase, repo.tip);
     assert.notEqual(plan.output.revision, repo.stale);
     // The base first and the head second, as GitHub orders a merge commit's parents.
@@ -134,7 +167,8 @@ describe("the merge a pull request run verifies", () => {
     const current = git(work, "rev-parse", "HEAD");
     git(work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/1/merge");
     const planDir = checkout({ ...repo, stale: current }, "plan");
-    const plan = await run(planDir, "plan", { HEAD_SHA: repo.head, BASE_REF: "main" });
+    const api = await pullRequestApi();
+    const plan = await run(planDir, "plan", { HEAD_SHA: repo.head, ...api.env });
     assert.equal(plan.status, 0, plan.stderr);
     assert.equal(plan.output.revision, current);
     assert.equal(plan.output.testedBase, repo.tip);
@@ -149,12 +183,37 @@ describe("the merge a pull request run verifies", () => {
 
   it("fails visibly when the head no longer merges cleanly into the base", async () => {
     const repo = await forge({ conflict: true });
-    const plan = await run(checkout(repo, "plan"), "plan", {
-      HEAD_SHA: repo.head,
-      BASE_REF: "main",
-    });
+    const api = await pullRequestApi();
+    const plan = await run(checkout(repo, "plan"), "plan", { HEAD_SHA: repo.head, ...api.env });
     assert.notEqual(plan.status, 0);
     assert.match(plan.stderr, /ci_current_merge_conflict/u);
+    assert.deepEqual(plan.output, {});
+  });
+
+  it("tests the base the pull request has now, not the deleted branch its event recorded", async () => {
+    // Run 50160102641, rerun after GitHub moved #1765 from its merged parent's branch to `main`,
+    // fetched the event's base and failed: that branch was gone (pli_57ba1bc5).
+    const repo = await forge();
+    const api = await pullRequestApi({ baseRef: "main" });
+    const plan = await run(checkout(repo, "plan"), "plan", {
+      HEAD_SHA: repo.head,
+      GITHUB_BASE_REF: "juno/work-ledger-upgrade-fold",
+      ...api.env,
+    });
+    assert.equal(plan.status, 0, plan.stderr);
+    assert.equal(plan.output.testedBase, repo.tip);
+    assert.match(
+      plan.stderr,
+      /The event recorded base juno\/work-ledger-upgrade-fold; the pull request's base is now main\./u,
+    );
+  });
+
+  it("fails visibly, testing nothing, when the pull request's base cannot be read", async () => {
+    const repo = await forge();
+    const api = await pullRequestApi({ status: 404 });
+    const plan = await run(checkout(repo, "plan"), "plan", { HEAD_SHA: repo.head, ...api.env });
+    assert.notEqual(plan.status, 0);
+    assert.match(plan.stderr, /^ci_current_merge_base_unread: #1: github_call_failed: HTTP 404/mu);
     assert.deepEqual(plan.output, {});
   });
 

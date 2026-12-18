@@ -178,13 +178,14 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
       deliver(index, unused.itemId, "2026-12-02T10:00:00.000Z");
       deliver(index, used.itemId, "2026-12-02T10:00:00.000Z");
     }
-    acknowledgeKnowledge(storage, {
+    await acknowledgeKnowledge(storage, {
       sessionDigest: session(12),
       agentId,
       version: 1,
       appliedRuleIds: [],
       appliedMemoryIds: [used.itemId],
       checkoutRuleSetDigest: knowledgeRuleSetDigest([]),
+      checkoutRules: [],
       now: new Date("2026-12-02T11:00:00.000Z"),
     });
     // Nine sessions so far; the count carries over to the next scan.

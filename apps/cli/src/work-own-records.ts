@@ -1,6 +1,7 @@
 // The work records of one agent in one conversation, as that agent sees them (ADR-0700). Nobody
 // else's work is shown to it.
 import {
+  openRecords,
   delegateHolds,
   heldWait,
   openReviews,
@@ -40,6 +41,8 @@ export interface HandedWaitLine {
   readonly itemId: string;
   readonly on: HandedWaitKind;
   readonly until: string;
+  /** The commit a landed wait waits for; null for any other wait. */
+  readonly commit: string | null;
 }
 
 function waits(ledger: WorkLedger, record: WorkRecord): boolean {
@@ -54,7 +57,7 @@ function waits(ledger: WorkLedger, record: WorkRecord): boolean {
 export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = false): OwnWork {
   const { mine, waitingForOwner } = workOf(ledger, agent);
   const move = mine.filter((record) => !waits(ledger, record));
-  const open = [...ledger.records.values()].filter(({ state }) => state === "open");
+  const open = openRecords(ledger);
   const oldest = (records: readonly WorkRecord[]) =>
     [...records].sort(
       (left, right) =>
@@ -71,8 +74,8 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = fa
     return wait === null ? [] : [{ itemId, wait }];
   });
   const background = held.flatMap(({ itemId, wait }) => (wait.on === null ? [itemId] : []));
-  const handed = held.flatMap(({ itemId, wait: { on, until } }) =>
-    on === null ? [] : [{ itemId, on, until }],
+  const handed = held.flatMap(({ itemId, wait: { on, until, commit } }) =>
+    on === null ? [] : [{ itemId, on, until, commit }],
   );
   return {
     background,

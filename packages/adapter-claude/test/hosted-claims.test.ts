@@ -146,8 +146,8 @@ describe("what a Claude Code tool call writes", () => {
 
 describe("the pre-tool hook's answer", () => {
   it("speaks only to refuse, so the owner's permission settings still decide the rest", () => {
-    expect(claudeClaimAnswer({ decision: "allow" })).toBe("{}\n");
-    expect(claudeClaimAnswer({ decision: "defer" })).toBe("{}\n");
+    expect(claudeClaimAnswer({ decision: "allow" })).toBe("");
+    expect(claudeClaimAnswer({ decision: "defer" })).toBe("");
     expect(
       JSON.parse(claudeClaimAnswer({ decision: "deny", reason: "Ciel holds src/a.ts." })),
     ).toEqual({

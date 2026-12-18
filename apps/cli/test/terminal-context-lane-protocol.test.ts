@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+
+import { parseTerminalContextLaneMessage } from "../src/terminal-context-lane-protocol.js";
+
+describe("terminal context lane protocol", () => {
+  it("reads every message a lane sends", () => {
+    expect(parseTerminalContextLaneMessage({ type: "ready" })).toEqual({ type: "ready" });
+    expect(parseTerminalContextLaneMessage({ type: "idle" })).toEqual({ type: "idle" });
+    expect(parseTerminalContextLaneMessage({ type: "received", id: 3 })).toEqual({
+      type: "received",
+      id: 3,
+    });
+    expect(parseTerminalContextLaneMessage({ type: "served", kind: "tool" })).toEqual({
+      type: "served",
+      kind: "tool",
+    });
+    expect(
+      parseTerminalContextLaneMessage({ type: "served", kind: "stop", launcher: "codex" }),
+    ).toEqual({ type: "served", kind: "stop", launcher: "codex" });
+    expect(
+      parseTerminalContextLaneMessage({ type: "timed", kind: "prompt", milliseconds: 41 }),
+    ).toEqual({ type: "timed", kind: "prompt", milliseconds: 41 });
+    expect(
+      parseTerminalContextLaneMessage({ type: "timed", kind: "prompt", milliseconds: null }),
+    ).toEqual({ type: "timed", kind: "prompt", milliseconds: null });
+  });
+
+  it("reads nothing it does not know, so a malformed message changes no lane", () => {
+    for (const value of [
+      null,
+      "ready",
+      { type: "received" },
+      { type: "received", id: "3" },
+      { type: "served", kind: "unknown" },
+      { type: "served" },
+      { type: "timed", kind: "tool" },
+      { type: "timed", kind: "tool", milliseconds: "41" },
+      { type: "finish", kind: "tool" },
+    ])
+      expect(parseTerminalContextLaneMessage(value)).toBeNull();
+  });
+});

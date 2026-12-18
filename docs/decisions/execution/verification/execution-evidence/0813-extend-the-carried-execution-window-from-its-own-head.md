@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0794](0794-carry-the-verified-execution-window-forward-with-its-anchor.md) (the window no longer has to run through the anchor)
+Amended by: [ADR-0834](0834-read-only-the-carried-window-members-a-reader-can-use.md) (a reader reads only the members within its own bounds)
 Related: [ADR-0778](0778-resume-execution-evidence-verification-from-a-recorded-anchor.md), `pli_76f2dada`
 
 ## Context

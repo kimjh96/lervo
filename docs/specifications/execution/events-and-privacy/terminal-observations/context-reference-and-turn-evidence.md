@@ -40,8 +40,9 @@ The writer settles a turn that no Stop hook closed while the writer selects sche
   - A request names the session only by its digest. The workspace check derives the writer session from it, so no raw provider session ID reaches repository state.
   - Below writer schema 12 no hook writes one: the prompt reads the writer from its own store, and a session start reads the writer coordinate.
 - **Worker.** The hook starts a detached worker from the hook runtime (`settle-turns`). A prompt, a session start, and a Stop each start it while any request waits, so a request whose worker never ran is picked up by the session's next hook.
-  - One worker runs at a time. It holds an owner-only lease with its process ID and start time, and a hook launches none while a live lease exists. A lease older than ten minutes, or one whose process has ended, is stale.
+  - One worker runs at a time. It holds an owner-only lease with its process ID and start time, and a hook launches none while a live lease exists. A lease older than ten minutes, or one whose process has ended, is stale. A lease file that is empty, not JSON, or not a lease, such as one a worker left while writing it, is stale once its modification time is ten minutes old; a lease file that cannot be read is the worker's failure, never a lease another worker holds (pli_5b5e70e6).
   - A request that fails is retried by a later worker and dropped after its third failed attempt. A worker that finds the writer below schema 12, as after an activation rollback, drops every request. Both drops are counted by reason in the directory's `.drops.json`.
+  - A run that fails, such as at a lease it cannot write or a store it cannot open, and a request that fails each keep their latest error for the attention report as [`turn_settlement_failed`](../../operating-attention/report-contract.md) until that part succeeds or no request waits (pli_47954897). A lease another live worker holds is no failure.
 - **Record.** The worker first looks for a `terminal.turn.observed` that already cites the context event, through the type index. If one exists, as when a Stop recorded but failed to remove its marker, the request settles to nothing. Otherwise it records the turn:
   - The event ID derives from the context event, so two settlements record once.
   - `ending` is the request's, and `completionResult` is `not_checked`.
@@ -64,13 +65,13 @@ Both records carry the following:
 - `lifecycleStatus: not_inspected`, `completionResult: not_checked`, and `referenceTelemetry: unavailable`.
 - No `repository.change.completed`, and no skill assessment, because the turn's end in the transcript is not known.
 
-A reader shows the change as unobserved, never as unchanged. The ADE turn summary passes `repositoryObservation: unobserved` alongside `repositoryChanged: false`.
+A reader shows the change as unobserved, never as unchanged.
 
 Each record uses the settled event ID that the schema-12 worker uses, so the first writer wins and any later path adds nothing. A Stop whose prepared turn already has that record records nothing. Below writer schema 17, none of this is recorded: expired markers are only removed, and the next prepared prompt requests the settlement as before. The cached-base turn itself is recorded as [`terminal.turn.cached_base_observed`](../event-envelope-compatibility/payload-contracts/terminal-turn-cached-base-observed.md).
 
 ### Owner rules prepared for a turn (schema 15)
 
-Schema 15 lets `terminal.context.prepared` say how many owner rules Lervo prepared for the turn, so the ADE's turn summary can name them. The payload gains one optional object, `appliedInstructions`, which copies three fields of the turn's instruction preparation report (`instructionPreparationReport`):
+Schema 15 lets `terminal.context.prepared` say how many owner rules Lervo prepared for the turn. The payload gains one optional object, `appliedInstructions`, which copies three fields of the turn's instruction preparation report (`instructionPreparationReport`):
 
 - `status`: `complete`, `incomplete`, or `unavailable`, as in the report.
 - `preparedCount`: the owner rules whose full text the context carried, an integer from 0 to 256.
@@ -80,7 +81,7 @@ The screen also enforces the report's own consistency: an `unavailable` status h
 
 These counts say what Lervo prepared, never that the provider received or followed a rule, because provider injection stays `unobserved` and use stays `unknown`. Readers must say "prepared", never "applied" or "delivered". Below schema 15, the envelope refuses `appliedInstructions`, because the payload schema itself ignores the envelope version. Readers shipped first. The prompt hook records the object, in a schema-15 envelope, once the repository's writer selects schema 15 or later. Below that, the hook leaves the object out and writes schema 1, as before. A context without an instruction report has no object. Counts the screen refuses leave the object out rather than lose the turn's record.
 
-Since [ADR-0687 delivery](../../../knowledge/knowledge-store/delivery.md) a prompt carries only part of a turn's rules, so this object no longer feeds the ADE's turn summary. The summary counts the knowledge store's `knowledge.delivery.recorded` and `knowledge.delivery.observed` events for the turn instead ([ADE sessions](../../product-surfaces/ade-sessions.md)). Those events record a delivery the hook made and, separately, its observed reach.
+Since [ADR-0687 delivery](../../../knowledge/knowledge-store/delivery.md) a prompt carries only part of a turn's rules, so this object no longer counts a turn's rules; the knowledge store's `knowledge.delivery.recorded` and `knowledge.delivery.observed` events do ([ADE sessions](../../product-surfaces/ade-sessions.md)). Those events record a delivery the hook made and, separately, its observed reach.
 
 `terminal.turn.declared` retains an opaque declaration and context ID, exact repository revision, task mode, canonicalization and knowledge dispositions, deliberation disposition, optional completed-deliberation ID, and time.
 

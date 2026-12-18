@@ -3,12 +3,11 @@
 // records into the repository, as managed runs already do: the worktree's own store has no writer
 // contract, no resident, and is deleted with the worktree. The repository is the main checkout Git
 // names, when this host's registry lists it or it keeps its event store.
-import { execFile } from "node:child_process";
 import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
 
 import { isConversationWorkspace, readNewestCheckoutWorkspace } from "@lervo/agent-workforce";
+import { gitCoordinates } from "@lervo/project-storage";
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
@@ -17,7 +16,6 @@ import {
 import { checkoutPathDigests } from "./checkout-path-digests.js";
 import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
 
-const run = promisify(execFile);
 const GIT_TIMEOUT_MS = 2_000;
 
 /**
@@ -87,32 +85,16 @@ async function realOrNull(path: string): Promise<string | null> {
   return realpath(path).catch(() => null);
 }
 
-/** The process environment without variables that would point Git at another repository. */
-function gitEnvironment(): NodeJS.ProcessEnv {
-  const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_COMMON_DIR: _common, ...rest } = process.env;
-  return rest;
-}
-
 export const defaultTerminalRootsPorts: TerminalRootsPorts = {
+  // Found from the checkout's files alone, never from variables that would point Git at another
+  // repository; a warm call whose checkout did not change spawns no Git (pli_6c6bca77).
   async gitCoordinates(root) {
     try {
-      const { stdout } = await run(
-        "git",
-        [
-          "-C",
-          root,
-          "rev-parse",
-          "--path-format=absolute",
-          "--show-toplevel",
-          "--git-dir",
-          "--git-common-dir",
-        ],
-        { timeout: GIT_TIMEOUT_MS, env: gitEnvironment() },
+      const git = await gitCoordinates(root, { discovery: "path", timeoutMs: GIT_TIMEOUT_MS });
+      if (git === null) return null;
+      const real = await Promise.all(
+        [git.topLevel, git.gitDirectory, git.commonDirectory].map(realOrNull),
       );
-      const [topLevel, gitDirectory, commonDirectory] = stdout.trimEnd().split("\n");
-      if (topLevel === undefined || gitDirectory === undefined || commonDirectory === undefined)
-        return null;
-      const real = await Promise.all([topLevel, gitDirectory, commonDirectory].map(realOrNull));
       if (real.some((path) => path === null)) return null;
       return { topLevel: real[0]!, gitDirectory: real[1]!, commonDirectory: real[2]! };
     } catch {

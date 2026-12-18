@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f8a776ef8165eb6008cb194c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The work room's kept default-branch answers are also dropped when the shallow boundary or the grafts file changes, so a clone made shallow or a graft no longer leaves a commit reported as held"

@@ -5,8 +5,13 @@ import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 /**
  * Runs `update` while holding the lock beside `path`. It waits asynchronously, so a core link
- * that waits never blocks its other sessions, and throws when the wait runs out.
+ * that waits never blocks its other sessions, and throws when the wait runs out: after `waitMs`
+ * when given, such as a hook's time left, else the lock's own limit.
  */
-export function withPrivateFileLock<T>(path: string, update: () => Promise<T>): Promise<T> {
-  return withSqliteFileLock(`${path}.lock`, update);
+export function withPrivateFileLock<T>(
+  path: string,
+  update: () => Promise<T>,
+  options: { readonly waitMs?: number } = {},
+): Promise<T> {
+  return withSqliteFileLock(`${path}.lock`, update, options);
 }
