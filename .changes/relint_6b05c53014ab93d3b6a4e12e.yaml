@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6b05c53014ab93d3b6a4e12e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The CLI and the terminal hooks each keep their own work ledger fold file, so a hook's keep no longer clears the rows the core reads and a core start no longer records a reported call again."

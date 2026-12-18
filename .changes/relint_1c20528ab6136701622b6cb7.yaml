@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1c20528ab6136701622b6cb7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The pre-tool hook no longer drops a failed-open replay it could not finish: it still checks the call and tells the session once, after the call's rules, with knowledge_failed_open_replay_failed and the error's name and code."

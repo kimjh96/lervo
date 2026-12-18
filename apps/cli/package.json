@@ -1,6 +1,6 @@
 {
   "name": "@lervo/cli",
-  "version": "0.102.0",
+  "version": "0.102.1",
   "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
   "keywords": [
     "ai-agents",

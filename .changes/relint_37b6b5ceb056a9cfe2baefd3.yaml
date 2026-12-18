@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_37b6b5ceb056a9cfe2baefd3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query whose preparation passes its deadline stops reading at its next check and stores no projection, so the command no longer keeps scanning after it prints."
