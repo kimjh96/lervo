@@ -1,11 +1,12 @@
-// Git's answers that a ref of the default branch holds a commit, kept while that ref's tip stays
+// Git's answers whether a ref of the default branch holds a commit, kept while that ref's tip stays
 // where it was. `merge-base --is-ancestor <commit> <ref>` depends on the commit, the commit the ref
-// names, and the history Git can walk from it. A moved tip drops what was kept. Only `held` is kept:
-// deepening a shallow clone keeps the tip and turns a `not held` at the shallow boundary into `held`
-// (Orin, #1827), while more history never takes a parent away. Replace refs, the shallow boundary,
-// and grafts can each take a parent away under the same tip (Orin, #1827), so any change to them
-// drops every answer of the repository. The work room asks this for the same commits at every look,
-// and the merged ones grow with history (pli_48ffcee4).
+// names, and the history Git can walk from it. A moved tip drops what was kept. Replace refs, the
+// shallow boundary, and grafts can each add or take a parent away under the same tip (Orin, #1827):
+// deepening a shallow clone turns a `not held` at its boundary into `held`. So any change to them
+// drops every answer of the repository, and under the same tip and history both `held` and `not
+// held` stand. The work room asks this for the same commits at every look: on 2026-12-19, 12
+// commits ~/Lervo/lervo asked about were not on main, asked again of 2 refs in about 0.7 s of every
+// look though main had not moved (pli_48ffcee4). An answer Git could not give is asked again.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -17,8 +18,8 @@ export const DEFAULT_BRANCH_ANSWERS_KEPT = 1024;
 
 interface RefAnswers {
   readonly tip: string;
-  /** The commits Git said the tip holds. */
-  readonly held: Set<string>;
+  /** Whether Git said the tip holds each commit, in the order the answers came. */
+  readonly answers: Map<string, boolean>;
 }
 
 interface RootAnswers {
@@ -31,9 +32,9 @@ interface RootAnswers {
 export interface RefAnswersAt {
   /** The commit the ref named when it was read; undefined when it is not there. */
   tip(ref: string): string | undefined;
-  /** True when Git said this ref's tip holds the commit; undefined when that must be asked. */
-  known(ref: string, commit: string): true | undefined;
-  /** Keeps Git's answer when it is `held`; `not held` and null, which says Git could not tell, are asked again. */
+  /** Whether Git said this ref's tip holds the commit; undefined when that must be asked. */
+  known(ref: string, commit: string): boolean | undefined;
+  /** Keeps Git's answer; null, which says Git could not tell, is asked again. */
   keep(ref: string, commit: string, answer: boolean | null): void;
 }
 
@@ -59,18 +60,20 @@ export class DefaultBranchAnswers {
     const before = this.#byRoot.get(root);
     const kept = before?.history === history ? before.refs : new Map<string, RefAnswers>();
     for (const [ref, answers] of kept) if (read.tips.get(ref) !== answers.tip) kept.delete(ref);
-    for (const [ref, tip] of read.tips) if (!kept.has(ref)) kept.set(ref, { tip, held: new Set() });
+    for (const [ref, tip] of read.tips)
+      if (!kept.has(ref)) kept.set(ref, { tip, answers: new Map() });
     this.#byRoot.set(root, { history, refs: kept });
     // This reading's tips: a later reading that drops one leaves this reading's answers apart.
     const reading = new Map(kept);
     return {
       tip: (ref) => reading.get(ref)?.tip,
-      known: (ref, commit) => (reading.get(ref)?.held.has(commit) === true ? true : undefined),
+      known: (ref, commit) => reading.get(ref)?.answers.get(commit),
       keep: (ref, commit, answer) => {
-        const held = reading.get(ref)?.held;
-        if (held === undefined || answer !== true) return;
-        held.add(commit);
-        if (held.size > DEFAULT_BRANCH_ANSWERS_KEPT) held.delete(held.values().next().value!);
+        const answers = reading.get(ref)?.answers;
+        if (answers === undefined || answer === null) return;
+        answers.set(commit, answer);
+        if (answers.size > DEFAULT_BRANCH_ANSWERS_KEPT)
+          answers.delete(answers.keys().next().value!);
       },
     };
   }
