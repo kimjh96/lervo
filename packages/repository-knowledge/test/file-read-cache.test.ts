@@ -1,11 +1,21 @@
-import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RepositoryFileReadCache } from "../src/file-read-cache.js";
-import { readPreparationCache, writePreparationCache } from "../src/preparation-cache-file.js";
+import {
+  applyKnowledgeMigrationPlan,
+  createKnowledgeMigrationPlan,
+  RepositoryKnowledgeQueryIndex,
+} from "../src/index.js";
+import {
+  preparationCachePath,
+  readPreparationCache,
+  writePreparationCache,
+} from "../src/preparation-cache-file.js";
 import { defaultRepositoryKnowledgePolicy } from "../src/policy.js";
 import { readRepositoryFile } from "../src/scanner-file-source.js";
 import { scanRepositoryKnowledge } from "../src/scanner.js";
@@ -17,6 +27,7 @@ vi.mock("../src/scanner-file-source.js", async (importOriginal) => {
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   vi.mocked(readRepositoryFile).mockClear();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -152,5 +163,80 @@ describe("file readings reused across processes", () => {
       expect(cache.statistics).toEqual({ reused: 0, read: 4 });
       expect(cache.snapshot()?.entries).toHaveLength(4);
     }
+  });
+
+  it("rereads a file whose stored reading disagrees with its own stamp's size", async () => {
+    const input = await fixture();
+    const full = await scanRepositoryKnowledge(input);
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first });
+    const snapshot = first.snapshot()!;
+    const damaged = {
+      ...snapshot,
+      entries: snapshot.entries.map((entry) =>
+        entry[0] === "src/main.ts" ? [entry[0], entry[1], entry[2] + 1, ...entry.slice(3)] : entry,
+      ),
+    };
+    const cache = new RepositoryFileReadCache(damaged, later);
+    expect(await scanRepositoryKnowledge({ ...input, fileReadCache: cache })).toEqual(full);
+    expect(cache.statistics).toEqual({ reused: 3, read: 1 });
+  });
+
+  it("rewrites the cache when a file only leaves, so a renamed secret's bytes leave with it", async () => {
+    const input = await fixture();
+    await writeFile(resolve(input.repositoryRoot, "settings.txt"), "TOKEN=cobalt-visible-secret\n");
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first });
+    expect(first.snapshot()?.entries.map((entry) => entry[0])).toContain("settings.txt");
+    // The secret candidate is never admitted, so nothing new is read: only an entry leaves.
+    await rename(
+      resolve(input.repositoryRoot, "settings.txt"),
+      resolve(input.repositoryRoot, ".env.local"),
+    );
+    const second = await nextProcess(input.repositoryRoot, first);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: second });
+    expect(second.statistics).toEqual({ reused: 4, read: 0 });
+    const third = await nextProcess(input.repositoryRoot, second);
+    third.release();
+    const stored = await readFile(
+      resolve(input.repositoryRoot, preparationCachePath("file-reads")),
+    );
+    expect(stored.includes("cobalt-visible-secret")).toBe(false);
+  });
+
+  it("keeps only the last attempt's files when the same cache scans again", async () => {
+    const input = await fixture();
+    const cache = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: cache });
+    await rm(resolve(input.repositoryRoot, "legacy.txt"));
+    await scanRepositoryKnowledge({ ...input, fileReadCache: cache });
+    expect(
+      cache
+        .snapshot()
+        ?.entries.map((entry) => entry[0])
+        .sort(),
+    ).toEqual(["README.md", "notes.txt", "src/main.ts"]);
+  });
+
+  it("lets the next query's preparation reuse the readings an earlier one stored", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-reads-query-"));
+    roots.push(root);
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_filereadsquery" }));
+    await writeFile(resolve(root, "README.md"), "# Cobaltreads\n\nKeep cobaltreads reused.\n");
+    await applyKnowledgeMigrationPlan(
+      await createKnowledgeMigrationPlan({ repositoryRoot: root }),
+      new Date(),
+      () => undefined,
+    );
+    // Each query observes from a minute on, past every fixture file's racy window.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 60_000);
+    await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
+    const firstReads = vi.mocked(readRepositoryFile).mock.calls.length;
+    expect(firstReads).toBeGreaterThan(0);
+    vi.mocked(readRepositoryFile).mockClear();
+    vi.setSystemTime(Date.now() + 60_000);
+    await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
+    expect(vi.mocked(readRepositoryFile).mock.calls.map((call) => call[1].path)).toEqual([]);
   });
 });
