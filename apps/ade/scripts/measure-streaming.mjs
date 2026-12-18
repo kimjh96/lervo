@@ -52,7 +52,7 @@ function webkitProcesses() {
 
 /** Opens a built page in a WebKit of its own and hands it to `use` with its processes. */
 async function withPage(directory, options, use) {
-  const site = await serve(directory);
+  const site = await serve(directory, { isolated: true });
   const before = new Set(webkitProcesses().map((process) => process.pid));
   const browser = await (await webkit()).launch();
   try {

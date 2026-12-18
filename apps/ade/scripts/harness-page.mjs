@@ -49,6 +49,12 @@ const TYPES = {
   ".svg": "image/svg+xml",
 };
 
+// The headers that isolate a page across origins, so it reads the clock finer than WebKit's 1 ms.
+const ISOLATION = {
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-embedder-policy": "require-corp",
+};
+
 // How long the server remembers a closed connection, longer than any page load waits.
 const CLOSED_KEPT_MS = 60_000;
 
@@ -59,8 +65,13 @@ const CLOSED_KEPT_MS = 60_000;
  * opened, how many requests it carried, when it last answered one, and when and how it closed. A
  * load that never reached the server then says whether the page opened a connection for it, or
  * sent it on one the server was closing (pli_5d240b17). `clock` stamps every time it records.
+ *
+ * Only a page that is `isolated` is answered with the headers that isolate it across origins. That
+ * isolation is for measurements, which read the clock finer than WebKit's 1 ms. A check page never
+ * gets it: in WebKit, opening an isolated page moves it to a new process, and on a runner such a
+ * load can take the server's full answer and never commit (pli_5d240b17).
  */
-export function serve(directory, clock = Date.now) {
+export function serve(directory, { clock = Date.now, isolated = false } = {}) {
   const base = resolve(directory);
   const answering = new Set();
   const links = new Set();
@@ -85,9 +96,7 @@ export function serve(directory, clock = Date.now) {
     }
     response.writeHead(200, {
       "content-type": TYPES[extname(file)] ?? "application/octet-stream",
-      // An isolated page reads the clock finer than WebKit's 1 ms, which frame times need.
-      "cross-origin-opener-policy": "same-origin",
-      "cross-origin-embedder-policy": "require-corp",
+      ...(isolated ? ISOLATION : {}),
     });
     seen.state = "sending";
     createReadStream(file).pipe(response);

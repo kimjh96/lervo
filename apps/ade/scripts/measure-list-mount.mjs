@@ -94,7 +94,7 @@ const show = (page, { opened, reconnect }) =>
 
 /** Opens a built page in its own WebKit and measures one case on it. */
 async function measureOnce(directory, kind) {
-  const site = await serve(directory);
+  const site = await serve(directory, { isolated: true });
   const browser = await (await webkit()).launch();
   try {
     const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: SCALE });

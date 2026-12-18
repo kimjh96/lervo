@@ -277,7 +277,7 @@ async function held(page, before) {
 
 /** Opens a built page, shows its long room at the live end, and runs one action on it. */
 async function measureOnce(directory, steps) {
-  const site = await serve(directory);
+  const site = await serve(directory, { isolated: true });
   const before = headlessWebkit();
   const browser = await (await webkit()).launch();
   try {
