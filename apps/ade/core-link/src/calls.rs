@@ -226,6 +226,11 @@ mod tests {
         calls.ended(1);
         calls.ended(2);
         assert_eq!(
+            calls.ask(1),
+            None,
+            "the process asked last ended, and an older one's late word still takes nothing (Orin, #1842)"
+        );
+        assert_eq!(
             *seen.lock().unwrap(),
             [CoreCall::Watching, CoreCall::Deliver(turn("call_1"))],
             "a process that never agreed loses nothing"
