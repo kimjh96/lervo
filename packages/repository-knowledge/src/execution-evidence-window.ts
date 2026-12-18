@@ -218,8 +218,8 @@ export function readCarriedExecutionWindow(input: {
  * still holds that window through the event it was read through; a collection that raced this one
  * already moved it, and this one writes nothing. A write that `windowMissed` stops only costs the
  * next collection a read: a held lock means another writer records the window, and a replacement
- * discards a file that holds no usable database or a window of another shape and writes it again.
- * Every other failure, the replacement's own write included, throws.
+ * discards a file that holds no usable database and writes it again. Every other failure, the
+ * replacement's own write included, throws.
  */
 export function writeCarriedExecutionWindow(input: {
   root: string;

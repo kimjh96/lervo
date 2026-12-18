@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -882,6 +890,41 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     } finally {
       db.close();
     }
+  });
+
+  it("makes the tables of a window of another shape again in place, so a connection that has the file open keeps working (Bora, #1837)", () => {
+    const rows = append([], 30);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    const collect = (hour: number) => {
+      append(rows, 3);
+      const events = counted(rows);
+      const sources = collectVerifiedExecutionWindow({
+        events,
+        ...bounds,
+        anchorRoot: root,
+        now: hours(hour),
+      });
+      expect(sources).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }));
+      return events.reads.newest;
+    };
+    collect(1);
+    // Another build's tables, under another shape, while another collection has the file open.
+    const other = new DatabaseSync(windowFile());
+    try {
+      other.exec("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 2");
+      const file = statSync(windowFile()).ino;
+      expect(collect(2)).toBeGreaterThan(0);
+      // The file stayed: the open connection reads this build's tables and the window just written.
+      expect(statSync(windowFile()).ino).toBe(file);
+      const read = other.prepare("SELECT count(content_hash) AS n FROM members").get() as {
+        n: number;
+      };
+      expect(Number(read.n)).toBeGreaterThan(0);
+      expect(other.prepare("PRAGMA user_version").get()).toEqual({ user_version: 1 });
+    } finally {
+      other.close();
+    }
+    expect(collect(3)).toBe(0);
   });
 
   it("throws a window or anchor failure that says nothing about the window instead of reading newest first (pli_53a2e60e)", () => {

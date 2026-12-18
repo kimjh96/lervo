@@ -15,9 +15,9 @@ export const EXECUTION_EVIDENCE_WINDOW_PATH =
 
 /**
  * The shape of the window's tables, kept as the file's `user_version`. Change it with any change to
- * the tables: a file of another shape holds no usable window and is replaced, where `CREATE TABLE IF
- * NOT EXISTS` kept its old tables and every write to them failed until someone removed the file
- * (Bora, #1837). A file written before the shape was kept reads as shape 0 and is replaced once.
+ * the tables: a file of another shape holds no usable window and its tables are made again, where
+ * `CREATE TABLE IF NOT EXISTS` kept its old tables and every write to them failed until someone
+ * removed the file (Bora, #1837). A file written before the shape was kept reads as shape 0.
  */
 const WINDOW_SHAPE = 1;
 
@@ -31,32 +31,32 @@ const WINDOW_TABLES = `
     content TEXT NOT NULL, content_hash TEXT NOT NULL);
   ${WINDOW_TOTALS_TABLE}`;
 
-/** A window file whose tables have another shape than this build's. */
-class WindowOfAnotherShape extends Error {
-  constructor(readonly shape: number) {
-    super(`the execution evidence window has shape ${shape}, not ${WINDOW_SHAPE}`);
-    this.name = "WindowOfAnotherShape";
-  }
-}
-
 const shapeOf = (db: DatabaseSync): number =>
   Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
 
 /**
- * Makes an empty file a window of this build's shape, and refuses a file of another shape. The
- * check and the tables are one transaction, so a file another connection is creating is never
- * read as one of another shape. `verified-execution-window.test.ts` pins the tables' text to the
- * shape, so tables changed without a new shape fail it.
+ * Gives the file this build's tables, empty, unless it has them. A file of another shape is a sound
+ * database, so its tables are dropped and made again in the one transaction that checks the shape,
+ * and the file stays: removing it, as a replacement did, failed the collections that had it open
+ * with I/O errors and missing tables (Bora, #1837: 7 and 18 of 90 concurrent collections). Another
+ * connection then waits for the lock, which `windowMissed` names, or reads the new shape.
+ * `verified-execution-window.test.ts` pins the tables' text to the shape, so tables changed without
+ * a new shape fail it.
  */
 function shapeWindow(db: DatabaseSync): void {
   if (shapeOf(db) === WINDOW_SHAPE) return;
   // Begun outside the try: a lock it waited for in vain throws as itself, with nothing to roll back.
   db.exec("BEGIN IMMEDIATE");
   try {
-    const shape = shapeOf(db);
-    if (shape !== WINDOW_SHAPE) {
-      const tables = db.prepare("SELECT count(*) AS n FROM sqlite_master").get() as { n: number };
-      if (Number(tables.n) > 0) throw new WindowOfAnotherShape(shape);
+    if (shapeOf(db) !== WINDOW_SHAPE) {
+      const kept = db
+        .prepare("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view')")
+        .all() as { type: string; name: string }[];
+      // The table AUTOINCREMENT keeps is SQLite's own, and dropping `members` empties it.
+      for (const { type, name } of kept.filter((entry) => !entry.name.startsWith("sqlite_")))
+        db.exec(
+          `DROP ${type === "view" ? "VIEW" : "TABLE"} IF EXISTS "${name.replaceAll('"', '""')}"`,
+        );
       db.exec(`${WINDOW_TABLES}\n PRAGMA user_version = ${WINDOW_SHAPE};`);
     }
     db.exec("COMMIT");
@@ -90,17 +90,17 @@ export function openWindow(root: string): DatabaseSync {
 
 /**
  * Whether a failure of the carried window only means none holds this time: another connection holds
- * a lock it needs, or the file holds no usable database or a window of another shape. Either costs
- * one newest-first read, and a replacement discards the file. Any other failure, such as a
- * permission, an I/O error, a full disk, or a defect, is the collection's own and throws as itself
- * (ADR-0649).
+ * a lock it needs, or the file holds no usable database. Either costs one newest-first read, and a
+ * replacement discards an unusable file. Any other failure, such as a permission, an I/O error, a
+ * full disk, or a defect, is the collection's own and throws as itself (ADR-0649).
  */
 export const windowMissed = (error: unknown) =>
-  isSqliteLockContention(error) ||
-  isSqliteUnusableFile(error) ||
-  error instanceof WindowOfAnotherShape;
+  isSqliteLockContention(error) || isSqliteUnusableFile(error);
 
-/** Removes the window file and its journal, so the next open makes an empty window of this shape. */
+/**
+ * Removes a window file that holds no usable database, and its journal, so the next open makes an
+ * empty window of this shape. Only such a file: one SQLite opens is shaped again in place.
+ */
 export function discardWindow(root: string): void {
   for (const suffix of ["", "-wal", "-shm"])
     rmSync(`${resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH)}${suffix}`, { force: true });
