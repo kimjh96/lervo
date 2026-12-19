@@ -6,7 +6,8 @@
 /* global document -- handed to the page */
 import assert from "node:assert/strict";
 
-import { readBackAndReconnect, REST_READ_MS, rested, turn } from "./layout-reader-frames.mjs";
+import { readBackAndReconnect } from "./layout-read-back.mjs";
+import { REST_READ_MS, rested, turn } from "./layout-reader-frames.mjs";
 import {
   RESTED_PX,
   scrolledEnough,
