@@ -191,6 +191,9 @@ export function resolveLifecycleReason(
  * Reverse header lines another current declaration requires of this document: an amendment it
  * does not name back (`Amended by` or any link), a superseded part it does not name back, or a
  * full supersession its own `Status:` line does not declare. Each is a mechanical edit.
+ *
+ * ADR-0716: a proposal declares nothing until its `Status:` becomes `accepted`, so a `proposed`
+ * document requires no line back yet; naming it as `Amended by` would record a change not in force.
  */
 export function missingReverseHeaders(
   web: RelationWeb,
@@ -203,6 +206,7 @@ export function missingReverseHeaders(
       continue;
     const declaring = edge.evidence.sourceDocument;
     if (declaring === document.path) continue;
+    if (web.documents.get(declaring)?.status === "proposed") continue;
     if (relationNodeDocument(web, edge.to) !== document.path) continue;
     const by = relationNodeDocument(web, edge.from);
     if (by === null || by === document.path) continue;

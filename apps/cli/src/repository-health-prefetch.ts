@@ -11,7 +11,6 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { readHealthEventHistoryIncrementally } from "./repository-health-events.js";
-import { readHealthAppearance } from "./repository-health-appearance.js";
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
 import { refreshLinkWeb } from "./link-web-projection.js";
@@ -81,7 +80,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       capture,
       attention,
       layout,
-      appearance,
       findReplay,
       governance,
       linkWeb,
@@ -117,7 +115,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       ),
       inspectOperatingAttention({ repositoryRoot: root, observedAt: now, cachedSourcesOnly: true }),
       healthLayoutPlan({ root, revision: snapshot.revision, now }),
-      readHealthAppearance(root),
       readFindReplaySummary(root),
       readTurnGovernance(root).then((state) => turnGovernanceSummary(state, now)),
       // ADR-0551: rebuilt here only when tracked Markdown changed; a failure leaves it unknown.
@@ -151,7 +148,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       attention,
       layout,
       history,
-      appearance,
       findReplay,
       governance,
       linkWeb,

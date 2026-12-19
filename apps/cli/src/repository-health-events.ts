@@ -13,7 +13,8 @@ const ACTIVITY_TYPES = [
   "terminal.turn.observed",
 ];
 const TYPES = [...ACTIVITY_TYPES, ...STAGE_TYPES];
-const ACTIVITY_WINDOW_MS = 8 * 86_400_000;
+/** Per-turn activity older than this is not kept, so nothing older can be read from it. */
+export const HEALTH_ACTIVITY_WINDOW_MS = 8 * 86_400_000;
 const MAXIMUM_EVENTS = 10_000;
 const MAXIMUM_SCANNED = 250_000;
 const STOPPED = new Set([
@@ -60,7 +61,7 @@ function scanHealthEvents(
   anchor: HistoryScan["anchor"],
   now: Date,
 ): HistoryScan {
-  const activityStart = now.getTime() - ACTIVITY_WINDOW_MS;
+  const activityStart = now.getTime() - HEALTH_ACTIVITY_WINDOW_MS;
   // Activity that aged out of the window since the last read leaves the cached history too.
   const found = kept.filter((event) => !outsideWindow(event, activityStart));
   let afterSeq = anchor?.seq ?? 0;
