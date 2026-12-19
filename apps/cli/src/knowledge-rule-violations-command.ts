@@ -2,11 +2,13 @@
 // view"): the turn judgments this host kept, per rule and per confirmed violation. A rule that is
 // never judgeable shows as one that reviews must keep; unchecked turns are counted, never kept,
 // and a turn sent back whose correction no judgment reached is named with the reason. A break of
-// the conversation language is counted and never awaits a hold (ADR-0770).
+// the conversation language is counted and never awaits a hold (ADR-0770); each break of any owner
+// rule sent back to its session at a tool call is listed with what followed (ADR-0854).
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
+  readSendBackRecords,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RETENTION_MS,
@@ -14,6 +16,11 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import {
+  formatSendBackSummary,
+  sendBackSummary,
+  type SendBackSummary,
+} from "./rule-send-back-report.js";
 import { settledReads } from "./settled-reads.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import {
@@ -74,6 +81,11 @@ export interface RuleViolationsReport {
     /** Why no judgment reached the held turn's correction; null when one did or it was not held. */
     correctionUnchecked: UncheckedCorrectionReason | null;
   }[];
+  /**
+   * The breaks sent back to the sessions at tool calls; null with `--agent`, as records are per
+   * session; absent where no one read them.
+   */
+  sendBacks?: SendBackSummary | null;
 }
 
 export function ruleViolationsReport(input: {
@@ -83,6 +95,7 @@ export function ruleViolationsReport(input: {
   agentId: string | null;
   now: Date;
   countedRules: readonly string[] | null;
+  sendBacks?: SendBackSummary | null;
 }): RuleViolationsReport {
   const counted = new Set(input.countedRules ?? []);
   // A later turn of the session tells whether a held turn's second `Stop` passed, so it reads
@@ -160,6 +173,7 @@ export function ruleViolationsReport(input: {
       Object.entries(rules).sort(([left], [right]) => (left < right ? -1 : 1)),
     ),
     violations,
+    ...(input.sendBacks === undefined ? {} : { sendBacks: input.sendBacks }),
   };
 }
 
@@ -211,6 +225,7 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
       );
     }
   }
+  if (report.sendBacks !== undefined) lines.push(...formatSendBackSummary(report.sendBacks));
   return `${lines.join("\n")}\n`;
 }
 
@@ -233,7 +248,8 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
     const since = violationsSince(values.since, now);
     // The record is the host's: a linked worktree reads the registered checkout's.
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
-    const [entries, unrecorded, countedRules] = await settledReads([
+    const agentId = values.agent ?? null;
+    const [entries, unrecorded, countedRules, sendBacks] = await settledReads([
       readTurnJudgments(roots.evidenceRoot, now),
       readUnrecordedTurnJudgments(roots.evidenceRoot, now, now.getTime() - since.getTime()),
       countedOnlyRuleIds({
@@ -241,8 +257,12 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
         executionRoot: roots.executionRoot,
         now,
       }),
+      agentId === null
+        ? readSendBackRecords(roots.evidenceRoot, since).then((read) =>
+            sendBackSummary(read, since),
+          )
+        : Promise.resolve(null),
     ]);
-    const agentId = values.agent ?? null;
     const report = ruleViolationsReport({
       entries,
       unrecorded: unrecorded.filter((note) => agentId === null || note.agentId === agentId).length,
@@ -250,6 +270,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       agentId,
       now,
       countedRules,
+      sendBacks,
     });
     io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
     return 0;

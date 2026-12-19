@@ -108,9 +108,9 @@ const promptAnswer = (additionalContext: string) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
 
 /**
- * The hook's services. `openTurnJudgmentAsk` is the provider call of a turn's judgment (ADR-0738);
- * the provider hook entries pass it, and a caller without it, such as a test of other stages,
- * judges no turn.
+ * The hook's services. `openTurnJudgmentAsk` is the provider call of a turn's judgment (ADR-0738)
+ * and of a served tool call's line check (ADR-0854); the provider hook entries pass it, and a
+ * caller without it, such as a test of other stages, judges no turn and checks no line.
  */
 export type TerminalHookServices = Pick<CliServices, "createTerminalStageObservation"> & {
   openTurnJudgmentAsk?: OpenTurnJudgmentAsk;
@@ -161,7 +161,7 @@ async function executeTerminalHookCommand(
     );
     const { provider, contractId, input } = ingress;
     if (isTurnlessInput(input))
-      return answerWithoutTurn({ ...ingress, input }, io, observation, startedAt);
+      return answerWithoutTurn({ ...ingress, input }, io, observation, startedAt, services);
     // ADR-0726 decision 0: every Stop leaves where the session stands, held turn or not.
     if (input.event === "Stop")
       await timing.observe("session_checkpoint", () =>
