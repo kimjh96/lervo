@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6f1723606a8c9cfe9d2ef222"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Each work look logs the time of each of its steps and of its slowest repository, and Git's answer that main does not hold a commit is kept while main's tip and history stay, so a look no longer asks it again."
