@@ -586,9 +586,17 @@ it("names what held the server and each lane when it declines a hook as busy (AD
   await vi.waitFor(() => expect(received).toBe("A"));
   const declineOnce = async () => {
     const stop = request({ kind: "stop", input: stopInput });
+    const before = Date.now();
     expect(await exchange(socketPath, JSON.stringify(stop))).toBe('{"declined":"busy"}\n');
+    const answered = Date.now();
     await vi.waitFor(() => expect(declines.length).toBeGreaterThan(0));
-    return declines.splice(0);
+    const noted = declines.splice(0);
+    // Dated by the server's clock at the decline, before the busy reply left.
+    for (const [, , , at] of noted) {
+      expect(at).toBeGreaterThanOrEqual(before);
+      expect(at).toBeLessThanOrEqual(answered);
+    }
+    return noted.map(([kind, server, slots]) => [kind, server, slots]);
   };
   const holding = (phase: string, work: string[]) => ({
     kind: "prompt",

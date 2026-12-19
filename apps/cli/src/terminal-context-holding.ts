@@ -21,10 +21,13 @@ const PHASES: ReadonlySet<string> = new Set<TerminalContextPhase>([
   "after_drain",
 ]);
 
-/** What a process that holds a request says about it: its phase and the work still running. */
+/**
+ * What a process that holds a request says about it: its phase and the work still running, `null`
+ * when the request left work running that has no name, as work after the drain that did not end.
+ */
 export interface TerminalContextPhaseReport {
   phase: TerminalContextPhase;
-  work: readonly TerminalWorkName[];
+  work: readonly TerminalWorkName[] | null;
 }
 
 /**
@@ -58,12 +61,11 @@ export function terminalContextPhaseReport(value: unknown): TerminalContextPhase
   if (typeof value !== "object" || value === null) return null;
   const report = value as Record<string, unknown>;
   if (typeof report.phase !== "string" || !PHASES.has(report.phase)) return null;
+  const phase = report.phase as TerminalContextPhase;
+  if (report.work === null) return { phase, work: null };
   if (!Array.isArray(report.work)) return null;
   if (!report.work.every((name) => typeof name === "string" && WORK_NAME.test(name))) return null;
-  return {
-    phase: report.phase as TerminalContextPhase,
-    work: report.work as TerminalWorkName[],
-  };
+  return { phase, work: report.work as TerminalWorkName[] };
 }
 
 /** What a lane holds while busy: its request's kind and when it was handed over. */
@@ -94,7 +96,8 @@ const HOLDING_REPLY_MILLISECONDS = 1000;
 
 /**
  * The `holding` questions a server asks its lanes: `ask` sends one under a fresh number and
- * resolves with the lane's report, `null` when it holds nothing (its `idle` is on the way), or
+ * resolves with the lane's report, `null` when it holds nothing (its `idle` is on the way: a lane
+ * about to exit still reports the request it overran on), or
  * `undefined` when it did not answer in time; `answer` resolves the question a reply names.
  */
 export type TerminalContextHoldingQuestions = ReturnType<typeof terminalContextHoldingQuestions>;
@@ -168,4 +171,21 @@ export function terminalContextLaneSlots<Lane extends TerminalContextLaneFacts>(
       terminalContextLaneSlot(lane, at, () => questions.ask((query) => send(lane, query))),
     ),
   );
+}
+
+/** The stats count the server itself as lane 1, as they do for the hooks it serves. */
+export const TERMINAL_CONTEXT_SERVER_LANE = 1;
+
+/**
+ * Every slot at a busy decline, the server's own first: holding the request it serves, or free.
+ */
+export function terminalContextDeclineSlots(
+  server: TerminalContextHolding | null,
+  lanes: readonly TerminalContextLaneSlot[],
+): TerminalContextLaneSlot[] {
+  const lane = TERMINAL_CONTEXT_SERVER_LANE;
+  return [
+    server === null ? { lane, state: "free" } : { lane, state: "holding", holding: server },
+    ...lanes,
+  ];
 }

@@ -48,8 +48,11 @@ export interface TerminalContextStats {
     request?: { kind: string; launcher?: string | undefined; lane?: number },
   ): void;
   answered(kind: string, milliseconds: number): void;
-  /** Notes what held each slot, the server as lane 1, when a hook of `kind` was declined busy. */
-  busyDecline(kind: string, slots: readonly TerminalContextLaneSlot[]): void;
+  /**
+   * Notes what held each slot, the server as lane 1, when a hook of `kind` was declined busy at
+   * epoch milliseconds `at`.
+   */
+  busyDecline(kind: string, slots: readonly TerminalContextLaneSlot[], at: number): void;
   /** Notes a lane process that started: on an overflow, or as a restart. */
   started(lane: number): void;
   /** Notes a lane that ended: retired as unused, or exited after an overrun or a crash. */
@@ -145,7 +148,7 @@ export function terminalContextStats(
       };
       write();
     },
-    busyDecline(kind, slots) {
+    busyDecline(kind, slots, at) {
       const declines = stats.busyDeclines;
       declines.count += 1;
       for (const slot of slots) {
@@ -158,7 +161,7 @@ export function terminalContextStats(
       }
       declines.recent = [
         ...declines.recent,
-        { at: new Date().toISOString(), kind, slots: [...slots] },
+        { at: new Date(at).toISOString(), kind, slots: [...slots] },
       ].slice(-BUSY_DECLINE_SAMPLES);
       write();
     },

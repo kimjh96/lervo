@@ -82,9 +82,12 @@ export interface TerminalContextRunner {
 
 /** A request being served, from its acceptance until it settled. */
 export interface TerminalContextServing {
-  /** Its phase and the work still running; empty work while nothing runs for it. */
-  report(): TerminalContextPhaseReport;
-  /** What it holds now, with the time since its acceptance; `null` once it settled. */
+  /**
+   * Its phase and the work still running, empty while nothing runs for it; `null` once it settled
+   * without an overrun. A request that overran holds its process until the process exits.
+   */
+  held(): TerminalContextPhaseReport | null;
+  /** What `held` says, with the request's kind and the time since its acceptance. */
   holding(): TerminalContextHolding | null;
 }
 
@@ -97,21 +100,25 @@ class ServingProgress implements TerminalContextServing {
   /** What the run left running, once it answered; until then, the hook itself. */
   running = (): readonly TerminalWorkName[] => ["hook"];
   settled = false;
+  /** Why the process must exit after this request, from its first overrun. */
+  overran: TerminalContextOverrunReason | null = null;
   private readonly acceptedAt = performance.now();
 
   constructor(private readonly kind: TerminalContextKind) {}
 
-  report(): TerminalContextPhaseReport {
-    return {
-      phase: this.phase,
-      work: this.phase === "commit_wait" ? [] : [...this.running()].sort(),
-    };
+  held(): TerminalContextPhaseReport | null {
+    if (this.settled && this.overran === null) return null;
+    if (this.phase === "commit_wait") return { phase: this.phase, work: [] };
+    // Work after the drain that did not end is running, and has no name to give.
+    if (this.overran === "left_running") return { phase: this.phase, work: null };
+    return { phase: this.phase, work: [...this.running()].sort() };
   }
 
   holding(): TerminalContextHolding | null {
-    if (this.settled) return null;
+    const held = this.held();
+    if (held === null) return null;
     const heldMilliseconds = Math.round(performance.now() - this.acceptedAt);
-    return { kind: this.kind, heldMilliseconds, ...this.report() };
+    return { kind: this.kind, heldMilliseconds, ...held };
   }
 }
 
@@ -185,6 +192,7 @@ export function serveAcceptedTerminalContext(
     // The caller exits at an overrun, which closes a connection still unanswered without a `close`
     // this process sees: the client waited until now, so the request is timed here.
     const overrun = (reason: TerminalContextOverrunReason, work: readonly TerminalWorkName[]) => {
+      serving.overran ??= reason;
       time(true);
       input.onOverrun?.(reason, current.kind, work);
     };

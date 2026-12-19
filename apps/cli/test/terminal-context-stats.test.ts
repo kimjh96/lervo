@@ -61,12 +61,13 @@ it("tallies what held each slot at a busy decline, unknown kept apart, with the 
     state: "holding",
     holding: { kind: "tool", heldMilliseconds: 40, phase: null, work: null },
   } as const;
-  stats.busyDecline("tool", [server, silent, { lane: 3, state: "loading" }]);
+  const declinedAt = Date.parse("2026-12-19T03:00:00.000Z");
+  stats.busyDecline("tool", [server, silent, { lane: 3, state: "loading" }], declinedAt);
   stats.busyDecline("prompt", [
     { ...server, holding: { ...server.holding, phase: "hook", work: ["claim_record", "hook"] } },
     { lane: 2, state: "free" },
     { lane: 3, state: "failure_wait" },
-  ]);
+  ], declinedAt + 1000);
   await vi.waitFor(async () => {
     const written = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
     expect(written.busyDeclines).toMatchObject({
@@ -79,9 +80,12 @@ it("tallies what held each slot at a busy decline, unknown kept apart, with the 
       // A lane that did not answer counts as unknown, never as holding no work.
       work: { "1": { claim_record: 2, hook: 1 }, "2": { unknown: 1 } },
     });
-    expect(written.busyDeclines.recent.map((each: { kind: string }) => each.kind)).toEqual([
-      "tool",
-      "prompt",
+    // Each sample is dated at its decline, not when the lanes' answers arrived.
+    expect(
+      written.busyDeclines.recent.map((each: { kind: string; at: string }) => [each.kind, each.at]),
+    ).toEqual([
+      ["tool", "2026-12-19T03:00:00.000Z"],
+      ["prompt", "2026-12-19T03:00:01.000Z"],
     ]);
     expect(written.busyDeclines.recent[0].slots).toEqual([
       server,
@@ -90,7 +94,7 @@ it("tallies what held each slot at a busy decline, unknown kept apart, with the 
     ]);
   });
   for (let index = 0; index < 100; index += 1)
-    stats.busyDecline("stop", [{ lane: 1, state: "free" }]);
+    stats.busyDecline("stop", [{ lane: 1, state: "free" }], declinedAt);
   await vi.waitFor(async () => {
     const written = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
     expect(written.busyDeclines.count).toBe(102);

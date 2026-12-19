@@ -66,7 +66,10 @@ export function serveTerminalContextLane(input: {
     unwritten -= 1;
     if (unwritten === 0) for (const resume of written.splice(0)) resume();
   };
-  /** The request the lane serves, from the server's release until it settled. */
+  /**
+   * The request the lane served last, from the server's release; it says itself whether it still
+   * holds anything (ADR-0816).
+   */
   let serving: TerminalContextServing | null = null;
   const send = (message: TerminalContextLaneMessage, failed?: () => void) => {
     unwritten += 1;
@@ -118,8 +121,8 @@ export function serveTerminalContextLane(input: {
       },
       (overran) => {
         busy = false;
-        serving = null;
-        // A lane about to exit takes nothing more; the server frees it when it closes.
+        // A lane about to exit takes nothing more; the server frees it when it closes. Until then
+        // its request still says what it holds (ADR-0816).
         if (!overran && !exiting) send({ type: "idle" });
         idle?.();
       },
@@ -155,7 +158,7 @@ export function serveTerminalContextLane(input: {
     // released yet runs nothing here.
     if (command?.type === "holding") {
       const report =
-        serving?.report() ?? (passed === null ? null : { phase: "handoff" as const, work: [] });
+        passed === null ? (serving?.held() ?? null) : { phase: "handoff" as const, work: [] };
       send({ type: "holding", query: command.query, report });
       return;
     }
