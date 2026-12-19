@@ -36,16 +36,22 @@ const atTheEnd = (page) =>
 /**
  * Turns the wheel down from where the reader rests until the window holds the live end, resting
  * where the list shows no more below them so the later page waiting there lands, and notes each
- * step whose held row strayed in a painted frame, and each rest that moved the row.
+ * step whose held row strayed in a painted frame, and each rest that moved the row. `reached` is
+ * the loop's own reading of the window: the harness agent adds a reply about once a second, and
+ * while the reader reads back a full window that reply lands as a later page again (window.ts
+ * `atLiveEnd`), so a second read after the loop can find the live end gone. That second read
+ * failed the scene in CI run 50489001878 at 8c46d6c9b after the loop had seen the live end.
  */
 const readDownToTheLiveEnd = async (page) => {
   const found = { strays: [], rests: [] };
   const moves = [];
   let steps = 0;
   let last = null;
+  let reached = false;
   for (
     ;
-    steps < STEPS && !(await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()));
+    steps < STEPS &&
+    !(reached = await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()));
     steps += 1
   ) {
     last = await turn(page, -STEP_PX);
@@ -56,7 +62,7 @@ const readDownToTheLiveEnd = async (page) => {
         moves.push({ step: steps, rest });
     }
   }
-  return { ...found, moves, steps, last };
+  return { ...found, moves, steps, last, reached };
 };
 
 /** The checks; each opens the layout page itself. */
@@ -137,7 +143,7 @@ export const earlierJumpChecks = {
       const down = await readDownToTheLiveEnd(page);
       scrolledEnough("scrolling down after the failed jump", down);
       assert.ok(
-        await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()),
+        down.reached,
         `the reader never brought the live end into the window: ${JSON.stringify({ steps: down.steps, last: down.last })}`,
       );
       const rest = await rested(page, REST_READ_MS);
