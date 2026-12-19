@@ -27,6 +27,7 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
         title: entry.title,
         labels: entry.labels,
         text: entry.text,
+        ...(entry.projectionKey === undefined ? {} : { projectionKey: entry.projectionKey }),
       })),
       fields === undefined ? {} : { fieldCache: fields },
     );
