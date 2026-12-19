@@ -9,7 +9,7 @@ Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-sy
 
 ADR-0852 judged rule breaks after the fact. It did not ask whether a rule reached the agent before the act it covers, in full, or whether the agent acted on it. An agent reported that tool answers name several rules by ID only, "not shown for space", and that the language rule arrives in full with every prompt and was still broken.
 
-The [rule delivery evidence](../../../evidence/quality/owner-rule-delivery-2026-12-19.md) checks each confirmed break from 2026-12-18T00:00Z to 2026-12-19T11:15Z. There were 51 breaks of 6 owner rules in 49 of 965 turns.
+The [rule delivery evidence](../../../evidence/quality/owner-rule-delivery-2026-12-19.md) checks each confirmed break from 2026-12-18T00:00Z to 2026-12-19T11:15:05Z. There were 51 breaks of 6 owner rules in 49 of 965 turns.
 
 **Cause.** The rules reach the agent before it breaks them. What is missing is a check at the act. Lervo's records cannot show either fact, because a delivery record leaves out the rules for every reply and the kind of call it answered.
 
@@ -18,7 +18,7 @@ The [rule delivery evidence](../../../evidence/quality/owner-rule-delivery-2026-
 - **The one rule that did not reach since the last reset.** It is scoped to `release`. The agent decided the release in words and in a work record, so no release action selected the rule. The owner had ordered that release in the same turn.
 - **Cut for space.** At a read, 81% of selected rules (15,717 of 19,425) were named by ID only, as ADR-0729 decided. 89% of the rules cut in the window arrived whole later in the same session before its next `session_start`, and 95.2% at any later point in the session. Since the last reset, none of the 51 breaks followed such a cut.
 - **Unrecorded.** The rules for every reply are appended after the delivery record is written (`apps/cli/src/terminal-knowledge-hooks.ts:136-138`, `apps/cli/src/terminal-prompt-hook.ts:310-328`), so only transcripts show them. A `tool_call` record has no call kind. Whether the 1,841 cut rules that never arrived whole covered a later write or action is `unknown`.
-- **Unchecked actions.** 220 of 1,702 commits, pushes, and merges (12.9%) ran `failed_open`, because the hook ran out of time before the gate could check them.
+- **Unchecked actions.** 220 of 1,702 action-check records (12.9%) are `failed_open`. A commit or push is checked by both the pre-tool hook and the Git hook, so records are not actions: grouped into actions, no check finished for 65 of 1,137 (5.7%). Why each missed was not recorded, so the cause is `unknown`; ADR-0855 (pull request #1912) records it.
 
 Repeating a rule did not stop the break, so more delivery is not the fix. The check at the next tool call, in ADR-0852 section 4, puts a rule beside the words that break it. This decision makes reach measurable, so that a break can be told apart as a rule that did not arrive or a rule that arrived and was not applied.
 

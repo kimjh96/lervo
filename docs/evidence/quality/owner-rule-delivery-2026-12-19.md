@@ -5,7 +5,7 @@ Date: 2026-12-19
 
 ## Scope
 
-This records the evidence behind the rule delivery cause in [ADR-0852](../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) for `pli_722959722315635ec52bb34b`. For each confirmed owner-rule break, it checks whether the rule reached the session before the act, and in which form: in full, by title, or by ID only. It also counts how often a delivery cut rules for space. Every figure comes from copies of files on this Mac, read without writing to the originals. Times are UTC. The window is 2026-12-18T00:00Z to 2026-12-19T11:15Z. Code lines are on `9fde857a9`.
+This records the evidence behind the rule delivery cause in [ADR-0852](../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) for `pli_722959722315635ec52bb34b`. For each confirmed owner-rule break, it checks whether the rule reached the session before the act, and in which form: in full, by title, or by ID only. It also counts how often a delivery cut rules for space. Every figure comes from copies of files on this Mac, read without writing to the originals. Times are UTC. The window is 2026-12-18T00:00Z to 2026-12-19T11:15:05Z. Code lines are on `9fde857a9`.
 
 Sources:
 
@@ -72,7 +72,7 @@ Read from the 47 transcripts that still exist. The other 4 transcript files are 
 
 ## Did the gate deliver before the action
 
-`knowledge.action.checked` covers commits, pushes, and merges at the provider hook:
+`knowledge.action.checked` records each check of a commit, push, or merge, at the provider hook and at the Git hook. The table counts records; 198 of the 220 `failed_open` records came from the Git hook:
 
 | Action | `allowed` | `failed_open` |
 | ------ | --------- | ------------- |
@@ -81,7 +81,7 @@ Read from the 47 transcripts that still exist. The other 4 transcript files are 
 | merge  | 158       | 6             |
 | All    | 1,482     | 220           |
 
-- 220 of 1,702 checked actions (12.9%) ran `failed_open`: the hook ran out of time, so whether the action's rules had arrived whole is not known (`apps/cli/src/knowledge-action-gate.ts:279`).
+- 220 of 1,702 action-check records (12.9%) are `failed_open`: no check finished, so whether the action's rules had arrived whole is not known (`apps/cli/src/knowledge-action-gate.ts:279`). These are records, not actions: the pre-tool hook and the Git hook each check one commit or push. Grouped into actions, no check finished for 65 of 1,137 (5.7%). Why each missed was not recorded, so the cause is `unknown`.
 - How many file writes ran without their rules for the same reason is `unknown` in this store.
 
 ## Unknown
