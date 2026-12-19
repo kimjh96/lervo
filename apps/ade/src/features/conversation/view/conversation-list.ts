@@ -163,7 +163,13 @@ export function useConversationList<W extends ShownWindow>(input: {
   // row stands wholly before the view, and not while the scroll runs back toward the row, which in
   // this list is the reader scrolling down to the live end.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
-    stand.movesWith(item.start, instance.scrollOffset, instance.options.paddingStart);
+    instance.scrollElement !== null &&
+    stand.movesWith(
+      item.start,
+      instance.scrollOffset,
+      instance.options.paddingStart,
+      instance.scrollElement.scrollTop,
+    );
 
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);

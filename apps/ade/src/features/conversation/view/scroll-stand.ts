@@ -35,9 +35,13 @@ export interface ScrollStand {
    * last stood, a landing's rows measured after the virtualizer had moved its offset 7200 px to
    * keep the reader's row and before it wrote that move were judged at the old scroll, past the
    * view; two of them grew 119 px each with no write and the reader's row moved 237.6 px (the rest
-   * scene, CI and local, pli_750bd8c7).
+   * scene, CI and local, pli_750bd8c7). The scroll is read where it stands now (`scrollTop`), not
+   * where it was last heard: a reader's step reaches the scroll before its event reaches the list,
+   * and a reply that arrived in that step was judged 60 px short of the reader, inside the end
+   * room, while the reader stood past it; the reply grew 14 px with no write and moved the row
+   * they held (earlier pages scene near the end, local, pli_750bd8c7).
    */
-  movesWith(rowStart: number, offset: number | null, endRoom: number): boolean;
+  movesWith(rowStart: number, offset: number | null, endRoom: number, scrollTop: number): boolean;
 }
 
 /** A scroll that stands at the end, with no part kept. */
@@ -57,7 +61,11 @@ export function scrollStand(): ScrollStand {
       part = offset - stands;
       return change;
     },
-    movesWith: (rowStart, offset, endRoom) =>
-      movesWithRow(rowStart, stands + (offset === null ? 0 : Math.round(offset - stands)), endRoom),
+    movesWith: (rowStart, offset, endRoom, scrollTop) =>
+      movesWithRow(
+        rowStart,
+        distanceFromEnd(scrollTop) + (offset === null ? 0 : Math.round(offset - stands)),
+        endRoom,
+      ),
   };
 }
