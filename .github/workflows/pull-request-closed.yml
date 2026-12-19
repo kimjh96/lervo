@@ -1,0 +1,42 @@
+name: Stop the runs of a closed pull request
+
+# GitHub keeps a queued run after its pull request closes or merges, and the account runs 20 jobs
+# at once (ADR-0741). At 23:07Z on 2026-12-08, 11 of 40 queued runs belonged to branches with no
+# open pull request, while #1548's test shards waited more than 28 minutes to start. This run
+# cancels them (ADR-0801).
+#
+# `pull_request_target` runs `main`'s definition, also for a pull request that conflicts with
+# `main`, where `pull_request` starts nothing. It checks out `main` and never the pull request's
+# code, and the branch name reaches the script only through the event file.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  cancel:
+    name: Cancel the runs of a closed pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Check out main
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Cancel the branch's unfinished pull request runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/quality/ci-closed-pull-request.mjs
