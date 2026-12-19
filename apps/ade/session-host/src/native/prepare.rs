@@ -140,6 +140,7 @@ impl<D: StreamDecoder> Prepared<D> {
             fanout: Fanout::new(self.session, ended, watchers),
             initial_input: self.initial_input,
             initial_images: self.initial_images,
+            initial_arrived: room.turns.arrived(),
             directory: self.directory,
             transcript: Transcript::new(self.stored),
             index: self.index,

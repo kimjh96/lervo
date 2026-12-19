@@ -56,6 +56,9 @@ struct Native<D> {
     /// The first instruction and its images, sent through the decoder once the provider runs.
     initial_input: Option<String>,
     initial_images: Vec<SentImage>,
+    /// What the first instruction kept when the session started, which is when it arrived
+    /// (`Turns::stopped_since`).
+    initial_arrived: u64,
     /// The session's index directory, which also keeps the images its messages carried.
     directory: PathBuf,
     transcript: Transcript,
@@ -145,13 +148,13 @@ impl<D: StreamDecoder> Native<D> {
                         stopped = true;
                         ending.ask(&mut process, kill.as_mut()).await;
                     }
-                    Some(Command::Send { request, text, images, message_id, reply }) => {
+                    Some(Command::Send { request, text, images, message_id, arrived, reply }) => {
                         if text.is_empty() && images.is_empty() {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
                         let pressed_at_ms = now_ms();
-                        let held = HeldMessage { request, pressed_at_ms, text, images, message_id, reply };
+                        let held = HeldMessage { request, pressed_at_ms, text, images, message_id, arrived, reply };
                         self.held.push_back(held);
                         self.give_held(&mut process).await;
                     }

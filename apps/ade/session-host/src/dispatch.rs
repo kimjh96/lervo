@@ -151,7 +151,7 @@ impl<C: Core> Host<C> {
                     .await;
             }
             ClientMessage::SessionSendMessage(send) => {
-                self.go_on_for_owner(&send.session_id);
+                let arrived = self.go_on_for_owner(&send.session_id);
                 let command = Command::Send {
                     request: send.request_id.clone(),
                     text: send.text.to_string(),
@@ -164,6 +164,7 @@ impl<C: Core> Host<C> {
                         })
                         .collect(),
                     message_id: send.message_id.map(|number| number.to_string()),
+                    arrived,
                     reply: Reply::new(output),
                 };
                 self.request(&send.session_id, &send.request_id, command, &reply)
@@ -278,12 +279,13 @@ impl<C: Core> Host<C> {
         let Some(session) = messages::identifier(session) else {
             return;
         };
-        self.go_on_for_owner(&session);
+        let arrived = self.go_on_for_owner(&session);
         let command = Command::Send {
             request,
             text,
             images: Vec::new(),
             message_id: None,
+            arrived,
             reply,
         };
         self.send(&session, command).await;
