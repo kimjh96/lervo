@@ -89,6 +89,11 @@ describe("the turn's governance verdict", () => {
     expect(
       verdict({ steps: { status: "observed", steps: [read(DECISION), shell] } }).missed,
     ).toBeNull();
+    // The first unobserved call decides, not the last: a shell call after the edit does not undo
+    // the one before it.
+    expect(
+      verdict({ steps: { status: "observed", steps: [shell, wrote(CHANGE), shell] } }).missed,
+    ).toBeNull();
     // After the edit, a shell call cannot have informed it.
     expect(
       verdict({ steps: { status: "observed", steps: [read(DECISION), wrote(CHANGE), shell] } })
