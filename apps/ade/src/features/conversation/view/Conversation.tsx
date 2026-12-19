@@ -214,6 +214,7 @@ export function Conversation(props: {
   const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
     scroller,
     window,
+    over,
     endRoom,
     startRoom: earlierHeight,
     continues: props.continues === true,

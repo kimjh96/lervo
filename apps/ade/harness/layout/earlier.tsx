@@ -158,18 +158,12 @@ function work(from: number): Work {
       arrive();
     }
   };
-  // The session host keeps the replies the window missed, and the controller applies the newest page
-  // on reconnect: it no longer holds the window's last item, so the window ends before the live end.
+  // The session host keeps the items the window missed, as mixed as any work's: replies, messages,
+  // and tool lines a reader can open as they read down through them. The controller applies the
+  // newest page on reconnect: it no longer holds the window's last item, so the window ends before
+  // the live end.
   const reconnect = () => {
-    for (const end = next + MISSED_ITEMS; next < end; next += 1) {
-      replies.set(next, {
-        kind: "agent_message",
-        itemId: `a${String(next)}`,
-        createdAtMs: next,
-        state: "complete",
-        text: `${sentence}\n\n${sentence}`,
-      });
-    }
+    for (const end = next + MISSED_ITEMS; next < end; next += 1) replies.set(next, item(next));
     replies.set(next, streaming(next));
     const newest = Array.from({ length: PAGE_ITEMS }, (_, index) =>
       replies.get(next - PAGE_ITEMS + 1 + index),
