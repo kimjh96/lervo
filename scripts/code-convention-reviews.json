@@ -32,9 +32,9 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:7fb6095cbcec2587feb0fc0b08105e967f0b5fa0b5b902d050d0515e02c0e0c5",
+      "contentHash": "sha256:685d957985293be14e4276f4005db75f5e6cb97076eb1c0209a35f4f834bbabd",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
-      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its look coalescing, the watch, and whether the process still gives calls out (cleared by turns.unwatch, which stops the watch and its timer, and set again by turns.watch) share the one order, so splitting them would split that invariant.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its waiting steps counted by kind, its look coalescing, the watch, and whether the process still gives calls out (cleared by turns.unwatch, set again by turns.watch) share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
     },
     {

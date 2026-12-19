@@ -22,12 +22,32 @@ type Session = WorkSession<End>;
 
 type Push = (turns: readonly RoomDelivery[]) => void;
 
+/**
+ * What a step passed on in order is for: an owner's message, a call written, a turn's end and the
+ * judgment of one, what is due after an end, how the app said a call went, a stop, a process that
+ * exited, the app asking for the turns, a look at the records, and a wait for all before it.
+ */
+export type WorkStep =
+  | "message"
+  | "call"
+  | "turn_end"
+  | "end"
+  | "due"
+  | "report"
+  | "stop"
+  | "exit"
+  | "watch"
+  | "look"
+  | "settle";
+
 /** Where what a session writes next stands: what its turn is of, and the steps queued before it. */
 export interface TurnPlace {
   /** The numbers of the messages and calls the session's running turn is of. */
   readonly given: readonly string[];
   /** The steps passed on in order that have not settled. */
   readonly ahead: number;
+  /** The same steps by what each is for; a kind with none is left out (pli_c9284e4b). */
+  readonly aheadBy: Readonly<Partial<Record<WorkStep, number>>>;
 }
 
 export class WorkLink {
@@ -37,8 +57,8 @@ export class WorkLink {
   private readonly unsaved = new Set<string>();
   /** What arrives is passed on in order; each step settles before the next starts. */
   private last: Promise<unknown> = Promise.resolve();
-  /** The steps passed on in order that have not settled. */
-  private queued = 0;
+  /** The steps passed on in order that have not settled, by what each is for. */
+  private readonly queued = new Map<WorkStep, number>();
   /**
    * The look queued last that has not begun. It reads the records as they are when it begins, so
    * every change said before then is read by it, and a change adds no other look behind it: each
@@ -81,12 +101,14 @@ export class WorkLink {
     });
   }
 
-  private inOrder<T>(work: () => Promise<T>): Promise<T> {
+  private inOrder<T>(step: WorkStep, work: () => Promise<T>): Promise<T> {
     // What comes after a waiting look may change what a later look reads, so that one is queued.
     this.waitingLook = null;
-    this.queued += 1;
+    this.queued.set(step, (this.queued.get(step) ?? 0) + 1);
     const done = this.last.then(work).finally(() => {
-      this.queued -= 1;
+      const left = this.queued.get(step)! - 1;
+      if (left === 0) this.queued.delete(step);
+      else this.queued.set(step, left);
     });
     this.last = done.catch(() => undefined);
     return done;
@@ -94,12 +116,14 @@ export class WorkLink {
 
   /** Where what the session writes next stands, read before it is passed on. */
   placeOf(sessionId: string): TurnPlace {
-    return { given: this.sessions.get(sessionId)?.ids ?? [], ahead: this.queued };
+    const aheadBy = Object.fromEntries(this.queued);
+    const ahead = [...this.queued.values()].reduce((sum, count) => sum + count, 0);
+    return { given: this.sessions.get(sessionId)?.ids ?? [], ahead, aheadBy };
   }
 
   /** Settles when everything that arrived before was passed on. */
   settled(): Promise<void> {
-    return this.inOrder(async () => undefined);
+    return this.inOrder("settle", async () => undefined);
   }
 
   private of(sessionId: string): Session {
@@ -114,7 +138,9 @@ export class WorkLink {
     unsaved: WorkNotice,
     work: (context: RoomContext) => Promise<void>,
   ): Promise<boolean> {
-    return this.inOrder(() => this.passing.pass(sessionId, unsaved, work)).catch(() => false);
+    return this.inOrder("call", () => this.passing.pass(sessionId, unsaved, work)).catch(
+      () => false,
+    );
   }
 
   /** The owner's message gets its record, and stays kept until a turn ended after it. */
@@ -188,7 +214,9 @@ export class WorkLink {
         },
         messageId === undefined ? undefined : itemOfMessage(messageId),
       );
-      void this.inOrder(async () => this.ownerWrote(await kept, before)).catch(() => undefined);
+      void this.inOrder("message", async () => this.ownerWrote(await kept, before)).catch(
+        () => undefined,
+      );
       return this.ports.arrivals === undefined ? null : kept.then(() => undefined);
     }
     void this.with(sessionId, "work_call_unrecorded", (context) =>
@@ -232,11 +260,13 @@ export class WorkLink {
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
     const ended = { end, ...takeTurnWords(session.turn), background: session.tasks > 0 };
     if (end.kind !== "cut_off")
-      void this.inOrder(() => this.messages.turnEnded(sessionId)).catch(() => undefined);
+      void this.inOrder("turn_end", () => this.messages.turnEnded(sessionId)).catch(
+        () => undefined,
+      );
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)
       ? this.judged(sessionId, ended)
-      : this.inOrder(async () => this.given(await this.room.due())).catch(() => []);
+      : this.inOrder("due", async () => this.given(await this.room.due())).catch(() => []);
   }
 
   /**
@@ -269,7 +299,7 @@ export class WorkLink {
     work: (context: RoomContext) => Promise<readonly RoomDelivery[]>,
     begun: () => void = () => undefined,
   ): Promise<readonly RoomDelivery[]> {
-    return this.inOrder(async () => {
+    return this.inOrder("end", async () => {
       // Also when the conversation cannot be read: an end that is never judged holds nothing back.
       begun();
       let due: readonly RoomDelivery[] = [];
@@ -287,7 +317,7 @@ export class WorkLink {
     const sessionId = report.sessionId ?? held ?? null;
     const session = sessionId === null ? undefined : this.sessions.get(sessionId);
     const late = outcome === "written" ? null : (session?.notGiven(deliveryId) ?? null);
-    const known = await this.inOrder(() => this.passReport({ ...report, sessionId }));
+    const known = await this.inOrder("report", () => this.passReport({ ...report, sessionId }));
     if (late !== null) await this.judged(sessionId!, late);
     // The agent may be free for what waited.
     else if (outcome !== "written") await this.look();
@@ -314,7 +344,7 @@ export class WorkLink {
     const session = this.of(sessionId);
     session.stop();
     const before = this.messages.before();
-    return this.inOrder(() => {
+    return this.inOrder("stop", () => {
       // Held by its session too, for a conversation that cannot be read.
       this.unsaved.add(sessionId);
       return this.passing.pass(sessionId, "work_stop_unsaved", async (context) => {
@@ -345,7 +375,7 @@ export class WorkLink {
     const session = this.sessions.get(sessionId);
     this.sessions.delete(sessionId);
     // Its process may have ended before it read them.
-    void this.inOrder(() => this.messages.exited(sessionId)).catch(() => undefined);
+    void this.inOrder("exit", () => this.messages.exited(sessionId)).catch(() => undefined);
     if (session?.running !== true) return;
     void this.judged(sessionId, {
       end: { kind: "cut_off" },
@@ -377,7 +407,7 @@ export class WorkLink {
     // The sessions the app says run are known to run before anything can fail, so their ends and
     // exits are judged and nothing is given to them meanwhile (pli_16b57b59).
     for (const sessionId of sessions.running) this.of(sessionId).began(null);
-    void this.inOrder(async () => {
+    void this.inOrder("watch", async () => {
       // What cannot be read now, as while a core that replaced another upgrades the records, never
       // keeps the records unwatched: the app took this ask for done and asks no more. The room keeps
       // the turns it could not settle and settles them before it next gives out calls, as when the
@@ -424,7 +454,7 @@ export class WorkLink {
   /** The records changed, or a limit was reset: what is due now goes to the app. */
   private look(): Promise<void> {
     if (this.waitingLook !== null) return this.waitingLook;
-    const look = this.inOrder(async () => {
+    const look = this.inOrder("look", async () => {
       if (this.waitingLook === look) this.waitingLook = null;
       if (this.push === null) return;
       this.give(await this.room.due());
