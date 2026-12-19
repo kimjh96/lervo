@@ -17,6 +17,7 @@ import {
 } from "react";
 
 import { grownEdges } from "../model/grown-edges";
+import { showsNothing } from "../model/shown-items";
 import { distanceFromEnd, standsAtEnd } from "./live-end";
 import { useShownItems } from "./shown-rows";
 
@@ -62,6 +63,8 @@ const PREFETCH_VIEWPORTS = 1.5;
 export function useConversationList<W extends ShownWindow>(input: {
   scroller: RefObject<HTMLDivElement | null>;
   window: W;
+  /** The items whose rows show nothing, now or once they are over. */
+  over: ReadonlySet<string>;
   endRoom: number;
   startRoom: number;
   /** Shows the list at once, when the view continues one already on screen. */
@@ -106,14 +109,22 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     [shown, count, startsConversation],
   );
-  const known = useRef(0);
+  // Where the scroll stands, in whole pixels from the end: as it last reported, or as the list last
+  // wrote it since.
+  const stands = useRef(0);
+  // The part of the offset the virtualizer asked for that a whole-pixel scroll cannot stand at.
+  const fraction = useRef(0);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ESTIMATED_ROW_PX,
+    // A row that shows nothing is 0 px tall, so it stands as 0 px before it mounts too.
+    estimateSize: (index) => {
+      const item = shown[count - 1 - index];
+      return item !== undefined && showsNothing(item, input.over) ? 0 : ESTIMATED_ROW_PX;
+    },
     getItemKey,
     measureElement: measuredExactly,
     overscan: OVERSCAN_ROWS,
@@ -130,13 +141,16 @@ export function useConversationList<W extends ShownWindow>(input: {
     anchorTo: live ? "start" : "end",
     observeElementOffset: (instance, report) =>
       observeElementOffset(instance, (offset, scrolling) => {
-        known.current = distanceFromEnd(offset);
-        report(known.current, scrolling);
+        stands.current = distanceFromEnd(offset);
+        // At the end the scroll stands where the layout does: no part of an offset is left there.
+        if (stands.current === 0) fraction.current = 0;
+        report(stands.current + fraction.current, scrolling);
       }),
     scrollToFn: (offset, { adjustments = 0, behavior }, instance) => {
-      const target = offset + adjustments;
-      const change = Math.round(target) - Math.round(known.current);
-      known.current = target;
+      const asked = offset + adjustments;
+      const change = Math.round(asked - stands.current);
+      stands.current += change;
+      fraction.current = asked - stands.current;
       writesTheChange(instance.scrollElement, change, behavior);
     },
   });
@@ -170,10 +184,17 @@ function measuredExactly(
  * reader lost 17 to 319 px of a 716 px scroll, while the same writes as changes kept all 716 px
  * (pli_750bd8c7). The offset counts from the end, so a change away from it scrolls up.
  *
- * The change is written in whole pixels, from the whole-pixel offsets before and after it: WebKit
- * truncates the result of each relative scroll to a whole pixel toward zero, so a change of 0.6 px
- * was lost and one of 1037.8 px moved 1037, and the lost fractions added up to rows a pixel off
- * per tool line. The offsets keep their fractions, so the writes add up to the offsets' change.
+ * The change is written in whole pixels, from where the scroll stands to the nearest whole pixel of
+ * the offset the virtualizer asks for: WebKit truncates the result of each relative scroll to a
+ * whole pixel toward zero, so a change of 0.6 px was lost and one of 1037.8 px moved 1037, and the
+ * scroll it reports is a whole pixel too. Rounding each change on its own, from the offset asked
+ * last, lost its fraction: a reply below the reader that grew three lines of 36.64 px was written as
+ * three changes of 37 px and moved the held row 1.08 px. Carrying the fraction to the next change
+ * as well, once the scroll had reported it, counted it twice and moved the held row 1 px at a landing
+ * (pli_750bd8c7). Measured from where the scroll stands, the scroll stays within half a pixel of the
+ * offset asked. The part it cannot stand at is kept and reported with the scroll: the virtualizer
+ * takes the scroll's whole pixel as its offset once the scroll reports at rest, so a fraction kept
+ * only by the virtualizer was lost there, and the three lines were written as 37 px each again.
  */
 function writesTheChange(
   element: HTMLDivElement | null,
