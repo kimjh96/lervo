@@ -39,13 +39,14 @@ A query that returns sources records them as `context.selected` with origin `age
 
 Stages do finish. Since 2026-11-28, `canonical_review` finished over 27 obligations, the last on 2026-12-18, and `canonical_integration` over 14, the last on 2026-12-08. All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. How often convergence held the foreground share is `unknown`. ADR-0847 carries review retries and parked sources, but no finished assessment or approval.
 
-Three findings follow:
+Four findings follow:
 
 - **Back links.** The freshness cycle, the only writer of back links, runs only while convergence is parked, so the 98 back links and 140 unlinked documents wait on it.
 - **The 38-hour stop.** It ended on 2026-12-01. It is reported as never shown because the longest stop is taken over all history, and a stop counts as shown only through the current status line.
 - **Memory checks.** They settle nothing, because the 66 owner rules, about 59,895 characters, exceed the 24,000-character cap of one check, and a partial set can settle only a contradiction.
+- **Throughput.** Since 12-05, 29 of 35 reviews rejected their batch; the 35 held 1 draft. Normalization waits for the canonical pass over all 1,267 sources, so its debt cannot fall before then.
 
-`review_context_load_failed` was fixed in 0.99.1 and has not recurred since 2026-12-15. `knowledge_unit_extraction_failed` has no stage event; lifecycle debt is 3, last evaluated on 12-03.
+`review_context_load_failed` and `knowledge_unit_extraction_failed` have not recurred; see the baseline.
 
 ## Decision
 
@@ -83,9 +84,9 @@ Discovery's `carriedStageData` (ADR-0847) also carries each stage the predecesso
 
 - **Assessment.** The finished assessment and its workset, with each source's path and content hash, and the context, layout, and delegation it was assessed under. The successor's assessment settles with it and makes no call only when its workset is exactly that input.
 - **Review approval.** The batch's `canonicalApproval`, bound to its assessment, source, and draft hashes, policy, and delegation. The successor's review settles with it and makes no call, so an approved batch is not reviewed again.
-- **Integrated batches.** Nothing new: the disposition ledger already settles their sources in the successor's baseline while their bytes are unchanged.
+- **Integrated batches.** Nothing new: the disposition ledger settles their sources while their bytes are unchanged.
 
-A carried stage is kept only while every input it names is unchanged. Otherwise it and every later stage run again. Work then moves forward across commits instead of starting over.
+A carried stage is kept only while every input it names is unchanged. Otherwise it and every later stage run again.
 
 ### 7. Upkeep that waits on convergence is visible and bounded
 
