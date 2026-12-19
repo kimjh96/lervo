@@ -9,6 +9,7 @@ import {
   DEFAULT_BRANCH_REFS,
   heldByDefaultBranch,
   within,
+  type CallsAnswered,
 } from "./work-default-branch.js";
 import type { LandedJudgments, LandedJudgmentsAt } from "./work-landed-judgments.js";
 import { runGit } from "./workspace-base-git.js";
@@ -56,15 +57,11 @@ type LandedPair = "rebased_copy" | "carrier" | "none";
 export type LandedKept = LandedJudgments<LandedOne, LandedPair>;
 
 /**
- * Whether every Git call of one judgment answered. A judgment that met a call Git did not answer
- * still says what it found, as strictly as before, but it is not kept: the next look asks again.
+ * `value`, marking the judgment unanswered when it is null. A judgment that met a call Git did not
+ * answer still says what it found, as strictly as before, but it is not kept: the next look asks
+ * again.
  */
-interface Answered {
-  all: boolean;
-}
-
-/** `value`, marking the judgment unanswered when it is null. */
-function answered<Value>(value: Value | null, judged: Answered): Value | null {
+function answered<Value>(value: Value | null, judged: CallsAnswered): Value | null {
   if (value === null) judged.all = false;
   return value;
 }
@@ -82,7 +79,7 @@ async function parentsOf(root: string, commit: string): Promise<string[] | null>
 async function remergeMiss(
   root: string,
   merge: string,
-  judged: Answered,
+  judged: CallsAnswered,
 ): Promise<LandedMissCode | null> {
   const changed = answered(
     await runGit(
@@ -102,7 +99,7 @@ async function remergeMiss(
  * its first parent unchanged, so an approval of that parent still holds. The walk stops at the
  * first commit of the branch's own, or at the first merge it cannot count, which it names.
  */
-async function landedOne(root: string, commit: string, judged: Answered): Promise<LandedOne> {
+async function landedOne(root: string, commit: string, judged: CallsAnswered): Promise<LandedOne> {
   const parents = answered(await parentsOf(root, commit), judged);
   if (parents === null || parents.length < 2) return { merged: [], misses: [] };
   const miss = (merge: string, code: LandedMissCode) => [{ merge, code }];
@@ -162,7 +159,7 @@ interface MergeChange {
 async function mergeChange(
   root: string,
   merge: string,
-  judged: Answered,
+  judged: CallsAnswered,
 ): Promise<MergeChange | null> {
   const parents = answered(await parentsOf(root, merge), judged);
   if (parents === null || parents.length !== 2) return null;
@@ -181,7 +178,7 @@ async function isRebasedCopy(
   root: string,
   change: MergeChange,
   approved: string,
-  judged: Answered,
+  judged: CallsAnswered,
 ): Promise<boolean> {
   const base = answered(
     await runGit(root, ["merge-base", approved, change.target]).catch(() => null),
@@ -203,10 +200,10 @@ async function isLandedCarrier(
   commit: string,
   later: string,
   at: RefAnswersAt | null,
-  judged: Answered,
+  judged: CallsAnswered,
 ): Promise<boolean> {
   if (answered(await within(root, commit, later), judged) !== true) return false;
-  return answered(await heldByDefaultBranch(root, later, at), judged) === true;
+  return answered(await heldByDefaultBranch(root, later, at, judged), judged) === true;
 }
 
 /** The change a merge lands, read once for all approved commits and only when one is judged. */
@@ -218,7 +215,7 @@ async function landedPair(
   approved: string,
   changeOf: ChangeOnce,
   at: RefAnswersAt | null,
-  judged: Answered,
+  judged: CallsAnswered,
 ): Promise<LandedPair> {
   const { change, all } = await changeOf();
   if (!all) judged.all = false;

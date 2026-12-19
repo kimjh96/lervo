@@ -59,20 +59,28 @@ export async function onDefaultBranch(
   return { held, unknown };
 }
 
+/** Whether every Git call a judgment made answered; a call that did not sets `all` to false. */
+export interface CallsAnswered {
+  all: boolean;
+}
+
 /**
  * Whether a ref of the default branch holds the commit: true once one does, false when none does
- * and one said so, and null when no ref answered.
+ * and one said so, and null when no ref answered. With `at`, a ref that is there but for which Git
+ * gave no answer marks `judged`, also when another ref said false: that false is not a judgment to
+ * keep, since the ref Git failed on may hold the commit (Orin, pli_c42a909c).
  */
 export async function heldByDefaultBranch(
   root: string,
   commit: string,
   at: RefAnswersAt | null,
+  judged?: CallsAnswered,
 ): Promise<boolean | null> {
   if (!COMMIT_ID.test(commit)) return null;
   const answers: (boolean | null)[] = [];
   for (const ref of DEFAULT_BRANCH_REFS) {
     const answer =
-      at === null ? await within(root, commit, ref) : await answerAt(at, root, commit, ref);
+      at === null ? await within(root, commit, ref) : await answerAt(at, root, commit, ref, judged);
     if (answer === true) return true;
     answers.push(answer);
   }
@@ -88,12 +96,14 @@ async function answerAt(
   root: string,
   commit: string,
   ref: string,
+  judged: CallsAnswered | undefined,
 ): Promise<boolean | null> {
   const known = at.known(ref, commit);
   if (known !== undefined) return known;
   const tip = at.tip(ref);
   if (tip === undefined) return null;
   const answer = await within(root, commit, tip);
+  if (answer === null && judged !== undefined) judged.all = false;
   at.keep(ref, commit, answer);
   return answer;
 }
