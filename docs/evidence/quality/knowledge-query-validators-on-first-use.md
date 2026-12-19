@@ -43,6 +43,23 @@ A fresh Node process required the members a query loads and reported its own CPU
 
 The CLI turns the compile cache on, so the second row is the case a repeated query meets. Its difference, about 67 ms, agrees with the paired query difference above.
 
+## Installed CLI
+
+The same method ran on the installed CLI. Before is `@lervo/cli` 0.102.10, released from `0093dc51b`. After is 0.102.11, released from `975384b24`, the first release that carries ADR-0844. Each ran from its directory in the host's installed CLI runtimes on the same clone. Between the two releases, packaged CLI source changed for ADR-0844, for the terminal context server (#1864), and for `lervo work` role checks (#1871); `lervo knowledge query` runs none of the latter two.
+
+The 0.102.11 package holds 232 per-schema validator members, and 0.102.10 holds none. One more run of each release recorded the members it required: 0.102.10 required the complete map, and 0.102.11 required the same twelve members as the built CLI.
+
+Twenty-four pairs ran on an unchanged repository and ended at 04:24 UTC on 2026-12-19. The one-minute load average was between 22.9 and 30.4 at each pair, on 10 cores.
+
+| Part      | 0.102.10 p50 | 0.102.11 p50 | 0.102.10 p95 | 0.102.11 p95 | Pairs lower | Paired median difference |
+| --------- | -----------: | -----------: | -----------: | -----------: | ----------: | -----------------------: |
+| CPU time  |     1,991 ms |     1,924 ms |     2,081 ms |     2,035 ms |    20 of 24 |                −100.5 ms |
+| Wall time |     2,338 ms |     2,367 ms |     3,126 ms |     5,370 ms |    14 of 24 |                −115.3 ms |
+
+Every run gave the same answer digest as the built pairs, and no run failed. No run prepared the corpus again.
+
+On an unchanged repository, the installed query uses about 100 ms less CPU time at the paired median, and CPU time is lower at p50 and p95. Wall time follows the load: the after p95 is one run's wait under a load near 30, and wall time is not a basis for a claim here.
+
 ## Limits
 
-The built CLI was measured, not the installed CLI. One repository at one size was measured, under load from other work on the host. The 190 to 213 ms `pli_ca3a92cf` records was measured on the installed 0.102.7. The loading-alone runs show the compile cache lowers the complete map's cost to about 76 ms; whether the installed CLI's compile cache was in use when that record was made is unknown.
+One repository at one size was measured, under load from other work on the host. The installed releases ran on a clone, not on the owner's checkout. A query still spends about 1.9 s of CPU time, so this change alone does not meet the 1 second CLI target that `pli_f741316a` tracks. The 190 to 213 ms `pli_ca3a92cf` records was measured on the installed 0.102.7. The loading-alone runs show the compile cache lowers the complete map's cost to about 76 ms; whether the installed CLI's compile cache was in use when that record was made is unknown.
