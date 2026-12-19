@@ -180,6 +180,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "work assign": { id: "lervo.command.work.assign" },
   "work done": { id: "lervo.command.work.done" },
   "work drop": { id: "lervo.command.work.drop" },
+  "work installed": { id: "lervo.command.work.installed" },
   "work list": { id: "lervo.command.work.list" },
   "work next": { id: "lervo.command.work.next" },
   "work return": { id: "lervo.command.work.return" },
