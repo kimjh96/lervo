@@ -3,7 +3,7 @@
 // nothing could be read for is `unknown`, with why. The judgment changes no record: it is said with
 // the move, and the role sources it was read from say it again on the next read. Nothing here asks
 // GitHub (ADR-0700): `installed_app` is read from the installed runs recorded for the work
-// (ADR-0850); every other category has no reader yet, so its checks are `unknown` as unread.
+// (ADR-0851); every other category has no reader yet, so its checks are `unknown` as unread.
 import { readAgentRoleId } from "@lervo/agent-workforce";
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
 import {
@@ -18,7 +18,7 @@ import { installedAppReader, type InstalledRunReaderPorts } from "./work-install
 import { readInstalledRuns } from "./work-installed-runs.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
-/** The categories Lervo reads evidence for on the work's commit (ADR-0846, ADR-0850). */
+/** The categories Lervo reads evidence for on the work's commit (ADR-0846, ADR-0851). */
 function workRoleCheckReaders(
   subject: WorkRoleCheckSubject,
   ports: WorkRoleCheckPorts,

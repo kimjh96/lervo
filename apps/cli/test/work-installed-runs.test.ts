@@ -66,7 +66,7 @@ const run = (overrides: Partial<InstalledRun> = {}): InstalledRun => ({
   ...overrides,
 });
 
-describe("installedCliIdentity (ADR-0850)", () => {
+describe("installedCliIdentity (ADR-0851)", () => {
   async function installWith(marker: unknown): Promise<string> {
     const install = await temporary();
     const dist = join(install, "node_modules", "@lervo", "cli", "dist");
@@ -98,7 +98,7 @@ describe("installedCliIdentity (ADR-0850)", () => {
   });
 });
 
-describe("the installed run store (ADR-0850)", () => {
+describe("the installed run store (ADR-0851)", () => {
   it("keeps each item's runs apart, owner-only, and counts a line that does not read", async () => {
     const root = await temporary();
     await recordInstalledRun(root, run());
@@ -175,7 +175,7 @@ function ports(
 const judge = async (commit: string | null, checkPorts: WorkRoleCheckPorts) =>
   (await judgeWorkRoleChecks({ agentId: "agt_noel", itemId: ITEM, commit }, checkPorts)).checks[0]!;
 
-describe("the installed_app reader (ADR-0850)", () => {
+describe("the installed_app reader (ADR-0851)", () => {
   it("is unknown without a commit, without a recorded run, and with runs before the commit", async () => {
     expect(await judge(null, ports([run()]))).toMatchObject({
       status: "unknown",
@@ -287,7 +287,7 @@ describe("the installed_app reader (ADR-0850)", () => {
   });
 });
 
-describe("whether a release holds the commit, by Git (ADR-0850)", () => {
+describe("whether a release holds the commit, by Git (ADR-0851)", () => {
   it("holds an ancestor, not a later commit, and throws for a commit Git does not know", async () => {
     const root = await temporary();
     const git = (...args: string[]) =>
@@ -324,7 +324,7 @@ describe("whether a release holds the commit, by Git (ADR-0850)", () => {
   });
 });
 
-describe("lervo work installed (ADR-0850)", () => {
+describe("lervo work installed (ADR-0851)", () => {
   function workPorts(overrides: Partial<InstalledWorkPorts> = {}) {
     const recorded: InstalledRun[] = [];
     const times = [new Date("2026-12-19T06:00:00.000Z"), new Date("2026-12-19T06:00:01.500Z")];
@@ -410,7 +410,7 @@ describe("lervo work installed (ADR-0850)", () => {
   });
 });
 
-describe("the work an installed run is recorded for (ADR-0850)", () => {
+describe("the work an installed run is recorded for (ADR-0851)", () => {
   const REVIEW = `pli_${"4".repeat(24)}`;
   const record = (itemId: string, reviews: string | null) =>
     ({ itemId, reviews, worker: { kind: "agent", agentId: "agt_noel" } }) as unknown as WorkRecord;

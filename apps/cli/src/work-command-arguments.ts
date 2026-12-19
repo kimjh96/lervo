@@ -30,7 +30,7 @@ export const workUsage = [
   "    record it is not linked to, such as your merge for the release record: no step of rule 2 runs while it is open,",
   "    and your next turn starts when it ends (ADR-0737). --landed waits until the default branch holds that commit, as",
   "    of the last fetch, within 24 hours; Git must know the commit, and it must not be on the default branch yet.",
-  "    installed runs this installed release of lervo with the arguments after -- and records the run, its release and the revision it was built from, as evidence for the installed_app check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from it (ADR-0850). A lervo that is not an installed release, or a check the role does not name, runs nothing.",
+  "    installed runs this installed release of lervo with the arguments after -- and records the run, its release and the revision it was built from, as evidence for the installed_app check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from it (ADR-0851). A lervo that is not an installed release, or a check the role does not name, runs nothing.",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
   "    --rule-kept and --rule-violated name the owner rules with a review point that the verdict judged (ADR-0743); the day's rule report counts them. An approval names no violated rule.",

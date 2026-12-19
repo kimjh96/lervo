@@ -311,7 +311,7 @@ describe("lervo work (ADR-0700)", () => {
     expect(nearly.record?.itemId).not.toBe(record.itemId);
   });
 
-  // ADR-0850: a run for a check the worker's role does not name is evidence for nothing. No role
+  // ADR-0851: a run for a check the worker's role does not name is evidence for nothing. No role
   // source names an installed_app check yet (ADR-0846 decision 6).
   it("runs nothing and records nothing for `installed` naming a check the worker's role does not name", async () => {
     const at = await setup();

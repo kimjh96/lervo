@@ -1,4 +1,4 @@
-// ADR-0850: the reader of `installed_app` role checks. Each check is judged on the work's commit
+// ADR-0851: the reader of `installed_app` role checks. Each check is judged on the work's commit
 // from the runs of an installed release recorded for the work under that check's ID: the latest
 // such run whose release holds the commit decides, passed when it exited 0 and failed otherwise. A
 // run recorded for another check is no evidence for this one. No commit, no run recorded for the

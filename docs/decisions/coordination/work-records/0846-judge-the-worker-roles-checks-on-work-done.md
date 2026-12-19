@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-19
-Amended by: [ADR-0850](0850-record-installed-cli-runs-as-evidence-for-work.md) (`installed_app` is read from recorded installed CLI runs)
+Amended by: [ADR-0851](0851-record-installed-cli-runs-as-evidence-for-work.md) (`installed_app` is read from recorded installed CLI runs)
 Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), [ADR-0209](../../execution/orchestration/0209-versioned-repository-role-contracts.md), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [work commands](../../../specifications/knowledge/work-records/commands.md#role-checks), `pli_1ad10a0d`
 
 ## Context

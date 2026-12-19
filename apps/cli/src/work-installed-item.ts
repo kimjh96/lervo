@@ -1,4 +1,4 @@
-// ADR-0850: the work an installed run is recorded for, and the role check it is evidence for, both
+// ADR-0851: the work an installed run is recorded for, and the role check it is evidence for, both
 // resolved before anything runs.
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
 

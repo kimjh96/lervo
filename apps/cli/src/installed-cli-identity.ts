@@ -1,4 +1,4 @@
-// ADR-0850: which installed release of the CLI is running. A verified release install writes its
+// ADR-0851: which installed release of the CLI is running. A verified release install writes its
 // marker beside the package it installs (`host-cli-install.ts`), so the marker found above the
 // running entry, naming this version's tag and a full commit, is the release and revision that run.
 // A development build, a checkout's `dist`, or a marker naming another version is no installed run.

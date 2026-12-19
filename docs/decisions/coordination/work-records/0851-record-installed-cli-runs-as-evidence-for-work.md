@@ -1,4 +1,4 @@
-# ADR-0850: Record installed CLI runs as evidence for work
+# ADR-0851: Record installed CLI runs as evidence for work
 
 Status: `proposed`
 Decision date: 2026-12-19

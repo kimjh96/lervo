@@ -1,4 +1,4 @@
-// ADR-0850: `lervo work installed` runs this installed release of the CLI with the arguments after
+// ADR-0851: `lervo work installed` runs this installed release of the CLI with the arguments after
 // `--`, as the person or agent would, and records the run as evidence for a piece of work: its
 // release, the revision it was built from, and how it ended. The program's own output is passed
 // through unchanged. A CLI that is not an installed release runs nothing, since its run would be no

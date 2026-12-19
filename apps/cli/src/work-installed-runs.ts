@@ -1,4 +1,4 @@
-// ADR-0850: the runs of an installed release recorded as evidence for one piece of work. One file
+// ADR-0851: the runs of an installed release recorded as evidence for one piece of work. One file
 // per work item under the main checkout's Lervo state, which every linked worktree shares; each run
 // is one appended line, owner-only. A file past its bound keeps only its latest runs, and creating a
 // file removes the files no run was added to within the retention, so the store stays bounded.

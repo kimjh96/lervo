@@ -191,7 +191,7 @@ export async function runWorkCommand(
   }
 }
 
-/** ADR-0850: runs the installed CLI for the work, and exits as the run did. */
+/** ADR-0851: runs the installed CLI for the work, and exits as the run did. */
 async function answerInstalled(
   context: Context,
   program: readonly string[],
