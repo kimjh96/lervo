@@ -99,7 +99,7 @@ export function gitWorkspaceEffects() {
         branch: placement.branch,
         idempotencyKey: `idk_${hex(12)}`,
       });
-      await keepCheckoutLervoLocal(placement.workspacePath);
+      await keepCheckoutLervoLocal(placement.repositoryRoot, placement.workspacePath);
     },
     async removeWorkspace(placement: WorkspacePlacement): Promise<void> {
       // Right after creation the checkout holds only Lervo's own state, so discarding is safe.

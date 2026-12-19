@@ -10,6 +10,7 @@ import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage"
 
 import { formatTerminalBudgetReport } from "./terminal-budget-format.js";
 import { terminalUsage } from "./terminal-command-usage.js";
+import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -57,8 +58,11 @@ export async function runTerminalBudgetCommand(args: string[], io: CliIo): Promi
         ? null
         : boundedInteger(parsed.values["max-query-tokens"], 1, Number.MAX_SAFE_INTEGER);
     // A linked worktree's turns are recorded in its registered repository (ADR-0633).
-    const root = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
-      .evidenceRoot;
+    const root = (
+      await resolveCommandRoots(
+        await resolveTerminalRepositoryRoot(resolve(io.cwd, parsed.values.root ?? ".")),
+      )
+    ).evidenceRoot;
     storage = await openProjectStorage(root);
     const coverage = createTerminalCoverageReport({
       projectId: storage.manifest.projectId,

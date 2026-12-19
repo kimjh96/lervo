@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5272380e8a257ef7fa2f8e9b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Start conversations in a project whose .lervo/ is not committed: each worktree gets the .lervo/ files a commit would carry, hidden from Git, so every command finds the project. A clone into an existing clone of it is refused as project_already_cloned."

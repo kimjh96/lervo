@@ -39,26 +39,6 @@ async function repository(project = "") {
   return { base, main, worktree, project };
 }
 
-/**
- * A main checkout whose Lervo project at `project` was never committed, such as a folder added as
- * it is, and a linked worktree, which checks out no `.lervo/` (pli_9e6e6b8f).
- */
-async function uncommittedProject(project = "") {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "lervo-roots-")));
-  roots.push(base);
-  const main = join(base, "main");
-  await mkdir(join(main, project), { recursive: true });
-  await writeFile(join(main, project, "README.md"), "app\n");
-  await git(base, "init", "-q", "--initial-branch", "main", main);
-  await git(main, "add", "-A");
-  await git(main, "commit", "-q", "-m", "base");
-  await mkdir(join(main, project, ".lervo"));
-  await writeFile(join(main, project, ".lervo/project.yaml"), "name: app\n");
-  const worktree = join(base, "worktree");
-  await git(main, "worktree", "add", "-q", "-b", "work", worktree);
-  return { main, worktree };
-}
-
 const ports = (registered: string[], worker = false): TerminalRootsPorts => ({
   gitCoordinates: defaultTerminalRootsPorts.gitCoordinates,
   registeredRoots: async () => registered,
@@ -150,41 +130,6 @@ describe("a terminal session's roots", () => {
     await rm(join(main, ".lervo/project.yaml"));
     expect((await resolveTerminalRoots(worktree, ports([]))).reason).toBe(
       "linked_worktree_unregistered",
-    );
-  });
-
-  it("records a worktree of a project whose .lervo/ was never committed in the main checkout (pli_9e6e6b8f)", async () => {
-    const { main, worktree } = await uncommittedProject();
-    await mkdir(join(worktree, "src/deep"), { recursive: true });
-    expect(await resolveTerminalRoots(join(worktree, "src/deep"), ports([main]))).toEqual({
-      executionRoot: worktree,
-      evidenceRoot: main,
-      reason: "linked_worktree",
-    });
-  });
-
-  it("maps an uncommitted project below the Git top level to the same place in the worktree", async () => {
-    const { main, worktree } = await uncommittedProject("services/app");
-    expect(
-      await resolveTerminalRoots(
-        join(worktree, "services/app"),
-        ports([join(main, "services/app")]),
-      ),
-    ).toEqual({
-      executionRoot: join(worktree, "services/app"),
-      evidenceRoot: join(main, "services/app"),
-      reason: "linked_worktree",
-    });
-  });
-
-  it("finds no project in a worktree whose uncommitted main project takes no evidence", async () => {
-    const { worktree } = await uncommittedProject();
-    // Neither registered nor keeping a store, and the worktree has no store to keep its own.
-    await expect(resolveTerminalRoots(worktree, ports([]))).rejects.toThrow(
-      "No initialized Lervo repository",
-    );
-    await expect(resolveTerminalRoots(worktree, ports([], true))).rejects.toThrow(
-      "No initialized Lervo repository",
     );
   });
 

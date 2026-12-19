@@ -156,7 +156,7 @@ describe("adding a project", () => {
     );
     expect(cloned).toMatchObject({ code: 0, value: { source: "clone", name: "argo" } });
     // The same repository again names the clone already there, with or without `.git`.
-    for (const link of [origin, origin.replace(/\.git$/u, ".git/")])
+    for (const link of [origin, origin.replace(/\.git$/u, ".git/"), origin.replace(/\.git$/u, "")])
       expect(
         (await run(["project", "add", "--clone", link, "--into", into, "--write"], root)).value,
       ).toMatchObject({ error: "project_already_cloned" });

@@ -473,7 +473,26 @@ describe("lervo workspace start and open", () => {
       launch: { workingDirectory: string };
     };
     const worktree = result.launch.workingDirectory;
-    // The worktree keeps its own state in a .lervo/ that ignores itself, so it shows no change.
+    // The worktree carries the project's .lervo/ as a commit of it would, in a folder that
+    // ignores itself, so it shows no change.
+    expect(await readFile(resolve(worktree, ".lervo/project.yaml"), "utf8")).toBe(
+      await readFile(resolve(app.repository, ".lervo/project.yaml"), "utf8"),
+    );
+    expect(await git(worktree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    // Only what a commit would carry: the main checkout's own store stays there.
+    await expect(stat(resolve(app.repository, ".lervo/data/events.sqlite"))).resolves.toBeTruthy();
+    await expect(stat(resolve(worktree, ".lervo/data/events.sqlite"))).rejects.toThrow();
+    // Every command an agent runs in its worktree finds the project, as in a committed one.
+    for (const command of [
+      ["agent", "list"],
+      ["assignment", "list"],
+      ["knowledge", "lint"],
+      ["role", "list"],
+      ["workstream", "current", "--context"],
+    ]) {
+      const ran = io(worktree);
+      expect(await runCli(command, ran.io), `${command.join(" ")}: ${ran.stderr.join("")}`).toBe(0);
+    }
     expect(await git(worktree, "status", "--porcelain", "--untracked-files=all")).toBe("");
     const current = JSON.parse(
       await readFile(resolve(worktree, ".lervo/state/workstreams/current.json"), "utf8"),
@@ -484,6 +503,25 @@ describe("lervo workspace start and open", () => {
     expect(await git(app.repository, "rev-list", "--count", "HEAD")).toBe("1");
     // Its evidence went to the registered repository, not the worktree.
     expect(await eventTypes(app.repository)).toContain("workstream.snapshot.recorded");
+  });
+
+  it("refuses to start in a project whose Git ignores its manifest, and leaves no worktree (pli_9e6e6b8f)", async () => {
+    const app = await fixture({ uncommitted: true });
+    await writeFile(resolve(app.repository, ".git/info/exclude"), ".lervo/project.yaml\n");
+    const started = io(app.root, instruction);
+    expect(
+      await runCli(["workspace", "start", "--repository", app.projectId, "--json"], started.io),
+    ).toBe(1);
+    const failure = JSON.parse(started.stdout.join("")) as {
+      error: { cause: string; stage: string; rolledBack: boolean };
+    };
+    expect(failure.error).toMatchObject({
+      cause: "workspace_project_manifest_ignored",
+      stage: "workspace",
+      rolledBack: true,
+    });
+    expect(await git(app.repository, "branch", "--list", "lervo/*")).toBe("");
+    expect((await git(app.repository, "worktree", "list")).split("\n")).toHaveLength(1);
   });
 
   it("removes the worktree and branch when the workstream stage fails", async () => {

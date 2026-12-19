@@ -16,6 +16,7 @@ import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import { runTerminalHookTimesCommand } from "./terminal-hook-times-command.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
 import type { CliIo, CliServices } from "./types.js";
 
 export { terminalUsage } from "./terminal-command-usage.js";
@@ -43,8 +44,11 @@ async function runCoverage(args: string[], io: CliIo): Promise<number> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
       throw new Error("--limit must be an integer between 1 and 100.");
     // A linked worktree's turns are recorded in its registered repository (ADR-0633).
-    const root = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
-      .evidenceRoot;
+    const root = (
+      await resolveCommandRoots(
+        await resolveTerminalRepositoryRoot(resolve(io.cwd, parsed.values.root ?? ".")),
+      )
+    ).evidenceRoot;
     storage = await openProjectStorage(root);
     const report = createTerminalCoverageReport({
       projectId: storage.manifest.projectId,
@@ -92,7 +96,9 @@ export async function runTerminalCommand(
     }
     try {
       // The repository's evidence, and this checkout's files and workstream (ADR-0633).
-      const roots = await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? "."));
+      const roots = await resolveCommandRoots(
+        await resolveTerminalRepositoryRoot(resolve(io.cwd, parsed.values.root ?? ".")),
+      );
       const root = roots.evidenceRoot;
       const result = await inspectTerminalLifecycle(
         root,

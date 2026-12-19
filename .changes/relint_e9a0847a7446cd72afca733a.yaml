@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e9a0847a7446cd72afca733a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Start conversations in a project whose .lervo/ is not committed: its worktrees record into the main checkout and keep their own state in a .lervo/ that ignores itself. A clone into a folder that already clones the same repository is refused as project_already_cloned."
