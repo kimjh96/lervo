@@ -110,7 +110,10 @@ export function returnWork(
   const commit = input.commit ?? null;
   const isNew = record.sentBack === null || (commit !== null && commit !== record.sentBack.commit);
   const before = isNew ? [] : record.sentBack!.by;
-  if (inParties(before, input.by)) moveUp(draft, record, record.with);
+  const repeat = inParties(before, input.by);
+  // Nothing is above the owner, so what is sent back for the owner reaches the worker, as the
+  // owner's own send-back does, even when the sender sent it back before (pli_bd3de1ae).
+  if (repeat && record.with.kind !== "owner") moveUp(draft, record, record.with);
   else
     draft.change(
       record.itemId,
@@ -119,7 +122,10 @@ export function returnWork(
         with: record.worker,
         result: null,
         again: false,
-        sentBack: { commit: commit ?? record.sentBack?.commit ?? null, by: [...before, input.by] },
+        sentBack: {
+          commit: commit ?? record.sentBack?.commit ?? null,
+          by: repeat ? before : [...before, input.by],
+        },
       },
       true,
     );

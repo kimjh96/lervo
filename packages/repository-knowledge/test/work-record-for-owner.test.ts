@@ -4,7 +4,7 @@ import { returnWork } from "../src/work-record-answers.js";
 import { workChangedElsewhere } from "../src/work-record-elsewhere.js";
 import { delegateHolds } from "../src/work-record-for-owner.js";
 import { dropWork } from "../src/work-record-drop.js";
-import { finishWork, heldResult } from "../src/work-record-moves.js";
+import { finishWork, handWork, heldResult } from "../src/work-record-moves.js";
 import { changedForOwner, OWNER, type WorkAgent, type WorkRecord } from "../src/work-record.js";
 import { at, haru, juno, Room, yuna } from "./work-record-fixture.js";
 
@@ -57,6 +57,15 @@ const sendBack = (room: Room, itemId: string, by: WorkAgent, ownerDelegate?: boo
     returnWork(room.ledger, {
       itemId,
       by,
+      ...(ownerDelegate === undefined ? {} : { ownerDelegate }),
+    }),
+  );
+const hand = (room: Room, itemId: string, by: WorkAgent, to: WorkAgent, ownerDelegate?: boolean) =>
+  room.apply(
+    handWork(room.ledger, {
+      itemId,
+      by,
+      to,
       ...(ownerDelegate === undefined ? {} : { ownerDelegate }),
     }),
   );
@@ -125,6 +134,37 @@ describe("the owner's delegate (ADR-0765)", () => {
     expect(room.ledger.forOwner.has(itemId)).toBe(true);
     expect(room.done(juno, itemId).ok).toBe(true);
     expect(room.ledger.forOwner.has(itemId)).toBe(false);
+  });
+
+  it("sends its own repeat that went up to the owner back to the worker, as the owner would (pli_bd3de1ae)", () => {
+    const room = new Room();
+    const itemId = room.given(yuna, juno, room.owner(yuna));
+    for (let round = 0; round < 2; round += 1) {
+      room.calls();
+      room.end(juno, itemId);
+      room.calls();
+      room.end(juno, itemId);
+      expect(room.record(itemId)).toMatchObject({ with: yuna, result: null });
+      expect(refusal(sendBack(room, itemId, yuna))).toBe("ok");
+    }
+    // Sent back twice with nothing new: the second went one step up, to the owner.
+    expect(room.record(itemId).with).toEqual(OWNER);
+    expect(refusal(sendBack(room, itemId, yuna, true))).toBe("ok");
+    expect(room.record(itemId)).toMatchObject({ with: juno, result: null, state: "open" });
+    expect(room.record(itemId).sentBack?.by).toEqual([yuna]);
+  });
+
+  it("hands work the owner holds again although it handed it before, as the owner would", () => {
+    const { room, itemId } = heldByOwner(juno);
+    expect(refusal(hand(room, itemId, yuna, haru, true))).toBe("ok");
+    room.calls();
+    room.end(haru, itemId);
+    room.calls();
+    room.end(haru, itemId);
+    expect(room.record(itemId)).toMatchObject({ with: OWNER, worker: haru });
+    expect(refusal(hand(room, itemId, yuna, juno, true))).toBe("ok");
+    expect(room.record(itemId)).toMatchObject({ with: juno, worker: juno, state: "open" });
+    expect(room.record(itemId).handedBy).toEqual([yuna]);
   });
 
   it("drops it for the owner", () => {

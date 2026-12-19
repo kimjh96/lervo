@@ -160,7 +160,10 @@ export function handWork(
   if (receiverAbove(ledger, record, input)) return refuseWork("work_upward", record.itemId);
   const draft = new WorkDraft(ledger, input.by);
   const before = input.changedFiles === true ? [] : record.handedBy;
-  if (byWorker ? before.length > 0 : inParties(before, input.by)) {
+  const repeat = byWorker ? before.length > 0 : inParties(before, input.by);
+  // Nothing is above the owner, so work handed on for the owner goes to its new worker, even when
+  // the one handing it handed it before (pli_bd3de1ae).
+  if (repeat && record.with.kind !== "owner") {
     moveUp(draft, record, record.with);
     return draft.move(record.itemId);
   }
@@ -184,7 +187,7 @@ export function handWork(
       again: false,
       question: false,
       result: null,
-      handedBy: [...before, input.by],
+      handedBy: inParties(before, input.by) ? before : [...before, input.by],
     },
     true,
   );
