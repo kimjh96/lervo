@@ -643,6 +643,15 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       lastSeenAt: healthNow.toISOString(),
     },
+    knowledge_stop_unshown: {
+      ...base,
+      kind: "knowledge_stop_unshown",
+      state: "informational",
+      itemId: "knowledge_stop_unshown:2026-10-28T00:00:00.000Z",
+      since: "2026-10-28T00:00:00.000Z",
+      until: "2026-10-29T00:00:00.000Z",
+      durationMilliseconds: 86_400_000,
+    },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
 
   it.each(Object.values(items))("describes a $kind item in the report", (item) => {
