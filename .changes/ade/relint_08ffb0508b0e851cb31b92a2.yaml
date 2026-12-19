@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_08ffb0508b0e851cb31b92a2"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The start screen loads rarely used views on first use, 2,209 gzip bytes under its budget, and names where one could not load"
