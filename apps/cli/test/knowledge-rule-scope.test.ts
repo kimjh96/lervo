@@ -423,6 +423,42 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     expect(await cycle(root, disagree([]))).toEqual({ status: "idle" });
   });
 
+  it("derives a scope that names actions under their old meaning again at once, and stores the action scheme (ADR-0856)", async () => {
+    const root = await stored();
+    await cycle(root, provider([]));
+    const profile = () =>
+      store(root, async (storage) =>
+        readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+      );
+    const current = await profile();
+    expect(current.scopeDerivation).toMatchObject({ outcome: "derived", actionScheme: 2 });
+    // A derived release scope decided before ADR-0856 never covered the assign that decides it.
+    const { actionScheme: _old, ...beforeActions } = current.scopeDerivation!;
+    await store(root, (storage) =>
+      recordKnowledgeRuleScopes(
+        storage,
+        [
+          {
+            ruleId: craftId,
+            scope: { paths: [], roles: [], phases: [], actions: ["release"] },
+            documents: [],
+            derivation: beforeActions,
+          },
+        ],
+        new Date("2026-12-04T00:00:00.000Z"),
+      ),
+    );
+    const calls: string[] = [];
+    expect(await cycle(root, provider(calls))).toMatchObject({ status: "completed" });
+    expect(calls).toContain("aaa:derive");
+    expect((await profile()).scopeDerivation).toMatchObject({
+      outcome: "derived",
+      actionScheme: 2,
+    });
+    // Decided under the new meaning, it is not derived again.
+    expect(await cycle(root, provider([]))).toEqual({ status: "idle" });
+  });
+
   it("holds a proposal whose check could not run, and checks it on the next call without proposing again", async () => {
     // The resident gives a cycle one provider call: the proposal takes it, and the check waits.
     const root = await stored();
