@@ -7,11 +7,25 @@ import { beforeEach, expect, it, vi } from "vitest";
 const steps: string[] = [];
 let call: { promise: Promise<void>; resolve: () => void };
 let reentered = false;
+/** Whether the judgment finds no earlier turn to hold, as when the session has none (ADR-0845). */
+let nothingEarlier = false;
 
 /** A judgment as turn-judgment-stop.ts runs it: reads, then its provider calls, then a reason. */
-async function judge(_input: unknown, ports: { openAsk: (...args: never[]) => Promise<unknown> }) {
+async function judge(
+  _input: unknown,
+  ports: { openAsk: (...args: never[]) => Promise<unknown> },
+  holdsNothing?: () => void,
+) {
   await new Promise((done) => setTimeout(done, 30));
   steps.push("read");
+  if (nothingEarlier && holdsNothing !== undefined) {
+    holdsNothing();
+    // The judgment goes on and records its own turn's break with no hold.
+    await ports.openAsk(...(["claude", performance.now() + 22_000] as never[]));
+    await call.promise;
+    steps.push("judged");
+    return null;
+  }
   await ports.openAsk(...(["claude", performance.now() + 22_000] as never[]));
   await call.promise;
   steps.push("judged");
@@ -94,6 +108,7 @@ await import("../src/terminal-first-stop.js");
 
 beforeEach(() => {
   steps.length = 0;
+  nothingEarlier = false;
   let resolve!: () => void;
   call = { promise: new Promise<void>((done) => (resolve = done)), resolve };
 });
@@ -143,3 +158,19 @@ it.each([
     expect(parkedTerminalWork()).toEqual([]);
   },
 );
+
+it("answers a first Stop with no earlier turn to hold before its judgment's provider calls end", async () => {
+  // On 2026-12-19 installed 0.102.7 ended stops at p50 and p95 in the 15-30 s bucket, waiting for
+  // the turn's own judgment; its break is held at the session's next Stop instead (ADR-0753).
+  reentered = false;
+  nothingEarlier = true;
+  const answer = await within(runServedTerminalHook(stopRequest));
+  if (answer === "pending") throw new Error("the hook waited for its judgment's provider calls");
+  expect(await within(answer.drain!())).toBe(true);
+  expect(await within(answer.later!, 50)).toBe("");
+  expect(parkedTerminalWork()).toEqual(["turn_judgment"]);
+  call.resolve();
+  await vi.waitFor(() => expect(steps).toEqual(["read", "opened", "judged"]));
+  await Promise.resolve();
+  expect(parkedTerminalWork()).toEqual([]);
+});
