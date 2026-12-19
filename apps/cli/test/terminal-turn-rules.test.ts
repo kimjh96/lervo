@@ -5,7 +5,7 @@ import { sha256, type KnowledgeRuleProfile } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
-import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
+import { promptKnowledge } from "../src/terminal-turn-start-knowledge.js";
 import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -288,6 +288,7 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
         agent: { status: "none" },
         versionVerification: "verified",
         answering: () => false,
+        checkId: (action) => `check-${action}`,
       },
     });
     await counted;

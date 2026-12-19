@@ -8,7 +8,9 @@ import {
   mkdir,
   readdir,
   readFile,
+  readlink,
   rename,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -30,6 +32,7 @@ import {
 } from "../src/knowledge-failed-open-marker.js";
 import { checkKnowledgeAction } from "../src/knowledge-gate-check.js";
 import { GATE_HELD_EXIT, runKnowledgeGate } from "../src/knowledge-gate-command.js";
+import { providerCheckId } from "../src/knowledge-late-check.js";
 import { runKnowledgeAck } from "../src/knowledge-store-command.js";
 import type { ParsedPreToolUseInput } from "../src/terminal-hook-contract.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
@@ -64,6 +67,8 @@ async function changePathRule(root: string): Promise<void> {
 }
 
 const checks = (root: string) => storeEvents(root, "knowledge.action.checked");
+/** A check the hook stopped waiting for. */
+const GAVE_UP = { cause: "deadline" } as const;
 
 /** The hosted launch record that names the session's agent, as the ADE writes it. */
 async function launched(
@@ -449,7 +454,13 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
   it("says only that the replay failed when the gates also let the action run unchecked (pli_05498a90)", async () => {
     const root = await repository();
     await corruptLaunchRecords();
-    await leaveFailedOpenMarker(root, "commit", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "commit",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
     const directory = resolve(root, ".git/lervo");
     const replayFailed = failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }));
     const gate = io(root);
@@ -562,11 +573,23 @@ describe("the failed-open marker (Orin's condition 4)", () => {
 
   it("records each action at the point that let it run, then removes the marker", async () => {
     const root = await repository();
-    await leaveFailedOpenMarker(root, "commit", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
-    await leaveFailedOpenMarker(root, "claim", "lervo_cli", new Date("2026-12-01T08:00:01.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "commit",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
+    await leaveFailedOpenMarker(
+      root,
+      "claim",
+      "lervo_cli",
+      new Date("2026-12-01T08:00:01.000Z"),
+      GAVE_UP,
+    );
     const marker = resolve(root, ".git/lervo/failed-open");
     expect(await readFile(marker, "utf8")).toBe(
-      "commit git_hook 2026-12-01T08:00:00Z\nclaim lervo_cli 2026-12-01T08:00:01Z\n",
+      "commit git_hook 2026-12-01T08:00:00Z deadline\nclaim lervo_cli 2026-12-01T08:00:01Z deadline\n",
     );
     // A line an older Git hook wrote names no point: it was the Git hook's.
     await appendFile(marker, "push 2026-12-01T08:00:02Z\n");
@@ -594,13 +617,25 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     const root = await repository();
     const directory = resolve(root, ".git/lervo");
     // A replay claimed the marker by renaming it and stopped after recording its line.
-    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "push",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
     const claimed = resolve(directory, `failed-open.4242.${"a".repeat(16)}`);
     await rename(resolve(directory, "failed-open"), claimed);
     await replay(root);
     await writeFile(claimed, "push git_hook 2026-12-01T08:00:00Z\n");
     // Meanwhile a gate appended to a new marker, which the claimed file never held.
-    await leaveFailedOpenMarker(root, "commit", "git_hook", new Date("2026-12-01T08:00:05.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "commit",
+      "git_hook",
+      new Date("2026-12-01T08:00:05.000Z"),
+      GAVE_UP,
+    );
     await replay(root);
     expect(await readdir(directory)).toEqual([]);
     expect(
@@ -624,7 +659,13 @@ describe("the failed-open marker (Orin's condition 4)", () => {
       await launched();
       await sessionBeforeChange(root);
       await changePathRule(root);
-      await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+      await leaveFailedOpenMarker(
+        root,
+        "push",
+        "git_hook",
+        new Date("2026-12-01T08:00:00.000Z"),
+        GAVE_UP,
+      );
       const directory = resolve(root, ".git/lervo");
       await chmod(directory, mode);
       let held;
@@ -664,7 +705,13 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     await launched();
     await sessionBeforeChange(root);
     await changePathRule(root);
-    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "push",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
     const directory = resolve(root, ".git/lervo");
     const gate = io(root);
     await chmod(directory, 0o000);
@@ -688,7 +735,13 @@ describe("the failed-open marker (Orin's condition 4)", () => {
 
   it("tells the claimant when the claim gate could not replay the marker (pli_9d2785db)", async () => {
     const root = await repository();
-    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "push",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
     const directory = resolve(root, ".git/lervo");
     const stderr: string[] = [];
     await chmod(directory, 0o000);
@@ -705,7 +758,13 @@ describe("the failed-open marker (Orin's condition 4)", () => {
 
   it("is also replayed by the next provider pre-tool hook in that checkout", async () => {
     const root = await repository();
-    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "push",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
     await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(await checks(root)).toMatchObject([{ action: "push", outcome: "failed_open" }]);
   });
@@ -724,7 +783,13 @@ describe("the failed-open marker (Orin's condition 4)", () => {
 
   it("tells a pre-tool hook's session once that the replay failed, and again after one runs (pli_376ccf8b)", async () => {
     const root = await repository();
-    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "push",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
     const read = () => tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     // Told after the call's rules, so their version line still leads the answer.
     const first = (await unreadable(root, read)).hookSpecificOutput!.additionalContext!;
@@ -736,7 +801,13 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     // A replay that runs records the marker's action and forgets the failure it told.
     expect(await read()).toEqual({});
     expect(await checks(root)).toMatchObject([{ action: "push", outcome: "failed_open" }]);
-    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:10.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "push",
+      "git_hook",
+      new Date("2026-12-01T08:00:10.000Z"),
+      GAVE_UP,
+    );
     expect((await unreadable(root, read)).hookSpecificOutput!.additionalContext).toBe(replayFailed);
   });
 
@@ -745,7 +816,13 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     await launched();
     await sessionBeforeChange(root);
     await changePathRule(root);
-    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"));
+    await leaveFailedOpenMarker(
+      root,
+      "push",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
     const commit = () => tool(root, "Bash", { command: "git commit -m 'feat: x'" });
     const held = (await unreadable(root, commit)).hookSpecificOutput!;
     expect(held.permissionDecision).toBe("deny");
@@ -760,6 +837,7 @@ describe("the failed-open marker (Orin's condition 4)", () => {
 });
 
 describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3)", () => {
+  const mergeCheck = providerCheckId(session, "toolu_merge", "merge");
   const merge = (root: string): ParsedPreToolUseInput => ({
     event: "PreToolUse",
     providerSessionId: session,
@@ -802,11 +880,26 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     expect(await checks(root)).toHaveLength(1);
   });
 
+  it("records why and the check's ID where the store writes schema 29 (ADR-0855)", async () => {
+    const root = await repository(29);
+    await launched();
+    await answer(root, merge(root));
+    expect(await checks(root)).toMatchObject([
+      {
+        action: "merge",
+        enforcementPoint: "provider_hook",
+        outcome: "failed_open",
+        failedOpenCause: "deadline",
+        checkId: mergeCheck,
+      },
+    ]);
+  });
+
   it("leaves the marker, naming the provider hook, where the store cannot be written", async () => {
     const root = await repository(19);
     await answer(root, merge(root));
     expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toBe(
-      "merge provider_hook 2026-12-01T09:00:00Z\n",
+      `merge provider_hook 2026-12-01T09:00:00Z deadline ${mergeCheck}\n`,
     );
   });
 });
@@ -924,5 +1017,129 @@ describe("digests, not version numbers, once the store holds the rules", () => {
     expect(allowed!.acknowledgedRuleSetDigest).toBe(allowed!.currentRuleSetDigest);
     expect(held).toMatchObject({ outcome: "held" });
     expect(held!.acknowledgedRuleSetDigest).toBe(held!.currentRuleSetDigest);
+  });
+});
+
+describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-0855)", () => {
+  const CHECK_ID = "lervo-gate.AbCdEf0123";
+
+  /** Runs the gate for a commit with a claim under the checkout's Git directory. */
+  async function gate(root: string, hookGaveUp: boolean) {
+    const directory = resolve(root, ".git/lervo/checks");
+    await mkdir(directory, { recursive: true });
+    const claim = resolve(directory, CHECK_ID);
+    if (hookGaveUp) await symlink("deadline", claim);
+    const output = io(root);
+    const status = await runKnowledgeGate(
+      ["--action", "commit", "--claim", claim, "--root", root],
+      output.value,
+      agentEnvironment(),
+      now,
+    );
+    return { status, stderr: output.stderr, claim };
+  }
+
+  it("holds in time when it takes the claim, and leaves the claim for the hook to remove", async () => {
+    const root = await repository(29);
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    const ran = await gate(root, false);
+    expect(ran.status).toBe(GATE_HELD_EXIT);
+    expect(await readlink(ran.claim)).toBe("gate");
+    const [check] = await checks(root);
+    expect(check).toMatchObject({ action: "commit", outcome: "held" });
+    expect(check).not.toHaveProperty("checkId");
+  });
+
+  it("records the hold it decided as late, holds nothing, and removes the hook's claim", async () => {
+    const root = await repository(29);
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    const ran = await gate(root, true);
+    // The commit already ran: holding now would refuse nothing, so the gate only records.
+    expect(ran.status).toBe(0);
+    expect(ran.stderr.join("")).not.toContain("did not run");
+    await expect(readlink(ran.claim)).rejects.toThrow();
+    expect(await checks(root)).toMatchObject([
+      {
+        actor: "agent",
+        action: "commit",
+        enforcementPoint: "git_hook",
+        outcome: "failed_open",
+        failedOpenCause: "deadline",
+        lateOutcome: "held",
+        checkId: CHECK_ID,
+      },
+    ]);
+  });
+
+  it("refuses a claim whose name is not a check ID", async () => {
+    const root = await repository(29);
+    const output = io(root);
+    expect(
+      await runKnowledgeGate(
+        ["--action", "commit", "--claim", resolve(root, "no check ID"), "--root", root],
+        output.value,
+        agentEnvironment(),
+        now,
+      ),
+    ).toBe(1);
+    expect(output.stderr.join("")).toContain("--claim names a file whose name is a check ID.");
+    expect(await checks(root)).toEqual([]);
+  });
+});
+
+describe("the failed-open marker's cause and check ID (ADR-0855)", () => {
+  it("replays the cause, the check ID, and a late outcome into a store at schema 29", async () => {
+    const root = await repository(29);
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"), {
+      cause: "deadline",
+      checkId: "lervo-gate.AbCdEf0123",
+      lateOutcome: "allowed",
+    });
+    await leaveFailedOpenMarker(root, "claim", "lervo_cli", new Date("2026-12-01T08:00:01.000Z"), {
+      cause: "check_failed",
+    });
+    expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toBe(
+      "push git_hook 2026-12-01T08:00:00Z deadline lervo-gate.AbCdEf0123 allowed\n" +
+        "claim lervo_cli 2026-12-01T08:00:01Z check_failed\n",
+    );
+    await checkKnowledgeAction({
+      workingDirectory: root,
+      action: "commit",
+      enforcementPoint: "git_hook",
+      environment: {},
+      now,
+    });
+    const [push, claim] = await checks(root);
+    expect(push).toMatchObject({
+      outcome: "failed_open",
+      failedOpenCause: "deadline",
+      checkId: "lervo-gate.AbCdEf0123",
+      lateOutcome: "allowed",
+    });
+    expect(claim).toMatchObject({ outcome: "failed_open", failedOpenCause: "check_failed" });
+    expect(claim).not.toHaveProperty("checkId");
+  });
+
+  it("keeps the record of a store below schema 29 without the fields it cannot read", async () => {
+    const root = await repository();
+    await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"), {
+      cause: "deadline",
+      checkId: "lervo-gate.AbCdEf0123",
+    });
+    await checkKnowledgeAction({
+      workingDirectory: root,
+      action: "commit",
+      enforcementPoint: "git_hook",
+      environment: {},
+      now,
+    });
+    const [push] = await checks(root);
+    expect(push).toMatchObject({ action: "push", outcome: "failed_open" });
+    expect(push).not.toHaveProperty("failedOpenCause");
+    expect(push).not.toHaveProperty("checkId");
   });
 });

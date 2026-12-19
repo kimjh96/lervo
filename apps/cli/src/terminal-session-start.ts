@@ -6,7 +6,7 @@ import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime"
 import { TERMINAL_AGENTS_POINTER } from "./terminal-compact-format.js";
 import { capContextBytes, MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-context-budget.js";
 import { prepareTerminalBaseParts } from "./terminal-degraded-context.js";
-import { sessionStartKnowledge } from "./terminal-knowledge-hooks.js";
+import { sessionStartKnowledge } from "./terminal-turn-start-knowledge.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import {
   removeTerminalContextEpoch,

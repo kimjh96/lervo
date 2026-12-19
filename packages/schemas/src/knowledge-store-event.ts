@@ -312,22 +312,49 @@ export const knowledgeDeliveryAcknowledgedEventPayloadSchema = payload(
   ["appliedMemoryIds"],
 );
 
-export const knowledgeActionCheckedEventPayloadSchema = payload(
-  "knowledge-action-checked",
-  {
-    actor: { enum: ["agent", "unmanaged"] },
-    sessionDigest,
-    checkoutDigest: sha256Schema,
-    action: { enum: ["commit", "push", "merge", "claim"] },
-    enforcementPoint: { enum: ["provider_hook", "git_hook", "lervo_cli"] },
-    acknowledgedRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
-    currentRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
-    outcome: { enum: ["allowed", "held", "failed_open"] },
-    versionVerification: { enum: ["verified", "unverified"] },
-    occurredAt,
-  },
-  ["sessionDigest"],
-);
+export const knowledgeActionCheckedEventPayloadSchema = {
+  ...actionCheckedPayload(),
+  // ADR-0855: only a check that let its action run unchecked names a cause, and only one that
+  // missed its deadline records what it decided afterwards.
+  allOf: [
+    {
+      if: { properties: { outcome: { enum: ["allowed", "held"] } }, required: ["outcome"] },
+      then: { properties: { failedOpenCause: false, lateOutcome: false } },
+    },
+    {
+      if: { properties: { lateOutcome: { type: "string" } }, required: ["lateOutcome"] },
+      then: {
+        properties: { failedOpenCause: { const: "deadline" } },
+        required: ["failedOpenCause"],
+      },
+    },
+  ],
+} as const;
+
+function actionCheckedPayload() {
+  return payload(
+    "knowledge-action-checked",
+    {
+      actor: { enum: ["agent", "unmanaged"] },
+      sessionDigest,
+      checkoutDigest: sha256Schema,
+      action: { enum: ["commit", "push", "merge", "claim"] },
+      enforcementPoint: { enum: ["provider_hook", "git_hook", "lervo_cli"] },
+      acknowledgedRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
+      currentRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
+      outcome: { enum: ["allowed", "held", "failed_open"] },
+      versionVerification: { enum: ["verified", "unverified"] },
+      // The next three are schema 29's (`knowledgeStoreBeforeV29`, ADR-0855).
+      failedOpenCause: {
+        enum: ["deadline", "lervo_missing", "gate_failed", "check_failed", "session_unreadable"],
+      },
+      lateOutcome: { enum: ["allowed", "held"] },
+      checkId: { type: "string", pattern: "^[A-Za-z0-9._-]{1,64}$" },
+      occurredAt,
+    },
+    ["sessionDigest", "failedOpenCause", "lateOutcome", "checkId"],
+  );
+}
 
 export const knowledgeProposalRecordedEventPayloadSchema = payload(
   "knowledge-proposal-recorded",
