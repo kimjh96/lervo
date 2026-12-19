@@ -9,6 +9,7 @@ import type {
   ConversationLanguageMismatchAttentionItemV1,
   EveryReplyRulesLargeAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
+  KnowledgeStopUnshownAttentionItemV1,
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
   RepositoryReplicaDivergenceAttentionItemV1,
@@ -255,6 +256,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   turnSettlementFailures?: DetachedRunReading<TerminalTurnSettlementFailure["step"]> | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
+  /** ADR-0852 decision 7: stop windows that ended unshown and wait to be shown once. */
+  unshownStops?: readonly KnowledgeStopUnshownAttentionItemV1[] | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
   /** ADR-0717: the host check slots; null when this host never used them or they do not read. */
@@ -318,6 +321,7 @@ export function createOperatingAttentionReport(
           input.projectId,
           input.observedAt,
         ),
+        ...(input.unshownStops ?? []),
         ...cliResidentAttentionItems(input.cliResidents),
         ...checkSlotAttentionItems(input.checkSlots, input.observedAt),
         ...workAttentionItems(input),

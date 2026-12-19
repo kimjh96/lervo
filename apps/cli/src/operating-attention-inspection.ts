@@ -27,6 +27,7 @@ import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
+import { readUnshownStopAttention } from "./knowledge-stop-unshown-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
 import { readRepositoryReplicaDivergence } from "./repository-replica-divergence-source.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
@@ -152,6 +153,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       conversationCleanup,
       knowledgeProposals,
       work,
+      unshownStops,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -193,6 +195,10 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
         () => null,
       ),
       readWorkAttention(storage, input.repositoryRoot, observedAt),
+      // ADR-0852 decision 7: only an owner-facing read marks a window shown.
+      readUnshownStopAttention(input.repositoryRoot, observedAt, !input.cachedSourcesOnly).catch(
+        () => null,
+      ),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -256,6 +262,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       knowledgeObserverFailures,
       turnSettlementFailures,
       conversationCleanup,
+      unshownStops,
       cliResidents,
       checkSlots: readCheckSlotSnapshot(observedAt),
       observedAt,

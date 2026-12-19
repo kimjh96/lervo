@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { readHealthEventHistoryIncrementally } from "./repository-health-events.js";
+import { recordUnshownStops, unshownEndedStops } from "./knowledge-stop-unshown-attention.js";
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
 import { refreshLinkWeb } from "./link-web-projection.js";
@@ -133,6 +134,9 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
     } catch {
       /* Unreadable evidence stays unknown. */
     }
+    // ADR-0852 decision 7: an ended stop no turn was told of waits to be shown once.
+    if (history !== null)
+      await recordUnshownStops(root, unshownEndedStops(history, now), now).catch(() => undefined);
     const projection = projectRepositoryHealth({
       now,
       repositoryRevision: snapshot.revision,

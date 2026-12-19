@@ -16,6 +16,7 @@ import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
+import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
 import { turnSettlementStep } from "./turn-settlement-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
@@ -128,6 +129,10 @@ export function attributeOperatingAttention(
     case "session_block_unsupported":
     case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
+      break;
+    // ADR-0852 decision 7: a stop found after it ended; nothing waits on anyone.
+    case "knowledge_stop_unshown":
+      ({ actor, waitingSince, recommendation } = knowledgeStopUnshownStep(item));
       break;
     case "knowledge_convergence_continuity":
       ({ actor, waitingSince, recommendation, inspectCommand } = continuityStep(item));
