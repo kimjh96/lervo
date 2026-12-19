@@ -28,7 +28,7 @@ The median is the mean of the two middle runs. The p95 is the nearest rank, whic
 | CPU time  |   1,967 ms |  1,925 ms |   2,078 ms |  2,009 ms |    18 of 24 |                 −57.1 ms |
 | Wall time |   1,776 ms |  1,733 ms |   3,396 ms |  2,963 ms |    12 of 24 |                  +7.7 ms |
 
-Every run gave the same answer digest, and no run failed. No run prepared the corpus again.
+Every run gave the same answer digest, and no run failed. No measured run prepared the corpus again; one of the four warmup runs did.
 
 On an unchanged repository, the query uses about 57 ms less CPU time at the paired median, and CPU time is lower at p50 and p95. Wall time follows the load and is not a basis for a claim here.
 
@@ -47,7 +47,7 @@ The CLI turns the compile cache on, so the second row is the case a repeated que
 
 The same method ran on the installed CLI. Before is `@lervo/cli` 0.102.10, released from `0093dc51b`. After is 0.102.11, released from `975384b24`, the first release that carries ADR-0844. Each ran from its directory in the host's installed CLI runtimes on the same clone. Between the two releases, packaged CLI source changed for ADR-0844, for the terminal context server (#1864), and for `lervo work` role checks (#1871); `lervo knowledge query` runs none of the latter two.
 
-The 0.102.11 package holds 232 per-schema validator members, and 0.102.10 holds none. One more run of each release recorded the members it required: 0.102.10 required the complete map, and 0.102.11 required the same twelve members as the built CLI.
+The 0.102.11 package holds 232 per-schema validator members, and 0.102.10 holds none. One more run of each release recorded the members it required: 0.102.10 required the complete map, and 0.102.11 required the same twelve members as the built CLI. These runs used the host's Lervo state, which holds a context contract. A review run of 0.102.11 in an isolated Lervo state with no context contract stopped context quality with `context_contract_invalid` and required eight members: the four `contextQualityBindings`, `contextQualityEvidence`, `contextQualityPlan`, and `contextQualityRequest` members were not required.
 
 Twenty-four pairs ran on an unchanged repository and ended at 04:24 UTC on 2026-12-19. The one-minute load average was between 22.9 and 30.4 at each pair, on 10 cores.
 
@@ -56,9 +56,9 @@ Twenty-four pairs ran on an unchanged repository and ended at 04:24 UTC on 2026-
 | CPU time  |     1,991 ms |     1,924 ms |     2,081 ms |     2,035 ms |    20 of 24 |                −100.5 ms |
 | Wall time |     2,338 ms |     2,367 ms |     3,126 ms |     5,370 ms |    14 of 24 |                −115.3 ms |
 
-Every run gave the same answer digest as the built pairs, and no run failed. No run prepared the corpus again.
+Every run gave the same answer digest as the built pairs, and no run failed. No measured run prepared the corpus again; two of the four warmup runs did.
 
-On an unchanged repository, the installed query uses about 100 ms less CPU time at the paired median, and CPU time is lower at p50 and p95. Wall time follows the load: the after p95 is one run's wait under a load near 30, and wall time is not a basis for a claim here.
+On an unchanged repository, the installed query uses about 100 ms less CPU time at the paired median, and CPU time is lower at p50 and p95. Two 0.102.11 runs took more than 5 s of wall time: 5,440 ms in pair 19 at a load of 24.0, and 5,370 ms in pair 1 at a load of 23.8. Their cause was not recorded. Wall time is not a basis for a claim here.
 
 ## Limits
 
