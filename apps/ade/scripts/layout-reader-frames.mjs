@@ -264,6 +264,13 @@ export const turn = async (page, step) => {
         holdsLiveEnd: globalThis.__layout.earlierHoldsLiveEnd(),
         took: Math.round(performance.now() - began),
         rested: performance.now() - globalThis.__moved >= rest,
+        // Whether the room under the newest row still shows: the newest row's end stands in the
+        // view, under the dock, and the view moves with that row as it does at the live end, so the
+        // agent's reply moves the rows in view by its growth (conversation-scroll.md, "Rows below
+        // the reader"; pli_750bd8c7).
+        endRoomInView:
+          (log.querySelector('[data-index="0"]')?.getBoundingClientRect().bottom ?? Infinity) <
+          view.bottom,
       };
       // Whether the list follows the live end is what the view rendered once it heard the step's
       // scroll. The browser sends the scroll's event before the painted frame, and the view renders
@@ -318,6 +325,7 @@ export const turn = async (page, step) => {
         wrote,
         took: settled.took,
         rested: settled.rested,
+        endRoomInView: settled.endRoomInView,
       };
     },
     { by: step, rest: REST_MS },
