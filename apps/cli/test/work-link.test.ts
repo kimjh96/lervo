@@ -252,6 +252,45 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(made.placeOf("haru")).toEqual({ given: [], ahead: 0, aheadBy: {} });
   });
 
+  // Each kind is counted as it is queued, so a step named for another kind fails here, as `look`
+  // and `report` swapped once passed every other test (Bora, #1861).
+  it("names each step queued behind a waiting look by what it is for (pli_c9284e4b)", async () => {
+    let free = () => {};
+    const freed = new Promise<void>((settle) => (free = settle));
+    const { made, did, change, end } = link({ looking: () => freed });
+    made.watch(() => undefined, NONE);
+    // Orin's turn runs, so its stop holds its end back from being judged.
+    await end("orin", [], [begins]);
+    await made.settled();
+    did.length = 0;
+    change();
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    const expected: Partial<Record<string, number>> = { look: 1 };
+    const queues = (action: () => unknown, ...steps: string[]) => {
+      void (async () => action())().catch(() => undefined);
+      for (const step of steps) expected[step] = (expected[step] ?? 0) + 1;
+      const ahead = Object.values(expected).reduce((sum, count) => sum! + count!, 0);
+      expect(made.placeOf("haru")).toEqual({ given: [], ahead, aheadBy: expected });
+    };
+    expect(made.placeOf("haru")).toEqual({ given: [], ahead: 1, aheadBy: { look: 1 } });
+    queues(() => made.sent("juno", undefined, true, "hello", `msg_${"c".repeat(24)}`), "message");
+    queues(() => made.sent("juno", CALL, false), "call");
+    queues(() => end("juno", [{ kind: "normal" }], [finished]), "turn_end", "end");
+    // A stopped turn's end is not judged: what waited for its last words is looked up instead.
+    queues(() => made.stop("orin"), "stop");
+    queues(() => end("orin", [{ kind: "normal" }], []), "turn_end", "due");
+    queues(
+      () => made.reported({ deliveryId: "wrk_9", outcome: "written", sessionId: "s", code: null }),
+      "report",
+    );
+    queues(() => made.exited("mira"), "exit");
+    queues(() => made.watch(() => undefined, NONE), "watch");
+    queues(() => made.settled(), "settle");
+    free();
+    await made.settled();
+    expect(made.placeOf("haru")).toEqual({ given: [], ahead: 0, aheadBy: {} });
+  });
+
   it("names for a stopped turn's late end only what came before the stop, as the end takes it (Bora, #1787)", async () => {
     const { made, end } = link();
     const later = `wrk_${"d".repeat(24)}_1`;
