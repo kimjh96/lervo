@@ -7,14 +7,19 @@ import { rememberedToolEnvironment } from "./tool-environment.js";
 /** Runs `gh` with `args` and optional standard input, and resolves with its standard output. */
 export type Runner = (args: string[], input?: string) => Promise<string>;
 
+/** How long one `gh` run may take unless its caller names a shorter time. */
+const GH_RUN_TIMEOUT_MS = 60_000;
+
 /**
  * Runs `gh` with the owner's login-shell PATH: under the resident's service manager the minimal
- * PATH lacks Homebrew's `gh` (2026-11-22).
+ * PATH lacks Homebrew's `gh` (2026-11-22). A run that takes longer than `timeoutMs` is stopped and
+ * rejects.
  */
 export function ghRunner(
   root: string,
   executable: string,
   environment: () => Promise<NodeJS.ProcessEnv> = rememberedToolEnvironment(),
+  timeoutMs: number = GH_RUN_TIMEOUT_MS,
 ): Runner {
   return async (args, input) => {
     const env = { ...(await environment()), GH_PROMPT_DISABLED: "1" };
@@ -29,7 +34,7 @@ export function ghRunner(
         {
           cwd: root,
           maxBuffer: 64 * 1024 * 1024,
-          timeout: 60_000,
+          timeout: timeoutMs,
           env,
         },
         (error, stdout, stderr) => {

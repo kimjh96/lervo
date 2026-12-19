@@ -666,6 +666,7 @@ export {
   type OwnerRulePointOutcome,
   type OwnerRulePointResult,
 } from "./owner-rule-point-results.js";
+export { ghCommitCheckRuns, type CommitCheckRunsReader } from "./commit-check-runs.js";
 export {
   ghOwnerRuleCiForge,
   ownerRuleCiJobReferences,

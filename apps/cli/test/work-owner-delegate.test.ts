@@ -229,7 +229,16 @@ describe("lervo work for the owner (ADR-0765)", () => {
     const itemId = await at.resultAtTop();
     const taken = await at.run(at.yuna, "done", itemId);
     expect(taken).toMatchObject({ code: 0, stderr: "" });
-    expect(taken.stdout).toBe(`Accepted the result of ${itemId} "Parser" for the owner.\n`);
+    // ADR-0846: taking the result judges the checks of the role of the agent that did the work.
+    const worker = (await at.ledger()).records.get(itemId)!.worker;
+    expect(taken.stdout).toBe(
+      [
+        `Accepted the result of ${itemId} "Parser" for the owner.`,
+        `Role checks of developer for ${worker.kind === "agent" ? worker.agentId : ""} with no commit: 0 passed, 0 failed, 1 unknown.`,
+        "  unknown development.artifact-schema (artifact_schema): role_check_unread",
+        "",
+      ].join("\n"),
+    );
     expect((await at.ledger()).records.get(itemId)?.state).toBe("done");
   }, 30_000);
 
