@@ -121,6 +121,8 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
     "Work under this one brought a result that its own review has not approved for its commit, or for a commit its merge landed. Wait for that review, or drop that work.",
   work_worker_gone: "This agent is gone. Assign the work to another agent.",
   work_same_worker: "This agent already has the work.",
+  work_with_owner:
+    "Your earlier move sent this work up to the owner, and nothing new came since. Only the owner or the owner's delegate moves it on now.",
   work_parent_not_yours:
     "New work goes only under a record you work on, or one under it. Leave out --parent to give it as work of its own.",
   work_open_elsewhere:

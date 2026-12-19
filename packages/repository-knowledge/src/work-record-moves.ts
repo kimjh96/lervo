@@ -1,7 +1,7 @@
 import { askingSession, finishingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
 import { notApproved, unapprovedWords, type WorkLanded } from "./work-record-approval.js";
-import { delegateHolds } from "./work-record-for-owner.js";
+import { delegateHolds, repeatedMove } from "./work-record-for-owner.js";
 import { liftOwnProblem } from "./work-record-lift.js";
 import { parentOfNewWork } from "./work-record-parent.js";
 import {
@@ -160,7 +160,10 @@ export function handWork(
   if (receiverAbove(ledger, record, input)) return refuseWork("work_upward", record.itemId);
   const draft = new WorkDraft(ledger, input.by);
   const before = input.changedFiles === true ? [] : record.handedBy;
-  if (byWorker ? before.length > 0 : inParties(before, input.by)) {
+  const repeat = byWorker ? before.length > 0 : inParties(before, input.by);
+  const move = repeat ? repeatedMove(record, input.ownerDelegate) : "on";
+  if (move === "refused") return refuseWork("work_with_owner", record.itemId);
+  if (move === "up") {
     moveUp(draft, record, record.with);
     return draft.move(record.itemId);
   }
@@ -184,7 +187,7 @@ export function handWork(
       again: false,
       question: false,
       result: null,
-      handedBy: [...before, input.by],
+      handedBy: inParties(before, input.by) ? before : [...before, input.by],
     },
     true,
   );

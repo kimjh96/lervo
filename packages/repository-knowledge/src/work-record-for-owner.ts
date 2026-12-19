@@ -14,6 +14,22 @@ export function delegateHolds(record: WorkRecord, delegate: boolean | undefined)
 }
 
 /**
+ * What a second move with nothing new, a send-back or a hand-over by one who made one before, does.
+ * Below the owner it goes one step up (rule 2), which stops two agents moving work back and forth.
+ * Nothing is above the owner, so there the owner's delegate moves it on for the owner, and anyone
+ * else, whose earlier moves already sent it up, is refused, never answered as a move that changed
+ * nothing (Bora, pli_99a0979b). Without that refusal, a requester sent work up, then down again
+ * at once, and round, while the owner never touched it.
+ */
+export function repeatedMove(
+  record: WorkRecord,
+  delegate: boolean | undefined,
+): "up" | "on" | "refused" {
+  if (record.with.kind !== "owner") return "up";
+  return delegateHolds(record, delegate) ? "on" : "refused";
+}
+
+/**
  * Whether the owner holds an open record it did not stop, so its delegate has work to act on. It
  * reads the open records, never every record made (ADR-0826): each prompt asks it.
  */
