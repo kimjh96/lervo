@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dba4e343b3ce724ab34e5b8a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A command loads only the schema validators it uses, each from its own file on first use, instead of loading all of them the first time it needs one outside a fixed list; a knowledge query no longer loads 8.4 MB of validators."
