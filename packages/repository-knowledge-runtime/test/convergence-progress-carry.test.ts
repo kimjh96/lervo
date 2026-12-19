@@ -154,6 +154,57 @@ it("keeps parked sources whose bytes are unchanged and readmits an edited one", 
   expect(carried).toEqual({ parkedSources: [parked("docs/b.md")] });
 });
 
+it("carries a finished, unused assessment while every source it judged keeps its bytes (ADR-0852)", async () => {
+  const batch = {
+    offset: 1,
+    count: 2,
+    sources: judged(before, ["docs/b.md", "docs/c.md"]),
+    assessment: { decisions: [], drafts: [] },
+    context: [],
+    batchId: hash("batch"),
+    generatorAgentId: "agt_generator",
+  };
+  // An unrelated edit superseded the obligation before its review ran.
+  const unrelated = { ...before, "docs/d.md": "d edited" };
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: batch }),
+      baseline(unrelated),
+    ),
+  ).toEqual({ carriedAssessment: batch });
+  // A carried assessment the predecessor never reached goes on to the next successor.
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: null, carriedAssessment: batch }),
+      baseline(unrelated),
+    ),
+  ).toEqual({ carriedAssessment: batch });
+  // An edit to a judged source, or a changed policy, assesses again.
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: batch }),
+      baseline({ ...before, "docs/c.md": "c edited" }),
+    ),
+  ).toEqual({});
+  expect(
+    await carriedConvergenceProgress("/unused", predecessor(before, { canonicalBatch: batch }), {
+      ...baseline(unrelated),
+      policyHash: hash("policy edited"),
+    }),
+  ).toEqual({});
+  // A settled batch is cleared, so nothing is carried.
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: null }),
+      baseline(unrelated),
+    ),
+  ).toEqual({});
+});
+
 it("uses a retry only for a workset holding exactly the bytes it judged", () => {
   const judgedRetry = retry(["docs/b.md", "docs/c.md"], 1);
   expect(

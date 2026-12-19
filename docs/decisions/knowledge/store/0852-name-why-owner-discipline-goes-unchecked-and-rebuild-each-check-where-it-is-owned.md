@@ -81,7 +81,7 @@ This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one sma
 
 ### 6. A successor keeps its predecessor's assessment where the bytes did not change
 
-Discovery's `carriedStageData` (ADR-0847) also carries a finished assessment's workset, with each source's path and content hash. The successor starts at the predecessor's stage when that workset's sources still have the same bytes. Otherwise it assesses again, as now. One stage per share then moves the same work forward across commits, so it no longer starts over.
+Discovery's `carriedStageData` (ADR-0847) also carries a finished assessment's workset, with each source's path and content hash. When that workset's sources still have the same bytes, the successor's assessment stage settles with the carried assessment and makes no provider call, so the successor goes on at the predecessor's stage. The workset it selects must be exactly the input that assessment judged. Otherwise it assesses again, as now. One stage per share then moves the same work forward across commits, so it no longer starts over.
 
 ### 7. Upkeep that waits on convergence is visible and bounded
 
