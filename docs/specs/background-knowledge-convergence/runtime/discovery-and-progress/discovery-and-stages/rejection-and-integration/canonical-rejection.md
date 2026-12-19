@@ -6,4 +6,6 @@ A rejected workset is re-assessed once with the reviewer's rationale as `indepen
 
 A rejected or parked proposal authorizes no integration and never becomes semantic coverage. Later worksets skip carried parked sources whose bytes are unchanged. Final lifecycle verification excludes parked sources from the required coverage. If everything else is complete, it records `attention_required/knowledge_sources_parked`.
 
+[ADR-0847](../../../../../../decisions/knowledge/semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) keeps this progress across supersession. The retry and the halved span record the path and content hash of each source they judged. When discovery supersedes an obligation, the successor opens with that retry, that span, and the parked sources, as long as the judged bytes are unchanged and the span's remaining sources still stand together in its scope. The span moves to their new offset. The cursor itself starts over, because settled sources have already left the scope.
+
 An exact rejection recorded before an upgrade is reused without another review call when its queued successor binds the same predecessor, snapshot, and assessment hash.

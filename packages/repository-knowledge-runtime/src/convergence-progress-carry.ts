@@ -1,0 +1,77 @@
+import type {
+  KnowledgeConvergenceBaseline,
+  KnowledgeConvergenceInput,
+} from "@lervo/repository-knowledge";
+
+import { convergenceAssessmentSources } from "./assessment-scope.js";
+import { boundParkedSources, obligationParkedSources } from "./convergence-parking.js";
+
+/** The exact bytes a canonical review span judged, recorded with the span. */
+export interface JudgedSource {
+  path: string;
+  contentHash: string;
+}
+
+export function judgedSources(
+  sources: readonly { path: string; contentHash: string }[],
+): JudgedSource[] {
+  return sources.map(({ path, contentHash }) => ({ path, contentHash }));
+}
+
+/**
+ * ADR-0847: a canonical review span carries to a successor only over the bytes it judged. Sources
+ * that left the assessment scope (settled or removed) drop out; the rest must keep their bytes and
+ * stay adjacent in the successor's scope, and the span moves to where they now stand. Anything
+ * else, including a span written before spans named their sources, starts over.
+ */
+function rebasedSpan(
+  value: unknown,
+  scope: readonly { path: string; contentHash: string }[],
+): Record<string, unknown> | null {
+  if (value === null || typeof value !== "object") return null;
+  const span = value as { sources?: unknown; end?: unknown };
+  if (!Array.isArray(span.sources)) return null;
+  const positions = new Map(scope.map((source, index) => [source.path, index]));
+  const kept: JudgedSource[] = [];
+  const indexes: number[] = [];
+  for (const item of span.sources as Partial<JudgedSource>[]) {
+    const index = positions.get(String(item?.path));
+    if (index === undefined) continue;
+    if (scope[index]!.contentHash !== item.contentHash) return null;
+    kept.push({ path: scope[index]!.path, contentHash: scope[index]!.contentHash });
+    indexes.push(index);
+  }
+  if (indexes.length === 0 || indexes.some((index, at) => index !== indexes[0]! + at)) return null;
+  return {
+    ...(value as Record<string, unknown>),
+    offset: indexes[0],
+    ...("end" in span ? { end: indexes[0]! + indexes.length } : {}),
+    sources: kept,
+  };
+}
+
+/**
+ * ADR-0847: what a superseded obligation proved about bytes the successor still has. A rejected
+ * canonical workset keeps its one feedback retry, a halved span keeps its limit, and parked sources
+ * stay parked, so a repository that changes faster than a review round still reaches isolation.
+ * The cursor is not carried: settled sources already left the successor's scope.
+ */
+export async function carriedConvergenceProgress(
+  repositoryRoot: string,
+  predecessor: KnowledgeConvergenceInput,
+  baseline: KnowledgeConvergenceBaseline,
+): Promise<Record<string, unknown>> {
+  const scope = convergenceAssessmentSources({ ...predecessor, baseline, stageData: {} });
+  const retry = rebasedSpan(predecessor.stageData.canonicalReviewRetry, scope);
+  const isolation = rebasedSpan(predecessor.stageData.canonicalIsolation, scope);
+  const parked = await boundParkedSources(
+    repositoryRoot,
+    obligationParkedSources(predecessor),
+    baseline.sources,
+  );
+  return {
+    ...(retry === null ? {} : { canonicalReviewRetry: retry }),
+    ...(isolation === null ? {} : { canonicalIsolation: isolation }),
+    ...(parked.length === 0 ? {} : { parkedSources: parked }),
+  };
+}

@@ -673,7 +673,6 @@ apps/ade/src/i18n/generated/
 # sha256:edba8109fec0b2b3424cf8c1b4e80d1e803845cccd48b96746f5443e51a9d812
 /docs/decisions/knowledge/semantics/0376-install-reviewed-durable-instruction-intake.md
 # sha256:067061edaac8b019fd79cee8f2334fac11157de8f15b4a317aca81cbdfafa58d
-/docs/decisions/knowledge/semantics/0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md
 # sha256:9a446a3b2e6c52673ae5b7dd21c8d36dde7cd0831cfcac573cb85a84c9fb7e40
 /docs/decisions/knowledge/semantics/0481-bind-generated-projections-by-hash-in-lifecycle-plan-review.md
 # sha256:3aa28499759195fe88acd0b39893e1b8c959161a69fbeac750bcd49ee8f09ae6
@@ -2743,7 +2742,6 @@ apps/ade/src/i18n/generated/
 # sha256:46a86440d9d4d23fcb03e662da74f8efeec497fd9d72855ba33f2ef2aa43a6c8
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration.md
 # sha256:e8b3b690cd855b34736a11f41cae24714875bbe783e975179993c0fd1c28b0c1
-/docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration/canonical-rejection.md
 # sha256:2f77d9d58596949667c182654208dc9a399d6b64a24d35f44e3013884238b57c
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration/integration-preconditions.md
 # sha256:1429b17bc182b7d95bd4c8ee481a293eaa339083cebb10d6708c8f6fca5bb404

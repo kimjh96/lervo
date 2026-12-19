@@ -471,6 +471,46 @@ it("links a changed baseline to a successor and never dispatches its old continu
   }
 });
 
+it("opens a successor with the stage data its host carries from the superseded obligation (ADR-0847)", async () => {
+  const f = await fixture();
+  try {
+    const runStage = f.host.runStage;
+    f.host.runStage = async (stage, input, assertLease) => {
+      const result = await runStage(stage, input, assertLease);
+      return {
+        ...result,
+        input: { ...result.input, stageData: { ...result.input.stageData, progress: stage } },
+      };
+    };
+    const seen: {
+      predecessor: KnowledgeConvergenceInput;
+      baseline: KnowledgeConvergenceBaseline;
+    }[] = [];
+    f.host.carriedStageData = async (predecessor, baseline) => {
+      seen.push({ predecessor, baseline });
+      return { carried: predecessor.stageData.progress };
+    };
+    await f.cycle();
+    expect(seen).toEqual([]);
+    f.drift();
+    let opened: KnowledgeConvergenceInput | null = null;
+    f.host.runStage = async (stage, input, assertLease) => {
+      opened ??= input;
+      return runStage(stage, input, assertLease);
+    };
+    await f.cycle(2);
+    // The predecessor's latest input reaches the host with the successor's baseline, and the
+    // successor's first stage runs on exactly what the host kept.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.predecessor.stageData.progress).toBe("assessment");
+    expect(seen[0]!.baseline.sourceSnapshotHash).toBe(sha256("new source"));
+    expect(seen[0]!.predecessor.obligationId).not.toBe(opened!.obligationId);
+    expect(opened!.stageData).toEqual({ carried: "assessment" });
+  } finally {
+    f.events.close();
+  }
+});
+
 function observeCycleCost(f: Awaited<ReturnType<typeof fixture>>) {
   const counts = { discover: 0, replay: 0 };
   const discover = f.host.discover;

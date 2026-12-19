@@ -10,13 +10,12 @@ import {
 import type { KnowledgeConvergenceStage } from "@lervo/schemas";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
 
-import { canonicalJson, sha256 } from "./integrity.js";
+import { canonicalJson } from "./integrity.js";
 import { assertRepositoryKnowledgeJobLease } from "./repository-knowledge-job-lease.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   MAXIMUM_CONVERGENCE_OBLIGATIONS,
   type KnowledgeConvergenceHost,
-  type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
   type KnowledgeConvergenceStatus,
 } from "./knowledge-convergence-contract.js";
@@ -27,7 +26,7 @@ import {
 } from "./knowledge-convergence-replay.js";
 import { discoverKnowledgeConvergenceObligation } from "./knowledge-convergence-discovery.js";
 import { costScopedConvergenceHost } from "./knowledge-convergence-cost-scope.js";
-import { putConvergenceInput, resolveConvergenceInput } from "./knowledge-convergence-artifact.js";
+import { loadConvergenceInput, putConvergenceInput } from "./knowledge-convergence-artifact.js";
 import {
   carriedAttempts,
   convergenceEventId,
@@ -45,34 +44,6 @@ const WAITING_AUTHORITY_CODES = new Set([
   KNOWLEDGE_TURN_QUANTUM_SPENT,
   "assignment_path_conflict",
 ]);
-
-async function loadInput(
-  artifacts: ArtifactStore,
-  hash: string,
-  projectId: string,
-  obligationId: string,
-): Promise<KnowledgeConvergenceInput> {
-  if (!/^sha256:[a-f0-9]{64}$/u.test(hash))
-    throw new Error("The convergence input coordinate is invalid.");
-  const bytes = await artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
-  if (bytes.byteLength > 16 * 1024 * 1024 || sha256(bytes) !== hash)
-    throw new Error("The convergence input artifact is invalid.");
-  // ADR-0667: a referenced input reads back with its baseline and large stage data entries.
-  const value = (await resolveConvergenceInput(
-    artifacts,
-    JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)),
-  )) as KnowledgeConvergenceInput;
-  if (
-    value.schemaVersion !== 1 ||
-    value.obligationId !== obligationId ||
-    value.baseline?.projectId !== projectId ||
-    !Array.isArray(value.receipts) ||
-    value.stageData === null ||
-    typeof value.stageData !== "object"
-  )
-    throw new Error("The convergence input identity is invalid.");
-  return value;
-}
 
 async function resumeDependencies(
   input: OwnerInput,
@@ -224,7 +195,7 @@ export async function processKnowledgeConvergence(
     // ADR-0600: a requeued stage counts the attempts its queued record carried forward.
     const attempts = delivery.attemptCount + carriedAttempts(delivery.event);
     scoped.enterStage(stage);
-    const state = await loadInput(
+    const state = await loadConvergenceInput(
       input.artifacts,
       delivery.event.payload.inputArtifactHash as string,
       delivery.event.projectId,

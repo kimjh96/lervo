@@ -18,6 +18,7 @@ import {
 import { completeConvergenceStage } from "./stage-receipt.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceSourceObservation } from "./source-observation.js";
+import { judgedSources } from "./convergence-progress-carry.js";
 
 /** While the cursor is inside a rejected span, worksets hold at most `limit` sources. */
 interface CanonicalIsolation {
@@ -92,7 +93,12 @@ export async function isolateRejectedCanonicalBatch(input: {
         canonicalBatch: null,
         canonicalApproval: null,
         canonicalReviewRetry: null,
-        canonicalIsolation: { offset: batch.offset, end: batch.offset + batch.count, limit },
+        canonicalIsolation: {
+          offset: batch.offset,
+          end: batch.offset + batch.count,
+          limit,
+          sources: judgedSources(batch.sources),
+        },
       },
       proof: { status: "review_rejected_isolating", assessmentHash, limit },
     });

@@ -17,6 +17,7 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { retainedCanonicalRejection } from "./canonical-rejection.js";
 import { isolateRejectedCanonicalBatch } from "./canonical-isolation.js";
 import { convergenceSourceObservation } from "./source-observation.js";
+import { judgedSources } from "./convergence-progress-carry.js";
 import { contextDocumentReferences, contextDocumentView } from "./review-context-references.js";
 import {
   CANONICAL_REVIEW_PROMPT,
@@ -161,7 +162,12 @@ async function rejectedCanonicalBatch(
       stageData: {
         canonicalBatch: null,
         canonicalApproval: null,
-        canonicalReviewRetry: { offset: batch.offset, count: 1, rationale: result.rationale },
+        canonicalReviewRetry: {
+          offset: batch.offset,
+          count: 1,
+          rationale: result.rationale,
+          sources: judgedSources(batch.sources),
+        },
       },
       proof: {
         status: "review_rejected_for_bounded_retry",
