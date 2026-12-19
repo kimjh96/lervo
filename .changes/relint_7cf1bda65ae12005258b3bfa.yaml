@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7cf1bda65ae12005258b3bfa"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The owner's delegate sends back or hands on work with the owner even after moving it before; another agent whose repeat sent it up is refused with work_with_owner."
