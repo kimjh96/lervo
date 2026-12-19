@@ -19,7 +19,10 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { agentMemoryCanonUnchecked } from "../src/agent-memory-canon-state.js";
+import {
+  agentMemoryCanonUnchecked,
+  readAgentMemoryCanonState,
+} from "../src/agent-memory-canon-state.js";
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
@@ -486,5 +489,38 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     // Nothing is pruned while a rule cannot be read: the earlier key is still there.
     expect(earlier).toBeDefined();
     expect(await keys()).toContain(earlier);
+  });
+});
+
+// pli_4f49fe22 (Orin, R6-R8): the record of checks stays readable across the parts change, and a
+// malformed resume point is never taken for one.
+describe("the record of checks against canon", () => {
+  async function recorded(value: unknown) {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-canon-state-"));
+    roots.push(root);
+    const directory = resolve(root, ".lervo/state/knowledge/agent-memory");
+    await mkdir(directory, { recursive: true });
+    await writeFile(resolve(directory, "canon-checks.json"), JSON.stringify(value));
+    return readAgentMemoryCanonState(root);
+  }
+  const before = { schemaVersion: 2, checked: { a: "consistent" }, failed: {} };
+  const resumed = { partsDigest: "split", parts: 1 };
+
+  it("reads a record written before parts resumed, with nothing answered", async () => {
+    expect(await recorded(before)).toEqual({ checked: before.checked, failed: {}, answered: {} });
+    expect(await recorded({ ...before, answered: { a: resumed } })).not.toHaveProperty(
+      "unreadable",
+    );
+  });
+
+  it("reads a record with a malformed resume point as unreadable", async () => {
+    for (const answered of [
+      null,
+      { a: { partsDigest: "split", parts: 0 } },
+      { a: { partsDigest: "split", parts: 1.5 } },
+      { a: { parts: 1 } },
+      { a: null },
+    ])
+      expect(await recorded({ ...before, answered })).toMatchObject({ unreadable: true });
   });
 });
