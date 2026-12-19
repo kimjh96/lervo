@@ -61,9 +61,10 @@ Each figure is measured from the installed build, on real turns, in the project'
 - Reads and unclassified calls carry fewer rules, and fewer of them are cut to IDs for space.
 - The first write after a context reset can be denied once more, for up to 7,141 characters of rules.
 - Derivation spends about 34 calls once to re-derive the 17 action scopes.
+- A write through a program Lervo does not classify, such as `python3 -c`, `npx prettier --write`, or `git apply`, reaches delivery as a read with no paths. Before this decision a pathless `edit` rule was selected for it; now no `edit` rule is, and the call is not denied. The rule reaches such a write only at the turn judgment, which judges a turn with any shell call against every rule. Classifying more programs as writes one by one would be a cage; a general way to see what a shell call wrote is the fix, and it is not part of this decision.
 
 ## Verification
 
 - `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: a rule scoped to `edit`, with or without paths, is selected at a write and never at a read or an unclassified call; a path rule with no action is selected at a read.
 - `packages/repository-knowledge/test/knowledge-rule-scope-derivation.test.ts`: both instructions read the new meaning of `edit` and `assign`; a derived action scope without `actionScheme: 2` is `action_scheme`, and a path scope, an unsure decision, and a taken-back one are not.
-- `apps/cli/test/knowledge-rule-scope.test.ts`: the resident derives such a scope again in its next cycle, stores `actionScheme: 2`, and then idles.
+- `apps/cli/test/knowledge-rule-scope.test.ts`: the resident derives such a scope again in its next cycle, stores `actionScheme: 2` even when the scope it derives is the one it had, and then idles; it derives such a scope before a retry due in the same cycle.

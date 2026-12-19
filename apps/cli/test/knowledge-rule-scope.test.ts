@@ -459,6 +459,95 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     expect(await cycle(root, provider([]))).toEqual({ status: "idle" });
   });
 
+  /**
+   * A provider that scopes the Korean rule to the release act and, with `unsure`, has the check
+   * disagree with the craft rule's proposal; otherwise `provider`.
+   */
+  const releaseScoped =
+    (calls: string[], unsure = false): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+    (rule) =>
+    async (call) => {
+      if (unsure && rule.ruleId === craftId && call.stage === "check") {
+        calls.push("aaa:check");
+        return {
+          status: "answered",
+          value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+        };
+      }
+      if (rule.ruleId !== koreanId || call.stage !== "derive") return provider(calls)(rule)(call);
+      calls.push("bbb:derive");
+      return {
+        status: "answered",
+        value: {
+          schemaVersion: 1,
+          reach: "narrower",
+          paths: [],
+          actions: [{ action: "release", quote: "Respond to the owner in Korean" }],
+          documents: [],
+          language: null,
+          confidence: "high",
+        },
+      };
+    };
+
+  /** Stores the Korean rule's decision again as one made before ADR-0856: no action scheme. */
+  async function beforeActionScheme(root: string) {
+    const current = await store(root, async (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    expect(current.scope.actions.length).toBeGreaterThan(0);
+    const { actionScheme: _old, ...derivation } = current.scopeDerivation!;
+    const old = await store(root, (storage) =>
+      recordKnowledgeRuleScopes(
+        storage,
+        [
+          {
+            ruleId: koreanId,
+            scope: current.scope,
+            documents: current.documents ?? [],
+            derivation,
+          },
+        ],
+        new Date("2026-12-04T00:00:00.000Z"),
+      ),
+    );
+    expect(old.version).not.toBeNull();
+  }
+
+  it("stores the action scheme when the action scope derived again is the same, and then idles (ADR-0856)", async () => {
+    const root = await stored();
+    await cycle(root, releaseScoped([]));
+    await beforeActionScheme(root);
+    const calls: string[] = [];
+    expect(await cycle(root, releaseScoped(calls))).toMatchObject({ status: "completed" });
+    expect(calls).toContain("bbb:derive");
+    const after = await store(root, async (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    // The scope is the one stored before; only the scheme it was decided under is new.
+    expect(after.scopeDerivation).toMatchObject({ outcome: "derived", actionScheme: 2 });
+    expect(await cycle(root, releaseScoped([]))).toEqual({ status: "idle" });
+  });
+
+  it("derives an action scope decided under the old meaning before a retry (ADR-0856)", async () => {
+    const root = await stored();
+    await cycle(root, releaseScoped([], true));
+    await beforeActionScheme(root);
+    // Eight days later on new inputs, the craft rule's unsure judgment is due as a retry too.
+    const grown: KnowledgeRuleScopeRepository = {
+      ...map,
+      map: { ...map.map, documents: [...map.map.documents, { path: "docs/new.md", title: "New" }] },
+      trackedPaths: [...map.trackedPaths, "docs/new.md"],
+    };
+    const calls: string[] = [];
+    await cycle(root, releaseScoped(calls, true), {
+      repository: grown,
+      now: "2026-12-12T00:00:00.000Z",
+    });
+    // The Korean rule sorts after the craft rule, so only the due order puts its derivation first.
+    expect(calls.filter((call) => call.endsWith(":derive"))).toEqual(["bbb:derive", "aaa:derive"]);
+  });
+
   it("holds a proposal whose check could not run, and checks it on the next call without proposing again", async () => {
     // The resident gives a cycle one provider call: the proposal takes it, and the check waits.
     const root = await stored();
