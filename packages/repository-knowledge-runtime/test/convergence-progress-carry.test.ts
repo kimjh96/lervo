@@ -154,7 +154,7 @@ it("keeps parked sources whose bytes are unchanged and readmits an edited one", 
   expect(carried).toEqual({ parkedSources: [parked("docs/b.md")] });
 });
 
-it("keeps a held source over unchanged bytes and judges it alone in the successor (ADR-0855)", async () => {
+it("keeps a held source over unchanged bytes and judges it alone in the successor (ADR-0858)", async () => {
   const carried = await carriedConvergenceProgress(
     "/unused",
     predecessor(before, {

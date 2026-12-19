@@ -121,7 +121,7 @@ export async function reviewCanonicalBaseline(
         },
       });
       const result = parseCanonicalReview(observed.value, batch);
-      // ADR-0855: an approved batch integrates what it decided and holds its `needs_review` sources
+      // ADR-0858: an approved batch integrates what it decided and holds its `needs_review` sources
       // back to be judged alone; only a batch that decided nothing takes the rejection path.
       const undecided = undecidedCanonicalPaths(batch);
       if (

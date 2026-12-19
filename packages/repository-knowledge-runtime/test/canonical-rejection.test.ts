@@ -345,7 +345,7 @@ it(
         resolve(f.root, `docs/specs/${name}.md`),
         `# ${name.toUpperCase()}\n\nThe ${name} contract stays local.\n`,
       );
-    // ADR-0855: the generator cannot decide b.md, and the reviewer approves the batch.
+    // ADR-0858: the generator cannot decide b.md, and the reviewer approves the batch.
     const script = await readFile(f.executable, "utf8");
     const assessment = "disposition:'no_change',rationale:'This exact source preserves";
     expect(script).toContain(assessment);

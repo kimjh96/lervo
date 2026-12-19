@@ -1,4 +1,4 @@
-# ADR-0855: Integrate an approved batch and judge its undecided sources alone
+# ADR-0858: Integrate an approved batch and judge its undecided sources alone
 
 Status: `accepted`
 Decision date: 2026-12-19
@@ -57,6 +57,6 @@ Normalization debt is not deferred without a bound. Once the canonical backlog r
 ## Verification
 
 - `canonical-rejection.test.ts`, "integrates an approved batch and judges its needs_review source alone before parking it": the batch `a, b, c, runtime` with `b` undecided is reviewed once and integrates `a`, `c`, and `runtime`; `b` is reviewed alone twice around one regeneration and then parks with 2 attempts. No workset is halved.
-- `convergence-progress-carry.test.ts`, "keeps a held source over unchanged bytes and judges it alone in the successor (ADR-0855)": an unchanged held source is carried, an edited one is not, a workset stops before a held source, and a settled source is skipped.
+- `convergence-progress-carry.test.ts`, "keeps a held source over unchanged bytes and judges it alone in the successor (ADR-0858)": an unchanged held source is carried, an edited one is not, a workset stops before a held source, and a settled source is skipped.
 - Reverting the approval condition, the alone window, the settled skip, or the carry each makes one of these tests fail.
 - The daily measures in section 2 are judged on the installed build by the owner under pli_01e2c1161686186ed2ec5410.

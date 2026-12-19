@@ -59,7 +59,7 @@ function coveredPaths(
   );
 }
 
-/** Sources held back from an approved batch (ADR-0855) that still bind the current bytes. */
+/** Sources held back from an approved batch (ADR-0858) that still bind the current bytes. */
 export function heldCanonicalSources(
   state: KnowledgeConvergenceInput,
   sources: readonly { path: string; contentHash: string }[],
@@ -69,7 +69,7 @@ export function heldCanonicalSources(
 
 /**
  * ADR-0479: the next canonical workset skips parked sources whose bytes are unchanged, stops before
- * the next parked one, and stays within an active isolation span's halved limit. ADR-0855: it also
+ * the next parked one, and stays within an active isolation span's halved limit. ADR-0858: it also
  * skips sources this obligation already settled, and a source held back from an approved batch is
  * judged alone; a workset stops before the next held one.
  */
@@ -112,7 +112,7 @@ export function undecidedCanonicalPaths(batch: CanonicalBatch): Set<string> {
 }
 
 /**
- * ADR-0855: where an approved batch leaves the cursor. Its generator's `needs_review` sources are
+ * ADR-0858: where an approved batch leaves the cursor. Its generator's `needs_review` sources are
  * held back and the cursor stops at the first of them, so each is judged alone before the
  * obligation moves on; the sources the batch settled are skipped. Without held sources the cursor
  * moves past the batch. `held` names the sources whose decision settled nothing.

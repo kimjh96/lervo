@@ -26,7 +26,7 @@ import { approvedCanonicalAdvance } from "./canonical-isolation.js";
 
 /**
  * The stage result of an integrated batch: the cursor and held sources from
- * `approvedCanonicalAdvance`, and coverage for the sources it decided (ADR-0855).
+ * `approvedCanonicalAdvance`, and coverage for the sources it decided (ADR-0858).
  */
 function canonicalIntegrationResult(
   context: ConvergenceRuntimeContext,
@@ -53,7 +53,7 @@ function canonicalIntegrationResult(
         ...advance.stageData,
         canonicalBatch: null,
         canonicalTargetParked: null,
-        // A held source settles nothing here; its own workset records its decision (ADR-0855).
+        // A held source settles nothing here; its own workset records its decision (ADR-0858).
         canonicalCoverage: [
           ...((state.stageData.canonicalCoverage as unknown[] | undefined) ?? []),
           ...(batch?.assessment.decisions ?? [])

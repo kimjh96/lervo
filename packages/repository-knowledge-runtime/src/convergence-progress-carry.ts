@@ -89,7 +89,7 @@ function rebasedSpan(
   };
 }
 
-/** ADR-0855: sources held back from an approved batch that still bind the given bytes. */
+/** ADR-0858: sources held back from an approved batch that still bind the given bytes. */
 export function boundHeldSources(
   value: unknown,
   scope: readonly { path: string; contentHash: string }[],
@@ -108,7 +108,7 @@ export function boundHeldSources(
  * The cursor is not carried: settled sources already left the successor's scope. A finished
  * assessment that was not used yet goes along over unchanged bytes, with its review approval
  * when it has one (ADR-0852 §6). A source held back from an approved batch stays held, so the
- * successor still judges it alone (ADR-0855).
+ * successor still judges it alone (ADR-0858).
  */
 export async function carriedConvergenceProgress(
   repositoryRoot: string,
