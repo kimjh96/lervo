@@ -383,10 +383,9 @@ it("maps built outputs to sources as notes and reports unmapped ones as untracke
           ["packages/schemas/src/event.ts", "sha256:1"],
           ["pnpm-lock.yaml", "sha256:2"],
         ],
-        byName: { names: ["event"] },
       },
       "packages/schemas/dist/generated",
-      ["validators.js", "manifest.json"],
+      ["validators.js", "manifest.json", "by-name/event.js"],
     ),
   ]);
   const ledger = ledgerOf(
