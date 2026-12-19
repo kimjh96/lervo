@@ -3,7 +3,6 @@ import {
   measureElement,
   observeElementOffset,
   useVirtualizer,
-  type VirtualItem,
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import {
@@ -19,7 +18,7 @@ import {
 import { grownEdges } from "../model/grown-edges";
 import { showsNothing } from "../model/shown-items";
 import { distanceFromEnd, standsAtEnd } from "./live-end";
-import { movesWithRow } from "./reading-line";
+import { scrollStand } from "./scroll-stand";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -120,11 +119,9 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     [shown, count, startsConversation],
   );
-  // Where the scroll stands, in whole pixels from the end: as it last reported, or as the list last
-  // wrote it since.
-  const stands = useRef(0);
-  // The part of the offset the virtualizer asked for that a whole-pixel scroll cannot stand at.
-  const fraction = useRef(0);
+  // Where the scroll stands, in whole pixels from the end, and the part of the offset asked that it
+  // cannot stand at.
+  const [stand] = useState(scrollStand);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -153,21 +150,17 @@ export function useConversationList<W extends ShownWindow>(input: {
     // A row's change of size moves the scroll only as `movesWithRow` decides, not by the anchor's pin.
     scrollEndThreshold: NEVER_AT_VIRTUAL_END_PX,
     observeElementOffset: (instance, report) =>
-      observeElementOffset(instance, (offset, scrolling) => {
-        stands.current = distanceFromEnd(offset);
-        // At the end the scroll stands where the layout does: no part of an offset is left there.
-        if (stands.current === 0) fraction.current = 0;
-        report(stands.current + fraction.current, scrolling);
-      }),
-    scrollToFn: (offset, { adjustments = 0, behavior }, instance) => {
-      const asked = offset + adjustments;
-      const change = Math.round(asked - stands.current);
-      stands.current += change;
-      fraction.current = asked - stands.current;
-      writesTheChange(instance.scrollElement, change, behavior);
-    },
+      observeElementOffset(instance, (offset, scrolling) => report(stand.heard(offset), scrolling)),
+    scrollToFn: (offset, { adjustments = 0, behavior }, instance) =>
+      writesTheChange(instance.scrollElement, stand.asked(offset + adjustments), behavior),
   });
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = movesWithRowsBelow;
+  // A row's change of size moves the scroll as `movesWithRow` decides for every measure, first or
+  // again, in either direction, where the scroll stands. The virtualizer's own rule is made for a
+  // list that grows toward its end: it moves the scroll for a row it measures again only when the
+  // row stands wholly before the view, and not while the scroll runs back toward the row, which in
+  // this list is the reader scrolling down to the live end.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
+    stand.movesWith(item.start, instance.options.paddingStart);
 
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);
@@ -195,19 +188,8 @@ function measuredExactly(
  * ahead of the page. An offset computed from the older one wrote over the reader's scroll: in the
  * installed app's WebKit under 5 ms of page work every 50 ms, rows jumped back by the write and the
  * reader lost 17 to 319 px of a 716 px scroll, while the same writes as changes kept all 716 px
- * (pli_750bd8c7). The offset counts from the end, so a change away from it scrolls up.
- *
- * The change is written in whole pixels, from where the scroll stands to the nearest whole pixel of
- * the offset the virtualizer asks for: WebKit truncates the result of each relative scroll to a
- * whole pixel toward zero, so a change of 0.6 px was lost and one of 1037.8 px moved 1037, and the
- * scroll it reports is a whole pixel too. Rounding each change on its own, from the offset asked
- * last, lost its fraction: a reply below the reader that grew three lines of 36.64 px was written as
- * three changes of 37 px and moved the held row 1.08 px. Carrying the fraction to the next change
- * as well, once the scroll had reported it, counted it twice and moved the held row 1 px at a landing
- * (pli_750bd8c7). Measured from where the scroll stands, the scroll stays within half a pixel of the
- * offset asked. The part it cannot stand at is kept and reported with the scroll: the virtualizer
- * takes the scroll's whole pixel as its offset once the scroll reports at rest, so a fraction kept
- * only by the virtualizer was lost there, and the three lines were written as 37 px each again.
+ * (pli_750bd8c7). The offset counts from the end, so a change away from it scrolls up. The change
+ * is in whole pixels, as the scroll stands (`scrollStand`).
  */
 function writesTheChange(
   element: HTMLDivElement | null,
@@ -216,21 +198,6 @@ function writesTheChange(
 ): void {
   if (element === null || change === 0) return;
   element.scrollBy(behavior === undefined ? { top: -change } : { top: -change, behavior });
-}
-
-/**
- * Whether a row's change of size moves the scroll with it (`movesWithRow`), measured for the first
- * time or again, in either direction. The virtualizer's own rule is made for a list that grows
- * toward its end: it moves the scroll for a row it measures again only when the row stands wholly
- * before the view, since a spanning row there grows below the reader's line, and not while the
- * scroll runs back toward the row, which in this list is the reader scrolling down to the live end.
- */
-function movesWithRowsBelow(
-  item: VirtualItem,
-  _delta: number,
-  instance: Virtualizer<HTMLDivElement, Element>,
-): boolean {
-  return movesWithRow(item.start, instance.scrollOffset ?? 0, instance.options.paddingStart);
 }
 
 /**
