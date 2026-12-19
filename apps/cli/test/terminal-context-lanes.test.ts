@@ -100,13 +100,20 @@ it("runs no lane until a hook overflows, then starts one lane at a time", () => 
   started[1]!.emit("message", { type: "served", kind: "stop", launcher: "host" });
   started[1]!.emit("message", { type: "timed", kind: "stop", milliseconds: 40 });
   started[1]!.emit("message", { type: "timed", kind: "tool", milliseconds: null });
+  started[1]!.emit("message", {
+    type: "timed",
+    kind: "tool",
+    milliseconds: 60,
+    clientMilliseconds: 45,
+  });
   started[1]!.emit("message", { type: "timed", kind: "tool" });
   started[1]!.emit("message", { type: "served", kind: "other" });
   started[1]!.emit("message", "idle");
-  expect(messages.slice(-3)).toEqual([
+  expect(messages.slice(-4)).toEqual([
     [3, { type: "served", kind: "stop", launcher: "host" }],
     [3, { type: "timed", kind: "stop", milliseconds: 40 }],
     [3, { type: "timed", kind: "tool", milliseconds: null }],
+    [3, { type: "timed", kind: "tool", milliseconds: 60, clientMilliseconds: 45 }],
   ]);
 });
 

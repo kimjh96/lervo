@@ -17,8 +17,16 @@ export type TerminalContextLaneMessage =
   /** The lane holds no request any more: the last one drained, or its client left. */
   | { type: "idle" }
   | { type: "served"; kind: TerminalContextKind; launcher?: string }
-  /** How long the provider waited for a request the lane took; null when unknown (`onTimed`). */
-  | { type: "timed"; kind: TerminalContextKind; milliseconds: number | null };
+  /**
+   * How long the provider waited for a request the lane took; null when unknown. With a known
+   * time, the client's part before it connected (`onTimed`).
+   */
+  | {
+      type: "timed";
+      kind: TerminalContextKind;
+      milliseconds: number | null;
+      clientMilliseconds?: number;
+    };
 
 /**
  * What the server sends a lane. The request's connection travels with `request`, under an `id`
@@ -54,10 +62,18 @@ export function parseTerminalContextLaneMessage(value: unknown): TerminalContext
     return typeof message.launcher === "string"
       ? { type: "served", kind, launcher: message.launcher }
       : { type: "served", kind };
-  if (
-    message.type === "timed" &&
-    (typeof message.milliseconds === "number" || message.milliseconds === null)
-  )
+  if (message.type !== "timed") return null;
+  if (message.milliseconds === null && message.clientMilliseconds === undefined)
+    return { type: "timed", kind, milliseconds: null };
+  if (typeof message.milliseconds !== "number") return null;
+  if (message.clientMilliseconds === undefined)
     return { type: "timed", kind, milliseconds: message.milliseconds };
-  return null;
+  return typeof message.clientMilliseconds === "number"
+    ? {
+        type: "timed",
+        kind,
+        milliseconds: message.milliseconds,
+        clientMilliseconds: message.clientMilliseconds,
+      }
+    : null;
 }

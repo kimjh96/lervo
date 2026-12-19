@@ -109,7 +109,12 @@ export function serveTerminalContextLane(input: {
           exiting = true;
           void allWritten().then(() => input.runner.onOverrun?.(reason, kind, running));
         },
-        onTimed: (kind, milliseconds) => send({ type: "timed", kind, milliseconds }),
+        onTimed: (kind, milliseconds, clientMilliseconds) =>
+          send(
+            clientMilliseconds === undefined
+              ? { type: "timed", kind, milliseconds }
+              : { type: "timed", kind, milliseconds, clientMilliseconds },
+          ),
         onOutcome: (outcome, served) => {
           if (outcome !== "served" || served === undefined) return;
           send(

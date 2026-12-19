@@ -162,10 +162,14 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT + 1, store);
   // The outside timer of whole hooks: no event records a hook's time (pli_75c638ec).
   const times = terminalHookTimes(resolve(store, TERMINAL_HOOK_TIMES_DIRECTORY), Date.now);
-  const timed = (kind: TerminalContextKind, milliseconds: number | null) => {
+  const timed = (
+    kind: TerminalContextKind,
+    milliseconds: number | null,
+    clientMilliseconds?: number,
+  ) => {
     if (milliseconds === null) return times.untimed();
     stats.answered(kind, milliseconds);
-    times.answered(kind, milliseconds);
+    times.answered(kind, milliseconds, clientMilliseconds);
   };
   let busy = () => false;
   const warmth = terminalContextWarmth({ busy: () => busy() });
@@ -180,7 +184,8 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       }),
     onMessage: (lane, message) => {
       if (message.type === "served") stats.outcome("served", { ...message, lane });
-      else if (message.type === "timed") timed(message.kind, message.milliseconds);
+      else if (message.type === "timed")
+        timed(message.kind, message.milliseconds, message.clientMilliseconds);
     },
     onStart: (lane) => stats.started(lane),
     onExit: (lane, exit) => stats.ended(lane, exit),
