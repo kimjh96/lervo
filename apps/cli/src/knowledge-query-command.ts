@@ -154,8 +154,12 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
   const started = performance.now();
   const occurredAt = new Date().toISOString();
   let run: { root: string; turn: OpenTerminalTurn | null } | null = null;
+  // One run has one outcome: a failure after the answer was recorded, such as its output, is not
+  // recorded as a second run.
+  let runRecorded = false;
   const recordRun = async (outcome: KnowledgeQueryRunOutcome): Promise<void> => {
-    if (run === null) return;
+    if (run === null || runRecorded) return;
+    runRecorded = true;
     const recorded = await recordKnowledgeQueryAnswered({
       ...run,
       purpose: query,
