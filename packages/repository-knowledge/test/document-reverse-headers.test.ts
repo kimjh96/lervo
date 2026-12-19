@@ -85,6 +85,37 @@ describe("reverse header declarations", () => {
     expect(of("docs/decisions/0006-old.md")).toEqual([]);
   });
 
+  it("plans no line back for a proposed amender until its Status becomes accepted", () => {
+    const amending = (status: string) =>
+      `# ADR-0009: Pending\n\nStatus: \`${status}\`\nAmends, once accepted: [ADR-0004](0004-part.md)\nSupersedes in part: [ADR-0006](0006-old.md) (Retry)\n`;
+    const of = (status: string, path: string) => {
+      const relation = web({ "docs/decisions/0009-pending.md": amending(status) });
+      const document = relation.documents.get(path)!;
+      return {
+        missingBy: missingReverseHeaders(relation, document).map((evidence) => evidence.target),
+        declarations: reverseHeaderDeclarations(relation, document),
+      };
+    };
+    // The lifecycle check and the writer both read one rule: the proposal is not yet owed a line.
+    expect(of("proposed", "docs/decisions/0004-part.md")).toEqual({
+      missingBy: ["path:docs/decisions/0003-amend.md"],
+      declarations: [
+        declare("superseded_in_part", "docs/decisions/0003-amend.md", "0003", "Retry"),
+      ],
+    });
+    expect(of("proposed", "docs/decisions/0006-old.md")).toEqual({
+      missingBy: ["path:docs/decisions/0005-new.md"],
+      declarations: [],
+    });
+    expect(of("accepted", "docs/decisions/0004-part.md").declarations).toEqual([
+      declare("superseded_in_part", "docs/decisions/0003-amend.md", "0003", "Retry"),
+      declare("amended", "docs/decisions/0009-pending.md", "0009"),
+    ]);
+    expect(of("accepted", "docs/decisions/0006-old.md").declarations).toEqual([
+      declare("superseded_in_part", "docs/decisions/0009-pending.md", "0009", "Retry"),
+    ]);
+  });
+
   it("lists the lines a specification an ADR amends lacks, and writes them after As of", () => {
     const spec =
       "# Rooms\n\nStatus: `proposed`\nAs of: 2026-12-07\n\nThis specification implements [ADR-0001](../decisions/0001-base.md).\n\n## Delivery\n";
