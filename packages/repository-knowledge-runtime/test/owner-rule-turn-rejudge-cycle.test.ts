@@ -300,6 +300,60 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     });
   });
 
+  it("settles a turn whose words cannot be read without a call, and reaches the next (ADR-0852)", async () => {
+    const { idle, root } = await unchecked();
+    const [t1] = await readTurnJudgments(root, now);
+    const gone = { path: resolve(root, "gone.jsonl"), start: 0, end: 10 };
+    await writeTurnJudgments(root, [{ ...t1!, transcript: gone }], { now, waitMs: 1_000 });
+    const calls: string[] = [];
+    const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+      calls.push(entry.turnKey);
+      return oneAtATime(() => "answer")(entry, call);
+    };
+    const run = () => runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => rules });
+    const settled = { status: "unreadable", turnKey: "t1", failed: false, code: null };
+    expect(await run()).toEqual(settled);
+    expect(await run()).toEqual(settled);
+    expect(calls).toEqual([]);
+    expect(
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1"),
+    ).toMatchObject({
+      status: "unchecked",
+      reason: "transcript_unreadable",
+      residentAttempts: 2,
+      judge: null,
+      transcript: gone,
+    });
+    // Past its attempts, the turn is not tried again and the next one is judged.
+    expect(await run()).toEqual({ status: "judged", turnKey: "t2" });
+    expect(new Set(calls)).toEqual(new Set(["t2"]));
+  });
+
+  it("writes no unreadable outcome over an entry a Stop changed meanwhile (ADR-0852)", async () => {
+    const { idle, root } = await unchecked();
+    const [t1] = await readTurnJudgments(root, now);
+    const gone = { path: resolve(root, "gone.jsonl"), start: 0, end: 10 };
+    await writeTurnJudgments(root, [{ ...t1!, transcript: gone }], { now, waitMs: 1_000 });
+    const [read] = await readTurnJudgments(root, now);
+    // The session's `Stop` records its own outcome after the cycle read the record.
+    const stopped = {
+      ...read!,
+      reason: "budget" as const,
+      updatedAt: new Date(now.getTime() + 1_000).toISOString(),
+    };
+    const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+      ask: oneAtATime(() => "answer"),
+      rules: async () => {
+        await writeTurnJudgments(root, [stopped], { now, waitMs: 1_000 });
+        return rules;
+      },
+    });
+    expect(result).toEqual({ status: "unreadable", turnKey: "t1", failed: false, code: null });
+    const kept = (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1");
+    expect(kept).toEqual(stopped);
+    expect(kept).not.toHaveProperty("residentAttempts");
+  });
+
   describe("a held turn's correction its second Stop left unchecked (ADR-0764)", () => {
     const confirmed = (index: number, quote: string) => ({
       ruleId: "rule_a",
@@ -613,6 +667,39 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
         runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => rules }),
       ).rejects.toBeInstanceOf(TurnJudgmentRecordUnreadableError);
       expect(await readFile(file, "utf8")).toBe("{torn");
+    });
+
+    it("settles a correction whose words cannot be read on the held turn and its named entry (ADR-0852)", async () => {
+      const gone = { path: "/nonexistent/lervo-gone.jsonl", start: 0, end: 10 };
+      const { idle, read } = await heldCorrection((stretch) => ({
+        afterHold: {
+          status: "unchecked",
+          reason: "timeout",
+          violations: [],
+          transcript: { ...stretch, path: gone.path },
+          at: now.toISOString(),
+        },
+      }));
+      const calls: string[] = [];
+      const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: async (entry, call) => {
+          calls.push(entry.turnKey);
+          return keptAll(entry, call);
+        },
+        rules: async () => rules,
+      });
+      expect(result).toEqual({ status: "unreadable", turnKey: "t9", failed: false, code: null });
+      expect(calls).toEqual([]);
+      expect((await read("t9")).afterHold).toMatchObject({
+        status: "unchecked",
+        reason: "transcript_unreadable",
+        residentAttempts: 1,
+      });
+      expect((await read("t1")).afterHold).toMatchObject({
+        status: "unchecked",
+        reason: "transcript_unreadable",
+        by: "t9",
+      });
     });
   });
 

@@ -42,6 +42,7 @@ import { withLearned } from "./work-learned-fixture.js";
 import { ownWorkText } from "../src/work-command-text.js";
 import { persistWorkWords, readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
 import { ownWork } from "../src/work-own-records.js";
+import { readInstalledRuns } from "../src/work-installed-runs.js";
 import {
   caller,
   CONVERSATION,
@@ -308,6 +309,30 @@ describe("lervo work (ADR-0700)", () => {
       ROOT,
     );
     expect(nearly.record?.itemId).not.toBe(record.itemId);
+  });
+
+  // ADR-0851: a run for a check the worker's role does not name is evidence for nothing. No role
+  // source names an installed_app check yet (ADR-0846 decision 6).
+  it("runs nothing and records nothing for `installed` naming a check the worker's role does not name", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const entry = process.env.LERVO_CLI_ENTRY;
+    delete process.env.LERVO_CLI_ENTRY;
+    try {
+      const session = io(at.root);
+      const code = await runWorkCommand(
+        ["installed", record.itemId, "--check", "core.installed-run", "--", "--version"],
+        session.value,
+        caller(at.orin),
+      );
+      expect(code).toBe(1);
+      expect(session.stdout.join("")).toBe("");
+      expect(session.stderr.join("")).toContain("work_installed_check_unknown");
+    } finally {
+      if (entry !== undefined) process.env.LERVO_CLI_ENTRY = entry;
+    }
+    const runs = await readInstalledRuns(at.root, record.itemId);
+    expect(runs).toEqual({ runs: [], skipped: 0 });
   });
 
   it("gives unrelated work in a turn as work of its own, so the turn's record still ends (case 2)", async () => {

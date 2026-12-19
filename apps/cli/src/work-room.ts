@@ -19,14 +19,15 @@ import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { addressedBy, callWords, type TurnMessages } from "./room-turn.js";
 import { ownerLine } from "./work-call-text.js";
-import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
+import { CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
 import { judgeHeldEndsBehindCalls } from "./work-room-held-calls.js";
 import { HeldEnds } from "./work-room-held-ends.js";
 import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
 import { persistWorkWords } from "./work-words-store.js";
-import { lastWorked, nextRecordTime, readable, recordedSenders } from "./work-room-records.js";
+import { lastWorked, nextRecordTime, recordedSenders } from "./work-room-records.js";
+import { reportCalls, type ReportsKnown } from "./work-room-reports.js";
 import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
 import { LookTimer } from "./work-look-cost.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
@@ -352,33 +353,19 @@ export class WorkRoom {
     });
   }
 
-  /** How the session host says a call went; false when the core has no such call. */
-  reported(report: TurnReport): Promise<boolean> {
-    return this.inOrder(() => this.reportedNow(report));
-  }
-
-  private async reportedNow(report: TurnReport): Promise<boolean> {
-    const call = callOf(report.deliveryId);
-    if (call === null) return false;
-    const { sessionId } = report;
-    if (sessionId !== null && report.outcome !== "written" && !this.ports.runs(sessionId))
-      this.turns.delete(sessionId);
-    for await (const [root, { records }] of readable(this.ports)) {
-      const record = records.get(call.itemId);
-      if (record === undefined || call.revision > record.revision) continue;
-      if (report.outcome === "written") {
-        await this.deliveries.recorded(
-          root,
-          call,
-          await this.ports.sessionDigest(report.sessionId!),
-        );
-        return true;
+  /**
+   * How the session host says calls went, in the order they came ({@link reportCalls}); a report of
+   * no call the records have is not known.
+   */
+  reported(reports: readonly TurnReport[]): Promise<ReportsKnown> {
+    return this.inOrder(async () => {
+      for (const { deliveryId, outcome, sessionId } of reports) {
+        const missed = callOf(deliveryId) !== null && outcome !== "written";
+        if (missed && sessionId !== null && !this.ports.runs(sessionId))
+          this.turns.delete(sessionId);
       }
-      const code = report.outcome === "unknown" ? "unknown" : report.code!;
-      await callMissed(this.ports, root, call, code, record.with);
-      return true;
-    }
-    return false;
+      return reportCalls(this.ports, this.deliveries, reports);
+    });
   }
 
   /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */

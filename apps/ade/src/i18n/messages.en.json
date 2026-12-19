@@ -1547,6 +1547,10 @@
     "defaultMessage": "Dropped work",
     "description": "What Lervo did when the agent ran `lervo work drop`, as a quiet line in the conversation."
   },
+  "lervo.command.work.installed": {
+    "defaultMessage": "Ran the installed CLI",
+    "description": "What Lervo did when the agent ran `lervo work installed`: Lervo ran the installed release of lervo with the given arguments and recorded the run, its release, and its source revision as evidence for a work record (ADR-0851). A quiet line in the conversation."
+  },
   "lervo.command.work.list": {
     "defaultMessage": "Read its work",
     "description": "What Lervo did when the agent ran `lervo work list`, as a quiet line in the conversation."

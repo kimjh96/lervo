@@ -33,23 +33,49 @@ export async function readTurnTranscript(
   start: number,
   end?: number,
 ): Promise<TurnTranscript | null> {
-  if (!isAbsolute(path)) return null;
+  const read = await readTurnTranscriptOutcome(path, start, end);
+  return read.status === "read" ? read.transcript : null;
+}
+
+/**
+ * What reading a turn's transcript came to. `unreadable`: these bytes can never be read as the
+ * turn's words, because the path is relative, names nothing (`ENOENT`, `ENOTDIR`), is a link or
+ * no regular file, or ends before `start`. `failed`: the read itself failed, for example a denied
+ * permission or no free descriptor, which can pass, so the same read may succeed later (ADR-0852).
+ */
+export type TurnTranscriptRead =
+  | { status: "read"; transcript: TurnTranscript }
+  | { status: "unreadable" }
+  | { status: "failed"; code: string | null };
+
+/** Errors that say the path names no file to read, so trying again reads nothing either. */
+const TRANSCRIPT_GONE = new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
+
+export async function readTurnTranscriptOutcome(
+  path: string,
+  start: number,
+  end?: number,
+): Promise<TurnTranscriptRead> {
+  if (!isAbsolute(path)) return { status: "unreadable" };
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const stats = await handle.stat();
-    if (!stats.isFile()) return null;
+    if (!stats.isFile()) return { status: "unreadable" };
     const until = Math.min(end ?? stats.size, stats.size);
-    if (start > until) return null;
+    if (start > until) return { status: "unreadable" };
     const from = Math.max(start, until - TURN_TRANSCRIPT_BYTES);
     const buffer = Buffer.alloc(until - from);
     await handle.read(buffer, 0, buffer.length, from);
     const lines = buffer.toString("utf8").split("\n");
     // A cut range starts inside a line, which is not whole.
     if (from > start) lines.shift();
-    return { lines, end: until, earlierNotRead: from > start };
-  } catch {
-    return null;
+    return { status: "read", transcript: { lines, end: until, earlierNotRead: from > start } };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? null;
+    return code !== null && TRANSCRIPT_GONE.has(code)
+      ? { status: "unreadable" }
+      : { status: "failed", code };
   } finally {
     await handle?.close();
   }
