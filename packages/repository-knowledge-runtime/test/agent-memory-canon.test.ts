@@ -339,6 +339,100 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     expect([...(await unsettled(storage)).values()]).toEqual([]);
   });
 
+  async function twoParts(storage: ProjectStorage): Promise<string> {
+    const second = `rule_${"2".repeat(24)}`;
+    for (const id of [ruleId, second])
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Rule ${id}\n\n${"Keep every line short. ".repeat(600)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    return second;
+  }
+
+  const consistent = {
+    status: "assessed" as const,
+    provider: "claude" as const,
+    value: { schemaVersion: 1, verdict: "consistent", ruleIds: [] },
+    usage: null,
+  };
+  const deferred = { status: "deferred" as const, reason: "knowledge_provider_paused" as const };
+
+  async function sentRules(index: number): Promise<string[]> {
+    const input = governed.mock.calls[index]?.[0];
+    if (input === undefined) throw new Error(`no call ${index}`);
+    return ((await input.request()) as unknown as { rules: { ruleId: string }[] }).rules.map(
+      (rule) => rule.ruleId,
+    );
+  }
+
+  it("resumes a check deferred on a later part there, without asking the answered parts again (ADR-0852)", async () => {
+    const storage = await project();
+    const second = await twoParts(storage);
+    governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce(deferred);
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 0,
+      deferred: true,
+    });
+    governed.mockResolvedValue(consistent);
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 1,
+      failed: 0,
+    });
+    // The next cycle asks only the part that was deferred, under the same call identity.
+    expect(governed).toHaveBeenCalledTimes(3);
+    expect(await sentRules(2)).toEqual([second]);
+    expect(governed.mock.calls[2]?.[0].call.captureId).toBe(
+      governed.mock.calls[1]?.[0].call.captureId,
+    );
+    const state = resolve(
+      storage.paths.repositoryRoot,
+      ".lervo/state/knowledge/agent-memory/canon-checks.json",
+    );
+    const kept = JSON.parse(await readFile(state, "utf8")) as { answered: object };
+    expect(kept.answered).toEqual({});
+  });
+
+  it("starts a deferred check over when the rules are split differently (ADR-0852)", async () => {
+    const storage = await project();
+    await twoParts(storage);
+    governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce(deferred);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    const state = resolve(
+      storage.paths.repositoryRoot,
+      ".lervo/state/knowledge/agent-memory/canon-checks.json",
+    );
+    const kept = JSON.parse(await readFile(state, "utf8")) as {
+      answered: Record<string, { partsDigest: string; parts: number }>;
+    };
+    const entries = Object.values(kept.answered);
+    expect(entries).toEqual([{ partsDigest: expect.any(String), parts: 1 }]);
+    for (const entry of entries) entry.partsDigest = "another split";
+    await writeFile(state, JSON.stringify(kept));
+    governed.mockResolvedValue(consistent);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(governed).toHaveBeenCalledTimes(4);
+    expect(await sentRules(2)).toEqual([ruleId]);
+  });
+
+  it("refuses a part's answer that names a rule from another part (ADR-0852)", async () => {
+    const storage = await project();
+    await twoParts(storage);
+    governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce({
+      ...consistent,
+      value: { schemaVersion: 1, verdict: "contradicts", ruleIds: [ruleId] },
+    });
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 0,
+      held: 0,
+      failed: 1,
+    });
+    expect([...(await unsettled(storage)).values()]).toEqual(["check_failed"]);
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon).toBe(
+      undefined,
+    );
+  });
+
   it("reports a check record it cannot read, and keeps only today's keys", async () => {
     const storage = await project();
     const root = storage.paths.repositoryRoot;

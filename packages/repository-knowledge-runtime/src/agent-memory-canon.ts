@@ -84,19 +84,22 @@ async function applyVerdict(
 type CanonVerdict = ReturnType<typeof parseAgentMemoryCanonResponse>;
 
 /**
- * ADR-0852 §7: one entry judged against every part of the rules, in order. It is consistent only
- * when every part says so, and contradicted as soon as one part does. A part whose answer cannot
- * be read ends the check unsettled. The first part keeps the call identity a single-part check
- * always had; each later part has its own.
+ * ADR-0852 §7: one entry judged against every part of the rules, in order, from the first part not
+ * yet answered. It is consistent only when every part says so, and contradicted as soon as one
+ * part does. A part whose answer cannot be read ends the check unsettled. A deferred part names
+ * itself, so the parts before it are not asked again. The first part keeps the call identity a
+ * single-part check always had; each later part has its own.
  */
 async function judgeAgainstRuleParts(
   context: InstructionCaptureContext,
   stored: StoredAgentMemory,
   key: string,
   parts: readonly AgentMemoryCanonRule[][],
+  from: number,
   sourceRevision: string,
-): Promise<CanonVerdict | null | "deferred"> {
+): Promise<CanonVerdict | null | { deferredAt: number }> {
   for (const [index, part] of parts.entries()) {
+    if (index < from) continue;
     const call = await runGovernedCaptureCall({
       context,
       call: {
@@ -118,7 +121,7 @@ async function judgeAgainstRuleParts(
           rules: part,
         }),
     });
-    if (call.status === "deferred") return "deferred";
+    if (call.status === "deferred") return { deferredAt: index };
     if (call.status !== "assessed") return null;
     let verdict: CanonVerdict;
     try {
@@ -167,20 +170,27 @@ export async function checkAgentMemoryAgainstCanon(
       (failed === undefined || Date.parse(failed.retryAt) <= now.getTime())
     );
   });
+  // With no rule in force, one call still records that the entry was checked.
+  const sent = parts.length === 0 ? [[]] : parts;
+  const partsDigest = sha256(JSON.stringify(sent.map((part) => part.map((rule) => rule.ruleId))));
   for (const stored of candidates.slice(0, CHECKS_PER_CYCLE)) {
     const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
-    // With no rule in force, one call still records that the entry was checked.
+    const answered = state.answered[key];
+    const from = answered?.partsDigest === partsDigest ? answered.parts : 0;
     const verdict = await judgeAgainstRuleParts(
       context,
       stored,
       key,
-      parts.length === 0 ? [[]] : parts,
+      sent,
+      Math.min(from, sent.length - 1),
       rules.ruleSetDigest,
     );
-    if (verdict === "deferred") {
+    if (verdict !== null && "deferredAt" in verdict) {
+      if (verdict.deferredAt > 0) state.answered[key] = { partsDigest, parts: verdict.deferredAt };
       result.deferred = true;
       break;
     }
+    delete state.answered[key];
     // A consistent verdict over part of the rules settles nothing; a contradiction still holds.
     if (verdict === null || (partial && verdict.verdict === "consistent")) {
       fail(
@@ -226,7 +236,11 @@ export async function checkAgentMemoryAgainstCanon(
     await writeAgentMemoryCanonState(
       root,
       state,
-      new Set([...Object.keys(state.checked), ...Object.keys(state.failed)]),
+      new Set([
+        ...Object.keys(state.checked),
+        ...Object.keys(state.failed),
+        ...Object.keys(state.answered),
+      ]),
     );
     return result;
   }
