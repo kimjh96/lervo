@@ -52,6 +52,15 @@ The rules trust the commit they are given, so the commands check it first.
 - **What Git cannot read** is not new.
 - **A record that changed while Git was asked** is read again, five times at most, and is then refused with `work_changed`.
 
+## Role checks
+
+A `done` that wrote a change judges the checks of the worker's role ([ADR-0846](../../../decisions/coordination/work-records/0846-judge-the-worker-roles-checks-on-work-done.md)): for a result, the record's worker on the result's commit; for a verdict, the reviewed work's worker on the commit the verdict names, else the reviewed result's commit. Each check is `passed`, `failed`, or `unknown`, with a reason code and the evidence it was judged on.
+
+- **No category has a reader yet**, so `tests`, `installed_app`, and every other check is `role_check_unread`. Nothing here asks a forge ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)).
+- **An agent the project does not know** is `role_check_agent_unknown`, and a role that does not read is `role_check_role_unreadable`.
+
+The judgment follows the change as text and is `roleChecks` in the JSON answer, absent when nothing was judged. It is not written to the record, and a failed or unknown check does not refuse the move.
+
 ## What a turn is shown
 
 A terminal turn of an agent's session is always told how much of its own work it has in that conversation, and nothing when it has none. The line is near the top of the context, so no cut leaves it out. The records follow while they fit, six of each at most, and work that waits for other work says so.

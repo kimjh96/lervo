@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cbe479b7575f8d24424d111b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "work done says the worker role's checks, each unknown as unread until a reader of recorded evidence exists; roles may name tests and installed_app checks; nothing asks GitHub"

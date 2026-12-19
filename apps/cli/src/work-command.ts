@@ -35,6 +35,12 @@ import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
 import { keepProblemReason } from "./work-problem-reason.js";
+import {
+  judgeWorkRoleChecks,
+  roleCheckSubject,
+  workRoleCheckPorts,
+  type WorkRoleChecks,
+} from "./work-role-checks.js";
 import { recordRulePoints, pendingRulePoints } from "./work-rule-point-results.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
@@ -147,6 +153,7 @@ export async function runWorkCommand(
         record.worker.kind === "agent" &&
         record.worker.agentId !== caller.agent.agentId;
       const beside = await keepBesideMove(context, roots, record, move, environment);
+      const roleChecks = await judgedRoleChecks(action!, move, ledger, record, roots.evidenceRoot);
       const notes = [...beside, unanswered].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
@@ -165,6 +172,7 @@ export async function runWorkCommand(
           movedUpTo: movedUpTo(move.events, move.itemId),
           heldTarget: heldTarget(ledger, record, caller.agent.agentId, context.now.toISOString()),
           forOwner: move.events.length > 0 && ledger.forOwner.has(record.itemId),
+          roleChecks,
           warnings,
         }),
       );
@@ -179,6 +187,22 @@ export async function runWorkCommand(
     else writeCommandError(io, error, { json });
     return 1;
   }
+}
+
+/**
+ * ADR-0846: a written `done` judges the checks of the role of the agent that did the work, on its
+ * commit; any other move, and work no agent did, judges none.
+ */
+async function judgedRoleChecks(
+  action: string,
+  move: Parameters<BeforeMove>[0],
+  ledger: ReturnType<typeof readWorkLedger>,
+  record: WorkRecord,
+  root: string,
+): Promise<WorkRoleChecks | null> {
+  if (action !== "done" || move.events.length === 0) return null;
+  const subject = roleCheckSubject(ledger, record);
+  return subject === null ? null : judgeWorkRoleChecks(subject, workRoleCheckPorts(root));
 }
 
 /**

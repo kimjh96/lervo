@@ -14,6 +14,8 @@ import type { QuestionEnded } from "./work-answer-words.js";
 import type { WorkAction } from "./work-command-arguments.js";
 import { heldTargetText } from "./work-held-target.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
+import { workRoleChecksText } from "./work-role-check-text.js";
+import type { WorkRoleChecks } from "./work-role-checks.js";
 
 const SAID: Readonly<Record<WorkAction, string>> = {
   assign: "Assigned",
@@ -76,12 +78,15 @@ export function changeAnswer(input: {
   heldTarget: WorkHold | null;
   /** The caller changed the record for the owner, from the ledger's `forOwner` (ADR-0765). */
   forOwner?: boolean;
+  /** ADR-0846: the checks of the worker's role a `done` judged, or null when it judged none. */
+  roleChecks?: WorkRoleChecks | null;
   warnings: readonly string[];
 }): string {
   const said = changeLine(input);
-  return input.json || input.heldTarget === null
-    ? said
-    : `${said}${heldTargetText(input.heldTarget)}`;
+  if (input.json) return said;
+  const held = input.heldTarget === null ? "" : heldTargetText(input.heldTarget);
+  const checks = input.roleChecks == null ? "" : workRoleChecksText(input.roleChecks);
+  return `${said}${held}${checks}`;
 }
 
 function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
@@ -91,8 +96,9 @@ function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
     const up = input.movedUpTo === null ? {} : { movedUpTo: input.movedUpTo };
     const held = input.heldTarget === null ? {} : { heldTarget: input.heldTarget };
     const owner = input.forOwner === true ? { forOwner: true } : {};
+    const checks = input.roleChecks == null ? {} : { roleChecks: input.roleChecks };
     return answerJson(
-      { action, changed, record, ...up, ...held, ...owner, ...memory },
+      { action, changed, record, ...up, ...held, ...owner, ...memory, ...checks },
       input.warnings,
     );
   }
