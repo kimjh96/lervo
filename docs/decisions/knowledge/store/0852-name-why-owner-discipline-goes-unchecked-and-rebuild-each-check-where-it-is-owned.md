@@ -13,40 +13,34 @@ Each area has one cause. None of them is a missing rule, and none is fixed by a 
 
 ### Owner rule checks
 
-**Cause.** The resident that judges turns the `Stop` could not finish has judged nothing since 2026-12-17T20:02Z, because its oldest target names a transcript file that no longer exists, and that one target stops every drain.
+**Cause.** The resident that judges turns the `Stop` could not finish has judged nothing since 2026-12-17T20:02Z. Its oldest target names a transcript that no longer exists: the cycle returns `unavailable`, the drain ends on that status, no attempt is recorded, and the same target comes first again.
 
-On 2026-12-18, 303 of 672 turns ended with no verdict: 190 `timeout`, 106 `check_unfinished`, 7 `hook_ended`. The `Stop` has about 22 seconds, and judged turns took a median of 14.5 seconds (p90 20.2). [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) leaves those turns to the resident, so the timeouts are expected. The defect is that the resident stopped. The cycle returns `unavailable` when a transcript reads as null, the drain ends on that status, and no attempt is recorded, so the same target comes first again in the next cycle.
+On 2026-12-18, 303 of 672 turns ended with no verdict, which [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) leaves to the resident. No count treats an unchecked turn as kept; each keeps `unchecked` apart.
 
-The record also said that unchecked turns count as kept. No count does: the day report, the command, and the attention item keep `unchecked` apart. The closest effect is that an unchecked turn ends without a hold, as ADR-0738 requires.
-
-**Second cause.** `rule_5a3a21b0` covers `assign`, `edit`, and `review`, but its profile names only `review` and `turn_words`. A model proposes the profile from the five points, and nothing checks that every action in the rule's scope has a point.
+**Second cause.** `rule_5a3a21b0` covers `assign`, `edit`, and `review`, but its profile names only `review` and `turn_words`. Nothing checks that every action in a rule's scope has a point.
 
 ### Agent instructions
 
 **Cause.** An agent's own instructions are never judged, and they never stand next to the line the agent writes.
 
-The turn judge's subjects are the owner rules and Lervo's promise records, never an agent instruction. On 2026-12-18, 0 of 672 turns had a verdict on any agent instruction, such as an agent's language, polite style, or form of address. The instructions reach a session in its launch prompt and at `SessionStart`. The context on each prompt and tool call carries owner-rule titles, never the agent's instructions. A language break is counted, never held (ADR-0770). It reaches the agent from its second break, at the next prompt. The line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls.
+The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 672 turns on 2026-12-18 had a verdict on an agent instruction. Instructions reach a session only at launch and `SessionStart`. A language break is counted, never held (ADR-0770), and the line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls.
 
 ### Knowledge use
 
 **Cause.** Lervo records a query only when it returns sources, and never records what a turn read, so it cannot tell a turn that read its canon from one that did not, and the one check it has names every document that mentions a path.
 
-A query that returns sources records them as `context.selected` with origin `agent_query` ([ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md)): 104 such runs in 55 turns on 2026-12-18. A query that returns nothing or runs out of budget records nothing, so the claim that 9 of 12 queries ran out of budget can be neither confirmed nor refuted. In 933 of 933 turns `loaded` was `not_run`, and `injected` and `used` are constants. `referenced`, a returned path quoted in the turn's last message, was above 0 in 0 of 942 turns. Turn governance (ADR-0552) counts as governing every canonical document that names an edited path. On 2026-12-18, 51 of 55 recorded turns missed one, and the other 4 had no governing document. A check that fires on every turn it applies to tells nothing.
+Queries that return sources are `context.selected` with origin `agent_query` ([ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md)); queries that return nothing or run out of budget leave no record. `loaded` was `not_run` in 933 of 933 turns, and `referenced` was 0 in 942 of 942. Turn governance (ADR-0552) counts every canonical document that names an edited path, so it fired on 51 of the 55 recorded turns on 2026-12-18; the other 4 had no governing document.
 
 ### Canonical upkeep
 
 **Cause.** While agents work, a new commit opens a successor obligation about every half hour, and the successor starts again at assessment. It drops every stage its predecessor finished, so no obligation reaches normalization, which has never run.
 
-Stages do finish. Since 2026-11-28, `canonical_review` finished over 27 obligations, the last on 2026-12-18, and `canonical_integration` over 14, the last on 2026-12-08. All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. How often convergence held the foreground share is `unknown`. ADR-0847 carries review retries and parked sources, but no finished assessment or approval.
-
-Four findings follow:
+All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. Four findings follow:
 
 - **Back links.** The freshness cycle, the only writer of back links, runs only while convergence is parked, so the 98 back links and 140 unlinked documents wait on it.
-- **The 38-hour stop.** It ended on 2026-12-01. It is reported as never shown because the longest stop is taken over all history, and a stop counts as shown only through the current status line.
-- **Memory checks.** They settle nothing, because the 66 owner rules, about 59,895 characters, exceed the 24,000-character cap of one check, and a partial set can settle only a contradiction.
-- **Throughput.** Since 12-05, 29 of 35 reviews rejected their batch; the 35 held 1 draft. Normalization waits for the canonical pass over all 1,267 sources, so its debt cannot fall before then.
-
-`review_context_load_failed` and `knowledge_unit_extraction_failed` have not recurred; see the baseline.
+- **The 38-hour stop.** It ended on 2026-12-01. It reads as never shown because the longest stop is taken over all history, and a stop counts as shown only through the current status line.
+- **Memory checks.** They settle nothing: the 66 owner rules, about 59,895 characters, exceed the 24,000-character cap of one check, and a partial set can settle only a contradiction.
+- **Throughput.** Since 12-05, 29 of 35 reviews rejected their batch. Normalization waits for the canonical pass over all 1,267 sources, so its debt cannot fall before then.
 
 ## Decision
 
