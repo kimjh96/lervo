@@ -45,6 +45,12 @@ export class TerminalContextRunBlocked extends Error {
 
 /** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
 export interface TerminalContextRunner {
+  /**
+   * Waits, after the client committed, until the process may run the hook, and rejects with
+   * `TerminalContextRunBlocked` when it may not. The wait is the request's, not the hook's: it
+   * counts in neither the client's part nor the hook's run. None means the hook runs at once.
+   */
+  admit?: () => Promise<void>;
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
   /** The wall clock in epoch milliseconds, which a request's `startedAt` is read against. */
   now: () => number;
@@ -72,11 +78,14 @@ export interface TerminalContextRunner {
    * whole time is unknown: the client left before committing and ran the hook itself, it sent no
    * start, or the clock ran back past it. With a known time, `clientMilliseconds` is the part
    * the client spent before it connected, as its request's `elapsed` says, at most the whole.
+   * With an answer, `runMilliseconds` is the hook's run, from its admission until that answer
+   * left, at most the rest; the remainder is the wait for the connection, a lane, and admission.
    */
   onTimed?: (
     kind: TerminalContextKind,
     milliseconds: number | null,
     clientMilliseconds?: number,
+    runMilliseconds?: number,
   ) => void;
   /** Notes each request's outcome, so a canary can read whether prompts were served. */
   onOutcome?: (
@@ -152,14 +161,18 @@ export function serveAcceptedTerminalContext(
     settled(overran);
   };
   // The provider waited from the client's start until now; unknown when the client ran the hook
-  // itself instead, or when the clock gives no time since its start.
-  const time = (served: boolean) => {
+  // itself instead, or when the clock gives no time since its start. `ranAt` is when the hook's
+  // run started on this process's clock; an answer that left after it gives the run's time.
+  const time = (served: boolean, ranAt?: number) => {
     if (timed) return;
     timed = true;
     const whole = request.startedAt === undefined ? -1 : input.now() - request.startedAt;
-    if (!served || whole < 0) input.onTimed?.(request.kind, null);
+    if (!served || whole < 0) return input.onTimed?.(request.kind, null);
     // The client's part is on its own clock: one ahead of the host's never exceeds the whole.
-    else input.onTimed?.(request.kind, whole, Math.min(request.elapsed, whole));
+    const client = Math.min(request.elapsed, whole);
+    if (ranAt === undefined) return input.onTimed?.(request.kind, whole, client);
+    const run = Math.min(performance.now() - ranAt, whole - client);
+    input.onTimed?.(request.kind, whole, client, run);
   };
   // A lane gets the connection a moment after the server accepted it; a client that left
   // meanwhile abandoned its request, and its close will not be seen again.
@@ -208,8 +221,13 @@ export function serveAcceptedTerminalContext(
       () => overrun("run_limit", serving.running()),
       input.runLimitMs?.(current.kind) ?? 30_000,
     );
-    void input
-      .run(current)
+    // Set once admitted: a hook refused admission never ran, so its answer has no run time.
+    let ranAt: number | undefined;
+    void (input.admit?.() ?? Promise.resolve())
+      .then(() => {
+        ranAt = performance.now();
+        return input.run(current);
+      })
       .then(
         async (answer) => {
           serving.running = answer.running ?? (() => []);
@@ -228,7 +246,7 @@ export function serveAcceptedTerminalContext(
               if (relayed) socket.write(line);
               else socket.end(line);
             }
-            time(true);
+            time(true, ranAt);
           };
           if (answer.later === undefined) respond(answer.stdout);
           else
@@ -259,7 +277,7 @@ export function serveAcceptedTerminalContext(
         (error: unknown) => {
           if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
           // The provider waited for this answer too, as long as for a hook that ran.
-          time(true);
+          time(true, ranAt);
           const blocked = error instanceof TerminalContextRunBlocked ? error.running : [];
           serving.running = () => blocked;
           return "failed" as const;

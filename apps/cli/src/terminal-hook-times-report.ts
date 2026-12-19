@@ -35,6 +35,13 @@ export interface HookKindTimes {
   readonly client: HookTimePart | null;
   readonly server: HookTimePart | null;
   /**
+   * The server's part split into the wait before the hook ran, for the connection, a lane, and
+   * admission, and the hook's run until the answer left, over the answers that came with the run;
+   * null when none did, so that split is unknown.
+   */
+  readonly wait: HookTimePart | null;
+  readonly run: HookTimePart | null;
+  /**
    * Only the tool hook has a target. `not_judged` names fewer answers than the minimum;
    * `unknown` names a day with an unreadable file, whose answers may move the p95 either way.
    */
@@ -101,6 +108,8 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
         p95,
         client: partOf(read.client[kind]),
         server: partOf(read.server[kind]),
+        wait: partOf(read.wait[kind]),
+        run: partOf(read.run[kind]),
         target:
           kind === "tool"
             ? { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: judged(complete, answered, p95) }
@@ -129,12 +138,19 @@ function targetText(target: NonNullable<HookKindTimes["target"]>): string {
   return `${head}: ${target.judgment}`;
 }
 
+const part = (name: string, timed: HookTimePart) =>
+  `${name} p50 ${range(timed.p50)}, p95 ${range(timed.p95)}`;
+
 function partText(times: HookKindTimes): string {
   if (times.client === null || times.server === null)
     return "split unknown: no answer came with the client's part";
-  const part = (name: string, timed: HookTimePart) =>
-    `${name} p50 ${range(timed.p50)}, p95 ${range(timed.p95)}`;
   return `of ${times.client.timed} answers with the client's part: ${part("client before connecting", times.client)}; ${part("server and connection", times.server)}`;
+}
+
+function runText(times: HookKindTimes): string {
+  if (times.wait === null || times.run === null)
+    return "server's part split unknown: no answer came with the hook's run";
+  return `of ${times.run.timed} answers with the hook's run: ${part("waiting before the hook ran", times.wait)}; ${part("hook run", times.run)}`;
 }
 
 /** The report as lines: what was timed, what was not, and what could not be read. */
@@ -150,6 +166,7 @@ export function formatHookTimesReport(report: HookTimesReport): string {
       `  ${times.kind}: ${answered}${times.answered} answered; p50 ${range(times.p50)}; p95 ${range(times.p95)}; ${times.target === null ? "no target" : targetText(times.target)}`,
     );
     lines.push(`    ${partText(times)}`);
+    lines.push(`    ${runText(times)}`);
   }
   if (report.files > 0 && !report.kinds.some((times) => times.kind === "tool"))
     lines.push("  tool: none answered; its p95 is unknown.");

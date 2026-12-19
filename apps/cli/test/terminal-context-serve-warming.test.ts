@@ -19,7 +19,8 @@ vi.mock("../src/terminal-context-served-hook.js", () => ({
 }));
 
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
-const { servedTerminalContextRun } = await import("../src/terminal-context-serve.js");
+const { servedTerminalContextAdmission, servedTerminalContextRun } =
+  await import("../src/terminal-context-serve.js");
 const { TerminalContextRunBlocked } = await import("../src/terminal-context-serving.js");
 const { terminalContextWarmth } = await import("../src/terminal-context-warmth.js");
 
@@ -75,8 +76,7 @@ const toolRequest = {
 
 it("refuses a tool hook whose wait for warming ran out, before the hook chose any memory", async () => {
   const { warmth, finish } = await warmingInFlight(50);
-  const run = servedTerminalContextRun("/store", warmth);
-  const refused = await run(toolRequest).then(
+  const refused = await servedTerminalContextAdmission(warmth)().then(
     () => null,
     (error: unknown) => error,
   );
@@ -89,16 +89,19 @@ it("refuses a tool hook whose wait for warming ran out, before the hook chose an
   warmth.stop();
 });
 
-it("starts a tool hook only once warming ended, and counts the wait in the hook's time", async () => {
+it("admits a tool hook only once warming ended, and leaves the wait out of the client's part", async () => {
   const { warmth, finish } = await warmingInFlight(60_000);
-  const run = servedTerminalContextRun("/store", warmth);
-  const answer = run(toolRequest);
+  // Serving runs the hook only after admission (terminal-context-serving.ts).
+  const answer = servedTerminalContextAdmission(warmth)().then(() =>
+    servedTerminalContextRun("/store", warmth)(toolRequest),
+  );
   await new Promise((done) => setTimeout(done, 30));
   expect(runServedTerminalHook).not.toHaveBeenCalled();
   finish();
   await answer;
   // The hook ran alone: warming had ended when it started.
   expect(hookSaw).toEqual([false]);
-  expect(vi.mocked(runServedTerminalHook).mock.calls[0]![0].elapsed).toBeGreaterThanOrEqual(25);
+  // The client's part is what it spent before connecting; the wait is timed by serving instead.
+  expect(vi.mocked(runServedTerminalHook).mock.calls[0]![0].elapsed).toBe(0);
   warmth.stop();
 });
