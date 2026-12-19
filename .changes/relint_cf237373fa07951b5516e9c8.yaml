@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cf237373fa07951b5516e9c8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Take the session host's call reports that arrive together in one step, so a new core no longer holds a turn's end behind hundreds of them."
