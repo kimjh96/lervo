@@ -65,23 +65,31 @@ export async function reserveConvergenceProviderCall(input: {
       )
         db.prepare("DELETE FROM budgets WHERE obligation_id=?").run(id);
     }
+    // A windowed obligation's rows spent before windows existed, under this evaluation logic or
+    // an earlier one no reservation reads again, have no close yet; their window starts now.
+    const windowed =
+      input.windowMs === undefined
+        ? 0
+        : Number(
+            db
+              .prepare("UPDATE budgets SET closes_at=? WHERE obligation_id=? AND closes_at IS NULL")
+              .run(now + input.windowMs, input.obligationId).changes,
+          );
     const id = sha256(canonicalJson([input.batchId, convergenceEvaluationContract()]));
     const prior = sqliteRow(
       db.prepare("SELECT calls,closes_at FROM budgets WHERE batch_hash=?").get(id),
     );
     const count = prior === undefined ? 0 : Number(prior.calls);
-    // A windowed batch spent before windows existed has no close yet; its window starts now.
     const closesAt =
       input.windowMs === undefined
         ? null
-        : prior === undefined || prior.closes_at === null
+        : prior === undefined
           ? now + input.windowMs
           : Number(prior.closes_at);
     if (!Number.isSafeInteger(count) || count < 0)
       throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain");
     if (count >= input.maximumCalls) {
-      if (closesAt !== null && prior !== undefined && prior.closes_at === null) {
-        db.prepare("UPDATE budgets SET closes_at=? WHERE batch_hash=?").run(closesAt, id);
+      if (windowed > 0) {
         db.exec("COMMIT");
         transaction = false;
       }

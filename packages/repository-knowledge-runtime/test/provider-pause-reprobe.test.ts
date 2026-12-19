@@ -325,5 +325,9 @@ it("skips every provider a spent probe budget denies, with no native re-probe an
   expect(reserveConvergenceProviderCall).toHaveBeenCalledTimes(2);
   expect(createNoCapabilityProviderJsonRunner).not.toHaveBeenCalled();
   expect(probeProviderCli).toHaveBeenCalledTimes(1);
-  expect((await f.state()).paused).toBe(true);
+  // A refused re-probe made no call, so the pause's backoff stays where it was.
+  expect(await f.state()).toMatchObject({
+    paused: true,
+    nextReprobeAt: new Date(origin.getTime() + hour).toISOString(),
+  });
 });

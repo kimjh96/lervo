@@ -50,19 +50,26 @@ export async function probeBackgroundProviderCli(input: {
   });
   if (admission === null)
     throw new KnowledgeConvergenceRuntimeError("knowledge_capacity_unavailable");
+  // A probe the budget refuses made no call: its admission, and a re-probe it claimed, go back.
+  let unused = false;
   try {
     if (identity.provider === "codex") {
       const contract = await probeProviderCli({ ...identity, strategy });
       if (!contract.admitted || !recovery) return contract;
     }
-    await reserveConvergenceProviderCall({
-      repositoryRoot: input.storage.paths.repositoryRoot,
-      events: input.storage.events,
-      obligationId: input.delegationHash,
-      batchId: `provider-cli-admission:${input.delegationHash}`,
-      maximumCalls: input.maximumCalls,
-      windowMs: PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
-    });
+    try {
+      await reserveConvergenceProviderCall({
+        repositoryRoot: input.storage.paths.repositoryRoot,
+        events: input.storage.events,
+        obligationId: input.delegationHash,
+        batchId: `provider-cli-admission:${input.delegationHash}`,
+        maximumCalls: input.maximumCalls,
+        windowMs: PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
+      });
+    } catch (error) {
+      unused = true;
+      throw error;
+    }
     let observed = false;
     const observeUsage: NonNullable<
       Parameters<typeof probeProviderCli>[0]["observeUsage"]
@@ -94,6 +101,6 @@ export async function probeBackgroundProviderCli(input: {
       await pauseKnowledgeProviderFailure({ ...input, provider: identity.provider }, error);
     throw error;
   } finally {
-    await admission.release();
+    await admission.release(unused ? { unused } : undefined);
   }
 }

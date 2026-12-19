@@ -118,7 +118,8 @@ export interface KnowledgeProviderAdmission {
   observationHash: string;
   /**
    * Ends the call. `unused`: it made no provider call, so a foreground share grant it took goes
-   * back, and the share's spacing counts calls rather than admissions.
+   * back, and the share's spacing counts calls rather than admissions. A pause re-probe it claimed
+   * goes back too, so a re-probe that never ran does not lengthen the pause's backoff.
    */
   release(options?: { unused?: boolean }): Promise<void>;
 }
@@ -242,7 +243,8 @@ export async function acquireKnowledgeProviderAdmission(input: {
       grant = foregroundShareBeforeGrant(db, { shareClass, grantedAt: now });
       recordForegroundShareClassGrant(db, shareClass, now);
     }
-    if (input.purpose === "pause_reprobe" && pause?.reset_at === null)
+    const reprobe = input.purpose === "pause_reprobe" && pause?.reset_at === null ? pause : null;
+    if (reprobe !== null)
       db.prepare(
         "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
       ).run(now, input.provider);
@@ -260,7 +262,22 @@ export async function acquireKnowledgeProviderAdmission(input: {
     transactionOpen = false;
     return {
       observationHash,
-      release: admissionRelease({ directory, repositoryHash, nonce, grant }),
+      release: admissionRelease({
+        directory,
+        repositoryHash,
+        nonce,
+        grant,
+        reprobe:
+          reprobe === null
+            ? null
+            : {
+                provider: input.provider,
+                attempts: Number(reprobe.reprobe_attempts ?? 0),
+                lastReprobeAt:
+                  typeof reprobe.last_reprobe_at === "number" ? reprobe.last_reprobe_at : null,
+                claimedAt: now,
+              },
+      }),
     };
   } catch (error) {
     if (transactionOpen) db.exec("ROLLBACK");

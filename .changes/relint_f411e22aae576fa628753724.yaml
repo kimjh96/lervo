@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f411e22aae576fa628753724"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge no longer fails a cycle when paid provider admission probes spent their budget: the budget reopens every 24 hours, a spent budget leaves the provider unadmitted for now, and refused probes no longer lengthen a provider pause."
