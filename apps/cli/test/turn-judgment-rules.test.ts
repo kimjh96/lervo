@@ -260,7 +260,8 @@ describe("the rules whose breaks are counted only (ADR-0770)", () => {
       },
     );
     const countedOnly = languageRules(chosen!.byId);
-    expect(countedOnly("rule_c57d")).toBe(true);
-    expect(countedOnly("rule_f6e5")).toBe(false);
+    const at = { turn: { key: "t", part: "turn" as const }, path: null, range: null };
+    expect(countedOnly("rule_c57d", at)).toBe(true);
+    expect(countedOnly("rule_f6e5", at)).toBe(false);
   });
 });

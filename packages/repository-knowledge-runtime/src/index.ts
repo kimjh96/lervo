@@ -244,6 +244,33 @@ export {
 } from "./owner-rule-turn-judgments.js";
 export { turnAwaitsResident } from "./owner-rule-turn-rejudge-target.js";
 export {
+  judgedTurnWords,
+  judgedWords,
+  SEND_BACK_LOCK_WAIT_MS,
+  sendBackTurnJudgment,
+} from "./owner-rule-send-back.js";
+export {
+  claimLineCheck,
+  finishLineCheck,
+  type LineCheckClaim,
+} from "./owner-rule-line-check-cursor.js";
+export {
+  hasUndelivered,
+  sendBackCovers,
+  takeUndelivered,
+  type JudgedWords,
+  type RuleSendBack,
+  type RuleSendBackRecord,
+  type RuleSendBackTurnPart,
+} from "./owner-rule-send-back-record.js";
+export {
+  readSendBackRecord,
+  readSendBackRecords,
+  SendBackRecordUnreadableError,
+  updateSendBackRecord,
+  type SendBackSession,
+} from "./owner-rule-send-back-store.js";
+export {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
