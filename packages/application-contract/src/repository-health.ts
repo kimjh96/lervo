@@ -137,9 +137,20 @@ export interface RepositoryHealthProjectionV1 {
       turnCount?: number;
       selectedTurnCount?: number;
       pathMentionCount?: number;
-      /** ADR-0552 seven-day turns whose changes canon governs, and those that missed it. */
+      /**
+       * ADR-0852 section 5 seven-day turns that changed a path canon names, those that ran no
+       * query, and those whose query runs are unknown.
+       */
+      namedTurnCount?: number;
+      noQueryTurnCount?: number;
+      queryUnknownTurnCount?: number;
+      /**
+       * Turns whose changes the canon they selected governs and whose reads were observed, those
+       * that missed it, and those whose reads are unknown.
+       */
       governedTurnCount?: number;
       missedTurnCount?: number;
+      missedUnknownTurnCount?: number;
       /** ADR-0550 last replay over past changes, or null when none is recorded. */
       replay?: {
         observedAt: string;

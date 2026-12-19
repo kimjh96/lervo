@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 
 import { knowledgeUseObservedEventSchemaVersion } from "@lervo/event-contract";
-import { openProjectStorage } from "@lervo/project-storage";
+import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { errorCode } from "./command-error-output.js";
@@ -102,4 +102,30 @@ export async function recordKnowledgeQueryAnswered(input: {
   } catch (error) {
     return { status: "failed", code: errorCode(error) };
   }
+}
+
+/** Whether a turn ran `lervo knowledge query`; `unknown` when its runs were not recorded. */
+export type TurnQueryRuns = "ran" | "none" | "unknown";
+
+/** The runs a Stop reads after its turn's prepared context; a turn with more stays unknown. */
+const TURN_QUERY_RUNS = 1000;
+
+/**
+ * Whether the turn of `context` ran a query, from the runs recorded after it in its run. Only a
+ * store that writes schema 28 records runs, so below it every turn's runs are unknown.
+ */
+export function turnQueryRuns(
+  storage: Pick<ProjectStorage, "events" | "writableEventSchemaVersion">,
+  context: { eventId: string; runId: string; seq: number },
+): TurnQueryRuns {
+  if ((storage.writableEventSchemaVersion ?? 1) < knowledgeUseObservedEventSchemaVersion)
+    return "unknown";
+  const runs = storage.events.list({
+    runId: context.runId,
+    afterSeq: context.seq,
+    types: ["knowledge.query.answered"],
+    limit: TURN_QUERY_RUNS,
+  });
+  if (runs.some((event) => event.payload.contextEventId === context.eventId)) return "ran";
+  return runs.length === TURN_QUERY_RUNS ? "unknown" : "none";
 }

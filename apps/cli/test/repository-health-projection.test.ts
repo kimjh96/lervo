@@ -423,9 +423,22 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
       "1/3 turns selected governing documents, 0 cited",
     );
-    input.governance = { governedTurnCount: 4, missedTurnCount: 3 };
+    // ADR-0852, section 5: each count over its own denominator, with its unknowns apart.
+    input.governance = {
+      namedTurnCount: 6,
+      noQueryTurnCount: 2,
+      queryUnknownTurnCount: 1,
+      governedTurnCount: 4,
+      missedTurnCount: 3,
+      missedUnknownTurnCount: 1,
+    };
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
-      "3/4 changing turns missed governing canon",
+      "; 2/6 turns changed canon-named paths without a query, 1 unknown; 3/4 turns missed the canon they selected, 1 unknown",
+    );
+    // No turn changed a canon-named path: the check adds nothing.
+    input.governance = { ...input.governance, namedTurnCount: 0 };
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
+      "canon-named",
     );
     input.history!.events.push(turn(4, 1, 1));
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
