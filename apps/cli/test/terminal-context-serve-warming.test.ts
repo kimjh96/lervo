@@ -19,8 +19,7 @@ vi.mock("../src/terminal-context-served-hook.js", () => ({
 }));
 
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
-const { servedTerminalContextAdmission, servedTerminalContextRun } =
-  await import("../src/terminal-context-serve.js");
+const { servedTerminalContextWarmRunner } = await import("../src/terminal-context-serve.js");
 const { TerminalContextRunBlocked } = await import("../src/terminal-context-serving.js");
 const { terminalContextWarmth } = await import("../src/terminal-context-warmth.js");
 
@@ -76,7 +75,9 @@ const toolRequest = {
 
 it("refuses a tool hook whose wait for warming ran out, before the hook chose any memory", async () => {
   const { warmth, finish } = await warmingInFlight(50);
-  const refused = await servedTerminalContextAdmission(warmth)().then(
+  // The server runs what this gives it: a runner without its admission would run the hook at once.
+  const { admit } = servedTerminalContextWarmRunner("/store", warmth);
+  const refused = await admit().then(
     () => null,
     (error: unknown) => error,
   );
@@ -92,9 +93,8 @@ it("refuses a tool hook whose wait for warming ran out, before the hook chose an
 it("admits a tool hook only once warming ended, and leaves the wait out of the client's part", async () => {
   const { warmth, finish } = await warmingInFlight(60_000);
   // Serving runs the hook only after admission (terminal-context-serving.ts).
-  const answer = servedTerminalContextAdmission(warmth)().then(() =>
-    servedTerminalContextRun("/store", warmth)(toolRequest),
-  );
+  const { admit, run } = servedTerminalContextWarmRunner("/store", warmth);
+  const answer = admit().then(() => run(toolRequest));
   await new Promise((done) => setTimeout(done, 30));
   expect(runServedTerminalHook).not.toHaveBeenCalled();
   finish();

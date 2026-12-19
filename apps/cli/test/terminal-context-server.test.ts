@@ -795,14 +795,21 @@ it("runs no hook that admission refused, and times its answer with no run", asyn
   expect(timed[0]![2]).toBe(5);
 });
 
-it("keeps the client's part within the whole when the client's clock runs ahead", async () => {
-  const { socketPath, timed } = await timedServer(async () => answer);
+it("keeps the client's part and the run within the whole when the client's clock runs ahead", async () => {
+  // The hook runs 100 ms, but the client's own clock already claims more than the whole: the run
+  // is cut to what is left, so the wait the report derives is never negative (Orin on #1914).
+  const { socketPath, timed } = await timedServer(
+    () => new Promise((done) => setTimeout(() => done(answer), 100)),
+  );
   await exchange(
     socketPath,
     JSON.stringify(request({ elapsed: 900, startedAt: Date.now() - 300 })),
   );
   await vi.waitFor(() => expect(timed).toHaveLength(1));
-  expect(timed[0]![2]).toBe(timed[0]![1]);
+  const [, whole, client, ran] = timed[0]!;
+  expect(client).toBe(whole);
+  expect(ran).toBe(0);
+  expect(whole! - client! - ran!).toBe(0);
 });
 
 it("times a hook whose run failed, since the provider waited for its answer too", async () => {
@@ -819,6 +826,9 @@ it("times a hook whose run failed, since the provider waited for its answer too"
   expect(run).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(timed).toHaveLength(1));
   expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
+  // The hook was admitted and ran before it failed, so its answer carries the run.
+  expect(timed[0]).toHaveLength(4);
+  expect(timed[0]![3]).toBeGreaterThanOrEqual(0);
 });
 
 it("times a committed client that left before its answer, until it left", async () => {

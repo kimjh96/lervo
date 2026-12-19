@@ -22,6 +22,7 @@ import { startTerminalContextServer } from "./terminal-context-server.js";
 import {
   TerminalContextRunBlocked,
   type TerminalContextOverrunReason,
+  type TerminalContextRunner,
 } from "./terminal-context-serving.js";
 import {
   serveTerminalContextLane,
@@ -52,15 +53,22 @@ async function runtimeHash(entry: string): Promise<string> {
 }
 
 /**
- * When the server may run a hook: once its warming ended. Warming never runs beside a hook, which
- * applies its session's values to the whole process. Past the wait the hook is refused before it
- * starts, so a tool hook's memory selection time never counts warming's (ADR-0726, "Agent memory
- * performance"). The wait is the request's: it counts in the whole time, and in neither the
- * client's part nor the hook's run.
+ * What the warming server runs, and when it may: the hook runs once its warming ended. Warming
+ * never runs beside a hook, which applies its session's values to the whole process. Past the wait
+ * the hook is refused before it starts, so a tool hook's memory selection time never counts
+ * warming's (ADR-0726, "Agent memory performance"). The wait is the request's: it counts in the
+ * whole time, and in neither the client's part nor the hook's run. Admission and the run come
+ * together, so a server that warms cannot take the run without the wait.
  */
-export function servedTerminalContextAdmission(warmth: TerminalContextWarmth): () => Promise<void> {
-  return async () => {
-    if (!(await warmth.beforeRequest())) throw new TerminalContextRunBlocked(["warming"]);
+export function servedTerminalContextWarmRunner(
+  store: string,
+  warmth: TerminalContextWarmth,
+): Required<Pick<TerminalContextRunner, "admit" | "run">> {
+  return {
+    admit: async () => {
+      if (!(await warmth.beforeRequest())) throw new TerminalContextRunBlocked(["warming"]);
+    },
+    run: servedTerminalContextRun(store, warmth),
   };
 }
 
@@ -217,8 +225,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     onTimed: timed,
     now: Date.now,
     onBusyDecline: (kind, slots, at) => stats.busyDecline(kind, slots, at),
-    admit: servedTerminalContextAdmission(warmth),
-    run: servedTerminalContextRun(store, warmth),
+    ...servedTerminalContextWarmRunner(store, warmth),
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the
     // supervisor that this exit followed served work, so it restarts the server without backing off.

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { parseTerminalContextLaneMessage } from "../src/terminal-context-lane-protocol.js";
+import {
+  parseTerminalContextLaneMessage,
+  terminalContextTimedMessage,
+} from "../src/terminal-context-lane-protocol.js";
 
 describe("terminal context lane protocol", () => {
   it("reads every message a lane sends", () => {
@@ -47,6 +50,16 @@ describe("terminal context lane protocol", () => {
       clientMilliseconds: 30,
       runMilliseconds: 6,
     });
+    // A lane's own message carries the run it timed, so the server counts it (Orin on #1914).
+    expect(parseTerminalContextLaneMessage(terminalContextTimedMessage("tool", 41, 30, 6))).toEqual(
+      {
+        type: "timed",
+        kind: "tool",
+        milliseconds: 41,
+        clientMilliseconds: 30,
+        runMilliseconds: 6,
+      },
+    );
     // What a lane holds at a busy decline (ADR-0816), or nothing.
     expect(
       parseTerminalContextLaneMessage({

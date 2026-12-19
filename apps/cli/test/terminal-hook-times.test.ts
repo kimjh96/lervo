@@ -199,6 +199,30 @@ describe("a server's hook times", () => {
     });
   });
 
+  it("names a file whose wait or run is not counts per kind as unreadable", async () => {
+    const times = await directory();
+    const writer = terminalHookTimes(times, () => NOON, 13);
+    writer.answered("tool", 180, 40, 25);
+    await writer.flush();
+    const [name] = await readdir(times);
+    const file = JSON.parse(await readFile(resolve(times, name!), "utf8")) as {
+      days: Record<string, Record<string, unknown>>;
+    };
+    const day = file.days["2026-12-17"]!;
+    await writeFile(
+      resolve(times, "server-8-8.json"),
+      JSON.stringify({ ...file, days: { "2026-12-17": { ...day, wait: { tool: [1] } } } }),
+    );
+    await writeFile(
+      resolve(times, "server-9-9.json"),
+      JSON.stringify({ ...file, days: { "2026-12-17": { ...day, run: { tool: "25" } } } }),
+    );
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+      files: 1,
+      unreadable: ["server-8-8.json", "server-9-9.json"],
+    });
+  });
+
   it("reads no file as no server, not as an error", async () => {
     const times = await directory();
     expect(await readTerminalHookTimes(times, "2026-12-17")).toEqual({
