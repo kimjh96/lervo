@@ -371,7 +371,7 @@ describe("widening a conversation lease", () => {
     });
   });
 
-  it("refuses a suspended lead as inactive, apart from a stale revision, until it is resumed (pli_d1aae995)", async () => {
+  it("refuses a suspended lead as suspended, apart from a stale revision, until it is resumed (pli_d1aae995)", async () => {
     const root = await repository();
     const { lead, assignment } = await conversation(root);
     const suspended = await changeAgentStatus({
@@ -381,7 +381,7 @@ describe("widening a conversation lease", () => {
       status: "suspended",
     });
     await expect(widen(root, lead, assignment, [])).rejects.toMatchObject({
-      code: "agent_inactive",
+      code: "agent_suspended",
     });
     const created = await createAssignment({
       repositoryRoot: root,
@@ -400,7 +400,7 @@ describe("widening a conversation lease", () => {
         sessionId: LEAD_SESSION,
         now: NOW,
       }),
-    ).rejects.toMatchObject({ code: "agent_inactive" });
+    ).rejects.toMatchObject({ code: "agent_suspended" });
     await changeAgentStatus({
       repositoryRoot: root,
       agentId: lead.agentId,
@@ -408,6 +408,20 @@ describe("widening a conversation lease", () => {
       status: "active",
     });
     expect(await widen(root, lead, assignment, [])).toMatchObject({ status: "widened" });
+  });
+
+  it("refuses a retired lead as a stale lifecycle, since no resume lifts it (Bora, #1849)", async () => {
+    const root = await repository();
+    const { lead, assignment } = await conversation(root);
+    await changeAgentStatus({
+      repositoryRoot: root,
+      agentId: lead.agentId,
+      expectedRevision: lead.revision,
+      status: "retired",
+    });
+    await expect(widen(root, lead, assignment, [])).rejects.toMatchObject({
+      code: "agent_state_conflict",
+    });
   });
 
   it("never conflicts with a read-only lease", async () => {

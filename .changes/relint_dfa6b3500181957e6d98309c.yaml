@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dfa6b3500181957e6d98309c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A suspended agent's turn end no longer holds its Stop or wakes it with Lervo's turn: the claim refuses an inactive agent as agent_inactive, which nothing retries, and the wait keeps its unchecked paths until the agent is resumed (pli_d1aae995)"

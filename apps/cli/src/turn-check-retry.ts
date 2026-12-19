@@ -10,15 +10,19 @@ import {
   type TurnReconciliation,
 } from "./conversation-turn-reconciliation.js";
 import { listedPaths } from "./claim-message.js";
-import { WAIT_PATHS, type TurnCheckWait } from "./turn-check-waits.js";
+import { UNTIL_RESUMED, WAIT_PATHS, type TurnCheckWait } from "./turn-check-waits.js";
 
 /** When each check runs after the turn's end, or after the check before it. */
 export const TURN_CHECK_DELAYS_MS: readonly number[] = [15_000, 45_000, 120_000, 300_000];
+/** How often the check runs again while the agent is suspended, until it is resumed. */
+export const TURN_CHECK_SUSPENDED_MS = 300_000;
 
 /** What the retries read, check, and deliver; replaced in tests. */
 export interface TurnCheckRetryPorts {
   wait(sessionId: string): Promise<TurnCheckWait | null>;
   clear(sessionId: string): Promise<void>;
+  /** Keeps the wait until the agent is resumed (`holdTurnCheckWaitUntilResumed`). */
+  holdUntilResumed(sessionId: string): Promise<void>;
   /** A check that is not final (`reconcileWaitingSession`). */
   reconcile(sessionId: string): Promise<TurnReconciliation>;
   /** Gives the session's agent a turn from Lervo; false when the room cannot route it. */
@@ -66,7 +70,10 @@ export class TurnCheckRetries {
 
   constructor(private readonly ports: TurnCheckRetryPorts) {}
 
-  /** A session's turn ended: when it ended unchecked, the first check is scheduled. */
+  /**
+   * A session's turn ended, or the resident took the session up after it started: when its last
+   * turn ended unchecked, the first check is scheduled.
+   */
   async ended(sessionId: string): Promise<void> {
     if (this.pending.has(sessionId)) return;
     const wait = await this.ports.wait(sessionId).catch(() => null);
@@ -79,10 +86,14 @@ export class TurnCheckRetries {
     this.pending.delete(sessionId);
   }
 
-  private next(sessionId: string, attempt: number): void {
+  private next(
+    sessionId: string,
+    attempt: number,
+    delayMs: number = TURN_CHECK_DELAYS_MS[attempt]!,
+  ): void {
     const cancel = this.ports.schedule(() => {
       void this.check(sessionId, attempt);
-    }, TURN_CHECK_DELAYS_MS[attempt]!);
+    }, delayMs);
     this.pending.set(sessionId, cancel);
   }
 
@@ -98,10 +109,14 @@ export class TurnCheckRetries {
     const reconciliation = checked?.reconciliation ?? null;
     const deferred = reconciliation?.status === "deferred" ? reconciliation : null;
     if (checked === null || deferred !== null) {
-      // An agent that is not active cannot be checked until it is resumed, and a turn would only
-      // wake it to end deferred again: the checks stop and the wait stays for its next `Stop`.
+      // A suspended agent cannot be checked until it is resumed, and a turn would only wake it to
+      // end deferred again. The wait stays and the check runs again until the suspension lifts, then
+      // tells the agent what it finds: a resumed agent has no turn of its own to check with until a
+      // record changes (Bora, #1849). Its tries count from the resume.
       if (deferredUntilResumed(deferred)) {
-        this.pending.delete(sessionId);
+        if (wait.code !== UNTIL_RESUMED)
+          await this.ports.holdUntilResumed(sessionId).catch(() => undefined);
+        if (this.pending.has(sessionId)) this.next(sessionId, 0, TURN_CHECK_SUSPENDED_MS);
         return;
       }
       if (attempt + 1 < TURN_CHECK_DELAYS_MS.length) {

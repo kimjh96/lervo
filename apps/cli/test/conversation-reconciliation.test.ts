@@ -433,12 +433,12 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     // The claim after the listing refuses the suspended agent until it is resumed.
     expect(await reconcileWaitingSession(first.sessionId)).toEqual({
       blockReason: null,
-      reconciliation: { status: "deferred", code: "agent_inactive", uncommittedPaths: [] },
+      reconciliation: { status: "deferred", code: "agent_suspended", uncommittedPaths: [] },
     });
     // Nothing blocks, so no second Stop follows; the wait stays for the check that narrows the lease.
     expect(await stop(first.sessionId, first.worktree)).toBeNull();
     expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
-      code: "agent_inactive",
+      code: "agent_suspended",
       uncommittedPaths: [],
     });
     // Uncommitted work stays unchecked until the resume, so its first Stop blocks nothing either:
@@ -446,7 +446,7 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     await writeFile(resolve(first.worktree, "src/h.ts"), "export const h = 1;\n");
     expect(await stop(first.sessionId, first.worktree)).toBeNull();
     expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
-      code: "agent_inactive",
+      code: "agent_suspended",
       uncommittedPaths: ["src/h.ts"],
     });
   });

@@ -1,7 +1,6 @@
 // When a conversation reconciles (Lervo ADE coordination, "Reconciliation"): at the turn's `Stop`,
 // whose first run blocks once on a conflict and whose second run lets the turn end, and when the
 // resident observes the lead session's exit, which no `Stop` may have followed.
-import type { AgentWorkforceError } from "@lervo/agent-workforce";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { branchFindingsAtStop } from "./branch-claim-recheck.js";
@@ -22,7 +21,12 @@ import {
   reconciliationMessage,
   unverifiedReconciliationMessage,
 } from "./reconciliation-message.js";
-import { clearTurnCheckWait, recordTurnCheckWait, turnCheckWaitsPath } from "./turn-check-waits.js";
+import {
+  clearTurnCheckWait,
+  recordTurnCheckWait,
+  turnCheckWaitsPath,
+  UNTIL_RESUMED,
+} from "./turn-check-waits.js";
 
 /**
  * How long after the `Stop` began its reconciliation may still list changes or take the scheduler
@@ -82,16 +86,13 @@ export function leftTurnUnchecked(reconciliation: ConversationReconciliation | n
   return reconciliation.uncommittedPaths?.length !== 0;
 }
 
-/** The claim's refusal of an agent that is not active, such as a suspended one. */
-const AGENT_INACTIVE: AgentWorkforceError["code"] = "agent_inactive";
-
 /**
  * Whether a reconciliation was deferred because its agent is not active. No retry lifts that: the
  * claim refuses until the agent is resumed, so neither the agent nor the resident can check the
  * turn sooner, and a turn given to the agent only ends deferred again (pli_d1aae995).
  */
 export function deferredUntilResumed(reconciliation: ConversationReconciliation | null): boolean {
-  return reconciliation?.status === "deferred" && reconciliation.code === AGENT_INACTIVE;
+  return reconciliation?.status === "deferred" && reconciliation.code === UNTIL_RESUMED;
 }
 
 /**
