@@ -11,6 +11,7 @@ import {
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import {
+  agentSessionRecords,
   roomSessionRecords,
   roomSessionsByAgent,
   memberWorkspacesOf,
@@ -150,6 +151,38 @@ describe("an agent with several sessions in one conversation", () => {
       ["agt_elio", "session-1"],
       ["agt_ciel", "ciel-first"],
     ]);
+  });
+});
+
+describe("a session that continues another (ADR-0821)", () => {
+  it("takes the continued session's place, so no choice of the agent's session finds it", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-hosted-continues-"));
+    roots.push(root);
+    const path = resolve(root, "hosted-launches.json");
+    const workspaceId = `wsp_${"6".repeat(24)}`;
+    const own = (index: number, sessionId: string) => ({
+      ...record(index, workspaceId),
+      sessionId,
+      agentId: "agt_sena",
+    });
+    const sessions = async () =>
+      (await agentSessionRecords(path, workspaceId, "agt_sena")).map((item) => item.sessionId);
+    await recordHostedLaunch(path, own(1, "sena-other"));
+    await recordHostedLaunch(path, own(2, "sena-long"));
+    await recordHostedLaunch(path, own(3, "sena-long"));
+    // Another workspace's record of the same ID is not this place's.
+    await recordHostedLaunch(path, { ...record(4), sessionId: "sena-long", agentId: "agt_sena" });
+
+    await recordHostedLaunch(path, { ...own(5, "sena-rotated"), continues: "sena-long" });
+    expect(await sessions()).toEqual(["sena-other", "sena-rotated"]);
+    expect(
+      (await agentSessionRecords(path, record(4).workspaceId, "agt_sena")).map(
+        (item) => item.sessionId,
+      ),
+    ).toEqual(["sena-long"]);
+    // The launch that removes the continued transcript drops `continues`; nothing else leaves.
+    await recordHostedLaunch(path, own(6, "sena-rotated"));
+    expect(await sessions()).toEqual(["sena-other", "sena-rotated"]);
   });
 });
 
