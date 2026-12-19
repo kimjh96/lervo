@@ -1,6 +1,12 @@
 import { resolve } from "node:path";
+import { verifySchemaValidatorArtifact } from "../../shared/schema-validator-artifact.mjs";
+import { schemaValidatorModulePath } from "../../shared/schema-validator-contract.mjs";
+import {
+  runtimeValidatorExtension,
+  runtimeValidatorModule,
+} from "./repository-runtime-validator-map.mjs";
 
-/** Only the shared application's validation import uses the finite eager selection. */
+/** Only the shared application's validation import loads validators one schema at a time. */
 export function repositoryRuntimeValidationPlugin(repositoryRoot) {
   const validator = resolve(repositoryRoot, "packages/schemas/dist/validate.js");
   const coordinateParser = resolve(
@@ -32,11 +38,17 @@ export function repositoryRuntimeValidationPlugin(repositoryRoot) {
   };
 }
 
+/** One CommonJS member per generated schema validator, named as the runtime map loads it. */
 export async function buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory) {
+  const { byName } = await verifySchemaValidatorArtifact(repositoryRoot);
   return build({
     absWorkingDir: repositoryRoot,
-    entryPoints: ["packages/schemas/dist/generated/validators.js"],
-    outfile: resolve(outputDirectory, "repository-runtime-validators.cjs"),
+    entryPoints: byName.names.map((name) => ({
+      in: `packages/schemas/dist/generated/${schemaValidatorModulePath(name)}`,
+      out: runtimeValidatorModule(name),
+    })),
+    outdir: outputDirectory,
+    outExtension: { ".js": runtimeValidatorExtension },
     bundle: true,
     platform: "node",
     target: "node22.13",

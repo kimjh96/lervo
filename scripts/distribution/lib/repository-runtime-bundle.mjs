@@ -24,7 +24,7 @@ export async function buildRepositoryRuntime(
   ];
   if (includeCli)
     exports.push('export { runCli, ensureStartupHostTerminalRuntime } from "./src/main.ts";');
-  const fallback = await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory);
+  const validators = await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory);
   const result = await build({
     absWorkingDir: repositoryRoot,
     stdin: {
@@ -49,7 +49,7 @@ export async function buildRepositoryRuntime(
     plugins: [repositoryRuntimeValidationPlugin(repositoryRoot), nodeSqliteBundlePlugin],
     target: "node22.13",
   });
-  result.metafile = mergeRepositoryRuntimeMetadata([fallback.metafile], result.metafile);
+  result.metafile = mergeRepositoryRuntimeMetadata([validators.metafile], result.metafile);
   await writeRepositoryRuntimeInventory(
     repositoryRoot,
     outputDirectory,
