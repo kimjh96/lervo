@@ -25,9 +25,9 @@ interface Records {
   readonly fail: (error: Error) => void;
 }
 
-/** How a late line names session s1 whose turn was of `given`, behind `ahead` steps. */
-const placed = (given: string, ahead: number) =>
-  `session=${sha256("s1")} given=${given} ahead=${ahead}`;
+/** How a late line names session s1 whose turn was of `given`, behind `ahead` steps of `by`. */
+const placed = (given: string, ahead: number, by = `end:${ahead}`) =>
+  `session=${sha256("s1")} given=${given} ahead=${ahead} ahead_by=${ahead === 0 ? "none" : by}`;
 
 /**
  * The core link's work side with a work link whose records the test settles, and a log that
@@ -38,9 +38,10 @@ function linked(places: Map<string, TurnPlace> = new Map()) {
   const reported: string[] = [];
   const records: Records[] = [];
   const link = {
-    placeOf: (session: string) => places.get(session) ?? { given: [], ahead: 0 },
+    placeOf: (session: string) => places.get(session) ?? { given: [], ahead: 0, aheadBy: {} },
     output: (session: string) => {
-      places.set(session, { given: [], ahead: (places.get(session)?.ahead ?? 0) + 1 });
+      const ahead = (places.get(session)?.ahead ?? 0) + 1;
+      places.set(session, { given: [], ahead, aheadBy: { end: ahead } });
       return new Promise<readonly RoomDelivery[]>((settle, fail) => records.push({ settle, fail }));
     },
     exited: () => undefined,
@@ -138,15 +139,16 @@ describe("a turn's end the records hold past the bound", () => {
   // waited, so none could be traced to its session, its calls, or what it waited behind.
   it("names the session's digest, what its turn was of, and the steps before it, read before the output", async () => {
     const call = `wrk_${"b".repeat(24)}_2`;
-    const places = new Map([["s1", { given: [call, "msg_owner"], ahead: 3 }]]);
+    const aheadBy = { report: 2, look: 1 };
+    const places = new Map([["s1", { given: [call, "msg_owner"], ahead: 3, aheadBy }]]);
     const { reported, end } = linked(places);
     const records = end();
     await pastBound();
     records.settle([]);
     await vi.advanceTimersByTimeAsync(0);
     expect(reported).toEqual([
-      `work_turn_late ${placed(`${call},msg_owner`, 3)} waited_ms=${TURN_END_WAIT_MS}`,
-      `work_turn_late_settled ${placed(`${call},msg_owner`, 3)} took_ms=${TURN_END_WAIT_MS} outcome=given`,
+      `work_turn_late ${placed(`${call},msg_owner`, 3, "look:1,report:2")} waited_ms=${TURN_END_WAIT_MS}`,
+      `work_turn_late_settled ${placed(`${call},msg_owner`, 3, "look:1,report:2")} took_ms=${TURN_END_WAIT_MS} outcome=given`,
     ]);
     expect(reported.join("\n")).not.toContain("=s1 ");
   });
