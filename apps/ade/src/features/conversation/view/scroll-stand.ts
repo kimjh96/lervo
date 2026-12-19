@@ -26,12 +26,18 @@ export interface ScrollStand {
   asked(offset: number): number;
   /**
    * Whether a row's change of size moves the scroll with it (`movesWithRow`), judged where the
-   * scroll stands. Judged at the virtualizer's offset, the part it keeps put a reader whose scroll
-   * stood at the end room's edge (20 px) 0.234375 px inside the room, and the newest reply grew
-   * 36.64 px under them with no write: the row they held moved past their scroll (CI run
-   * 50491316740, and a local run of the settled-line scene, pli_750bd8c7).
+   * scroll stands once the virtualizer's `offset` is written: the whole pixel `asked` would write
+   * it to, or where it stands while the virtualizer keeps no offset yet. Judged at the
+   * virtualizer's offset itself, the part it keeps put a reader whose scroll stood at the end
+   * room's edge (20 px) 0.234375 px inside the room, and the newest reply grew 36.64 px under them
+   * with no write: the row they held moved past their scroll (CI run
+   * 50491316740, and a local run of the settled-line scene, pli_750bd8c7). Judged where the scroll
+   * last stood, a landing's rows measured after the virtualizer had moved its offset 7200 px to
+   * keep the reader's row and before it wrote that move were judged at the old scroll, past the
+   * view; two of them grew 119 px each with no write and the reader's row moved 237.6 px (the rest
+   * scene, CI and local, pli_750bd8c7).
    */
-  movesWith(rowStart: number, endRoom: number): boolean;
+  movesWith(rowStart: number, offset: number | null, endRoom: number): boolean;
 }
 
 /** A scroll that stands at the end, with no part kept. */
@@ -51,6 +57,7 @@ export function scrollStand(): ScrollStand {
       part = offset - stands;
       return change;
     },
-    movesWith: (rowStart, endRoom) => movesWithRow(rowStart, stands, endRoom),
+    movesWith: (rowStart, offset, endRoom) =>
+      movesWithRow(rowStart, stands + (offset === null ? 0 : Math.round(offset - stands)), endRoom),
   };
 }
