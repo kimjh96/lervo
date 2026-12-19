@@ -155,12 +155,13 @@ export function useConversationList<W extends ShownWindow>(input: {
       writesTheChange(instance.scrollElement, stand.asked(offset + adjustments), behavior),
   });
   // A row's change of size moves the scroll as `movesWithRow` decides for every measure, first or
-  // again, in either direction, where the scroll stands. The virtualizer's own rule is made for a
+  // again, in either direction, where the scroll stands once the virtualizer's offset is written:
+  // a landing moves that offset before it writes the move. The virtualizer's own rule is made for a
   // list that grows toward its end: it moves the scroll for a row it measures again only when the
   // row stands wholly before the view, and not while the scroll runs back toward the row, which in
   // this list is the reader scrolling down to the live end.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
-    stand.movesWith(item.start, instance.options.paddingStart);
+    stand.movesWith(item.start, instance.scrollOffset, instance.options.paddingStart);
 
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);

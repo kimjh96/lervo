@@ -26,12 +26,21 @@ describe("scrollStand", () => {
     stand.heard(0);
     expect(stand.asked(19.765625)).toBe(20);
     expect(stand.heard(-20)).toBe(19.765625);
-    expect(stand.movesWith(20, END_ROOM)).toBe(true);
+    expect(stand.movesWith(20, 19.765625, END_ROOM)).toBe(true);
   });
 
   it("keeps the end room's growth at the end while the scroll stands inside the room", () => {
     const stand = scrollStand();
-    stand.heard(-19);
-    expect(stand.movesWith(20, END_ROOM)).toBe(false);
+    expect(stand.movesWith(20, stand.heard(-19), END_ROOM)).toBe(false);
+  });
+
+  it("judges a row's change of size where the scroll will stand once the virtualizer's move is written", () => {
+    const stand = scrollStand();
+    stand.asked(1346.421875);
+    stand.heard(-1346);
+    // A later page lands: the virtualizer moves its offset 7200 px to keep the reader's row and
+    // measures the landing's rows before it writes that move.
+    expect(stand.movesWith(7148, 8546.421875, END_ROOM)).toBe(true);
+    expect(stand.movesWith(8600, 8546.421875, END_ROOM)).toBe(false);
   });
 });
