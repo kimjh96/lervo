@@ -4,17 +4,15 @@
 // through unchanged. A CLI that is not an installed release runs nothing, since its run would be no
 // evidence of the installed product.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 
 import { CommandFailure } from "./command-error-output.js";
 import { installedCliIdentity, type InstalledCliReading } from "./installed-cli-identity.js";
 import { installedRunEvidence } from "./work-installed-reader.js";
 import { recordInstalledRun, type InstalledRun } from "./work-installed-runs.js";
+import { argumentsDigestOf, commandWordsOf } from "./work-run-store.js";
 import { readCliPackageVersion } from "./version-command.js";
 
-/** The command words a run keeps: lowercase words, as `knowledge query`, never a value. */
-const COMMAND_WORD = /^[a-z][a-z0-9-]*$/u;
-const MAXIMUM_COMMAND_WORDS = 3;
+export { commandWordsOf } from "./work-run-store.js";
 
 /** The work a run is evidence for, who ran it, and the arguments it runs the CLI with. */
 export interface InstalledWorkInput {
@@ -39,16 +37,6 @@ export interface InstalledWorkPorts {
   now(): Date;
 }
 
-/** The leading lowercase words of the arguments, up to three, stopping at the first other one. */
-export function commandWordsOf(program: readonly string[]): string[] {
-  const words: string[] = [];
-  for (const word of program) {
-    if (words.length === MAXIMUM_COMMAND_WORDS || !COMMAND_WORD.test(word)) break;
-    words.push(word);
-  }
-  return words;
-}
-
 /** Runs the installed CLI and records the run; the answer says what was recorded. */
 export async function runInstalledWork(
   input: InstalledWorkInput,
@@ -70,7 +58,7 @@ export async function runInstalledWork(
     product: "cli",
     ...reading.identity,
     command: commandWordsOf(input.program),
-    argumentsDigest: createHash("sha256").update(JSON.stringify(input.program)).digest("hex"),
+    argumentsDigest: argumentsDigestOf(input.program),
     exitCode: end.exitCode,
     signal: end.signal,
     durationMs: Math.max(0, ports.now().getTime() - started.getTime()),

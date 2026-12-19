@@ -17,8 +17,8 @@ import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.
 import { workRoleChecksText } from "./work-role-check-text.js";
 import type { WorkRoleChecks } from "./work-role-checks.js";
 
-/** The actions that answer with a changed record; `installed` answers with the run it recorded. */
-type ChangeAction = Exclude<WorkAction, "installed">;
+/** The actions that answer with a changed record; `installed` and `tested` answer with their run. */
+type ChangeAction = Exclude<WorkAction, "installed" | "tested">;
 
 const SAID: Readonly<Record<ChangeAction, string>> = {
   assign: "Assigned",

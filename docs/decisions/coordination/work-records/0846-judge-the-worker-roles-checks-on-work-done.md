@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-19
-Amended by: [ADR-0851](0851-record-installed-cli-runs-as-evidence-for-work.md) (`installed_app` is read from recorded installed CLI runs)
+Amended by: [ADR-0851](0851-record-installed-cli-runs-as-evidence-for-work.md) (`installed_app` is read from recorded installed CLI runs), [ADR-0859](0859-record-test-runs-bound-to-the-works-commit-as-evidence.md) (`tests` is read from recorded test runs of the work's commit)
 Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), [ADR-0209](../../execution/orchestration/0209-versioned-repository-role-contracts.md), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [work commands](../../../specifications/knowledge/work-records/commands.md#role-checks), `pli_1ad10a0d`
 
 ## Context
@@ -43,5 +43,5 @@ A role contract lists evaluation checks, each with a category such as `artifact_
 ## Follow-up
 
 - After a release that reads `tests` and `installed_app` is installed on every repository, add a check of each to `core-engineer` and `ade-engineer`, and run `lervo upgrade --apply` for the new role hashes.
-- Record test runs as evidence bound to a commit, and give `tests` its reader.
-- Record installed product runs as evidence bound to the installed version and revision, and give `installed_app` its reader.
+- Record test runs as evidence bound to a commit, and give `tests` its reader: done in ADR-0859.
+- Record installed product runs as evidence bound to the installed version and revision, and give `installed_app` its reader: done for the CLI in ADR-0851.
