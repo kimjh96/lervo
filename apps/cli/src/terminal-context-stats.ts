@@ -4,10 +4,22 @@
 import { readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import type { TerminalContextLaneSlot } from "./terminal-context-holding.js";
+
 export const TERMINAL_CONTEXT_STATS_FILE = "context-stats.json";
 
 /** The answer latencies kept per kind, from which the stats file reports percentiles. */
 const ANSWER_SAMPLES = 100;
+/** The busy declines kept with every slot's holder (ADR-0816). */
+const BUSY_DECLINE_SAMPLES = 100;
+/** A phase or work list a lane did not report in time. */
+const UNKNOWN = "unknown";
+
+/** The holder a busy decline's tally counts for a slot: `<kind>:<phase>`, or its state. */
+function holderKey(slot: TerminalContextLaneSlot): string {
+  if (slot.state !== "holding") return slot.state;
+  return `${slot.holding.kind}:${slot.holding.phase ?? UNKNOWN}`;
+}
 /** A temporary file this old belongs to a writer that exited between its write and its rename. */
 const STALE_TEMPORARY_MILLISECONDS = 60_000;
 const TEMPORARY = /^context-stats\.json\.\d{1,10}\.tmp$/u;
@@ -36,6 +48,11 @@ export interface TerminalContextStats {
     request?: { kind: string; launcher?: string | undefined; lane?: number },
   ): void;
   answered(kind: string, milliseconds: number): void;
+  /**
+   * Notes what held each slot, the server as lane 1, when a hook of `kind` was declined busy at
+   * epoch milliseconds `at`.
+   */
+  busyDecline(kind: string, slots: readonly TerminalContextLaneSlot[], at: number): void;
   /** Notes a lane process that started: on an overflow, or as a restart. */
   started(lane: number): void;
   /** Notes a lane that ended: retired as unused, or exited after an overrun or a crash. */
@@ -70,6 +87,17 @@ export function terminalContextStats(
     /** Lanes that the server stopped as unused, by lane. */
     laneRetirements: {} as Record<string, number>,
     declined: {} as Record<string, number>,
+    /**
+     * What held each slot at a `busy` decline (ADR-0816). `holders` and `work` count per lane:
+     * the holder as `<kind>:<phase>` or the lane's state, and each work name it ran, `unknown`
+     * where a lane did not answer in time. `recent` keeps the latest 100 declines whole.
+     */
+    busyDeclines: {
+      count: 0,
+      holders: {} as Record<string, Record<string, number>>,
+      work: {} as Record<string, Record<string, number>>,
+      recent: [] as { at: string; kind: string; slots: TerminalContextLaneSlot[] }[],
+    },
     lastServedAt: null as string | null,
     /**
      * Milliseconds from the client's start to the answer, by kind, over the latest 100 answers:
@@ -118,6 +146,23 @@ export function terminalContextStats(
         p95: percentile(sorted, 0.95),
         last: Math.round(milliseconds),
       };
+      write();
+    },
+    busyDecline(kind, slots, at) {
+      const declines = stats.busyDeclines;
+      declines.count += 1;
+      for (const slot of slots) {
+        const lane = String(slot.lane);
+        count((declines.holders[lane] ??= {}), holderKey(slot));
+        if (slot.state !== "holding") continue;
+        const work = (declines.work[lane] ??= {});
+        if (slot.holding.work === null) count(work, UNKNOWN);
+        else for (const name of slot.holding.work) count(work, name);
+      }
+      declines.recent = [
+        ...declines.recent,
+        { at: new Date(at).toISOString(), kind, slots: [...slots] },
+      ].slice(-BUSY_DECLINE_SAMPLES);
       write();
     },
     started(lane) {

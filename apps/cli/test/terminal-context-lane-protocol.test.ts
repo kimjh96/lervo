@@ -23,6 +23,19 @@ describe("terminal context lane protocol", () => {
     expect(
       parseTerminalContextLaneMessage({ type: "timed", kind: "prompt", milliseconds: null }),
     ).toEqual({ type: "timed", kind: "prompt", milliseconds: null });
+    // What a lane holds at a busy decline (ADR-0816), or nothing.
+    expect(
+      parseTerminalContextLaneMessage({
+        type: "holding",
+        query: 2,
+        report: { phase: "records", work: ["claim_record"] },
+      }),
+    ).toEqual({ type: "holding", query: 2, report: { phase: "records", work: ["claim_record"] } });
+    expect(parseTerminalContextLaneMessage({ type: "holding", query: 3, report: null })).toEqual({
+      type: "holding",
+      query: 3,
+      report: null,
+    });
   });
 
   it("reads nothing it does not know, so a malformed message changes no lane", () => {
@@ -36,6 +49,10 @@ describe("terminal context lane protocol", () => {
       { type: "timed", kind: "tool" },
       { type: "timed", kind: "tool", milliseconds: "41" },
       { type: "finish", kind: "tool" },
+      { type: "holding", report: null },
+      { type: "holding", query: 1 },
+      { type: "holding", query: 1, report: { phase: "lunch", work: [] } },
+      { type: "holding", query: 1, report: { phase: "hook", work: ["/tmp/path"] } },
     ])
       expect(parseTerminalContextLaneMessage(value)).toBeNull();
   });

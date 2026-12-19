@@ -20,7 +20,7 @@ vi.mock("../src/terminal-context-served-hook.js", () => ({
 
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
 const { servedTerminalContextRun } = await import("../src/terminal-context-serve.js");
-const { TerminalContextRunBlocked } = await import("../src/terminal-context-server.js");
+const { TerminalContextRunBlocked } = await import("../src/terminal-context-serving.js");
 const { terminalContextWarmth } = await import("../src/terminal-context-warmth.js");
 
 const roots: string[] = [];

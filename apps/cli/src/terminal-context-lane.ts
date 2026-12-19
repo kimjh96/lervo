@@ -12,7 +12,8 @@ import type { TerminalContextRequest } from "./terminal-context-request.js";
 import {
   serveAcceptedTerminalContext,
   type TerminalContextRunner,
-} from "./terminal-context-server.js";
+  type TerminalContextServing,
+} from "./terminal-context-serving.js";
 import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 /** How long an overrun's exit waits for the lane's last messages to be written. */
@@ -65,6 +66,11 @@ export function serveTerminalContextLane(input: {
     unwritten -= 1;
     if (unwritten === 0) for (const resume of written.splice(0)) resume();
   };
+  /**
+   * The request the lane served last, from the server's release; it says itself whether it still
+   * holds anything (ADR-0816).
+   */
+  let serving: TerminalContextServing | null = null;
   const send = (message: TerminalContextLaneMessage, failed?: () => void) => {
     unwritten += 1;
     try {
@@ -93,7 +99,7 @@ export function serveTerminalContextLane(input: {
     if (passed === null) return;
     const { socket, request, rest } = passed;
     passed = null;
-    serveAcceptedTerminalContext(
+    serving = serveAcceptedTerminalContext(
       socket,
       request,
       late.length === 0 ? rest : Buffer.concat([rest, late]),
@@ -115,7 +121,8 @@ export function serveTerminalContextLane(input: {
       },
       (overran) => {
         busy = false;
-        // A lane about to exit takes nothing more; the server frees it when it closes.
+        // A lane about to exit takes nothing more; the server frees it when it closes. Until then
+        // its request still says what it holds (ADR-0816).
         if (!overran && !exiting) send({ type: "idle" });
         idle?.();
       },
@@ -145,6 +152,14 @@ export function serveTerminalContextLane(input: {
     }
     if (command?.type === "cancel") {
       if (passed?.id === command.id) drop();
+      return;
+    }
+    // A busy decline asks what this lane holds (ADR-0816): a connection the server has not
+    // released yet runs nothing here.
+    if (command?.type === "holding") {
+      const report =
+        passed === null ? (serving?.held() ?? null) : { phase: "handoff" as const, work: [] };
+      send({ type: "holding", query: command.query, report });
       return;
     }
     if (command?.type !== "request" || socket === undefined) return;

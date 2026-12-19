@@ -17,6 +17,11 @@ import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
+import {
+  terminalContextHoldingQuestions,
+  terminalContextLaneSlots,
+  type TerminalContextLaneHeld,
+} from "./terminal-context-holding.js";
 import type { TerminalContextLanes } from "./terminal-context-server.js";
 
 /** The most lanes a host runs at once. Each one is a Node process with the hook runtime loaded. */
@@ -38,8 +43,11 @@ interface Lane {
   wanted: boolean;
   /** The lane loaded its runtime and listens for requests. */
   ready: boolean;
-  /** The lane holds a request, from its handoff until the lane says it is idle. */
-  busy: boolean;
+  /**
+   * The request the lane holds, from its handoff until the lane says it is idle: its kind and
+   * when it was handed over, which a busy decline names (ADR-0816).
+   */
+  busy: TerminalContextLaneHeld | null;
   /** A request reached this process, so its exit follows work, not a failure to start. */
   served: boolean;
   /**
@@ -67,7 +75,7 @@ function stoppedLane(number: number): Lane {
     child: null,
     wanted: false,
     ready: false,
-    busy: false,
+    busy: null,
     served: false,
     owesTime: false,
     passing: null,
@@ -97,6 +105,11 @@ function tell(lane: Lane, command: TerminalContextLaneCommand): void {
   } catch {
     // Nothing to tell: the lane exits when its channel closes.
   }
+}
+
+/** Asks a busy lane what it holds, under the question's number. */
+function askHolding(lane: Lane, query: number): void {
+  tell(lane, { type: "holding", query });
 }
 
 /**
@@ -247,6 +260,7 @@ export function startTerminalContextLanes(input: {
   let finished: (() => void) | null = null;
   /** Names each passed connection, so a late answer about an earlier one is told apart. */
   let passes = 0;
+  const questions = terminalContextHoldingQuestions();
   const lanes = Array.from({ length: input.count ?? TERMINAL_CONTEXT_LANE_COUNT }, (_, index) =>
     stoppedLane(index + FIRST_LANE_NUMBER),
   );
@@ -261,7 +275,7 @@ export function startTerminalContextLanes(input: {
     if (!lane.wanted || finishing) return;
     lane.retire = setTimeout(() => {
       lane.retire = null;
-      if (lane.busy || lane.child === null) return;
+      if (lane.busy !== null || lane.child === null) return;
       // Told to finish, it takes nothing more; the next overflow starts a fresh one.
       Object.assign(lane, { wanted: false, ready: false });
       tell(lane, { type: "finish" });
@@ -274,7 +288,7 @@ export function startTerminalContextLanes(input: {
     Object.assign(lane, {
       child,
       ready: false,
-      busy: false,
+      busy: null,
       served: false,
       owesTime: false,
       overflowStart,
@@ -290,8 +304,11 @@ export function startTerminalContextLanes(input: {
         arm(lane);
       } else if (message.type === "idle") {
         // It served a request to its end: an earlier failure of this lane is behind it.
-        Object.assign(lane, { busy: false, failureWait: FIRST_FAILURE_WAIT_MILLISECONDS });
+        Object.assign(lane, { busy: null, failureWait: FIRST_FAILURE_WAIT_MILLISECONDS });
         arm(lane);
+      } else if (message.type === "holding") {
+        questions.answer(message.query, message.report);
+        return;
       } else if (message.type === "received") {
         // An answer for a connection this process already gave up names another one.
         if (lane.passing?.id !== message.id) return;
@@ -310,7 +327,7 @@ export function startTerminalContextLanes(input: {
       lane.owesTime = false;
       disarm(lane);
       abandonConnection(lane);
-      Object.assign(lane, { child: null, ready: false, busy: false, overflowStart: false });
+      Object.assign(lane, { child: null, ready: false, busy: null, overflowStart: false });
       if (close === "finished") {
         if (allExited()) finished?.();
         return;
@@ -340,16 +357,16 @@ export function startTerminalContextLanes(input: {
   return {
     hand(socket, request, rest) {
       if (finishing) return false;
-      const lane = lanes.find((each) => each.ready && !each.busy && each.child?.connected);
+      const lane = lanes.find((each) => each.ready && each.busy === null && each.child?.connected);
       if (lane === undefined) {
         overflow();
         return false;
       }
-      Object.assign(lane, { busy: true, served: true });
+      Object.assign(lane, { busy: { kind: request.kind, at: now() }, served: true });
       disarm(lane);
       const free = () => {
         lane.passing?.stopWatching();
-        Object.assign(lane, { busy: false, passing: null });
+        Object.assign(lane, { busy: null, passing: null });
         arm(lane);
       };
       passes += 1;
@@ -357,8 +374,9 @@ export function startTerminalContextLanes(input: {
       free();
       return false;
     },
-    busy: () => lanes.some((lane) => lane.busy),
+    busy: () => lanes.some((lane) => lane.busy !== null),
     owedTimes: () => lanes.filter((lane) => lane.owesTime).length,
+    slots: () => terminalContextLaneSlots(lanes, now(), questions, askHolding),
     finish() {
       finishing = true;
       for (const lane of lanes) {

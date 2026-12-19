@@ -309,6 +309,74 @@ it("runs a handed request once its client commits, and tells the server when it 
   expect(asked).toBe(1);
 });
 
+it("answers what it holds when a busy decline asks, at each step of a request (ADR-0816)", async () => {
+  const lane = channel();
+  let finish!: (answer: TerminalContextAnswer) => void;
+  let drain!: (drained: boolean) => void;
+  let ran = 0;
+  serveTerminalContextLane({
+    channel: lane.channel,
+    runner: {
+      run: () => {
+        ran += 1;
+        return new Promise<TerminalContextAnswer>((done) => (finish = done));
+      },
+      now: Date.now,
+    },
+    onFinish: () => undefined,
+  });
+  let query = 0;
+  const ask = () => {
+    query += 1;
+    lane.deliver({ type: "holding", query });
+    return lane.sent.at(-1);
+  };
+  const until = (met: () => boolean) =>
+    new Promise<void>((done) => {
+      const wait = () => (met() ? done() : setTimeout(wait, 5));
+      wait();
+    });
+  expect(ask()).toEqual({ type: "holding", query: 1, report: null });
+  const { client, server } = await connectedPair();
+  let received = "";
+  client.on("data", (chunk) => (received += chunk));
+  lane.deliver({ type: "request", id: 4, request: request(), rest: "" }, server);
+  // The server has not released its copy: nothing runs here yet.
+  expect(ask()).toEqual({ type: "holding", query: 2, report: { phase: "handoff", work: [] } });
+  lane.deliver({ type: "released", id: 4, rest: "" });
+  await until(() => received === "A");
+  expect(ask()).toEqual({ type: "holding", query: 3, report: { phase: "commit_wait", work: [] } });
+  client.write("G");
+  await until(() => ran === 1);
+  expect(ask()).toEqual({ type: "holding", query: 4, report: { phase: "hook", work: ["hook"] } });
+  let afterDrain!: (ended: boolean) => void;
+  let afterDrainRan = false;
+  finish({
+    stdout: "{}\n",
+    stderr: "",
+    exitCode: 0,
+    running: () => ["prompt_memory", "claim_record"],
+    drain: () => new Promise<boolean>((settle) => (drain = settle)),
+    afterDrain: () => {
+      afterDrainRan = true;
+      return new Promise<boolean>((ended) => (afterDrain = ended));
+    },
+  });
+  await until(() => received.length > 1);
+  expect(ask()).toEqual({
+    type: "holding",
+    query: 5,
+    report: { phase: "records", work: ["claim_record", "prompt_memory"] },
+  });
+  drain(true);
+  await until(() => afterDrainRan);
+  // The work after the drain, such as a prompt's cached base, holds the slot on its own.
+  expect(ask()).toEqual({ type: "holding", query: 6, report: { phase: "after_drain", work: [] } });
+  afterDrain(true);
+  await until(() => types(lane.sent).includes("idle"));
+  expect(ask()).toEqual({ type: "holding", query: 7, report: null });
+});
+
 it("frees the lane when a handed client leaves before committing, running nothing", async () => {
   const lane = channel();
   const ran: TerminalContextRequest[] = [];
@@ -333,29 +401,55 @@ it("frees the lane when a handed client leaves before committing, running nothin
   expect(ran).toEqual([]);
 });
 
-it("does not report a lane idle that left work running, since it exits next", async () => {
-  const lane = channel();
-  const overruns: number[] = [];
-  serveTerminalContextLane({
-    channel: lane.channel,
-    runner: {
-      now: Date.now,
-      run: async () => ({ stdout: "{}\n", stderr: "", exitCode: 0, drain: async () => false }),
-      onOverrun: () => overruns.push(1),
+it.each([
+  {
+    left: "records it did not drain",
+    answer: { drain: async (): Promise<boolean> => false },
+    report: { phase: "records", work: ["claim_record", "prompt_memory"] },
+  },
+  {
+    left: "work after the drain that did not end, which has no name",
+    answer: {
+      drain: async (): Promise<boolean> => true,
+      afterDrain: async (): Promise<boolean> => false,
     },
-    onFinish: () => undefined,
-  });
-  const { client, server } = await connectedPair();
-  const closed = new Promise<void>((done) => client.once("close", done));
-  client.resume();
-  lane.pass(request(), server, Buffer.from("G").toString("base64"));
-  await closed;
-  await new Promise<void>((done) => {
-    const wait = () => (overruns.length > 0 ? done() : setTimeout(wait, 5));
-    wait();
-  });
-  expect(types(lane.sent)).toEqual(["ready", "received", "served", "timed"]);
-});
+    report: { phase: "after_drain", work: null },
+  },
+])(
+  "does not report a lane idle that left $left, and says what it holds until it exits (ADR-0816)",
+  async ({ answer, report }) => {
+    const lane = channel();
+    const overruns: number[] = [];
+    serveTerminalContextLane({
+      channel: lane.channel,
+      runner: {
+        now: Date.now,
+        run: async () => ({
+          stdout: "{}\n",
+          stderr: "",
+          exitCode: 0,
+          running: () => ["prompt_memory", "claim_record"],
+          ...answer,
+        }),
+        onOverrun: () => overruns.push(1),
+      },
+      onFinish: () => undefined,
+    });
+    const { client, server } = await connectedPair();
+    const closed = new Promise<void>((done) => client.once("close", done));
+    client.resume();
+    lane.pass(request(), server, Buffer.from("G").toString("base64"));
+    await closed;
+    await new Promise<void>((done) => {
+      const wait = () => (overruns.length > 0 ? done() : setTimeout(wait, 5));
+      wait();
+    });
+    expect(types(lane.sent)).toEqual(["ready", "received", "served", "timed"]);
+    // The server still counts the lane busy: a busy decline in its exit window must not read free.
+    lane.deliver({ type: "holding", query: 1 });
+    expect(lane.sent.at(-1)).toEqual({ type: "holding", query: 1, report });
+  },
+);
 
 /** A real IPC channel to a stand-in server process, which the test ends as an overrun ends one. */
 function serverProcess() {

@@ -13,12 +13,14 @@ import {
 } from "../src/terminal-context-request.js";
 import { eventLoopWatchArmed } from "../src/terminal-event-loop-stalls.js";
 import { terminalContextRunLimitMs } from "../src/terminal-hook-budget.js";
+import type { TerminalContextLaneSlot } from "../src/terminal-context-holding.js";
 import {
   startTerminalContextServer,
-  TerminalContextRunBlocked,
+  type TerminalContextBusyDeclineListener,
   type TerminalContextLanes,
   type TerminalContextServer,
 } from "../src/terminal-context-server.js";
+import { TerminalContextRunBlocked } from "../src/terminal-context-serving.js";
 
 const runtimeHash = `sha256:${"a".repeat(64)}`;
 const environment = { HOME: "/home/owner", CODEX_HOME: undefined } as NodeJS.ProcessEnv;
@@ -34,6 +36,7 @@ async function serverWith(
   onOverrun?: () => void,
   runLimitMs?: number | ((kind: TerminalContextKind) => number),
   lanes?: TerminalContextLanes,
+  onBusyDecline?: TerminalContextBusyDeclineListener,
 ) {
   // Short: a Unix socket path holds about a hundred bytes.
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
@@ -49,6 +52,7 @@ async function serverWith(
       ? {}
       : { runLimitMs: typeof runLimitMs === "number" ? () => runLimitMs : runLimitMs }),
     ...(lanes === undefined ? {} : { lanes }),
+    ...(onBusyDecline === undefined ? {} : { onBusyDecline }),
   });
   await server.ready;
   current = server;
@@ -515,6 +519,7 @@ it("hands a hook to its lanes only while it holds one itself, and finishes with 
     },
     busy: () => false,
     finish: () => new Promise<void>((done) => (lanesFinished = done)),
+    slots: () => Promise.resolve([]),
   };
   const socketPath = await serverWith(run, undefined, undefined, lanes);
   // Free, the server serves the hook itself: its lanes see nothing.
@@ -539,6 +544,79 @@ it("hands a hook to its lanes only while it holds one itself, and finishes with 
   lanesFinished();
   await finishing;
   expect(finished).toBe(true);
+});
+
+it("names what held the server and each lane when it declines a hook as busy (ADR-0816)", async () => {
+  let answerNow!: () => void;
+  let drain!: (drained: boolean) => void;
+  const run = vi.fn(
+    () =>
+      new Promise<TerminalContextAnswer>(
+        (done) =>
+          (answerNow = () =>
+            done({
+              ...answer,
+              running: () => ["prompt_memory", "claim_record"],
+              drain: () => new Promise<boolean>((settle) => (drain = settle)),
+            })),
+      ),
+  );
+  const laneSlots: TerminalContextLaneSlot[] = [
+    {
+      lane: 2,
+      state: "holding",
+      holding: { kind: "stop", heldMilliseconds: 40, phase: "hook", work: ["hook"] },
+    },
+    { lane: 3, state: "loading" },
+  ];
+  const lanes: TerminalContextLanes = {
+    hand: () => false,
+    busy: () => true,
+    finish: () => Promise.resolve(),
+    slots: () => Promise.resolve(laneSlots),
+  };
+  const declines: Parameters<TerminalContextBusyDeclineListener>[] = [];
+  const socketPath = await serverWith(run, undefined, undefined, lanes, (...args) =>
+    declines.push(args),
+  );
+  const held = connect(socketPath);
+  let received = "";
+  held.on("data", (chunk) => (received += chunk.toString()));
+  held.on("connect", () => held.write(`${JSON.stringify(request())}\n`));
+  await vi.waitFor(() => expect(received).toBe("A"));
+  const declineOnce = async () => {
+    const stop = request({ kind: "stop", input: stopInput });
+    const before = Date.now();
+    expect(await exchange(socketPath, JSON.stringify(stop))).toBe('{"declined":"busy"}\n');
+    const answered = Date.now();
+    await vi.waitFor(() => expect(declines.length).toBeGreaterThan(0));
+    const noted = declines.splice(0);
+    // Dated by the server's clock at the decline, before the busy reply left.
+    for (const [, , , at] of noted) {
+      expect(at).toBeGreaterThanOrEqual(before);
+      expect(at).toBeLessThanOrEqual(answered);
+    }
+    return noted.map(([kind, server, slots]) => [kind, server, slots]);
+  };
+  const holding = (phase: string, work: string[]) => ({
+    kind: "prompt",
+    heldMilliseconds: expect.any(Number),
+    phase,
+    work,
+  });
+  // Accepted but not committed: the hook may still never run.
+  expect(await declineOnce()).toEqual([["stop", holding("commit_wait", []), laneSlots]]);
+  held.write("G");
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(await declineOnce()).toEqual([["stop", holding("hook", ["hook"]), laneSlots]]);
+  // Answered, the server still holds the slot for what the records left running.
+  answerNow();
+  await vi.waitFor(() => expect(received.length).toBeGreaterThan(1));
+  expect(await declineOnce()).toEqual([
+    ["stop", holding("records", ["claim_record", "prompt_memory"]), laneSlots],
+  ]);
+  drain(true);
+  await vi.waitFor(() => expect(current.busy()).toBe(false));
 });
 
 it("finishes at once when nothing is in flight", async () => {
