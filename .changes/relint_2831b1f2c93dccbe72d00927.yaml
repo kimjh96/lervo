@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2831b1f2c93dccbe72d00927"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A late turn end's log lines now name the steps it waited behind by what each is for, as ahead_by."

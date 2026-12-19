@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_89b40bc64f1b3c30303473f7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A suspended agent's turn end no longer holds its Stop or wakes it with Lervo's turn: the resident checks its unchecked work every 5 minutes until the agent is resumed, then tells it what remains, and the wait outlives the usual hour and a resident restart (pli_d1aae995)"

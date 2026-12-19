@@ -1,14 +1,8 @@
-<!-- lervo-release package="@lervo/cli" version="0.102.7" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.102.9" schema="1" -->
 
 ## What's changed
 
-- A core the app no longer asks for the turns hears turns.unwatch, stops looking at the records, and logs no work_call_given for calls the app drops; it still judges turn ends.
-- A knowledge cycle that waits for the base branch now keeps what its owner-turn work did, so the host log shows the agent memory read there too
-- A knowledge query after an edit reads again only the concept files and publications whose stamps moved and stores again only the corpus shards the edit touched, instead of reading every concept and publication and storing the whole corpus.
-- A knowledge query reads the verification and execution evidence window apart from its repository scan, so a moving window no longer prepares the whole corpus again, and it reads the window's member span from both ends of its index.
-- A knowledge query whose carried execution window or anchor fails for a reason other than a held lock or an unusable file now fails with that error; a window file of another build gets new tables in place.
-- Hooks no longer reread every knowledge version since the every-action rule set was built: a hook that finds the set current moves its position past the versions it read.
-- Keep a failed turn settlement run for the attention report instead of swallowing it
-- The check that a turn changed paths without consulting the canon that names them is kept per provider session, so a prompt shows only its own session's last turn and another session's Stop no longer replaces or clears it
-- The work room's kept default-branch answers are also dropped when the shallow boundary or the grafts file changes, so a clone made shallow or a graft no longer leaves a commit reported as held
-- Work call traces say each change of a call's outcome with how long it waited and the outcome before, and say why a call a look leaves out is no longer pending
+- A knowledge query after an edit keeps only each unit's id, version, and kind in its source-unit cache, so it reads about a third of the bytes it read before; the first query after upgrading extracts every source again.
+- A knowledge query on an unchanged repository builds its lexical index without checking, copying, or hashing each document's text again when its content and labels have not changed; the first query after upgrading analyzes every document again.
+- A session that continues another after its transcript reached the bound now takes that session's place in the launch records, so a later turn never starts the old session again under its removed ID.
+- A work look keeps its landing judgments while main's tips and history stay, so it no longer asks Git again about the same open results at every look.

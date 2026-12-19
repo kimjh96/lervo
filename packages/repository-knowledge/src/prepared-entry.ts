@@ -1,4 +1,5 @@
 import { historicalDocumentMarker, type archiveScopes } from "./historical-documents.js";
+import { sha256 } from "./integrity.js";
 import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
 import type { PublicationText } from "./query-publications.js";
 import type { StoredClaim, StoredConcept } from "./store-reader.js";
@@ -44,6 +45,12 @@ export function preparedEntryJudgment(
   };
 }
 
+/**
+ * How an entry's search text joins its publication and its claims. The publication's content
+ * hash determines its content, so this format, that hash, and the claims determine the text.
+ */
+const SEARCH_TEXT_FORMAT = 1;
+
 /** One publication as the index holds it: its hit, its search text, and its history. */
 export function preparedKnowledgeEntry(
   publication: PublicationText & { concept: StoredConcept },
@@ -61,6 +68,9 @@ export function preparedKnowledgeEntry(
       contentHash: publication.contentHash,
     },
     searchText: `${publication.content}\n${judgment.claims}`,
+    searchKey: sha256(
+      JSON.stringify([SEARCH_TEXT_FORMAT, publication.contentHash, judgment.claims]),
+    ),
     historical: judgment.historical,
   };
 }

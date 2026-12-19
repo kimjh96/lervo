@@ -18,6 +18,7 @@ import {
 import {
   analyzeLexicalV2Field,
   lexicalV2IdentifierTerms,
+  lexicalV2SourceFields,
   lexicalV2Trigrams,
   normalizeLexicalV2Field,
   type LexicalV2IndexedField,
@@ -102,16 +103,15 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
     inputs: readonly SearchSourceInput[],
     options: { fieldCache?: LexicalV2FieldAnalysisCache } = {},
   ) {
-    const analyze = options.fieldCache?.analyze.bind(options.fieldCache) ?? analyzeLexicalV2Field;
-    const corpus = prepareSearchCorpus(inputs);
+    const cache = options.fieldCache;
+    const corpus = prepareSearchCorpus(inputs, cache?.recall);
     const vocabulary = new Set<string>();
-    this.sources = corpus.sources.map((input) => {
-      const fields = [
-        analyze("title", input.title ?? "", 12),
-        analyze("path", input.path ?? "", 8),
-        ...input.labels.map((label) => analyze("label", label, 10)),
-        analyze("text", input.text, 2),
-      ].filter((item): item is LexicalV2IndexedField => item !== null);
+    this.sources = corpus.sources.map((input, sourceIndex) => {
+      const fields =
+        cache?.fields(input, corpus.indexSources[sourceIndex]!.searchProjectionHash) ??
+        lexicalV2SourceFields(input).map(({ name, value, weight }) =>
+          analyzeLexicalV2Field(name, value, weight)!,
+        );
       let length = 0;
       for (const item of fields) {
         for (const [term, count] of item.exactFrequencies) {

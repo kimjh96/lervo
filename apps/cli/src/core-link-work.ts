@@ -233,9 +233,10 @@ export class CoreLinkWork {
    * `work_turn_late` on the answer at the bound, once until an end is held within it again, and
    * every miss logs `work_turn_late` at the bound and `work_turn_late_settled` with how long the
    * records took. Both lines name the session's digest, the messages and calls its turn was of, and
-   * the steps queued before the end, so a late end is traced from the log alone (pli_17bfc1cb). The
-   * end is still written in order however late, and its names and the turns it starts follow then;
-   * one that cannot be written is shown as `work_turn_unrecorded`.
+   * the steps queued before the end, in all and by what each is for (`ahead_by`, pli_c9284e4b), so a
+   * late end is traced from the log alone (pli_17bfc1cb). The end is still written in order however
+   * late, and its names and the turns it starts follow then; one that cannot be written is shown as
+   * `work_turn_unrecorded`.
    */
   answerEnd(
     { sessionId, turns, place }: NonNullable<WorkDue>,
@@ -253,10 +254,12 @@ export class CoreLinkWork {
   private missed(
     sessionId: string,
     turns: Promise<readonly RoomDelivery[]>,
-    { given, ahead }: TurnPlace,
+    { given, ahead, aheadBy }: TurnPlace,
     started: number,
   ): void {
-    const of = `session=${sha256(sessionId)} given=${given.join(",") || "none"} ahead=${ahead}`;
+    const by = Object.entries(aheadBy).sort(([one], [other]) => one.localeCompare(other));
+    const steps = by.map(([step, count]) => `${step}:${count}`).join(",") || "none";
+    const of = `session=${sha256(sessionId)} given=${given.join(",") || "none"} ahead=${ahead} ahead_by=${steps}`;
     this.handlers.report?.(`work_turn_late ${of} waited_ms=${TURN_END_WAIT_MS}`);
     if (!this.late.has(sessionId)) {
       this.late.add(sessionId);

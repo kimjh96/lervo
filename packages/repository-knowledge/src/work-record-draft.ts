@@ -33,6 +33,11 @@ export type WorkRefusalCode =
   | "work_parent_not_yours"
   | "work_open_elsewhere"
   | "work_own_review"
+  /**
+   * A second move with nothing new reached work its mover's earlier move sent up to the owner; only
+   * the owner or the owner's delegate moves it now (pli_99a0979b).
+   */
+  | "work_with_owner"
   | "work_stopped"
   | "work_stopped_gone"
   | "work_you_are_stopped"

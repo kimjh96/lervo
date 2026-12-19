@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8ac0ba17eeba421f5ba91681"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn end no longer holds a clean worktree as unchecked when the claim after its listing fails, such as a suspended agent's, and the resident no longer wakes that agent about it."

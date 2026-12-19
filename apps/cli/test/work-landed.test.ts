@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -10,16 +10,26 @@ import {
   DEFAULT_BRANCH_ANSWERS_KEPT,
   DefaultBranchAnswers,
 } from "../src/work-default-branch-answers.js";
-import { landedBy, onDefaultBranch } from "../src/work-landed.js";
+import { DEFAULT_TRACKING_REF } from "../src/work-default-branch.js";
+import { LandedJudgments } from "../src/work-landed-judgments.js";
+import { landedBy, type LandedKept, onDefaultBranch } from "../src/work-landed.js";
 
 /** What the code under test asked Git, by subcommand. */
 const asked = vi.hoisted(() => [] as string[]);
+/** A Git call to fail once, as a stopped Git does: no exit code, so no answer. */
+const failOnce = vi.hoisted(() => ({
+  next: null as ((args: readonly string[]) => boolean) | null,
+}));
 vi.mock("../src/workspace-base-git.js", async (original) => {
   const git = await original<typeof import("../src/workspace-base-git.js")>();
   return {
     ...git,
     runGit: (...call: Parameters<typeof git.runGit>) => {
       asked.push(call[1][0]!);
+      if (failOnce.next?.(call[1]) === true) {
+        failOnce.next = null;
+        return Promise.reject(new git.GitRunError(null, "git was stopped"));
+      }
       return git.runGit(...call);
     },
   };
@@ -61,7 +71,10 @@ beforeEach(async () => {
   await commitIn(root, "a\nb\nc\n");
   await gitIn(root, "worktree", "add", "-q", "-b", "own", own);
 });
-afterEach(() => rm(base, { recursive: true, force: true }));
+afterEach(async () => {
+  failOnce.next = null;
+  await rm(base, { recursive: true, force: true });
+});
 
 describe("what a result's merge commit landed (pli_a5c467f2)", () => {
   it("is the commits it merged in, and nothing for any other commit", async () => {
@@ -407,5 +420,115 @@ describe("the default branch's answers kept while its tips stay (pli_48ffcee4)",
     expect(at.known("refs/heads/main", commits[2]!)).toBe(true);
     at.keep("refs/heads/main", "e".repeat(40), null);
     expect(at.known("refs/heads/main", "e".repeat(40))).toBeUndefined();
+  });
+});
+
+// pli_552afa3b: on 2026-12-19 every look of ~/Lervo/lervo judged the same open results again,
+// about 0.55 s of landedBy each, though main had not moved.
+describe("landing judgments kept while main's tips and history stay (pli_552afa3b)", () => {
+  const keptJudgments = (): LandedKept => new LandedJudgments(new DefaultBranchAnswers());
+
+  it("asks Git nothing for a judged commit while main stays, and judges again once main moves", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    const child = await commitIn(own, "A\nB\nc\n");
+    const elsewhere = await commitIn(root, "elsewhere", "other.txt");
+    const merge = await land();
+    const kept = keptJudgments();
+    const fresh = await landedBy(root, [merge, result], [child, elsewhere]);
+    expect(fresh.landed.get(result)).toEqual([child]);
+    expect(await landedBy(root, [merge, result], [child, elsewhere], kept)).toEqual(fresh);
+    asked.length = 0;
+    expect(await landedBy(root, [merge, result], [child, elsewhere], kept)).toEqual(fresh);
+    // One read of main's tips, and nothing asked of the judged commits.
+    expect(asked).toEqual(["for-each-ref"]);
+    await commitIn(root, "later", "later.txt");
+    asked.length = 0;
+    expect(await landedBy(root, [merge, result], [child, elsewhere], kept)).toEqual(fresh);
+    expect(asked.filter((command) => command !== "for-each-ref")).not.toEqual([]);
+  });
+
+  it("keeps nothing a judgment made while a Git call failed, and judges as Git answers once it can", async () => {
+    const approved = await commitIn(own, "A\nb\nc\n");
+    const theirs = await commitIn(root, "a\nb\nC\n");
+    await mergeMain();
+    const merge = await land();
+    const blob = await gitIn(root, "rev-parse", `${theirs}:file.txt`);
+    const object = resolve(root, ".git", "objects", blob.slice(0, 2), blob.slice(2));
+    const bytes = await readFile(object);
+    await unlink(object);
+    const kept = keptJudgments();
+    const unreadable = await landedBy(root, [merge], [], kept);
+    expect(unreadable.misses.get(merge)).toContainEqual(
+      expect.objectContaining({ code: "merge_unreadable" }),
+    );
+    asked.length = 0;
+    expect(await landedBy(root, [merge], [], kept)).toEqual(unreadable);
+    expect(asked).toContain("show");
+    await writeFile(object, bytes);
+    const read = await landedBy(root, [merge], [], kept);
+    expect([...read.misses]).toEqual([]);
+    expect(read.landed.get(merge)).toContain(approved);
+  });
+
+  it("keeps no pair one main ref failed on while the other said it does not hold it (Orin, pli_c42a909c)", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    const later = await commitIn(own, "A\nB\nc\n");
+    // The remote's copy is as of a fetch before the landing, so it does not hold `later`.
+    await gitIn(root, "update-ref", DEFAULT_TRACKING_REF, await gitIn(root, "rev-parse", "main"));
+    const tip = await land();
+    const kept = keptJudgments();
+    failOnce.next = (args) =>
+      args[0] === "merge-base" &&
+      args[1] === "--is-ancestor" &&
+      args[2] === later &&
+      args[3] === tip;
+    expect([...(await landedBy(root, [result], [later], kept)).landed]).toEqual([]);
+    expect(failOnce.next).toBeNull();
+    expect((await landedBy(root, [result], [later], kept)).landed.get(result)).toEqual([later]);
+  });
+
+  it("judges again when main's history changes under the same tips", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    const later = await commitIn(own, "A\nB\nc\n");
+    const tip = await land();
+    const kept = keptJudgments();
+    expect((await landedBy(root, [result], [later], kept)).landed.get(result)).toEqual([later]);
+    // The tip stays, but Git now reads it as a commit with no parents, so main holds no `later`.
+    const tree = await gitIn(root, "rev-parse", `${tip}^{tree}`);
+    await gitIn(root, "replace", tip, await gitIn(root, "commit-tree", tree, "-m", "no parents"));
+    expect(await gitIn(root, "rev-parse", "refs/heads/main")).toBe(tip);
+    const now = await landedBy(root, [result], [later]);
+    expect([...now.landed]).toEqual([]);
+    expect(await landedBy(root, [result], [later], kept)).toEqual(now);
+  });
+
+  it("keeps no pair Git could not read, and asks of it again", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    await land();
+    const kept = keptJudgments();
+    const missing = "f".repeat(40);
+    expect([...(await landedBy(root, [result], [missing], kept)).landed]).toEqual([]);
+    asked.length = 0;
+    expect([...(await landedBy(root, [result], [missing], kept)).landed]).toEqual([]);
+    expect(asked).toContain("merge-base");
+  });
+
+  it("keeps at most a bounded number of judgments, dropping the oldest", async () => {
+    const bound = 3;
+    const at = (await new LandedJudgments<number, string>(new DefaultBranchAnswers(), bound).at(
+      root,
+      ["refs/heads/main"],
+    ))!;
+    const commits = Array.from({ length: bound + 1 }, (_, index) =>
+      index.toString(16).padStart(40, "0"),
+    );
+    for (const [index, commit] of commits.entries()) {
+      at.keepOne(commit, index);
+      at.keepPair(commit, "e".repeat(40), `${index}`);
+    }
+    expect(at.one(commits[0]!)).toBeUndefined();
+    expect(at.one(commits[1]!)).toBe(1);
+    expect(at.pair(commits[0]!, "e".repeat(40))).toBeUndefined();
+    expect(at.pair(commits[1]!, "e".repeat(40))).toBe("1");
   });
 });

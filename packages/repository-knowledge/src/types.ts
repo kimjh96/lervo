@@ -389,6 +389,11 @@ export interface RepositoryKnowledgeRankerEntry {
   contentHash: string;
   labels: string[];
   text: string;
+  /**
+   * A digest of the title, path, labels, and text: equal keys promise equal values, so a ranker
+   * may reuse what it prepared from an entry under the same key without reading the text again.
+   */
+  projectionKey?: string;
 }
 
 export interface PreparedRepositoryKnowledgeQueryRanker {

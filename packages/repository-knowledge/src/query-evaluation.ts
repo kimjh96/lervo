@@ -70,6 +70,8 @@ function matchedTermsOf(matches: ReturnType<typeof entryMatches>): string[] {
 export interface PreparedKnowledgeEntry {
   hit: Omit<KnowledgeQueryHit, "score" | "matchedTerms">;
   searchText: string;
+  /** Determines `searchText` without its bytes: equal keys mean equal search text. */
+  searchKey: string;
   historical: boolean;
 }
 
