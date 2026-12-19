@@ -19,7 +19,13 @@ import { knowledgeUsage } from "./knowledge-usage.js";
 import { writeCommandError } from "./command-error-output.js";
 import { knowledgeQueryFailure } from "./knowledge-query-failure.js";
 import type { CliIo } from "./types.js";
-import { queryOpenTerminalTurn } from "./terminal-open-turns.js";
+import { queryOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
+import {
+  failedQueryOutcome,
+  recordKnowledgeQueryAnswered,
+  retrievalOutcome,
+  type KnowledgeQueryRunOutcome,
+} from "./knowledge-query-answered.js";
 import {
   knowledgeQueryCoverageNotes,
   knowledgeQueryResultLines,
@@ -145,12 +151,28 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
     io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
     return 1;
   }
+  const started = performance.now();
+  const occurredAt = new Date().toISOString();
+  let run: { root: string; turn: OpenTerminalTurn | null } | null = null;
+  const recordRun = async (outcome: KnowledgeQueryRunOutcome): Promise<void> => {
+    if (run === null) return;
+    const recorded = await recordKnowledgeQueryAnswered({
+      ...run,
+      purpose: query,
+      outcome,
+      durationMs: performance.now() - started,
+      occurredAt,
+    });
+    if (recorded.status === "failed")
+      io.stderr(`Lervo could not record this query run (${recorded.code}).\n`);
+  };
   try {
     // In a linked worktree the query ranks against the registered repository's projection and
     // binds to the session's turn there; selections still name the worktree's own bytes.
     const roots = await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? "."));
     const repositoryRoot = roots.evidenceRoot;
     const turn = await queryOpenTerminalTurn(repositoryRoot);
+    run = { root: repositoryRoot, turn };
     // ADR-0649: evidence that cannot be verified is left out and named, never the query's rules.
     const { sources: supplementalSources, evidence } =
       await collectInteractiveKnowledgeSources(repositoryRoot);
@@ -215,6 +237,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       turn,
       hits: result?.hits ?? [],
     });
+    await recordRun(retrievalOutcome(retrieval));
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
@@ -255,7 +278,9 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
     return verification && verification.disposition !== "passed" ? 2 : 0;
   } catch (error) {
     // Arguments were accepted, so the usage would not help: the failure is named as itself.
-    writeCommandError(io, knowledgeQueryFailure(error), { json: parsed.values.json === true });
+    const failure = knowledgeQueryFailure(error);
+    await recordRun(failedQueryOutcome(failure));
+    writeCommandError(io, failure, { json: parsed.values.json === true });
     return 1;
   }
 }
