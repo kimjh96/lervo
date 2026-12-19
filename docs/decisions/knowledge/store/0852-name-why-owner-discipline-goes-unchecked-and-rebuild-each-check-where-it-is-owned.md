@@ -25,21 +25,21 @@ The record also said that unchecked turns count as kept. No count does: the day 
 
 **Cause.** An agent's own instructions are never judged, and they never stand next to the line the agent writes.
 
-The turn judge's subjects are the owner rules only. On 2026-12-18, 0 of 672 turns had a verdict on any agent instruction, such as an agent's language, polite style, or form of address. The instructions reach a session in its launch prompt and at `SessionStart`. The context on each prompt and tool call carries owner-rule titles, never the agent's instructions. A language break is counted, never held (ADR-0770). It reaches the agent from its second break, at the next prompt. The line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls.
+The turn judge's subjects are the owner rules and Lervo's promise records, never an agent instruction. On 2026-12-18, 0 of 672 turns had a verdict on any agent instruction, such as an agent's language, polite style, or form of address. The instructions reach a session in its launch prompt and at `SessionStart`. The context on each prompt and tool call carries owner-rule titles, never the agent's instructions. A language break is counted, never held (ADR-0770). It reaches the agent from its second break, at the next prompt. The line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls.
 
 ### Knowledge use
 
 **Cause.** Lervo records a query only when it returns sources, and never records what a turn read, so it cannot tell a turn that read its canon from one that did not, and the one check it has names every document that mentions a path.
 
-A query that returns sources records them as `context.selected` with origin `agent_query` ([ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md)): 104 such runs in 55 turns on 2026-12-18. A query that returns nothing or runs out of budget records nothing, so the claim that 9 of 12 queries ran out of budget can be neither confirmed nor refuted. In 933 of 933 turns `loaded` was `not_run`, and `injected` and `used` are constants. `referenced`, a returned path quoted in the turn's last message, was above 0 in 0 of 942 turns. Turn governance (ADR-0552) counts as governing every canonical document that names an edited path. On 2026-12-18, 51 of 51 recorded turns missed one, at a median of 23 governing and 23 missed. A check that always fires tells nothing.
+A query that returns sources records them as `context.selected` with origin `agent_query` ([ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md)): 104 such runs in 55 turns on 2026-12-18. A query that returns nothing or runs out of budget records nothing, so the claim that 9 of 12 queries ran out of budget can be neither confirmed nor refuted. In 933 of 933 turns `loaded` was `not_run`, and `injected` and `used` are constants. `referenced`, a returned path quoted in the turn's last message, was above 0 in 0 of 942 turns. Turn governance (ADR-0552) counts as governing every canonical document that names an edited path. On 2026-12-18, 51 of 55 recorded turns missed one, and the other 4 had no governing document. A check that fires on every turn it applies to tells nothing.
 
 ### Canonical upkeep
 
-**Cause.** While agents work, convergence gets the foreground provider call about once in 45 minutes and runs one stage with it. A new commit opens a successor every 37 minutes on average, and the successor assesses again from the start. So no obligation since 2026-11-28 has passed `canonical_review`, and normalization has never run.
+**Cause.** While agents work, a new commit opens a successor obligation about every half hour, and the successor starts again at assessment. It drops every stage its predecessor finished, so no obligation reaches normalization, which has never run.
 
-All 353 recorded outcomes since 11-28 are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. From 2026-12-18T23:41 to 2026-12-19T08:53, 12 of 14 obligations were superseded before any stage. The share allows one call per 15 minutes, in turn among `owner_turns`, `convergence`, and `maintenance`. ADR-0847 carries review retries and parked sources to the successor, but not a finished assessment.
+Stages do finish. Since 2026-11-28, `canonical_review` finished over 27 obligations, the last on 2026-12-18, and `canonical_integration` over 14, the last on 2026-12-08. All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. How often convergence held the foreground share is `unknown`. ADR-0847 carries review retries and parked sources, but no finished assessment or approval.
 
-Three findings follow from it:
+Three findings follow:
 
 - **Back links.** The freshness cycle, the only writer of back links, runs only while convergence is parked, so the 98 back links and 140 unlinked documents wait on it.
 - **The 38-hour stop.** It ended on 2026-12-01. It is reported as never shown because the longest stop is taken over all history, and a stop counts as shown only through the current status line.
@@ -79,9 +79,15 @@ This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one sma
 - The provider adapter reports the files a turn read through the provider's own read tool, in order with its edits, from the transcript it already reads at `Stop`. A selected source read that way is `loaded`, with origin `agent_read`. A read through a shell command is not parsed. A turn whose reads cannot be observed shows `loaded: unknown`, never `not_run` or 0. `referenced` keeps ADR-0541's meaning.
 - Turn governance counts as governing only the canonical sources that the turn's own queries or prepared context selected and that name a path the turn edited. A governing source not loaded before the turn's first edit of that path is `missed`. A turn that edited canonical paths with no query is `no_query`, and is counted apart.
 
-### 6. A successor keeps its predecessor's assessment where the bytes did not change
+### 6. A successor keeps every finished stage whose inputs did not change
 
-Discovery's `carriedStageData` (ADR-0847) also carries a finished assessment's workset, with each source's path and content hash. When that workset's sources still have the same bytes, the successor's assessment stage settles with the carried assessment and makes no provider call, so the successor goes on at the predecessor's stage. The workset it selects must be exactly the input that assessment judged. Otherwise it assesses again, as now. One stage per share then moves the same work forward across commits, so it no longer starts over.
+Discovery's `carriedStageData` (ADR-0847) also carries each stage the predecessor finished, with the inputs that stage read:
+
+- **Assessment.** The finished assessment and its workset, with each source's path and content hash, and the context, layout, and delegation it was assessed under. The successor goes on at `canonical_review`.
+- **Review approval.** The batch's `canonicalApproval`, bound to its assessment, source, and draft hashes, policy, and delegation. The successor's review settles with it and makes no call, so an approved batch is not reviewed again.
+- **Integrated batches.** Nothing new: the disposition ledger already settles their sources in the successor's baseline while their bytes are unchanged.
+
+A carried stage is kept only while every input it names is unchanged. Otherwise it and every later stage run again. Work then moves forward across commits instead of starting over.
 
 ### 7. Upkeep that waits on convergence is visible and bounded
 
@@ -131,5 +137,6 @@ Measured on this Mac over the first full UTC day after a release that carries st
   - A profile without a point for a scope action is refused.
   - A judge call carries the agent's instructions.
   - A confirmed line denies the next call once.
-  - A successor with unchanged bytes starts after assessment.
+  - A successor with unchanged bytes starts after assessment, and one whose approved batch is unchanged settles its review without a call.
+  - A changed source, policy, or delegation drops the carried stage and every stage after it.
   - `docs:check` refuses an `Amends:` header without its back link.
