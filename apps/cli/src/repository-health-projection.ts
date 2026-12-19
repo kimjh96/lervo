@@ -19,7 +19,7 @@ import {
   type HealthFreshnessCycleSource,
 } from "./repository-health-freshness.js";
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
-import { unknownHealthMeasure } from "./repository-health-measure.js";
+import { residentStateStopped, unknownHealthMeasure } from "./repository-health-measure.js";
 import type { HealthAppearanceState } from "./repository-health-appearance.js";
 import type { LinkWebSummary } from "./link-web-projection.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
@@ -124,7 +124,7 @@ function ownerElsewhereConvergence(
     )
   )
     return unknownHealthMeasure("owner_resident_state_unrecorded", source);
-  const stopped = ["attention", "waiting", "stopped"].includes(peer.residentState!);
+  const stopped = residentStateStopped(peer.residentState);
   return observed(
     {
       state: "owner_elsewhere",
@@ -168,7 +168,7 @@ function convergence(
     resident.status !== "healthy" ||
     resident.state === "waiting" ||
     resident.state === "attention";
-  const open = !input.history?.complete
+  const open = !input.history?.stagesComplete
     ? []
     : recordedConvergenceStops(input.history, now).filter(
         (stop) => stop.until === null && (status.reason === null || stop.reason === status.reason),
@@ -228,7 +228,7 @@ function stopReporting(
 function longestStop(
   input: HealthProjectionSources,
 ): RepositoryHealthProjectionV1["measures"]["longestStop"] {
-  if (input.history === null || !input.history.complete)
+  if (input.history === null || !input.history.stagesComplete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
   const stops = recordedConvergenceStops(input.history, input.now);
   const duration = (s: (typeof stops)[number]) =>
@@ -293,28 +293,24 @@ function deferred(
 }
 
 function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["measures"]["find"] {
-  if (input.history === null || !input.history.complete)
+  if (input.history === null || !input.history.activityComplete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
   const start = input.now.getTime() - 7 * DAY;
-  const events = input.history.events.filter(
+  const events = input.history.activity.filter(
     (e) => Date.parse(e.occurredAt) <= input.now.getTime(),
   );
   const lastInjectedAt =
     events.filter((e) => e.type === "context.injected").at(-1)?.occurredAt ?? null;
   const window = events.filter((e) => Date.parse(e.occurredAt) >= start);
-  const turns = window
-    .filter((e) => e.type === "terminal.turn.observed")
-    .map((e) => e.payload as { selectedCount?: unknown; pathMentionCount?: unknown });
-  const counted = (value: unknown) =>
-    Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0;
+  const turns = window.filter((e) => e.type === "terminal.turn.observed");
   const value = {
     windowStart: new Date(start).toISOString(),
     lastInjectedAt,
     referencedCount: window.filter((e) => e.type === "context.referenced").length,
     terminalPreparedCount: window.filter((e) => e.type === "terminal.context.prepared").length,
     turnCount: turns.length,
-    selectedTurnCount: turns.filter((turn) => counted(turn.selectedCount) > 0).length,
-    pathMentionCount: turns.reduce((sum, turn) => sum + counted(turn.pathMentionCount), 0),
+    selectedTurnCount: turns.filter((turn) => turn.selectedCount > 0).length,
+    pathMentionCount: turns.reduce((sum, turn) => sum + turn.pathMentionCount, 0),
     replay: input.findReplay ?? null,
     ...(input.governance == null ? {} : input.governance),
   };

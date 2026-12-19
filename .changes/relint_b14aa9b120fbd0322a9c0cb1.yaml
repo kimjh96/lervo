@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b14aa9b120fbd0322a9c0cb1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Health keeps Find and the longest stop measured on a busy repository: stage records fold into a stop ledger with no count bound, per-turn activity is read back only to its eight-day window, and each part is judged complete on its own."
