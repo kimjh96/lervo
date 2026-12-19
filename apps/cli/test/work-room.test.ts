@@ -25,6 +25,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { TurnReport } from "../src/core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { readEnvelope } from "../src/room-envelope.js";
 import { callOf } from "../src/work-room-deliveries.js";
@@ -49,6 +50,12 @@ function stamped(move: WorkMove, occurredAt: string): WorkMove {
       : event,
   );
   return { ...move, events } as WorkMove;
+}
+/** One report, alone: whether the room knows its call. */
+async function reportedTo(room: WorkRoom, report: TurnReport): Promise<boolean> {
+  const [known] = await room.reported([report]);
+  if (known!.status === "rejected") throw known!.reason;
+  return known!.value;
 }
 /** The commit a landed wait waits for the default branch to hold. */
 const LANDING = "c".repeat(40);
@@ -123,6 +130,9 @@ class Host {
   readonly undelivered: unknown[] = [];
   /** Every `plan.work.called` payload the room wrote, in order. */
   readonly called: unknown[] = [];
+  /** How often the records were read, and how often a write was asked for. */
+  reads = 0;
+  moves = 0;
   /** The conversation each sub-conversation was started from (ADR-0666). */
   readonly parents = new Map<string, string>();
   /** Why the core refused to start a session, as the resident core keeps it. */
@@ -163,10 +173,12 @@ class Host {
       },
       ledger: async (root) => {
         if (root === "/broken" || this.locked) throw new Error("unreadable");
+        this.reads += 1;
         return this.ledger;
       },
       unreadable: (root) => this.reported.add(root),
       move: async (_root, decide, digest = null) => {
+        this.moves += 1;
         if (this.failing > 0) {
           this.failing -= 1;
           throw new Error("the store cannot be written");
@@ -1284,7 +1296,7 @@ describe("a repository whose records cannot be read (ADR-0700)", () => {
     expect(of(turns)).toEqual(["juno"]);
     expect([...host.reported]).toEqual(["/broken"]);
     expect(
-      await host.room.reported({
+      await reportedTo(host.room, {
         deliveryId: turns[0]!.deliveryId,
         outcome: "written",
         sessionId: session("juno"),
@@ -1541,9 +1553,52 @@ describe("calls that do not arrive (ADR-0700)", () => {
       sessionId: session("juno"),
       code: null,
     } as const;
-    expect(await host.room.reported(report)).toBe(true);
+    expect(await reportedTo(host.room, report)).toBe(true);
     host.restart();
     expect(await host.room.due()).toEqual([]);
+  });
+
+  // pli_c9284e4b: a new core hears every report the app kept, 253 on 0.102.12, and read the records
+  // and wrote once for each, so a turn's end waited 25s behind them, and those the app's 30s wait
+  // gave up on were told again at the next start.
+  it("are read once when their reports come together, and a call recorded as given is not written again", async () => {
+    const { host, turn } = await called();
+    const report = {
+      deliveryId: turn.deliveryId,
+      outcome: "written",
+      sessionId: session("juno"),
+      code: null,
+    } as const;
+    const none = { ...report, deliveryId: deliveryIdOf({ itemId: id(999), revision: 1 }) };
+    const before = host.called.length;
+    expect(await host.room.reported([report, none])).toEqual([
+      { status: "fulfilled", value: true },
+      { status: "fulfilled", value: false },
+    ]);
+    expect(host.called.length - before).toBe(1);
+    const [reads, moves] = [host.reads, host.moves];
+    const again = await host.room.reported(Array.from({ length: 253 }, () => report));
+    expect(again).toEqual(again.map(() => ({ status: "fulfilled", value: true })));
+    expect([host.reads - reads, host.moves - moves, host.called.length - before]).toEqual([
+      1, 0, 1,
+    ]);
+  });
+
+  it("fail alone when one of the reports that came together cannot be saved", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    host.assign("yuna", "orin", root);
+    const turns = await host.end("yuna");
+    expect(turns).toHaveLength(2);
+    const written = ({ deliveryId }: RoomDelivery) =>
+      ({ deliveryId, outcome: "written", sessionId: session("juno"), code: null }) as const;
+    const before = host.called.length;
+    host.failing = 1;
+    const known = await host.room.reported(turns.map(written));
+    expect(known.map(({ status }) => status)).toEqual(["rejected", "fulfilled"]);
+    expect(host.called.length - before).toBe(1);
   });
 
   it("say which stage of the agent's start failed, and why, when the core refused it", async () => {
@@ -1561,9 +1616,9 @@ describe("calls that do not arrive (ADR-0700)", () => {
       sessionId: null,
       code: "workspace_start_failed",
     } as const;
-    await host.room.reported(report);
+    await reportedTo(host.room, report);
     // A second report finds nothing kept, so it claims no stage.
-    await host.room.reported(report);
+    await reportedTo(host.room, report);
     expect(host.undelivered).toMatchObject([
       {
         code: "workspace_start_failed",
@@ -1584,7 +1639,7 @@ describe("calls that do not arrive (ADR-0700)", () => {
     });
     host.joinFailures.note(party.workspaceId, party.agentId, refused);
     // The join succeeded on a later try, and the provider then failed to start.
-    await host.room.reported({
+    await reportedTo(host.room, {
       deliveryId: turn.deliveryId,
       outcome: "returned",
       sessionId: null,
@@ -1602,12 +1657,12 @@ describe("calls that do not arrive (ADR-0700)", () => {
       sessionId: null,
       code: "session_failed",
     } as const;
-    await host.room.reported(report);
+    await reportedTo(host.room, report);
     expect(of(await host.room.due())).toEqual(["juno"]);
-    await host.room.reported(report);
+    await reportedTo(host.room, report);
     expect(await host.room.due()).toEqual([]);
     const other = await called();
-    await other.host.room.reported({
+    await reportedTo(other.host.room, {
       ...report,
       deliveryId: other.turn.deliveryId,
       outcome: "unknown",
@@ -1620,7 +1675,7 @@ describe("calls that do not arrive (ADR-0700)", () => {
     const { host } = await called();
     for (const deliveryId of ["dlv_1", deliveryIdOf({ itemId: id(99), revision: 1 })])
       expect(
-        await host.room.reported({ deliveryId, outcome: "written", sessionId: "s", code: null }),
+        await reportedTo(host.room, { deliveryId, outcome: "written", sessionId: "s", code: null }),
       ).toBe(false);
   });
 
@@ -1644,7 +1699,7 @@ describe("calls that do not arrive (ADR-0700)", () => {
     // Both arrive at once; the request for turns came first, and it is the slower one.
     host.slowOnce = true;
     const list = host.room.cutOff(NONE);
-    const report = host.room.reported({
+    const report = reportedTo(host.room, {
       deliveryId: turn.deliveryId,
       outcome: "written",
       sessionId: session("juno"),
