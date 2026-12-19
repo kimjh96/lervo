@@ -100,19 +100,7 @@ export async function runWorkCommand(
       }
       if (program.length > 0 && action !== "wait" && action !== "installed")
         throw new WorkUsageError(`${action} takes no program after --.`);
-      if (action === "installed") {
-        const { run, text } = await runInstalledWork(
-          {
-            root: roots.evidenceRoot,
-            agentId: caller.agent.agentId,
-            itemId: installedItemOf(context, readWorkLedger(storage), program),
-            program,
-          },
-          installedWorkPorts(io.cwd, environment),
-        );
-        io.stdout(text);
-        return run.exitCode ?? 1;
-      }
+      if (action === "installed") return await answerInstalled(context, program, io, environment);
       if (action === "wait") {
         const answer = await answerWait(
           {
@@ -201,6 +189,24 @@ export async function runWorkCommand(
     else writeCommandError(io, error, { json });
     return 1;
   }
+}
+
+/** ADR-0850: runs the installed CLI for the work, and exits as the run did. */
+async function answerInstalled(
+  context: Context,
+  program: readonly string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv,
+): Promise<number> {
+  const input = {
+    root: context.repositoryRoot,
+    agentId: context.caller.agent.agentId,
+    itemId: installedItemOf(context, readWorkLedger(context.storage), program),
+    program,
+  };
+  const { run, text } = await runInstalledWork(input, installedWorkPorts(io.cwd, environment));
+  io.stdout(text);
+  return run.exitCode ?? 1;
 }
 
 /** ADR-0846: the checks of the worker's role the move judges, when `roleCheckSubject` names any. */
