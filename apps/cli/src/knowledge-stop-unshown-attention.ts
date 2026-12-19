@@ -115,8 +115,9 @@ async function writeWindows(root: string, windows: RecordedWindow[]): Promise<vo
  * that was shown is never raised again by a later prefetch. A file that does not read, for any
  * reason, is replaced from the events: a window shown before may then show once more, never not at
  * all. The read and the write hold the record's lock, so an owner read that marks windows shown
- * between them is never undone. A write that fails throws; a lock another process holds past the
- * wait leaves the windows in the events for the next prefetch.
+ * between them is never undone. A write that fails throws for the prefetch to return to its
+ * caller; a lock another process holds past the wait leaves the windows in the events for the next
+ * prefetch.
  */
 export async function recordUnshownStops(
   root: string,
@@ -211,7 +212,9 @@ function unreadableItem(
     blocking: false,
     instruction:
       "Lervo could not read its record of knowledge stops that ended unshown, so whether one " +
-      "waits to be shown is unknown. The next health prefetch replaces the record from the events.",
+      "waits to be shown is unknown. Each health prefetch tries to replace the record from the " +
+      `events; if this stays, it could not, so check that ${UNSHOWN_STOPS_PATH} is a file Lervo ` +
+      "can write.",
   };
 }
 
@@ -241,7 +244,7 @@ export function knowledgeStopUnshownStep(
     return {
       actor: "knowledge resident",
       waitingSince: null,
-      recommendation: "The next health prefetch replaces the record from the events",
+      recommendation: `If this stays after the next health prefetch, check that ${UNSHOWN_STOPS_PATH} is a file Lervo can write`,
     };
   return {
     actor: "knowledge resident",

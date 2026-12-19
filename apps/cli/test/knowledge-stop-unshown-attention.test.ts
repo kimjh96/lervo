@@ -1,9 +1,11 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { EventEnvelope } from "@lervo/schemas";
 import { afterEach, describe, expect, it } from "vitest";
+
+import { withPrivateFileLock } from "../src/private-file-lock.js";
 
 import {
   readUnshownStopAttention,
@@ -159,6 +161,37 @@ describe("the record of unshown stops under concurrent and failed access", () =>
       ]);
     },
   );
+
+  // Orin on #1923 (L2): without the lock on the prefetch's side, an owner read's mark between its
+  // read and its write was undone. The prefetch now waits for a lock another holder keeps.
+  it("leaves the record alone while another holder keeps its lock", async () => {
+    const directory = await root();
+    const path = join(directory, UNSHOWN_STOPS_PATH);
+    const later = { since: "2026-10-29T06:00:00.000Z", until: "2026-10-29T08:00:00.000Z" };
+    await recordUnshownStops(directory, found, now);
+    const before = await readFile(path, "utf8");
+    let recording: Promise<void> | undefined;
+    await withPrivateFileLock(path, async () => {
+      recording = recordUnshownStops(directory, [...found, later], now);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await readFile(path, "utf8")).toBe(before);
+    });
+    await recording;
+    expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({
+      windows: [found[0], later],
+    });
+  });
+
+  // Orin on #1923 (E2): a lock that cannot be opened is no proof that nothing waits.
+  it("shows a record whose lock cannot be opened as unknown, never as none", async () => {
+    const directory = await root();
+    await recordUnshownStops(directory, found, now);
+    await rm(join(directory, `${UNSHOWN_STOPS_PATH}.lock`), { force: true });
+    await mkdir(join(directory, `${UNSHOWN_STOPS_PATH}.lock`, "kept"), { recursive: true });
+    expect(await readUnshownStopAttention(directory, now, true)).toMatchObject([
+      { kind: "knowledge_stop_unshown_unreadable", reason: "file" },
+    ]);
+  });
 
   it("shows a record that is not schema 1 as unknown", async () => {
     const directory = await root();

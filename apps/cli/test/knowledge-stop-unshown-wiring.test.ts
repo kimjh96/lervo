@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -33,6 +33,8 @@ vi.mock("../src/repository-health-events.js", async (original) => {
 
 const { prefetchRepositoryHealth } = await import("../src/repository-health-prefetch.js");
 const { inspectOperatingAttention } = await import("../src/operating-attention-inspection.js");
+const { readFindReplaySummary } = await import("../src/find-replay.js");
+const { UNSHOWN_STOPS_PATH } = await import("../src/knowledge-stop-unshown-attention.js");
 
 let root: string | undefined;
 afterEach(async () => {
@@ -59,4 +61,28 @@ it("records an unshown stop at prefetch and shows it once to the owner-facing re
   expect(await unshown(false)).toEqual([]);
   await prefetchRepositoryHealth(root);
   expect(await unshown(false)).toEqual([]);
+}, 60_000);
+
+// Orin on #1923: a record path that cannot be replaced threw out of every prefetch, so the learned
+// notice and the Find replay after it never ran. Its failure is now returned, the later steps run,
+// and the owner read shows the record as unreadable, naming what to check.
+it("runs the steps after a record it cannot write, returns the failure, and shows it", async () => {
+  root = await mkdtemp(resolve(tmpdir(), "lervo-unshown-wiring-"));
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_unshownwiring" }));
+  await (await openProjectStorage(root)).close();
+  await mkdir(resolve(root, UNSHOWN_STOPS_PATH, "kept"), { recursive: true });
+
+  const { failure } = await prefetchRepositoryHealth(root);
+  expect(failure).toBeInstanceOf(Error);
+  expect(await readFindReplaySummary(root)).not.toBeNull();
+  const items = (
+    await inspectOperatingAttention({ repositoryRoot: root, cachedSourcesOnly: false })
+  ).items;
+  expect(items.filter((item) => item.kind.startsWith("knowledge_stop_unshown"))).toMatchObject([
+    {
+      kind: "knowledge_stop_unshown_unreadable",
+      reason: "file",
+      instruction: expect.stringContaining(`check that ${UNSHOWN_STOPS_PATH} is a file`),
+    },
+  ]);
 }, 60_000);
