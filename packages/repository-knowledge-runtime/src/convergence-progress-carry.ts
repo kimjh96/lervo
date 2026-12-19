@@ -18,6 +18,41 @@ export function judgedSources(
   return sources.map(({ path, contentHash }) => ({ path, contentHash }));
 }
 
+/** A rejected canonical workset's one feedback retry (ADR-0479), with the bytes it judged. */
+export interface CanonicalReviewRetry {
+  offset: number;
+  count: number;
+  rationale: string;
+  sources?: JudgedSource[];
+}
+
+/**
+ * ADR-0847: the retry recorded in `stageData` that the workset at `offset` holding `workset` may
+ * use. A retry that names the bytes it judged belongs to a workset holding exactly those bytes in
+ * that order, so a carried retry never reaches a source it did not judge. One recorded before
+ * retries named their bytes applies by offset alone, as it did inside its own obligation; carrying
+ * starts it over.
+ */
+export function canonicalReviewRetryFor(
+  stageData: Readonly<Record<string, unknown>>,
+  offset: number,
+  workset: readonly { path: string; contentHash: string }[],
+): CanonicalReviewRetry | null {
+  const value = stageData.canonicalReviewRetry;
+  if (value === null || typeof value !== "object") return null;
+  const retry = value as CanonicalReviewRetry;
+  if (retry.offset !== offset) return null;
+  if (retry.sources === undefined) return retry;
+  const judged = retry.sources;
+  return judged.length === workset.length &&
+    judged.every(
+      (source, index) =>
+        source.path === workset[index]!.path && source.contentHash === workset[index]!.contentHash,
+    )
+    ? retry
+    : null;
+}
+
 /**
  * ADR-0847: a canonical review span carries to a successor only over the bytes it judged. Sources
  * that left the assessment scope (settled or removed) drop out; the rest must keep their bytes and

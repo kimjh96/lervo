@@ -20,6 +20,7 @@ import { canonicalAssessmentContract } from "./canonical-assessment-contract.js"
 import { assertConvergenceDelegation, pathWithinConvergenceRoots } from "./delegation.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { canonicalWorksetWindow } from "./canonical-isolation.js";
+import { canonicalReviewRetryFor } from "./convergence-progress-carry.js";
 import { canonicalDocumentLayout } from "./canonical-layout.js";
 import {
   carriedParkedSources,
@@ -41,8 +42,6 @@ export async function assessCanonicalBaseline(
 ): Promise<KnowledgeConvergenceStageResult> {
   const root = context.storage.paths.repositoryRoot;
   const cursor = Number(state.stageData.canonicalOffset ?? 0);
-  const reviewRetry = state.stageData.canonicalReviewRetry as
-    { offset: number; count: number; rationale: string } | undefined;
   const all = convergenceAssessmentSources(state);
   if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > all.length)
     throw new Error("Invalid canonical cursor.");
@@ -74,6 +73,7 @@ export async function assessCanonicalBaseline(
       ),
     },
   });
+  const reviewRetry = canonicalReviewRetryFor(state.stageData, offset, selected);
   if (!selected.length)
     return completeConvergenceStage({
       sources: convergenceSourceObservation(context),
@@ -146,9 +146,7 @@ export async function assessCanonicalBaseline(
           permittedTargets: authority.delegation.canonicalRoots,
           documentLayout,
           historicalGaps: state.baseline.historicalEvents,
-          ...(reviewRetry?.offset === offset
-            ? { independentReviewFeedback: reviewRetry.rationale }
-            : {}),
+          ...(reviewRetry === null ? {} : { independentReviewFeedback: reviewRetry.rationale }),
         },
       };
       const parseObserved = (
@@ -171,7 +169,7 @@ export async function assessCanonicalBaseline(
         schema: contract.schema,
         accept: contract.parse,
         prompt:
-          reviewRetry?.offset === offset
+          reviewRetry !== null
             ? `${PROMPT} An independent reviewer rejected the preceding assessment. Reassess every source against the supplied exact context and address each point in independentReviewFeedback. Do not repeat unsupported coverage or unsupported draft claims.`
             : PROMPT,
       });

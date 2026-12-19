@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
 import { expect, it } from "vitest";
 import {
   sha256,
@@ -5,7 +9,13 @@ import {
   type KnowledgeConvergenceInput,
 } from "@lervo/repository-knowledge";
 
-import { carriedConvergenceProgress } from "../src/convergence-progress-carry.js";
+import { convergenceAssessmentSources } from "../src/assessment-scope.js";
+import { prepareCanonicalAssessmentSources } from "../src/canonical-assessment-workset.js";
+import { canonicalWorksetWindow } from "../src/canonical-isolation.js";
+import {
+  canonicalReviewRetryFor,
+  carriedConvergenceProgress,
+} from "../src/convergence-progress-carry.js";
 import type { ParkedConvergenceSource } from "../src/convergence-parking.js";
 
 const hash = (text: string) => sha256(text);
@@ -63,7 +73,11 @@ it("keeps a rejected workset's retry over unchanged bytes and moves it to where 
   const after = { ...rest, "docs/e.md": "e" };
   const carried = await carriedConvergenceProgress(
     "/unused",
-    predecessor(before, { canonicalReviewRetry: retry(["docs/b.md", "docs/c.md"], 1) }),
+    // The cursor is not carried: the settled source already left the successor's scope.
+    predecessor(before, {
+      canonicalOffset: 1,
+      canonicalReviewRetry: retry(["docs/b.md", "docs/c.md"], 1),
+    }),
     baseline(after),
   );
   expect(carried).toEqual({
@@ -138,4 +152,100 @@ it("keeps parked sources whose bytes are unchanged and readmits an edited one", 
     baseline({ ...before, "docs/c.md": "c edited" }),
   );
   expect(carried).toEqual({ parkedSources: [parked("docs/b.md")] });
+});
+
+it("uses a retry only for a workset holding exactly the bytes it judged", () => {
+  const judgedRetry = retry(["docs/b.md", "docs/c.md"], 1);
+  expect(
+    canonicalReviewRetryFor(
+      { canonicalReviewRetry: judgedRetry },
+      1,
+      judged(before, ["docs/b.md", "docs/c.md"]),
+    ),
+  ).toBe(judgedRetry);
+  for (const workset of [
+    judged(before, ["docs/b.md", "docs/c.md", "docs/d.md"]),
+    judged(before, ["docs/b.md"]),
+    [...judged(before, ["docs/b.md"]), { path: "docs/c.md", contentHash: hash("c edited") }],
+  ])
+    expect(canonicalReviewRetryFor({ canonicalReviewRetry: judgedRetry }, 1, workset)).toBeNull();
+  expect(
+    canonicalReviewRetryFor(
+      { canonicalReviewRetry: judgedRetry },
+      2,
+      judged(before, ["docs/b.md", "docs/c.md"]),
+    ),
+  ).toBe(null);
+  // A retry recorded before retries named their bytes applies by offset, as it did before.
+  const { sources: _sources, ...legacy } = judgedRetry;
+  expect(
+    canonicalReviewRetryFor({ canonicalReviewRetry: legacy }, 1, judged(before, ["docs/d.md"])),
+  ).toBe(legacy);
+});
+
+it("gives a carried retry no workset that holds a source it never judged (pli_8f7dfbc1)", async () => {
+  // The 512 KB bound makes the rejected workset [a, b]; only c, outside it, then shrinks, so the
+  // successor's workset at the same offset is [a, b, c].
+  const root = await mkdtemp(join(tmpdir(), "lervo-carry-workset-"));
+  try {
+    const kb = 1024;
+    const files = (c: number) => ({
+      "docs/a.md": "a".repeat(200 * kb),
+      "docs/b.md": "b".repeat(200 * kb),
+      "docs/c.md": "c".repeat(c * kb),
+    });
+    const ceilings = { maximumDocuments: 8, maximumSourceBytes: 512 * kb, maximumProviderCalls: 8 };
+    const workset = async (bytes: Record<string, string>, state: KnowledgeConvergenceInput) => {
+      for (const [path, text] of Object.entries(bytes)) {
+        await mkdir(dirname(join(root, path)), { recursive: true });
+        await writeFile(join(root, path), text);
+      }
+      const sources = convergenceAssessmentSources(state);
+      const window = canonicalWorksetWindow(sources, 0, [], state);
+      return {
+        offset: window.offset,
+        sources: prepareCanonicalAssessmentSources({
+          repositoryRoot: root,
+          sources,
+          offset: window.offset,
+          ceilings: { ...ceilings, maximumDocuments: window.maximumDocuments } as never,
+        }),
+      };
+    };
+    const first = predecessor(files(200), {});
+    const rejected = await workset(files(200), first);
+    expect(rejected.sources.map(({ path }) => path)).toEqual(["docs/a.md", "docs/b.md"]);
+    const recorded = {
+      offset: rejected.offset,
+      count: 1,
+      rationale: "Rejected.",
+      sources: rejected.sources.map(({ path, contentHash }) => ({ path, contentHash })),
+    };
+    expect(
+      canonicalReviewRetryFor(
+        { canonicalReviewRetry: recorded },
+        rejected.offset,
+        rejected.sources,
+      ),
+    ).toBe(recorded);
+    const successorBaseline = baseline(files(50));
+    const carried = await carriedConvergenceProgress(
+      root,
+      predecessor(files(200), { canonicalReviewRetry: recorded }),
+      successorBaseline,
+    );
+    expect(carried.canonicalReviewRetry).toMatchObject({ offset: 0 });
+    const successor = {
+      ...first,
+      obligationId: "kconv_successor",
+      baseline: successorBaseline,
+      snapshotHash: successorBaseline.sourceSnapshotHash,
+      stageData: carried,
+    };
+    const next = await workset(files(50), successor);
+    expect(next.sources.map(({ path }) => path)).toEqual(["docs/a.md", "docs/b.md", "docs/c.md"]);
+    expect(canonicalReviewRetryFor(carried, next.offset, next.sources)).toBe(null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
