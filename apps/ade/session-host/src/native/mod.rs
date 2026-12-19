@@ -104,7 +104,7 @@ impl<D: StreamDecoder> Native<D> {
             self.brake.arm(self.decoder.stop_input());
             self.give_held(&mut process).await;
             // Work the provider left running would end with it.
-            rest.note(Holds {
+            let holds = Holds {
                 stopped,
                 attended: self.fanout.attended(),
                 in_turn: self.in_turn,
@@ -112,7 +112,9 @@ impl<D: StreamDecoder> Native<D> {
                 needs_user: self.fanout.needs_user(),
                 waiting: !self.waiting.is_empty(),
                 held: !self.held.is_empty(),
-            });
+            };
+            self.fanout.occupied(holds.occupied());
+            rest.note(holds);
             let held_until = self
                 .fanout
                 .background_deadline()
@@ -383,3 +385,6 @@ fn now_ms() -> u64 {
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         })
 }
+
+#[cfg(test)]
+mod tests;

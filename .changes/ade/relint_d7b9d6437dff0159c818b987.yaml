@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d7b9d6437dff0159c818b987"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "After an install, the session host moves to the installed build on its own once no agent's turn or other work is running, and the sidebar states that it restarted."

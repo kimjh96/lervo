@@ -31,6 +31,7 @@ mod start_index;
 mod stops;
 mod stored_range;
 mod subscriber;
+pub mod successor;
 mod terminal;
 mod transcript_mark;
 mod transcript_read;
