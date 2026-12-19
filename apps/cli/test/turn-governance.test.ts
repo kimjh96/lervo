@@ -379,4 +379,41 @@ describe("turn governance", () => {
     expect(pendingTurnGovernance(bounded, "ses_1")).not.toBeNull();
     expect(pendingTurnGovernance(bounded, "ses_64")).not.toBeNull();
   });
+
+  it("keeps a version 2 session's unshown check, and counts no turn the earlier check recorded", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
+    await mkdir(join(root, ".lervo", "state"), { recursive: true });
+    const pending = {
+      session: "ses_v2",
+      turnKey: "evt_v2",
+      at: "2026-11-01T00:00:00.000Z",
+      changed: ["apps/cli/src/upgrade.ts"],
+      missed: ["docs/decisions/0001-upgrade.md"],
+      shownAt: null,
+    };
+    await writeFile(
+      join(root, ".lervo", "state", "turn-governance.json"),
+      JSON.stringify({
+        schemaVersion: 2,
+        turns: [
+          {
+            turnKey: "evt_v2",
+            at: "2026-11-01T00:00:00.000Z",
+            changedCount: 1,
+            governingCount: 2,
+            missedCount: 1,
+          },
+        ],
+        pending: [pending],
+      }),
+    );
+    const state = await readTurnGovernance(root);
+    expect(state).toMatchObject({ schemaVersion: 3, pending: [pending] });
+    expect(pendingTurnGovernance(state, "ses_v2")).not.toBeNull();
+    expect(turnGovernanceSummary(state, new Date("2026-11-01T01:00:00.000Z"))).toMatchObject({
+      namedTurnCount: 0,
+      governedTurnCount: 0,
+      missedTurnCount: 0,
+    });
+  });
 });

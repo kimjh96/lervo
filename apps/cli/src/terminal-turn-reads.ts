@@ -1,8 +1,8 @@
 // What a closing turn read and wrote through the provider's own file tools, in order, from its
 // stretch of the provider's transcript (ADR-0852, section 5). Only a call the adapter declares as
 // touching just the files its path fields name counts as a read: a shell command is never parsed
-// for reads, so a file it printed is not one. A turn whose stretch cannot be read is `unknown` with
-// why, never an empty list.
+// for reads, so a file it printed is not one. Any other call is an `unobserved` step, since it may
+// have read anything. A turn whose stretch cannot be read is `unknown` with why, never an empty list.
 import { resolve } from "node:path";
 
 import type { TerminalTurnLoadedUnknownReason } from "@lervo/schemas";
@@ -11,11 +11,13 @@ import { readTurnTranscript, type TranscriptPosition } from "@lervo/repository-k
 
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 
-/** One file tool call of the turn: the absolute paths it read or wrote. */
-export interface TurnFileStep {
-  readonly kind: "read" | "write";
-  readonly paths: readonly string[];
-}
+/**
+ * One call of the turn: the absolute paths a file tool read or wrote, or a call that is not only a
+ * file tool, such as a shell command, whose reads are not observed.
+ */
+export type TurnFileStep =
+  | { readonly kind: "read" | "write"; readonly paths: readonly string[] }
+  | { readonly kind: "unobserved" };
 
 export type TurnFileSteps =
   | { readonly status: "observed"; readonly steps: readonly TurnFileStep[] }
@@ -42,6 +44,7 @@ export async function turnFileSteps(input: {
   for (const entry of reading.turnMessages(read.lines)) {
     if (entry.kind !== "tool") continue;
     const filesOnly = reading.turnCall(entry.toolName, entry.input).filesOnly;
+    if (!filesOnly) steps.push({ kind: "unobserved" });
     for (const call of reading.toolCalls(entry.toolName, entry.input, input.workingDirectory))
       if (call.kind === "write" || (call.kind === "read" && filesOnly))
         steps.push({ kind: call.kind, paths: call.paths });

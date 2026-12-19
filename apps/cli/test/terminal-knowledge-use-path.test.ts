@@ -8,6 +8,9 @@ import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { runCli } from "../src/main.js";
+import { unmanagedTerminalCoordinates } from "../src/terminal-event-coordinates.js";
+import type { TerminalLifecycleInspection } from "../src/terminal-hook-contract.js";
+import { recordObservedTerminalTurn } from "../src/terminal-stop-observation.js";
 import { documentIdForPath } from "@lervo/context";
 import {
   removeTerminalHookRepositories,
@@ -197,4 +200,53 @@ it("never takes an earlier prompt's open-turn marker as a later-closing turn's s
     status: "unknown",
     reason: "turn_start_unknown",
   });
+}, 60_000);
+
+it("reads a turn's query runs only when the turn is proven its own", async () => {
+  const queried = async (remove: boolean) => {
+    const root = await terminalHookRepository(28);
+    const providerSessionId = session.session_id;
+    await terminalHook(root, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: providerSessionId,
+      prompt: "Raise the password limit in login.ts.",
+    });
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", providerSessionId);
+    await query(root, "How should agents use repository knowledge?");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", undefined);
+    expect(await terminalEvents(root, ["knowledge.query.answered"])).toHaveLength(1);
+    // Without its own open-turn marker the turn is not proven, so a later prompt's runs could be
+    // matched to it: whether it queried is unknown, never "ran" or "none".
+    if (remove)
+      await rm(resolve(root, ".lervo/state/terminal-integration/open-turns"), {
+        recursive: true,
+        force: true,
+      });
+    const unchanged = sha256("unchanged repository");
+    const hookInput = {
+      event: "Stop" as const,
+      providerSessionId,
+      providerTurnId: null,
+      stopHookActive: false,
+      lastAssistantMessage: "Done.",
+    };
+    return (
+      await recordObservedTerminalTurn({
+        root,
+        provider: "claude",
+        coordinates: unmanagedTerminalCoordinates("claude", hookInput),
+        hookInput,
+        lifecycle: {
+          status: "current",
+          workspace: null,
+          repositoryChange: { beforeRevision: unchanged, afterRevision: unchanged, changed: false },
+        } as TerminalLifecycleInspection,
+        workspaceCheckpointEventId: null,
+        occurredAt: new Date().toISOString(),
+        environment: {},
+      })
+    )?.query;
+  };
+  expect(await queried(false)).toBe("ran");
+  expect(await queried(true)).toBe("unknown");
 }, 60_000);

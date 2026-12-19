@@ -11,6 +11,7 @@ import {
 } from "../src/repository-health-events.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import { formatRepositoryHealth } from "../src/repository-health-format.js";
+import { validHealthProjection } from "../src/repository-health-validation.js";
 import { healthNow, healthRevision } from "./repository-health-fixture.js";
 import { healthFreshnessCandidate } from "./repository-health-freshness-fixture.js";
 
@@ -445,6 +446,27 @@ describe("health projection from recorded sources", () => {
       status: "within_target",
       value: { turnCount: 4, selectedTurnCount: 2, pathMentionCount: 1 },
     });
+  });
+
+  it("accepts the governance counts and rejects a stored projection with any of them invalid", () => {
+    const input = sources();
+    input.governance = {
+      namedTurnCount: 6,
+      noQueryTurnCount: 2,
+      queryUnknownTurnCount: 1,
+      governedTurnCount: 4,
+      missedTurnCount: 3,
+      missedUnknownTurnCount: 1,
+    };
+    const projection = projectRepositoryHealth(input);
+    expect(validHealthProjection(projection)).toBe(true);
+    const find = projection.measures.find;
+    for (const field of Object.keys(input.governance))
+      for (const invalid of [-1, 1.5, "1"]) {
+        const corrupt = structuredClone(projection);
+        corrupt.measures.find = { ...find, value: { ...find.value!, [field]: invalid } };
+        expect(validHealthProjection(corrupt), `${field}: ${String(invalid)}`).toBe(false);
+      }
   });
 
   it("keeps whole stage history but only the recent turn window, so volume stays complete", () => {

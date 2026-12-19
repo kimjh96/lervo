@@ -23,7 +23,7 @@ const MAXIMUM_PENDING_SESSIONS = 64;
 
 /**
  * One repository-changing turn: the changed paths canon names, the selected canon that governs them,
- * what it missed, and whether it queried (ADR-0852, section 5). A record without `query` was
+ * what it missed, and whether it queried (ADR-0852, section 5). A record without `namedCount` was
  * written by the ADR-0552 check, which counted every naming document as governing; it is kept until
  * it ages out but no longer counted.
  */
@@ -34,7 +34,7 @@ export interface TurnGovernanceRecord {
   changedCount: number;
   namedCount?: number;
   governingCount: number;
-  /** Null when the turn's reads were not observed, so its misses are unknown, never 0. */
+  /** Sources proven missed; null when none is and some read is unknown, never 0. */
   missedCount: number | null;
   query?: TurnQueryRuns;
 }
@@ -247,7 +247,6 @@ export function turnGovernanceSummary(
   const start = now.getTime() - WINDOW_MS;
   const named = state.turns.filter(
     (turn) =>
-      turn.query !== undefined &&
       (turn.namedCount ?? 0) > 0 &&
       Date.parse(turn.at) >= start &&
       Date.parse(turn.at) <= now.getTime(),

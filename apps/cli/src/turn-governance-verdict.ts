@@ -1,8 +1,9 @@
 // ADR-0852, section 5: which canon governs a turn's edits, and which of it the turn missed. Only a
 // canonical source the turn's own queries or prepared context selected governs; one that merely
 // names an edited path does not. A governing source is missed when the turn did not read it through
-// a file tool before it first edited the path it names. A pure decision: the caller reads the index,
-// the turn's steps, and its query runs.
+// a file tool before it first edited the path it names, and made no call before that edit whose
+// reads are unobserved; after such a call, the read is unknown. A pure decision: the caller reads
+// the index, the turn's steps, and its query runs.
 import { resolve } from "node:path";
 
 import { governingDocumentsFor, type GoverningIndex } from "@lervo/repository-knowledge";
@@ -17,7 +18,11 @@ export interface TurnGovernanceVerdict {
   readonly governedChanges: readonly string[];
   /** Selected canonical sources that name a changed path, sorted. */
   readonly governing: readonly string[];
-  /** Governing sources not read before the first edit of a path they name; null when unknown. */
+  /**
+   * Governing sources proven not read before the first edit of a path they name. Null when none is
+   * proven missed but some read is unknown: the steps were not read, or a call whose reads are
+   * unobserved came before the edit.
+   */
   readonly missed: readonly string[] | null;
   readonly query: TurnQueryRuns;
 }
@@ -70,10 +75,15 @@ function missedSources(
   changed: ReadonlySet<string>,
   steps: Extract<TurnFileSteps, { status: "observed" }>["steps"],
   checkout: string,
-): string[] {
+): string[] | null {
   const firstRead = new Map<string, number>();
   const firstWrite = new Map<string, number>();
+  let firstUnobserved = steps.length;
   steps.forEach((step, position) => {
+    if (step.kind === "unobserved") {
+      firstUnobserved = Math.min(firstUnobserved, position);
+      return;
+    }
     const first = step.kind === "read" ? firstRead : firstWrite;
     for (const path of step.paths) {
       const absolute = resolve(path);
@@ -81,13 +91,16 @@ function missedSources(
     }
   });
   const missed = new Set<string>();
+  let unknown = false;
   for (const [path, sources] of governedBy) {
     const edited = firstWrite.get(resolve(checkout, path)) ?? steps.length;
     for (const source of sources) {
       if (changed.has(source)) continue;
       const read = firstRead.get(resolve(checkout, source));
-      if (read === undefined || read > edited) missed.add(source);
+      if (read !== undefined && read < edited) continue;
+      if (firstUnobserved < edited) unknown = true;
+      else missed.add(source);
     }
   }
-  return [...missed].sort();
+  return missed.size === 0 && unknown ? null : [...missed].sort();
 }

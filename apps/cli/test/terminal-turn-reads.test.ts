@@ -74,6 +74,7 @@ describe("the turn's file steps at Stop", () => {
       status: "observed",
       steps: [
         { kind: "read", paths: ["/work/repo/docs/release.md"] },
+        { kind: "unobserved" },
         { kind: "write", paths: ["/work/repo/docs/storage.md"] },
         { kind: "read", paths: ["/work/repo/docs/storage.md"] },
       ],
