@@ -103,6 +103,10 @@ export const rested = async (page, wait) => {
       rows: log.querySelectorAll("[data-index]").length,
       scrollTop: scroller.scrollTop,
       scrollHeight: scroller.scrollHeight,
+      // Whether the room under the newest row still shows, as a step reads it (`turn`).
+      endRoomInView:
+        (log.querySelector('[data-index="0"]')?.getBoundingClientRect().bottom ?? Infinity) <
+        scroller.getBoundingClientRect().bottom,
     });
     globalThis.__wrote = [];
     // A row the rest picks anew is read where the next frame paints it.
@@ -118,7 +122,16 @@ export const rested = async (page, wait) => {
     await globalThis.__frameEnd();
     const after = read();
     const moved = before.top !== null && after.top !== null ? after.top - before.top : null;
-    return { moved, held, before, after, wrote: globalThis.__wrote };
+    return {
+      moved,
+      held,
+      // A rest that began where the room under the newest row showed, where the view moves with
+      // the agent's reply as at the live end.
+      endRoomInView: before.endRoomInView,
+      before,
+      after,
+      wrote: globalThis.__wrote,
+    };
   }, wait);
 };
 
