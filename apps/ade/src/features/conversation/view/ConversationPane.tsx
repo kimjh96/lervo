@@ -1,8 +1,7 @@
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { FloatingCard, InlineAlert, Presence, Waiting } from "@lervo/ui";
+import { Presence, Waiting } from "@lervo/ui";
 
-import { ChunkFailure } from "../../../chunks";
 import type { PreparedImage } from "../../../ports";
 import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
@@ -16,8 +15,7 @@ import { Conversation } from "./Conversation";
 import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
 import { linePause } from "./messages";
-import { OpenFailure } from "./OpenFailure";
-import { usePartFailure } from "./parts";
+import { PaneFailure } from "./PaneFailure";
 import { QuestionDock } from "./QuestionCard";
 import { StatusLine } from "./StatusLine";
 import {
@@ -78,6 +76,7 @@ export function ConversationPane(props: {
 }) {
   const intl = useIntl();
   const { source } = props;
+  const error = useConversationStore((store) => store.error);
   const opening = useConversationStore(
     (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
   );
@@ -120,7 +119,7 @@ export function ConversationPane(props: {
           again while the conversation shows must not move the scroller, and with it every row the
           person reads, as the failure arrives or leaves (rule_d49652619312c52a5e7b7958). */}
       <div className={styles.failure}>
-        <PaneFailure />
+        <PaneFailure error={error} className={styles.failureCard} />
       </div>
       <QuestionAnswers answer={props.onAnswer}>
         <ToolLinesProvider conversation={source}>
@@ -180,31 +179,6 @@ export function ConversationPane(props: {
  * as work starts or ends; away from the live end it fades out and leaves the focus order. While
  * nothing else is on the line, it says the loop the agents stand stopped in.
  */
-/**
- * What the conversation could not do, floating over its top: opening it, before all else, or
- * loading a part it shows from its own chunk, whose text then stays plain and whose pressed image
- * opens nothing.
- */
-function PaneFailure() {
-  const error = useConversationStore((store) => store.error);
-  const partFailure = usePartFailure();
-  return (
-    <Presence dwell={false}>
-      {error !== null ? (
-        <FloatingCard className={styles.failureCard}>
-          <InlineAlert size="meta">
-            <OpenFailure failure={error} />
-          </InlineAlert>
-        </FloatingCard>
-      ) : partFailure !== null ? (
-        <FloatingCard className={styles.failureCard}>
-          <ChunkFailure code={partFailure} size="meta" place="inline" />
-        </FloatingCard>
-      ) : null}
-    </Presence>
-  );
-}
-
 function WorkingRow(props: {
   line: readonly LineAgent[];
   background: BackgroundLine | null;

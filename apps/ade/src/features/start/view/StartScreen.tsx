@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "react";
-import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import {
   ArrowUpIcon,
   AttachmentTray,
   IconButton,
-  InlineAlert,
   InputCard,
   InputField,
   Presence,
@@ -12,7 +11,6 @@ import {
   ViewPresence,
 } from "@lervo/ui";
 
-import { ChunkFailure } from "../../../chunks";
 import { useApplicationCommands, useFiles } from "../../../ports";
 import {
   chosenParticipants,
@@ -24,12 +22,10 @@ import {
 } from "../../agents";
 import { useHostKnows } from "../../connection";
 import {
-  attachmentNoticeValues,
   ConversationImagesProvider,
   useAttachments,
   useFileDrop,
   useOpenImages,
-  usePartFailure,
 } from "../../conversation";
 import { useCurrentProject } from "../../projects";
 import { chooseProvider, useProviderStore } from "../../providers";
@@ -39,17 +35,10 @@ import { useStartStore } from "../model/store";
 import { FirstRunWelcome } from "./FirstRunWelcome";
 import { useFirstRun } from "./first-run";
 import { KeptChangesNotice } from "./KeptChangesNotice";
+import { StartAlert } from "./StartAlert";
 import styles from "./StartScreen.module.css";
 
 /** The text of each start failure the interface explains; other codes show with their code. */
-const errorMessages: Readonly<Record<string, MessageDescriptor>> = {
-  application_unavailable: { id: "start.error.application_unavailable" },
-  conversation_mode_unsupported: { id: "start.error.conversation_mode_unsupported" },
-  provider_cli_unavailable: { id: "start.error.provider_cli_unavailable" },
-  session_host_unavailable: { id: "start.error.session_host_unavailable" },
-  workspace_start_failed: { id: "start.error.workspace_start_failed" },
-};
-
 /** Work not started yet keeps no images in a session host; the tray shows its own. */
 const readNothing = () => Promise.reject(new Error("image_not_found"));
 
@@ -162,6 +151,7 @@ function StartForm() {
   );
   const returnedImages = useStartStore((store) => store.returnedImages);
   const returnedFiles = useStartStore((store) => store.returnedFiles);
+  const error = useStartStore((store) => store.error);
   const attachments = useAttachments({
     acceptsImages: hostTakesImages && coreTakesImages,
     resetKey: "start",
@@ -275,51 +265,8 @@ function StartForm() {
           noRepository={repositories.length === 0 && !firstRun.managed}
           olderProvider={registry.status === "older"}
         />
-        <StartAlert notice={attachments.notice} />
+        <StartAlert error={error} notice={attachments.notice} className={styles.error} />
       </div>
     </div>
-  );
-}
-
-/**
- * The line under the start card: a failed start, else an attachment notice, else a part an
- * attached image opens in that could not load (`usePartFailure`). One replacing another crossfades
- * in place (ADE motion, "Changing in place").
- */
-function StartAlert(props: { notice: MessageDescriptor | null }) {
-  const error = useStartStore((store) => store.error);
-  const partFailure = usePartFailure();
-  const { notice } = props;
-  return (
-    <Presence
-      dwell={error === null}
-      className={styles.error}
-      contentKey={
-        error !== null
-          ? `error:${error.code}`
-          : notice !== null
-            ? "attachments"
-            : partFailure !== null
-              ? "part"
-              : "none"
-      }
-    >
-      {error === null && notice === null && partFailure !== null ? (
-        <ChunkFailure code={partFailure} size="meta" place="inline" />
-      ) : notice !== null && error === null ? (
-        <InlineAlert size="note">
-          <FormattedMessage {...notice} values={attachmentNoticeValues} />
-        </InlineAlert>
-      ) : error === null ? null : (
-        <InlineAlert size="note">
-          <FormattedMessage
-            {...(Object.hasOwn(errorMessages, error.code)
-              ? errorMessages[error.code]
-              : { id: "start.error.other" })}
-            values={{ code: error.code, stage: error.stage ?? "none" }}
-          />
-        </InlineAlert>
-      )}
-    </Presence>
   );
 }

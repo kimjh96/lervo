@@ -6,12 +6,10 @@ import {
   useMemo,
   useState,
 } from "react";
-import { useIntl } from "react-intl";
 import type { ViewedImage } from "@lervo/ui";
 
-import { useViewChunk } from "../../../chunks";
 import { imageCache } from "../model/images";
-import { viewerChunk } from "./parts";
+import { type Opened, OpenedImages } from "./OpenedImages";
 
 interface Images {
   readonly read: (imageId: string) => Promise<string>;
@@ -27,19 +25,8 @@ const ImagesContext = createContext<Images | null>(null);
 export function ConversationImagesProvider(
   props: PropsWithChildren<{ read: (imageId: string) => Promise<string> }>,
 ) {
-  const intl = useIntl();
-  const [viewing, setViewing] = useState<{
-    images: readonly ViewedImage[];
-    index: number;
-    /** Each opening mounts a fresh viewer, so one opened while another closes starts open. */
-    opened: number;
-  } | null>(null);
+  const [viewing, setViewing] = useState<Opened | null>(null);
   const { read } = props;
-  // The viewer's own chunk (`parts`): an image pressed while it loads opens once it has loaded,
-  // and one pressed after it failed opens nothing, which the place that shows the conversation's
-  // failures names (`usePartFailure`).
-  const viewer = useViewChunk(viewerChunk, false);
-  const ImageViewer = viewer.kind === "loaded" ? viewer.view : null;
   const images = useMemo<Images>(
     () => ({
       read,
@@ -54,21 +41,9 @@ export function ConversationImagesProvider(
       {/* The viewer plays its own opening and closing; a presence around it would fade it as a
           whole, and WebKit draws no backdrop blur under a fading element. */}
       {/* motion: Overlays: command palette, menus, popovers */}
-      {viewing === null || ImageViewer === null ? null : (
-        <ImageViewer
-          key={viewing.opened}
-          images={viewing.images}
-          index={viewing.index}
-          labels={{
-            dialog: intl.formatMessage({ id: "images.viewer.label" }),
-            close: intl.formatMessage({ id: "images.viewer.close" }),
-            previous: intl.formatMessage({ id: "images.viewer.previous" }),
-            next: intl.formatMessage({ id: "images.viewer.next" }),
-            count: intl.formatMessage(
-              { id: "images.viewer.count" },
-              { index: viewing.index + 1, count: viewing.images.length },
-            ),
-          }}
+      {viewing === null ? null : (
+        <OpenedImages
+          opened={viewing}
           onIndex={(index) => setViewing({ ...viewing, index })}
           onClose={() => setViewing(null)}
         />
