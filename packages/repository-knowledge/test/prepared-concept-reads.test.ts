@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { relative, resolve } from "node:path";
+import { deserialize } from "node:v8";
 
 import { applyInitPlan, createInitPlan, lervoRelativePaths } from "@lervo/project";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ import {
   RepositoryKnowledgeQueryIndex,
 } from "../src/index.js";
 import * as conceptRegistryRead from "../src/concept-registry-read.js";
+import { PREPARATION_FILE_HEADER_BYTES } from "../src/preparation-cache-file.js";
 import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import * as publicationFiles from "../src/repository-publication-files.js";
 import type { PreparationCacheName } from "../src/types.js";
@@ -116,8 +118,24 @@ async function generatedPublications(root: string): Promise<string[]> {
   return (await readdir(directory)).map((name) => `docs/knowledge/${name}`).sort();
 }
 
-async function shardFiles(root: string): Promise<Set<string>> {
-  return new Set(await readdir(resolve(root, shardDirectory)));
+/** The keys each stored corpus shard file holds, by file name. */
+async function shardKeys(root: string): Promise<Map<string, Set<string>>> {
+  const directory = resolve(root, shardDirectory);
+  const shards = new Map<string, Set<string>>();
+  for (const file of await readdir(directory)) {
+    const bytes = await readFile(resolve(directory, file));
+    const { value } = deserialize(bytes.subarray(PREPARATION_FILE_HEADER_BYTES)) as {
+      value: [string, unknown][];
+    };
+    shards.set(file, new Set(value.map(([key]) => key)));
+  }
+  return shards;
+}
+
+/** The keys of the corpus projection the manifest names now. */
+async function corpusKeys(root: string): Promise<Set<string>> {
+  const projection = await new PreparationCacheStore(root, () => Date.now()).read("corpus");
+  return new Set((projection?.entries ?? []).map(([key]) => key));
 }
 
 async function conceptFiles(root: string): Promise<string[]> {
@@ -147,7 +165,8 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
     const first = await prepared(root);
     expect(first.results).toEqual(first.expected);
     expect(first.read.concepts).toEqual(await conceptFiles(root));
-    const before = await shardFiles(root);
+    const before = await shardKeys(root);
+    const keysBefore = await corpusKeys(root);
 
     await appendFile(resolve(root, "docs/specifications/runtime.md"), "\nAmberconcept edited.\n");
     pastRacyWindow();
@@ -157,8 +176,29 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
     expect(after.read.publications).toEqual(
       ["docs/specifications/runtime.md", ...(await generatedPublications(root))].sort(),
     );
-    const stored = [...(await shardFiles(root))].filter((file) => !before.has(file));
-    expect(stored).toHaveLength(1);
+    // A record's key binds the stamps it was read under, so the edit moved the one record it
+    // touched to a new key, and every other record kept its key.
+    const keysAfter = await corpusKeys(root);
+    const left = [...keysBefore].filter((key) => !keysAfter.has(key));
+    const joined = [...keysAfter].filter((key) => !keysBefore.has(key));
+    expect(left).toHaveLength(1);
+    expect(joined).toHaveLength(1);
+    // Only the shard the record joined, and the one it left when others stay there, are stored
+    // again; they are one shard when both keys fall in it (pli_6dcbd9c3).
+    const shards = await shardKeys(root);
+    const stored = [...shards.keys()].filter((file) => !before.has(file));
+    expect(stored.filter((file) => shards.get(file)!.has(joined[0]!))).toHaveLength(1);
+    for (const file of stored) {
+      const keys = shards.get(file)!;
+      const leftShard = [...before.values()].some(
+        (old) =>
+          old.has(left[0]!) &&
+          old.size === keys.size + (keys.has(joined[0]!) ? 0 : 1) &&
+          [...keys].every((key) => key === joined[0] || old.has(key)),
+      );
+      expect(keys.has(joined[0]!) || leftShard).toBe(true);
+    }
+    expect(stored.length).toBeLessThanOrEqual(2);
   });
 
   it("reads again only the concept file an edit touched, and keeps what it read", async () => {
