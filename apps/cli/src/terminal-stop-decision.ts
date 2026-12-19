@@ -173,21 +173,21 @@ export async function answerReenteredStop(
     providerSessionId: input.providerSessionId,
     now: new Date(),
   });
-  // ADR-0738: what the turn wrote after its first Stop is judged and recorded, never held again,
-  // so the answer is known before the judgment starts. A served one answers now and its judgment
-  // runs on parked, as a first Stop's does (ADR-0799, ADR-0849); an in-process one answers once
-  // the judgment ends, because its process ends with the answer.
-  const judged = (
+  // ADR-0738: what the turn wrote after its first Stop is judged and recorded, never held again.
+  // The answer still waits for it, but a served hook holds no slot while it calls (ADR-0799).
+  const judged =
     openTurnJudgmentAsk === undefined
       ? Promise.resolve()
       : parkedTurnJudgment(openTurnJudgmentAsk, (openAsk) =>
           judgmentAtReenteredStop(input, provider, io, startedAt, openAsk),
-        )
-  ).then(
-    () => null,
-    () => null,
+        );
+  await answerStop(
+    io,
+    judged.then(
+      () => null,
+      () => null,
+    ),
   );
-  await answerStop(io, io.answer === undefined ? judged : Promise.resolve(null));
   return 0;
 }
 

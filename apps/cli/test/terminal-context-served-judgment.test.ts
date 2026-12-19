@@ -132,47 +132,32 @@ const stopRequest = {
   input: '{"hook_event_name":"Stop","session_id":"judged-session"}',
 };
 
-it("frees a first Stop's slot while its judgment calls the provider, and answers once it is in", async () => {
-  // On 2026-12-08 a judgment's 11.5 to 26 s provider calls held the slot through the drain.
-  reentered = false;
-  const answer = await within(runServedTerminalHook(stopRequest));
-  if (answer === "pending") throw new Error("the hook waited for its judgment's provider calls");
-  expect(answer.later).toBeDefined();
-  // The drain waits for the judgment's reads, which ran with the session's values applied, and
-  // not for its provider calls.
-  expect(await within(answer.drain!())).toBe(true);
-  expect(steps).toEqual(["read", "opened"]);
-  expect(answer.running?.()).toEqual([]);
-  expect(parkedTerminalWork()).toEqual(["turn_judgment"]);
-  expect(await within(answer.later!, 50)).toBe("pending");
-  call.resolve();
-  expect(JSON.parse(await answer.later!)).toEqual({
-    decision: "block",
-    reason: expect.stringContaining("broke a rule"),
-  });
-  expect(steps).toEqual(["read", "opened", "judged"]);
-  await Promise.resolve();
-  expect(parkedTerminalWork()).toEqual([]);
-});
-
-it("answers a Stop after a block in the same turn before its judgment reads or calls", async () => {
-  // On 2026-12-19 installed 0.102.10 ended 11 of its 14 stops over 15 s at a Stop after a block,
-  // waiting about 22 s for a judgment that never holds the turn again (ADR-0849).
-  reentered = true;
-  const answer = await within(runServedTerminalHook(stopRequest));
-  if (answer === "pending") throw new Error("the hook waited for its judgment");
-  const text = answer.later === undefined ? answer.stdout : await within(answer.later, 0);
-  expect(text).toBe("");
-  expect(steps).toEqual([]);
-  // The judgment still runs, parked, and the drain waits for its reads only.
-  expect(await within(answer.drain!())).toBe(true);
-  expect(steps).toEqual(["read", "opened"]);
-  expect(parkedTerminalWork()).toEqual(["turn_judgment"]);
-  call.resolve();
-  await vi.waitFor(() => expect(steps).toEqual(["read", "opened", "judged"]));
-  await Promise.resolve();
-  expect(parkedTerminalWork()).toEqual([]);
-});
+it.each([
+  ["a first Stop", false, { decision: "block", reason: expect.stringContaining("broke a rule") }],
+  ["a Stop after a block in the same turn", true, null],
+] as const)(
+  "frees %s's slot while its judgment calls the provider, and answers once it is in",
+  async (_name, again, expected) => {
+    // On 2026-12-08 a judgment's 11.5 to 26 s provider calls held the slot through the drain.
+    reentered = again;
+    const answer = await within(runServedTerminalHook(stopRequest));
+    if (answer === "pending") throw new Error("the hook waited for its judgment's provider calls");
+    expect(answer.later).toBeDefined();
+    // The drain waits for the judgment's reads, which ran with the session's values applied, and
+    // not for its provider calls.
+    expect(await within(answer.drain!())).toBe(true);
+    expect(steps).toEqual(["read", "opened"]);
+    expect(answer.running?.()).toEqual([]);
+    expect(parkedTerminalWork()).toEqual(["turn_judgment"]);
+    expect(await within(answer.later!, 50)).toBe("pending");
+    call.resolve();
+    const later = await answer.later!;
+    expect(later === "" ? null : JSON.parse(later)).toEqual(expected);
+    expect(steps).toEqual(["read", "opened", "judged"]);
+    await Promise.resolve();
+    expect(parkedTerminalWork()).toEqual([]);
+  },
+);
 
 it("answers a first Stop with no earlier turn to hold before its judgment's provider calls end", async () => {
   // On 2026-12-19 installed 0.102.7 ended stops at p50 and p95 in the 15-30 s bucket, waiting for
