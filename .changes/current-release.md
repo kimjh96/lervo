@@ -1,8 +1,6 @@
-<!-- lervo-release package="@lervo/cli" version="0.102.12" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.102.13" schema="1" -->
 
 ## What's changed
 
-- An agent session is now offered each stored document proposal left unapplied for 7 days, even when its change does not touch that document.
-- knowledge convergence keeps a rejected canonical workset's retry, halved span, and parked sources across superseded obligations when their bytes are unchanged
-- Let the context server join its own holder to each busy decline's slots, where a test checks it.
-- One role file that does not resolve fails only its own role: the team still lists, with that agent role_unresolved (evaluation_bundle_invalid included).
+- A served Stop that follows a block in the same turn answers at once instead of waiting about 22 seconds for its after-hold judgment, which never holds the turn again; the judgment runs on parked.
+- Background knowledge no longer fails a cycle when paid provider admission probes spent their budget: the budget reopens every 24 hours, a spent budget leaves the provider unadmitted for now, and refused probes no longer lengthen a provider pause.
