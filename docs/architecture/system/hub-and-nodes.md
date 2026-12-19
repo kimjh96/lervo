@@ -8,7 +8,7 @@
 - [Reader compatibility](hub-and-nodes/reader-compatibility.md)
 - [Optional coordination and capability registry](hub-and-nodes/optional-coordination.md)
 
-Coordination contract: [Hub and Node coordination](../../specifications/coordination/hub-and-node.md). [ADR-0688](../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md) (accepted, not yet built) makes the node a worker, places agents on workers per agent, and adds devices; [the hosts contract](../../specifications/coordination/hosts.md) defines them.
+Coordination contract: [Hub and Node coordination](../../specifications/coordination/hub-and-node.md). [ADR-0688](../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md) (superseded by ADR-0694, never built) planned workers, per-agent placement, and devices; [the hosts contract](../../specifications/coordination/hosts.md) is kept as history.
 
 ## Decisions
 
