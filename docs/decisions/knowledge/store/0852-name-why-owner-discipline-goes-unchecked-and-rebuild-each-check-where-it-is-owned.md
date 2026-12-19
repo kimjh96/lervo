@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
+Amended by: [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
@@ -37,12 +38,7 @@ Queries that return sources are `context.selected` with origin `agent_query` ([A
 
 **Cause.** While agents work, a new commit opens a successor obligation about every half hour, and the successor starts again at assessment. It drops every stage its predecessor finished, so no obligation reaches normalization, which has never run.
 
-All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. Four findings follow:
-
-- **Back links.** The freshness cycle, the only writer of back links, runs only while convergence is parked, so the 98 back links and 140 unlinked documents wait on it.
-- **The 38-hour stop.** It ended on 2026-12-01. It reads as never shown because the longest stop is taken over all history, and a stop counts as shown only through the current status line.
-- **Memory checks.** They settle nothing: the 66 owner rules, about 59,895 characters, exceed the 24,000-character cap of one check, and a partial set can settle only a contradiction.
-- **Throughput.** Since 12-05, 29 of 35 reviews rejected their batch. Normalization waits for the canonical pass over all 1,267 sources, so its debt cannot fall before then.
+All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. The [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md#convergence) also shows four findings: back links wait on parked convergence; the 38-hour stop that ended on 2026-12-01 reads as never shown; memory checks settle nothing, as 66 owner rules exceed the cap of one check; and normalization debt cannot fall before the canonical pass over all 1,267 sources, while 29 of 35 reviews since 12-05 rejected their batch.
 
 ## Decision
 
