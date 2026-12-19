@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { FloatingCard, InlineAlert, Presence, Waiting } from "@lervo/ui";
+import { Presence, Waiting } from "@lervo/ui";
 
 import type { PreparedImage } from "../../../ports";
 import type { BackgroundLine } from "../model/background-line";
@@ -15,7 +15,7 @@ import { Conversation } from "./Conversation";
 import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
 import { linePause } from "./messages";
-import { OpenFailure } from "./OpenFailure";
+import { PaneFailure } from "./PaneFailure";
 import { QuestionDock } from "./QuestionCard";
 import { StatusLine } from "./StatusLine";
 import {
@@ -119,15 +119,7 @@ export function ConversationPane(props: {
           again while the conversation shows must not move the scroller, and with it every row the
           person reads, as the failure arrives or leaves (rule_d49652619312c52a5e7b7958). */}
       <div className={styles.failure}>
-        <Presence dwell={false}>
-          {error === null ? null : (
-            <FloatingCard className={styles.failureCard}>
-              <InlineAlert size="meta">
-                <OpenFailure failure={error} />
-              </InlineAlert>
-            </FloatingCard>
-          )}
-        </Presence>
+        <PaneFailure error={error} className={styles.failureCard} />
       </div>
       <QuestionAnswers answer={props.onAnswer}>
         <ToolLinesProvider conversation={source}>
