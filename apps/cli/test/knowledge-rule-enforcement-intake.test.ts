@@ -194,6 +194,37 @@ describe("intake placing a rule's enforcement (ADR-0743)", () => {
     });
     expect(calls).toEqual(["derive"]);
   });
+  it("places no profile that leaves an action of the derived scope with no point (ADR-0852)", async () => {
+    const root = await migrated();
+    // The provider proposes a turn-words point, and its independent check rejects none.
+    const turnWords: KnowledgeRuleScopeAsk = async ({ stage }) =>
+      stage === "check"
+        ? {
+            status: "answered",
+            value: { schemaVersion: 1, rejectedPoints: [], noneReason: "not_applicable" },
+          }
+        : {
+            status: "answered",
+            value: {
+              schemaVersion: 1,
+              points: [{ point: "turn_words", check: "Each reply keeps the motion calm." }],
+              none: null,
+              noMechanism: [],
+            },
+          };
+    const place = (actions: ("push" | "review")[]) =>
+      placeKnowledgeRuleEnforcementAtWrite({
+        repositoryRoot: root,
+        ruleId,
+        text: text.replace("without a reason", "without a stated reason"),
+        ask: turnWords,
+        now: new Date(),
+        actions,
+        readCiChecks: async () => [],
+      });
+    expect(await place(["push"])).toEqual({ status: "not_placed", reason: "scope_uncovered" });
+    expect(await place(["review"])).toMatchObject({ status: "placed" });
+  });
 });
 
 describe("the version an owner statement publishes (ADR-0743)", () => {
@@ -226,6 +257,13 @@ describe("the version an owner statement publishes (ADR-0743)", () => {
     const root = await migrated();
     const next = text.replace("without a reason", "without a stated reason");
     const decision = await written(root, next, enforcement(contentHash(text)));
+    expect(decision).toMatchObject({ outcome: "publish", enforcementCarried: false });
+    expect(await storedEnforcement(root)).toBeUndefined();
+  });
+  it("leaves out a profile that leaves an action of the text's scope with no point (ADR-0852)", async () => {
+    const root = await migrated();
+    const next = text.replace("ruleId: x\n", "ruleId: x\n    scope:\n      actions: [push]\n");
+    const decision = await written(root, next, enforcement(contentHash(next)));
     expect(decision).toMatchObject({ outcome: "publish", enforcementCarried: false });
     expect(await storedEnforcement(root)).toBeUndefined();
   });

@@ -10,6 +10,7 @@ import {
   knowledgeRuleMergedFrom,
   knowledgeRuleProfile,
   knowledgeRuleProfileItemId,
+  knowledgeRuleUncoveredActions,
   ownerStatedKnowledgeRuleProfile,
   serializeKnowledgeRuleProfile,
   sha256,
@@ -313,8 +314,12 @@ async function attemptOwnerKnowledgeRule(
           scopeDerivation: scope.derivation,
         }
       : stated.profile;
+  // A profile is carried only on its text, onto a rule with none, and when it covers every action
+  // of the scope stored with it (ADR-0852); otherwise the resident derives one for that scope.
   const enforced: StoredKnowledgeRuleProfile =
-    input.enforcement?.basedOn === contentHash && scoped.enforcement === undefined
+    input.enforcement?.basedOn === contentHash &&
+    scoped.enforcement === undefined &&
+    knowledgeRuleUncoveredActions(scoped.scope.actions, input.enforcement).length === 0
       ? { ...scoped, enforcement: input.enforcement }
       : scoped;
   const replaced = await supersededRules(storage, ledger, input);
