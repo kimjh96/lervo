@@ -37,7 +37,7 @@ A query that returns sources records them as `context.selected` with origin `age
 
 **Cause.** While agents work, a new commit opens a successor obligation about every half hour, and the successor starts again at assessment. It drops every stage its predecessor finished, so no obligation reaches normalization, which has never run.
 
-Stages do finish. Since 2026-11-28, `canonical_review` finished over 27 obligations, the last on 2026-12-18, and `canonical_integration` over 14, the last on 2026-12-08. All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. How often convergence held the foreground share is `unknown`. ADR-0847 carries review retries and parked sources, but no finished stage.
+Stages do finish. Since 2026-11-28, `canonical_review` finished over 27 obligations, the last on 2026-12-18, and `canonical_integration` over 14, the last on 2026-12-08. All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. How often convergence held the foreground share is `unknown`. ADR-0847 carries review retries and parked sources, but no finished assessment or approval.
 
 Three findings follow:
 
@@ -84,8 +84,8 @@ This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one sma
 Discovery's `carriedStageData` (ADR-0847) also carries each stage the predecessor finished, with the inputs that stage read:
 
 - **Assessment.** The finished assessment and its workset, with each source's path and content hash, and the context, layout, and delegation it was assessed under. The successor goes on at `canonical_review`.
-- **Review approval.** The batch and its `canonicalApproval`, bound to the assessment hash, the review policy, and the delegation that approved it. The successor goes on at `canonical_integration`, so an approved batch is not reviewed again.
-- **Integrated batches.** `canonicalOffset` and the `canonicalCoverage` entries, each with its path and content hash. The successor goes on at the next batch's assessment.
+- **Review approval.** The batch's `canonicalApproval`, bound to its assessment, source, and draft hashes, policy, and delegation. The successor's review settles with it and makes no call, so an approved batch is not reviewed again.
+- **Integrated batches.** Nothing new: the disposition ledger already settles their sources in the successor's baseline while their bytes are unchanged.
 
 A carried stage is kept only while every input it names is unchanged. Otherwise it and every later stage run again. Work then moves forward across commits instead of starting over.
 
@@ -137,6 +137,6 @@ Measured on this Mac over the first full UTC day after a release that carries st
   - A profile without a point for a scope action is refused.
   - A judge call carries the agent's instructions.
   - A confirmed line denies the next call once.
-  - A successor with unchanged bytes starts after assessment, and one whose approved batch is unchanged starts at `canonical_integration`.
+  - A successor with unchanged bytes starts after assessment, and one whose approved batch is unchanged settles its review without a call.
   - A changed source, policy, or delegation drops the carried stage and every stage after it.
   - `docs:check` refuses an `Amends:` header without its back link.
