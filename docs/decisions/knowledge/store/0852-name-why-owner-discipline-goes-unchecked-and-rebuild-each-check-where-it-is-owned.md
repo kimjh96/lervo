@@ -86,7 +86,7 @@ A carried stage is kept only while every input it names is unchanged. Otherwise 
 
 ### 7. Upkeep that waits on convergence is visible and bounded
 
-- **Back-link repair runs while convergence waits.** Writing back links becomes a step of its own. It runs when the relation web equals `HEAD` and convergence is not running a stage, not only while convergence is parked. Back links are bytes the documents already imply, so the step makes no judgment. A test over the repository's link web caps missing back links and unlinked canonical documents at their counts on `main`, which a repair lowers. The counts can then only fall.
+- **Back-link repair runs while convergence waits.** Writing back links becomes a step of its own. It runs when the relation web equals `HEAD` and convergence is not running a stage, not only while convergence is parked. Back links are bytes the documents already imply, so the step makes no judgment. `docs:check` refuses each new missing back link or unlinked canonical document, judged entry by entry against a baseline that only shrinks.
 - **The longest stop is counted over seven days.** It is recorded as shown when any prepared turn during the stop carried a convergence line about it, read from the event stream. A stop that ended unshown becomes one attention item that names its window, and is then marked reported.
 - **The memory canon check is split.** It sends the rules in parts within the cap. A lesson is consistent only when every part says so, and contradicted when any part does. A check deferred on a later part keeps how many parts answered and the split they answered, so the next cycle asks only the rest; a different split starts over. A part's answer may name only that part's rules.
 
@@ -122,7 +122,7 @@ Each step ships with its tests and its release intent, and is measured as below.
 - Every agent's lines are checked inside their turn, at one small-model call per batch.
 - Agents' instructions get the same counts as owner rules.
 - `knowledge.query.answered` is a new event, and the governing count falls from every mention to selected canon.
-- No change adds an unlinked document or a missing back link.
+- `docs:check` refuses new unlinked documents and missing back links.
 - The rule lifecycle, knowledge delivery, the attention report contract, turn governance, and the convergence specification change with each step.
 
 ## Verification
@@ -141,4 +141,4 @@ Measured on this Mac over the first full UTC day after a release that carries st
   - A confirmed line denies the next call once.
   - A successor with unchanged bytes starts after assessment, and one whose approved batch is unchanged settles its review without a call.
   - A changed source, policy, or delegation drops the carried stage and every stage after it.
-  - The link-web test fails a count above its ceiling.
+  - `docs:check` refuses an `Amends:` header without its back link.
