@@ -155,8 +155,16 @@ describe("adding a project", () => {
       root,
     );
     expect(cloned).toMatchObject({ code: 0, value: { source: "clone", name: "argo" } });
+    // The same repository again names the clone already there, with or without `.git`.
+    for (const link of [origin, origin.replace(/\.git$/u, ".git/")])
+      expect(
+        (await run(["project", "add", "--clone", link, "--into", into, "--write"], root)).value,
+      ).toMatchObject({ error: "project_already_cloned" });
+    // A folder of that name that is no clone of the link is only in the way.
+    const other = join(root, "other", "argo.git");
+    execFileSync("git", ["init", "--quiet", "--bare", other]);
     expect(
-      (await run(["project", "add", "--clone", origin, "--into", into, "--write"], root)).value,
+      (await run(["project", "add", "--clone", other, "--into", into, "--write"], root)).value,
     ).toMatchObject({
       error: "project_folder_exists",
     });

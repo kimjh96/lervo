@@ -22,6 +22,7 @@ import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
 import { CommandFailure } from "./command-error-output.js";
 import { bindCheckedOutBranch } from "./workstream-branch-selection.js";
 import { workstreamSnapshotRecorder } from "./workstream-recording.js";
+import { keepCheckoutLervoLocal } from "./workspace-local-lervo.js";
 import { observeRepositoryHead } from "./workstream-repository-head.js";
 import { defaultBranchOf } from "./workspace-base.js";
 import type { WorkspacePlacement } from "./workspace-start.js";
@@ -98,6 +99,7 @@ export function gitWorkspaceEffects() {
         branch: placement.branch,
         idempotencyKey: `idk_${hex(12)}`,
       });
+      await keepCheckoutLervoLocal(placement.workspacePath);
     },
     async removeWorkspace(placement: WorkspacePlacement): Promise<void> {
       // Right after creation the checkout holds only Lervo's own state, so discarding is safe.

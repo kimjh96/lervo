@@ -4,7 +4,7 @@
 // contract, no resident, and is deleted with the worktree. The repository is the main checkout Git
 // names, when this host's registry lists it or it keeps its event store.
 import { lstat, realpath } from "node:fs/promises";
-import { basename, dirname, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { isConversationWorkspace, readNewestCheckoutWorkspace } from "@lervo/agent-workforce";
 import { gitCoordinates } from "@lervo/project-storage";
@@ -14,6 +14,7 @@ import {
 } from "@lervo/repository-registry";
 
 import { checkoutPathDigests } from "./checkout-path-digests.js";
+import { nearestProjectRoot } from "./project-root-search.js";
 import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
 
 const GIT_TIMEOUT_MS = 2_000;
@@ -125,12 +126,63 @@ export const defaultTerminalRootsPorts: TerminalRootsPorts = {
   },
 };
 
+/** Whether a relative path leaves the folder it is relative to. */
+function escapes(path: string): boolean {
+  return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+}
+
+/**
+ * Whether a main checkout's project takes a linked worktree's evidence: registered on this host,
+ * or keeping its event store. A process without the registry's environment, such as a command run
+ * by hand beside an ADE that keeps its own user state, still finds the repository by its store.
+ */
+async function recordsInto(project: string, ports: TerminalRootsPorts): Promise<boolean> {
+  return (await ports.registeredRoots()).includes(project) || ports.keepsEvents(project);
+}
+
+/**
+ * The roots of a linked worktree that has no `.lervo/project.yaml` of its own: a project whose
+ * `.lervo/` the owner never committed, such as a folder added as it is, so its worktrees check out
+ * none (pli_9e6e6b8f). Its project is the main checkout's, at the same place below Git's top
+ * level, when that project takes the worktree's evidence; null otherwise.
+ */
+async function uncommittedProjectRoots(
+  cwd: string,
+  ports: TerminalRootsPorts,
+): Promise<TerminalRoots | null> {
+  const real = await realOrNull(cwd);
+  if (real === null) return null;
+  const git = await ports.gitCoordinates(real);
+  if (git === null || git.gitDirectory === git.commonDirectory) return null;
+  if (basename(git.commonDirectory) !== ".git") return null;
+  const inside = relative(git.topLevel, real);
+  if (escapes(inside)) return null;
+  const mainTop = dirname(git.commonDirectory);
+  const project = await nearestProjectRoot(resolve(mainTop, inside)).catch(() => null);
+  if (project === null) return null;
+  const placement = relative(mainTop, project);
+  // A project above the main checkout belongs to another repository.
+  if (escapes(placement)) return null;
+  if (!(await recordsInto(project, ports))) return null;
+  const executionRoot = resolve(git.topLevel, placement);
+  // A live worker workspace keeps its evidence local, which needs a project of its own.
+  if (await ports.workerCheckout(executionRoot)) return null;
+  return { executionRoot, evidenceRoot: project, reason: "linked_worktree" };
+}
+
 /** The roots of a terminal session whose working directory is `cwd`. */
 export async function resolveTerminalRoots(
   cwd: string,
   ports: TerminalRootsPorts = defaultTerminalRootsPorts,
 ): Promise<TerminalRoots> {
-  const executionRoot = await resolveTerminalRepositoryRoot(cwd);
+  let executionRoot: string;
+  try {
+    executionRoot = await resolveTerminalRepositoryRoot(cwd);
+  } catch (error) {
+    const uncommitted = await uncommittedProjectRoots(cwd, ports);
+    if (uncommitted === null) throw error;
+    return uncommitted;
+  }
   const local = (reason: TerminalRootsReason): TerminalRoots => ({
     executionRoot,
     evidenceRoot: executionRoot,
@@ -146,14 +198,10 @@ export async function resolveTerminalRoots(
   const realExecution = await realOrNull(executionRoot);
   if (realExecution === null) return local("linked_worktree_unresolved");
   const inside = relative(git.topLevel, realExecution);
-  if (inside.startsWith(`..${sep}`) || inside === "..") return local("linked_worktree_unresolved");
+  if (escapes(inside)) return local("linked_worktree_unresolved");
   // The Lervo project may sit below the Git top level; the same place in the main checkout.
   const candidate = resolve(dirname(git.commonDirectory), inside);
-  // A process without the registry's environment, such as a command run by hand beside an ADE
-  // that keeps its own user state, still finds the repository by its store.
-  const registered = (await ports.registeredRoots()).includes(candidate);
-  if (!registered && !(await ports.keepsEvents(candidate)))
-    return local("linked_worktree_unregistered");
+  if (!(await recordsInto(candidate, ports))) return local("linked_worktree_unregistered");
   if (await ports.workerCheckout(executionRoot)) return local("worker_workspace");
   return { executionRoot, evidenceRoot: candidate, reason: "linked_worktree" };
 }

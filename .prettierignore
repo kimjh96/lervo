@@ -2233,8 +2233,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/lifecycle-and-context/managed-run-lifecycle.md
 # sha256:e66d36afb4770a6ccc2074c30c4bb3f6934f2ac485725ff4375057957fb776cf
 /docs/specifications/execution/lifecycle-and-context/managed-run-lifecycle/cross-provider-continuation.md
-# sha256:22e6a565eb87a4c54120abdaf0b62c98b86af090bb9a03d32078ef077e450dcc
-/docs/specifications/execution/lifecycle-and-context/managed-run-lifecycle/direct-hooks.md
 # sha256:520b02105cf0b1c52200d04b74d23de6baaae7774c4cb5ab999caf9b3cd1de03
 /docs/specifications/execution/lifecycle-and-context/managed-run-lifecycle/document-selection.md
 # sha256:4fa52a7bf07cba5b330f3a9bdb13001ef32c0dbdd4096dd20ae5612a735752f7

@@ -459,8 +459,41 @@ describe("lervo workspace start and open", () => {
     expect(session.stderr.join("")).toBe("launch_intent_invalid: --repository is required.\n");
   });
 
-  it("removes the worktree and branch when the workstream stage fails", async () => {
+  it("starts a conversation in a project whose .lervo/ the owner never committed, committing nothing of theirs (pli_9e6e6b8f)", async () => {
+    // A folder added as it is: Lervo initialized it but commits none of its files.
     const app = await fixture({ uncommitted: true });
+    const owned = await git(app.repository, "status", "--porcelain");
+    const started = io(app.root, instruction);
+    expect(
+      await runCli(["workspace", "start", "--repository", app.projectId, "--json"], started.io),
+      started.stdout.join("") + started.stderr.join(""),
+    ).toBe(0);
+    const result = JSON.parse(started.stdout.join("")) as {
+      workstreamId: string;
+      launch: { workingDirectory: string };
+    };
+    const worktree = result.launch.workingDirectory;
+    // The worktree keeps its own state in a .lervo/ that ignores itself, so it shows no change.
+    expect(await git(worktree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    const current = JSON.parse(
+      await readFile(resolve(worktree, ".lervo/state/workstreams/current.json"), "utf8"),
+    ) as { workstreamId: string };
+    expect(current.workstreamId).toBe(result.workstreamId);
+    // The owner's files stay as they were: untracked, with only the base commit.
+    expect(await git(app.repository, "status", "--porcelain")).toBe(owned);
+    expect(await git(app.repository, "rev-list", "--count", "HEAD")).toBe("1");
+    // Its evidence went to the registered repository, not the worktree.
+    expect(await eventTypes(app.repository)).toContain("workstream.snapshot.recorded");
+  });
+
+  it("removes the worktree and branch when the workstream stage fails", async () => {
+    const app = await fixture();
+    // A committed workstream that is still active refuses a new start in every checkout of it.
+    const stale = resolve(app.repository, ".lervo/state/workstreams/current.json");
+    await mkdir(resolve(stale, ".."), { recursive: true });
+    await writeFile(stale, "{}\n");
+    await git(app.repository, "add", "--force", stale);
+    await git(app.repository, "commit", "-m", "stale workstream");
     const started = io(app.root, instruction);
     expect(
       await runCli(["workspace", "start", "--repository", app.projectId, "--json"], started.io),
