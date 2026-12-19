@@ -702,6 +702,52 @@ describe("the proposal gate", () => {
     expect((await readKnowledgeProposalAttention(root, root, eightDays)).aged).toBeNull();
   });
 
+  it("offers a proposal aged 7 days to a session whose change does not touch its document, once", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    const sixDays = new Date(at.getTime() + 6 * 86_400_000);
+    const eightDays = new Date(at.getTime() + 8 * 86_400_000);
+    await writeFile(join(root, "docs/other.md"), "# Other\n");
+    git(root, "add", "docs/other.md");
+    expect(await offer(root, sixDays)).toEqual({ status: "none" });
+    const aged = await offer(root, eightDays);
+    expect(aged).toMatchObject({ status: "offered", proposalIds: [proposalId] });
+    expect(aged.status === "offered" && aged.text).toContain("no pull request touched");
+    expect(aged.status === "offered" && aged.text).not.toContain("this change touches");
+    expect(await offer(root, eightDays)).toEqual({ status: "none" });
+    expect(await proposalEvents(root)).toEqual([
+      expect.objectContaining({ proposalId, state: "offered" }),
+    ]);
+    // A proposal no longer pending, because the base branch's document moved on, is not offered,
+    // even to a session it was never offered to.
+    await recordHostedLaunch(hostedLaunchRecordsPath(), {
+      schemaVersion: 1,
+      workspaceId: `wsp_${"f".repeat(24)}`,
+      sessionId: "session-other",
+      provider: "claude",
+      projectId: "prj_store_fixture",
+      branch: "main",
+      conversationMode: "native",
+      argumentDigest: `sha256:${"0".repeat(64)}`,
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: at.toISOString(),
+      agentId: AGENT,
+    });
+    const other = () =>
+      offerDocumentProposals({
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "session-other",
+        now: eightDays,
+      });
+    expect(await other()).toMatchObject({ status: "offered", proposalIds: [proposalId] });
+    await writeFile(join(root, "docs/guide.md"), STAGED);
+    git(root, "commit", "--quiet", "-am", "docs: move on");
+    land(root);
+    expect(await other()).toEqual({ status: "none" });
+  });
+
   it("never passes an unreadable store or launch records as checked, and clears once one finishes", async () => {
     const { root } = await checkoutWithProposal();
     await writeFile(join(root, "docs/guide.md"), STAGED);
