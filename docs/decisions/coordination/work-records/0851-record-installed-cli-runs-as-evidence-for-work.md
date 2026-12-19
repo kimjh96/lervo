@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-19
-Related: [ADR-0846](0846-judge-the-worker-roles-checks-on-work-done.md), [ADR-0700](0700-call-agents-only-when-work-changes.md), [work commands](../../../specifications/knowledge/work-records/commands.md#role-checks), `pli_785f456a`, `pli_1ad10a0d`
+Related: [ADR-0846](0846-judge-the-worker-roles-checks-on-work-done.md), [ADR-0700](0700-call-agents-only-when-work-changes.md), [role checks](../../../specifications/knowledge/work-records/role-checks.md), `pli_785f456a`, `pli_1ad10a0d`
 
 ## Context
 

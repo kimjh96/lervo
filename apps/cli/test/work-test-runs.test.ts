@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -255,17 +255,30 @@ async function repository(): Promise<string> {
 }
 
 describe("the checkout a test run reads, by Git (ADR-0859)", () => {
-  it("names HEAD's full commit and each tracked change, staged or not, never an untracked file", async () => {
+  it("names HEAD's full commit, each tracked change, staged or not, and each untracked file Git does not ignore", async () => {
     const root = await repository();
+    await writeFile(join(root, ".gitignore"), "build/\n");
+    git(root, "add", ".gitignore");
+    git(root, "commit", "-q", "-m", "ignore");
     const head = git(root, "rev-parse", "HEAD");
     const { checkout } = testedWorkPorts(root, process.env);
     await expect(checkout()).resolves.toEqual({ commit: head, changed: [] });
-    await writeFile(join(root, "untracked.txt"), "new\n");
+    await mkdir(join(root, "build"));
+    await writeFile(join(root, "build", "out.js"), "ignored\n");
     await expect(checkout()).resolves.toEqual({ commit: head, changed: [] });
+    await mkdir(join(root, "lib"));
+    await writeFile(join(root, "lib", "helper.mjs"), "new\n");
+    await expect(checkout()).resolves.toEqual({ commit: head, changed: ["lib/helper.mjs"] });
     await writeFile(join(root, "tracked.txt"), "two\n");
-    await expect(checkout()).resolves.toEqual({ commit: head, changed: ["tracked.txt"] });
+    await expect(checkout()).resolves.toEqual({
+      commit: head,
+      changed: ["tracked.txt", "lib/helper.mjs"],
+    });
     git(root, "add", "tracked.txt");
-    await expect(checkout()).resolves.toEqual({ commit: head, changed: ["tracked.txt"] });
+    await expect(checkout()).resolves.toEqual({
+      commit: head,
+      changed: ["tracked.txt", "lib/helper.mjs"],
+    });
   });
 
   it("names the full commit of an abbreviation, and throws for one Git does not know", async () => {
@@ -326,7 +339,7 @@ describe("lervo work tested (ADR-0859)", () => {
     });
     await expect(runTestedWork(input(["pnpm", "test"]), value)).rejects.toMatchObject({
       code: "work_tested_uncommitted",
-      message: expect.stringContaining("7 tracked file(s) differ from aaaaaaaaaaaa"),
+      message: expect.stringContaining("7 file(s) differ from aaaaaaaaaaaa or are untracked"),
     });
     await expect(runTestedWork(input(["pnpm", "test"]), value)).rejects.toMatchObject({
       message: expect.stringContaining("e.ts, and 2 more"),
@@ -409,6 +422,21 @@ describe("lervo work tested (ADR-0859)", () => {
       exitCode: 3,
     });
     expect((await readTestRuns(root, ITEM)).runs).toEqual([kept]);
+  });
+
+  it("runs nothing beside an untracked file a committed check could load (Bora on #1926)", async () => {
+    const root = await repository();
+    await writeFile(join(root, "check.mjs"), 'await import("./helper.mjs");\n');
+    git(root, "add", "check.mjs");
+    git(root, "commit", "-q", "-m", "check");
+    await writeFile(join(root, "helper.mjs"), "export {};\n");
+    const ports = testedWorkPorts(root, process.env);
+    const program = [process.execPath, "check.mjs"];
+    await expect(runTestedWork({ ...input(program), root }, ports)).rejects.toMatchObject({
+      code: "work_tested_uncommitted",
+      message: expect.stringContaining("helper.mjs"),
+    });
+    expect((await readTestRuns(root, ITEM)).runs).toEqual([]);
   });
 
   it("takes --check, no --json, and no option of another action", () => {

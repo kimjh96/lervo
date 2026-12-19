@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-20
-Related: [ADR-0846](0846-judge-the-worker-roles-checks-on-work-done.md), [ADR-0851](0851-record-installed-cli-runs-as-evidence-for-work.md), [ADR-0700](0700-call-agents-only-when-work-changes.md), [work commands](../../../specifications/knowledge/work-records/commands.md#role-checks), `pli_8ccdf80f`
+Related: [ADR-0846](0846-judge-the-worker-roles-checks-on-work-done.md), [ADR-0851](0851-record-installed-cli-runs-as-evidence-for-work.md), [ADR-0700](0700-call-agents-only-when-work-changes.md), [role checks](../../../specifications/knowledge/work-records/role-checks.md), `pli_8ccdf80f`
 
 ## Context
 
@@ -13,8 +13,8 @@ ADR-0851 gave `installed_app` a reader of runs recorded for the work under a che
 ## Decision
 
 1. `lervo work tested [<item-id>] --check <check-id> -- <program> [<argument>...]` runs the program in the caller's directory with the caller's environment. It passes the program's output through unchanged and exits with the program's exit code. It takes no `--json`, since the program's own output is on stdout.
-2. Before the program runs, Git names the full commit `HEAD` points to and the tracked files that differ from it, staged or not. Untracked files are no part of a commit and are not read. A tracked change fails with `work_tested_uncommitted`, naming the first five paths and counting the rest, and nothing runs: such a run would test no commit. A checkout Git cannot read fails with `work_tested_checkout_unreadable`, and a program that does not start fails with `work_tested_unstarted`; neither records a run.
-3. After the program ends, Git reads the checkout again. The run is `unchanged` only when `HEAD` names the same commit and no tracked file differs from it. A run that ends with either changed, or with a checkout Git cannot read, is recorded with `unchanged: false` and is evidence for no commit; the command says so.
+2. Before the program runs, Git names the full commit `HEAD` points to, the tracked files that differ from it, staged or not, and the untracked files Git does not ignore. A committed check can load an untracked file, so a run beside one tests bytes no commit holds. Any such path fails with `work_tested_uncommitted`, naming the first five paths and counting the rest, and nothing runs: such a run would test no commit. A checkout Git cannot read fails with `work_tested_checkout_unreadable`, and a program that does not start fails with `work_tested_unstarted`; neither records a run.
+3. After the program ends, Git reads the checkout again. The run is `unchanged` only when `HEAD` names the same commit and no path differs from it, tracked or untracked and not ignored. The checkout is read only before and after the run: a file changed and restored while the program runs is not seen. A run that ends with either changed, or with a checkout Git cannot read, is recorded with `unchanged: false` and is evidence for no commit; the command says so.
 4. The run is recorded for the named work, else the work this turn is for; a review's run is recorded for the work the review reviews (ADR-0851 decision 3). It is evidence for the `tests` check of the judged work's worker's role that `--check` names. Work that is not recorded fails with `work_tested_item_unknown`, a check the role does not name with `work_tested_check_unknown`, and a role that does not read with `work_tested_role_unreadable`, all before anything runs.
 5. Each run is one line in `.lervo/state/work/test-runs/<item-id>.jsonl` under the main checkout, in the same bounded owner-only store as installed runs (ADR-0851 decision 7). A line holds:
    - when the run started, the work item, the check, and the agent that ran it;
@@ -35,7 +35,7 @@ ADR-0851 gave `installed_app` a reader of runs recorded for the work under a che
 - **Read the commit's CI check runs from GitHub.** ADR-0846 rejected this: a move would wait on a forge and judge by what it reports rather than what Lervo recorded. CI still runs every check before a merge; this reader answers what the worker ran on its commit.
 - **Judge by ancestry, as `installed_app` does.** An installed release is built from a later commit than the work's own, so ADR-0851 judges ancestry. A test run on a later commit tested more than the work, and one on an earlier commit tested less, so only the exact commit counts.
 - **Record runs on a checkout with tracked changes, marked dirty.** Such a run tested content no commit holds; the run would be recorded only to be ignored. Refusing first lets the worker commit and run again, which is the run that counts.
-- **Refuse a checkout with untracked files.** Build output, caches, and scratch files are untracked in most checkouts, so almost every run would be refused. A test that depends on an untracked file is a test defect that a reviewer sees in CI.
+- **Leave untracked files unread.** This assumed that build output, caches, and scratch files would refuse almost every run, but `.gitignore` ignores them: 46 of the 48 checkouts on the owner's Mac held no untracked file Git does not ignore (Bora on #1926). Unread, a committed check that loads an untracked helper passed on this Mac and failed on a clean clone, and the run counted as the commit's evidence. Ignored files stay unread, as Git does for a commit.
 - **Wrap only known test runners.** Recognising Vitest, pnpm scripts, or other runners by name would grow a list case by case. The worker names the check, and the evidence shows the command words that ran for it.
 
 ## Consequences
@@ -49,8 +49,8 @@ ADR-0851 gave `installed_app` a reader of runs recorded for the work under a che
 - `work-test-runs.test.ts`:
   - the store keeps items apart, owner-only, and skips and counts a line with an abbreviated commit, without `unchanged`, or that does not read;
   - the reader is `unknown` without a commit, a run, or an unchanged run of the commit; it judges the latest unchanged run of the commit as `passed` or `failed` with the run as evidence; it never judges on a changed run and counts it; each check reads only its own runs, the work's runs and full commit are read once, an abbreviated work commit is judged by its full commit, and a commit Git cannot name is unreadable;
-  - Git names `HEAD`'s full commit and each tracked change, staged or not, never an untracked file, and names the full commit of an abbreviation;
-  - `runTestedWork` records the commit, the command words, and how the run ended, never the argument values; it runs nothing on a changed checkout; it records a run whose checkout changed, or could not be read afterwards, as evidence for no commit; it says a checkout it could not read, a program that did not start, and a run not recorded; and a real program run in a Git checkout is recorded with its exit code;
+  - Git names `HEAD`'s full commit, each tracked change, staged or not, and each untracked file it does not ignore, never an ignored one, and names the full commit of an abbreviation;
+  - `runTestedWork` records the commit, the command words, and how the run ended, never the argument values; it runs nothing on a changed checkout; it runs nothing beside an untracked file that a committed check loads; it records a run whose checkout changed, or could not be read afterwards, as evidence for no commit; it says a checkout it could not read, a program that did not start, and a run not recorded; and a real program run in a Git checkout is recorded with its exit code;
   - `tested` takes `--check` and no `--json`; a reviewer's run is recorded for the reviewed work; `--check` takes only a `tests` check of the worker's role.
 - `work-role-checks.test.ts`: a `tests` check without runs is `test_run_unrecorded`.
 - `work-installed-runs.test.ts`: `installed` keeps its codes and behaviour through the shared module.

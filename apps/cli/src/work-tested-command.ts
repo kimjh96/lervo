@@ -1,8 +1,9 @@
 // ADR-0859: `lervo work tested` runs the program after `--` in the caller's checkout, as the person
 // or agent would, and records the run as evidence for a `tests` check of a piece of work: the commit
-// HEAD named, whether the checkout stayed on it with no tracked file changed for the whole run, and
-// how the run ended. The program's own output is passed through unchanged. A checkout whose tracked
-// files differ from HEAD runs nothing, since its run would test no commit.
+// HEAD named, whether the checkout read the same before and after the run (that commit, no file
+// changed, and no untracked file Git does not ignore), and how the run ended. The program's own
+// output is passed through unchanged. A checkout that holds anything HEAD does not runs nothing,
+// since its run would test no commit.
 import { spawn } from "node:child_process";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -20,7 +21,7 @@ export interface TestedWorkInput {
   readonly program: readonly string[];
 }
 
-/** The caller's checkout: the full commit HEAD names, and the tracked paths that differ from it. */
+/** The caller's checkout: the full commit HEAD names, and the paths whose bytes HEAD does not hold. */
 export interface TestedCheckout {
   readonly commit: string;
   readonly changed: readonly string[];
@@ -62,7 +63,7 @@ export async function runTestedWork(
     const rest = before.changed.length - NAMED_CHANGES;
     throw new CommandFailure(
       "work_tested_uncommitted",
-      `${before.changed.length} tracked file(s) differ from ${before.commit.slice(0, 12)} (${named}${rest > 0 ? `, and ${rest} more` : ""}), so a run would test no commit. Commit them, then run again.`,
+      `${before.changed.length} file(s) differ from ${before.commit.slice(0, 12)} or are untracked (${named}${rest > 0 ? `, and ${rest} more` : ""}), so a run would test no commit. Commit or remove them, then run again.`,
     );
   }
   const started = ports.now();
@@ -121,9 +122,14 @@ export function testedWorkPorts(cwd: string, environment: NodeJS.ProcessEnv): Te
   return {
     checkout: async () => {
       const commit = await runGit(cwd, ["rev-parse", "--verify", "HEAD^{commit}"]);
-      // Staged and unstaged changes to tracked files alike; untracked files are no part of HEAD.
-      const changed = await runGit(cwd, ["diff", "--name-only", "-z", "HEAD", "--"]);
-      return { commit: commit.trim(), changed: changed.split("\0").filter((path) => path !== "") };
+      // Staged and unstaged changes to tracked files alike, and each untracked file Git does not
+      // ignore: a committed check can load one, so a run beside it tests bytes no commit holds.
+      const [tracked, untracked] = await Promise.all([
+        runGit(cwd, ["diff", "--name-only", "-z", "HEAD", "--"]),
+        runGit(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--"]),
+      ]);
+      const changed = `${tracked}\0${untracked}`.split("\0").filter((path) => path !== "");
+      return { commit: commit.trim(), changed };
     },
     run: ([program, ...args]) =>
       new Promise((resolve, reject) => {

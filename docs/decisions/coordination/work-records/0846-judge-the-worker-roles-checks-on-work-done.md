@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amended by: [ADR-0851](0851-record-installed-cli-runs-as-evidence-for-work.md) (`installed_app` is read from recorded installed CLI runs), [ADR-0859](0859-record-test-runs-bound-to-the-works-commit-as-evidence.md) (`tests` is read from recorded test runs of the work's commit)
-Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), [ADR-0209](../../execution/orchestration/0209-versioned-repository-role-contracts.md), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [work commands](../../../specifications/knowledge/work-records/commands.md#role-checks), `pli_1ad10a0d`
+Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), [ADR-0209](../../execution/orchestration/0209-versioned-repository-role-contracts.md), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [role checks](../../../specifications/knowledge/work-records/role-checks.md), `pli_1ad10a0d`
 
 ## Context
 
