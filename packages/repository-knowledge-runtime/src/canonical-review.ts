@@ -15,7 +15,7 @@ import type {
 import type { SemanticReviewContextDocument, ReviewContextSkip } from "./review-context.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { retainedCanonicalRejection } from "./canonical-rejection.js";
-import { isolateRejectedCanonicalBatch } from "./canonical-isolation.js";
+import { isolateRejectedCanonicalBatch, undecidedCanonicalPaths } from "./canonical-isolation.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 import { canonicalReviewRetryFor, judgedSources } from "./convergence-progress-carry.js";
 import { reusableCarriedApproval } from "./canonical-assessment-carry.js";
@@ -121,9 +121,12 @@ export async function reviewCanonicalBaseline(
         },
       });
       const result = parseCanonicalReview(observed.value, batch);
+      // ADR-0855: an approved batch integrates what it decided and holds its `needs_review` sources
+      // back to be judged alone; only a batch that decided nothing takes the rejection path.
+      const undecided = undecidedCanonicalPaths(batch);
       if (
         result.decision === "reject" ||
-        batch.assessment.decisions.some((decision) => decision.disposition === "needs_review")
+        batch.sources.every((source) => undecided.has(source.path))
       )
         return rejectedCanonicalBatch(context, state, batch, result, { usage: observed.usage });
       return completeConvergenceStage({

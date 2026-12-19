@@ -11,6 +11,7 @@ Amended by:
 - [ADR-0491](0491-never-pin-tool-generated-files-as-assets-and-memoize-the-role-registry.md): tool-generated opaque files are not canonical assets.
 - [ADR-0530](../maintenance/0530-keep-background-knowledge-moving-past-divergent-targets.md): sources whose approved drafts meet divergent integration targets park as `target_diverged`.
 - [ADR-0847](canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md): the canonical retry, the halved span, and parked sources carry to the obligation that supersedes this one, over unchanged bytes.
+- [ADR-0855](canonical-review/0855-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md): an approved batch integrates its decided sources, and each of its `needs_review` sources is judged alone before it can regenerate and park.
 
 Amended by: [ADR-0604](0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
 

@@ -154,6 +154,32 @@ it("keeps parked sources whose bytes are unchanged and readmits an edited one", 
   expect(carried).toEqual({ parkedSources: [parked("docs/b.md")] });
 });
 
+it("keeps a held source over unchanged bytes and judges it alone in the successor (ADR-0855)", async () => {
+  const carried = await carriedConvergenceProgress(
+    "/unused",
+    predecessor(before, {
+      canonicalHeldSources: judged(before, ["docs/b.md", "docs/d.md"]),
+    }),
+    baseline({ ...before, "docs/d.md": "d edited" }),
+  );
+  // An edited held source is judged again with the others; an unchanged one stays held.
+  expect(carried).toEqual({ canonicalHeldSources: judged(before, ["docs/b.md"]) });
+  const state = predecessor(before, carried);
+  const sources = convergenceAssessmentSources(state) as never;
+  // A workset stops before the held source, the held source is judged alone, and a source this
+  // obligation already settled is skipped.
+  expect(canonicalWorksetWindow(sources, 0, [], state)).toEqual({ offset: 0, maximumDocuments: 1 });
+  expect(canonicalWorksetWindow(sources, 1, [], state)).toEqual({ offset: 1, maximumDocuments: 1 });
+  const settled = predecessor(before, {
+    ...carried,
+    canonicalCoverage: [{ ...judged(before, ["docs/c.md"])[0], disposition: "no_change" }],
+  });
+  expect(canonicalWorksetWindow(sources, 2, [], settled)).toEqual({
+    offset: 3,
+    maximumDocuments: 1,
+  });
+});
+
 it("carries a finished, unused assessment while every source it judged keeps its bytes (ADR-0852)", async () => {
   const batch = {
     offset: 1,

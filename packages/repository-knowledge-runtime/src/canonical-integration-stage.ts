@@ -22,6 +22,7 @@ import {
 import { canonicalDocumentLayout, capacityBlocked } from "./canonical-layout.js";
 import { retireCapacityBlockedRefDrafts } from "./canonical-capacity-recovery.js";
 import { convergenceSourceObservation } from "./source-observation.js";
+import { approvedCanonicalAdvance } from "./canonical-isolation.js";
 
 export async function integrateCanonicalBaseline(
   context: ConvergenceRuntimeContext,
@@ -31,26 +32,36 @@ export async function integrateCanonicalBaseline(
   const root = context.storage.paths.repositoryRoot;
   const batch = state.stageData.canonicalBatch as CanonicalBatch | null;
   const expectedSources = convergenceAssessmentSources(state);
-  const end = batch === null ? expectedSources.length : batch.offset + batch.count;
+  const advance =
+    batch === null
+      ? {
+          held: new Set<string>(),
+          nextStage: "normalization_generation" as const,
+          stageData: { canonicalOffset: expectedSources.length },
+        }
+      : approvedCanonicalAdvance(state, batch);
   const finish = (proof: unknown, additional: Record<string, unknown> = {}) =>
     completeConvergenceStage({
       sources: convergenceSourceObservation(context),
       artifacts: context.storage.artifacts,
       state,
       stage: "canonical_integration",
-      nextStage: end < expectedSources.length ? "assessment" : "normalization_generation",
+      nextStage: advance.nextStage,
       stageData: {
-        canonicalOffset: end,
+        ...advance.stageData,
         canonicalBatch: null,
         canonicalTargetParked: null,
+        // A held source settles nothing here; its own workset records its decision (ADR-0855).
         canonicalCoverage: [
           ...((state.stageData.canonicalCoverage as unknown[] | undefined) ?? []),
-          ...(batch?.assessment.decisions ?? []).map((decision) => ({
-            path: decision.path,
-            contentHash: decision.contentHash,
-            disposition: decision.disposition,
-            assessmentHash: sha256(canonicalJson(batch!.assessment)),
-          })),
+          ...(batch?.assessment.decisions ?? [])
+            .filter((decision) => !advance.held.has(decision.path))
+            .map((decision) => ({
+              path: decision.path,
+              contentHash: decision.contentHash,
+              disposition: decision.disposition,
+              assessmentHash: sha256(canonicalJson(batch!.assessment)),
+            })),
         ],
         ...additional,
       },

@@ -334,6 +334,87 @@ it("isolates one rejected canonical source by halving its workset and integrates
   expect(await readFile(f.log, "utf8")).toBe(log);
 }, 300_000);
 
+it(
+  "integrates an approved batch and judges its needs_review source alone before parking it",
+  { timeout: 300_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    for (const name of ["a", "b", "c"])
+      await writeFile(
+        resolve(f.root, `docs/specs/${name}.md`),
+        `# ${name.toUpperCase()}\n\nThe ${name} contract stays local.\n`,
+      );
+    // ADR-0855: the generator cannot decide b.md, and the reviewer approves the batch.
+    const script = await readFile(f.executable, "utf8");
+    const assessment = "disposition:'no_change',rationale:'This exact source preserves";
+    expect(script).toContain(assessment);
+    await writeFile(
+      f.executable,
+      script.replace(
+        assessment,
+        assessment.replace(
+          "'no_change'",
+          "(source.path==='docs/specs/b.md'?'needs_review':'no_change')",
+        ),
+      ),
+    );
+    expect(await settleParking(f, 48)).toMatchObject({
+      status: "processed",
+      convergence: { state: "attention_required", reason: "knowledge_sources_parked" },
+    });
+    expect((await inspectAutonomousKnowledgeStatus(f.storage)).parked).toEqual({
+      count: 1,
+      sources: [
+        { stage: "canonical", path: "docs/specs/b.md", reason: "review_rejected", attempts: 2 },
+      ],
+    });
+    // The approved batch is reviewed once; b.md alone is reviewed twice around one feedback
+    // re-assessment, and no workset is halved.
+    const reviewed = (await providerRequests(f))
+      .filter((request) => request.task === "independent_canonical_review")
+      .map((request) =>
+        (request.untrustedSourceData!.sources as { path: string }[])
+          .map((source) => source.path)
+          .join(","),
+      );
+    expect(reviewed).toEqual([
+      "docs/specs/a.md,docs/specs/b.md,docs/specs/c.md,docs/specs/runtime.md",
+      "docs/specs/b.md",
+      "docs/specs/b.md",
+    ]);
+    const integration = allEvents(f.events).find(
+      (event) =>
+        event.type === "repository.knowledge.stage.recorded" &&
+        event.payload.stage === "canonical_integration" &&
+        event.payload.state === "current",
+    );
+    const integrated = await casJson<KnowledgeConvergenceInput>(
+      f.artifacts,
+      integration!.payload.resultArtifactHash,
+    );
+    // The integration settles the decided sources and holds b.md at the cursor.
+    expect(
+      (integrated.stageData.canonicalCoverage as { path: string }[]).map((item) => item.path),
+    ).toEqual(["docs/specs/a.md", "docs/specs/c.md", "docs/specs/runtime.md"]);
+    expect(integrated.stageData.canonicalOffset).toBe(1);
+    expect(integrated.stageData.canonicalHeldSources).toEqual([
+      { path: "docs/specs/b.md", contentHash: expect.stringMatching(/^sha256:/u) },
+    ]);
+    const settled = await settledCanonicalDispositions({
+      repositoryRoot: f.root,
+      events: f.events,
+      artifacts: f.artifacts,
+      projectId: integrated.baseline.projectId,
+      policyHash: integrated.baseline.policyHash,
+      sources: integrated.baseline.sources.filter((source) =>
+        ["a", "b", "c"].some((name) => source.path === `docs/specs/${name}.md`),
+      ),
+    });
+    expect(settled.map((item) => item.path)).toEqual(["docs/specs/a.md", "docs/specs/c.md"]);
+  },
+);
+
 // The rejecting reviewer is covered by the halving case above.
 it(
   "regenerates an undecided canonical assessment once before parking it as Lervo debt",
