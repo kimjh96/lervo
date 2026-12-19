@@ -10,6 +10,7 @@ import type {
   EveryReplyRulesLargeAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
   KnowledgeStopUnshownAttentionItemV1,
+  KnowledgeStopUnshownUnreadableAttentionItemV1,
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
   RepositoryReplicaDivergenceAttentionItemV1,
@@ -192,7 +193,9 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0852 decision 7: stop windows that ended unshown and wait to be shown once. */
-  unshownStops?: readonly KnowledgeStopUnshownAttentionItemV1[] | null;
+  unshownStops?: readonly (
+    KnowledgeStopUnshownAttentionItemV1 | KnowledgeStopUnshownUnreadableAttentionItemV1
+  )[];
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
   /** ADR-0717: the host check slots; null when this host never used them or they do not read. */

@@ -35,7 +35,10 @@ import type {
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "./conversation-cleanup-attention.js";
-import type { KnowledgeStopUnshownAttentionItemV1 } from "./knowledge-stop-attention.js";
+import type {
+  KnowledgeStopUnshownAttentionItemV1,
+  KnowledgeStopUnshownUnreadableAttentionItemV1,
+} from "./knowledge-stop-attention.js";
 import type {
   WorkForOwnerAttentionItemV1,
   WorkLedgerFoldUnkeptAttentionItemV1,
@@ -533,6 +536,7 @@ export type OperatingAttentionItemV1 =
   | ConversationsUnrecoverableAttentionItemV1
   | ConversationCleanupDegradedAttentionItemV1
   | KnowledgeStopUnshownAttentionItemV1
+  | KnowledgeStopUnshownUnreadableAttentionItemV1
   | WorkForOwnerAttentionItemV1
   | WorkRecordsUnavailableAttentionItemV1;
 

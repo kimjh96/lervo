@@ -134,9 +134,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
     } catch {
       /* Unreadable evidence stays unknown. */
     }
-    // ADR-0852 decision 7: an ended stop no turn was told of waits to be shown once.
-    if (history !== null)
-      await recordUnshownStops(root, unshownEndedStops(history, now), now).catch(() => undefined);
     const projection = projectRepositoryHealth({
       now,
       repositoryRevision: snapshot.revision,
@@ -160,6 +157,9 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
     // ADR-0601: the label is the revision captured before any read, so a racing repository edit
     // leaves a projection whose label readers already see as an earlier revision, never current.
     await publishRepositoryHealth(root, projection, generation);
+    // ADR-0852 decision 7: an ended stop no turn was told of waits to be shown once. Recorded after
+    // health is published, so a record it cannot write fails the prefetch without hiding health.
+    if (history !== null) await recordUnshownStops(root, unshownEndedStops(history, now), now);
     // ADR-0549: the learned notice is prepared here, off the prompt path. Failure loses one notice.
     await refreshLearnedNotice(root, now).catch(() => undefined);
     // ADR-0550: a weekly provider-free replay keeps the Find evaluation current.

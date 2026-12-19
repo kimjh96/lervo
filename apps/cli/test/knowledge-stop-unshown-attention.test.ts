@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   readUnshownStopAttention,
   recordUnshownStops,
+  UNSHOWN_STOPS_PATH,
   unshownEndedStops,
 } from "../src/knowledge-stop-unshown-attention.js";
 
@@ -116,5 +117,55 @@ describe("knowledge stops that ended unshown (ADR-0852 decision 7)", () => {
     const later = new Date("2026-11-06T00:00:01Z");
     await recordUnshownStops(directory, [], later);
     expect(await readUnshownStopAttention(directory, later, true)).toEqual([]);
+  });
+});
+
+describe("the record of unshown stops under concurrent and failed access", () => {
+  const found = [{ since: "2026-10-28T00:00:00.000Z", until: "2026-10-29T00:00:00.000Z" }];
+
+  it("shows a recorded window once when a prefetch and two owner reads overlap", async () => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const directory = await root();
+      await recordUnshownStops(directory, found, now);
+      const reads = await Promise.all([
+        readUnshownStopAttention(directory, now, true),
+        recordUnshownStops(directory, found, now).then(() => []),
+        readUnshownStopAttention(directory, now, true),
+      ]);
+      const after = await readUnshownStopAttention(directory, now, true);
+      expect([...reads.flat(), ...after].map((item) => item.kind)).toEqual([
+        "knowledge_stop_unshown",
+      ]);
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "shows a record the user cannot open as unknown, and the next prefetch replaces it",
+    async () => {
+      const directory = await root();
+      await recordUnshownStops(directory, found, now);
+      await chmod(join(directory, UNSHOWN_STOPS_PATH), 0o000);
+      expect(await readUnshownStopAttention(directory, now, true)).toEqual([
+        expect.objectContaining({
+          kind: "knowledge_stop_unshown_unreadable",
+          state: "observed",
+          path: UNSHOWN_STOPS_PATH,
+          reason: "file",
+        }),
+      ]);
+      await recordUnshownStops(directory, found, now);
+      expect(await readUnshownStopAttention(directory, now, true)).toMatchObject([
+        { kind: "knowledge_stop_unshown", since: found[0]!.since },
+      ]);
+    },
+  );
+
+  it("shows a record that is not schema 1 as unknown", async () => {
+    const directory = await root();
+    await recordUnshownStops(directory, found, now);
+    await writeFile(join(directory, UNSHOWN_STOPS_PATH), '{"schemaVersion":2}');
+    expect(await readUnshownStopAttention(directory, now, false)).toMatchObject([
+      { kind: "knowledge_stop_unshown_unreadable", reason: "shape" },
+    ]);
   });
 });

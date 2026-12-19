@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_334de988fec85a0e678b99ea"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show a knowledge stop that ended before any turn was told of it as one attention item naming its window, once."

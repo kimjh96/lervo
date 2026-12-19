@@ -211,9 +211,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ),
       readWorkAttention(storage, input.repositoryRoot, observedAt),
       // ADR-0852 decision 7: only an owner-facing read marks a window shown.
-      readUnshownStopAttention(input.repositoryRoot, observedAt, !input.cachedSourcesOnly).catch(
-        () => null,
-      ),
+      readUnshownStopAttention(input.repositoryRoot, observedAt, !input.cachedSourcesOnly),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =

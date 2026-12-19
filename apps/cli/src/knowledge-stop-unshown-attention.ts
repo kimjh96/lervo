@@ -4,8 +4,14 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import type { KnowledgeStopUnshownAttentionItemV1 } from "@lervo/application-contract";
+import type {
+  KnowledgeStopUnshownAttentionItemV1,
+  KnowledgeStopUnshownUnreadableAttentionItemV1,
+} from "@lervo/application-contract";
 import { replaceFile } from "@lervo/filesystem-durability";
+import { isSqliteLockContention } from "@lervo/sqlite-connection";
+
+import { withPrivateFileLock } from "./private-file-lock.js";
 
 import { recordedConvergenceStops, type HealthEventHistory } from "./repository-health-events.js";
 import { LONGEST_STOP_WINDOW_MS, stopReporting } from "./repository-health-longest-stop.js";
@@ -13,6 +19,8 @@ import { LONGEST_STOP_WINDOW_MS, stopReporting } from "./repository-health-longe
 export const UNSHOWN_STOPS_PATH = ".lervo/state/knowledge/unshown-stops.json";
 /** Windows one file keeps; the oldest go first, and every kept one ended in the last seven days. */
 const MAXIMUM_WINDOWS = 32;
+/** A prefetch and an owner read each hold the record's lock for one small read and write. */
+const RECORD_LOCK_WAIT_MS = 5_000;
 
 export interface UnshownStopWindow {
   since: string;
@@ -64,17 +72,33 @@ export function unshownEndedStops(history: HealthEventHistory, now: Date): Unsho
   });
 }
 
+/** The record does not read: it cannot be opened (`file`) or is not a schema 1 record (`shape`). */
+class UnshownStopsUnreadableError extends Error {
+  constructor(
+    readonly reason: "file" | "shape",
+    options?: ErrorOptions,
+  ) {
+    super(`${UNSHOWN_STOPS_PATH} does not read (${reason}).`, options);
+    this.name = "UnshownStopsUnreadableError";
+  }
+}
+
 async function readWindows(root: string): Promise<RecordedWindow[]> {
   let text: string;
   try {
     text = await readFile(join(root, UNSHOWN_STOPS_PATH), "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
+    throw new UnshownStopsUnreadableError("file", { cause: error });
   }
-  const parsed = JSON.parse(text) as Partial<UnshownStopsFile>;
+  let parsed: Partial<UnshownStopsFile>;
+  try {
+    parsed = JSON.parse(text) as Partial<UnshownStopsFile>;
+  } catch (error) {
+    throw new UnshownStopsUnreadableError("file", { cause: error });
+  }
   if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.windows))
-    throw new Error(`${UNSHOWN_STOPS_PATH} is not schema 1.`);
+    throw new UnshownStopsUnreadableError("shape");
   return parsed.windows;
 }
 
@@ -88,51 +112,107 @@ async function writeWindows(root: string, windows: RecordedWindow[]): Promise<vo
 /**
  * Adds the windows found now to the file, keeping each recorded one's report time, and drops
  * windows that ended more than seven days ago. A window already recorded keeps its entry, so one
- * that was shown is never raised again by a later prefetch. A file that does not read is replaced
- * from the events: a window shown before may then show once more, never not at all.
+ * that was shown is never raised again by a later prefetch. A file that does not read, for any
+ * reason, is replaced from the events: a window shown before may then show once more, never not at
+ * all. The read and the write hold the record's lock, so an owner read that marks windows shown
+ * between them is never undone. A write that fails throws; a lock another process holds past the
+ * wait leaves the windows in the events for the next prefetch.
  */
 export async function recordUnshownStops(
   root: string,
   found: readonly UnshownStopWindow[],
   now: Date,
 ): Promise<void> {
-  const recorded = await readWindows(root).catch((error: unknown) => {
-    if (error instanceof SyntaxError || (error as Error).message.endsWith("is not schema 1."))
-      return [];
-    throw error;
+  const path = join(root, UNSHOWN_STOPS_PATH);
+  await mkdir(dirname(path), { recursive: true });
+  await withPrivateFileLock(
+    path,
+    async () => {
+      const recorded = await readWindows(root).catch((error: unknown) => {
+        if (error instanceof UnshownStopsUnreadableError) return null;
+        throw error;
+      });
+      const known = new Set((recorded ?? []).map((window) => window.since));
+      const windows = [
+        ...(recorded ?? []),
+        ...found
+          .filter((window) => !known.has(window.since))
+          .map((window) => ({ ...window, reportedAt: null })),
+      ]
+        .filter((window) => Date.parse(window.until) >= now.getTime() - LONGEST_STOP_WINDOW_MS)
+        .sort((left, right) => left.since.localeCompare(right.since))
+        .slice(-MAXIMUM_WINDOWS);
+      if (recorded === null || JSON.stringify(windows) !== JSON.stringify(recorded))
+        await writeWindows(root, windows);
+    },
+    { waitMs: RECORD_LOCK_WAIT_MS },
+  ).catch((error: unknown) => {
+    if (!isSqliteLockContention(error)) throw error;
   });
-  const known = new Set(recorded.map((window) => window.since));
-  const windows = [
-    ...recorded,
-    ...found
-      .filter((window) => !known.has(window.since))
-      .map((window) => ({ ...window, reportedAt: null })),
-  ]
-    .filter((window) => Date.parse(window.until) >= now.getTime() - LONGEST_STOP_WINDOW_MS)
-    .sort((left, right) => left.since.localeCompare(right.since))
-    .slice(-MAXIMUM_WINDOWS);
-  if (JSON.stringify(windows) !== JSON.stringify(recorded)) await writeWindows(root, windows);
 }
 
 /**
  * The windows that wait to be shown, as attention items. An owner-facing read (`report`) marks
- * them reported, so the next read shows none; the background projection reads without marking.
+ * them reported under the record's lock, so the next read shows none and two reads never show one
+ * window twice; the background projection reads without marking or locking. A record that does not
+ * read, or whose lock does not open or another process holds past the wait, shows as one unreadable item: the
+ * windows are then unknown, never none. Windows whose mark does not write still show, and may show
+ * again.
  */
 export async function readUnshownStopAttention(
   root: string,
   now: Date,
   report: boolean,
-): Promise<KnowledgeStopUnshownAttentionItemV1[]> {
-  const recorded = await readWindows(root);
-  const waiting = recorded.filter((window) => window.reportedAt === null);
-  if (report && waiting.length > 0)
-    await writeWindows(
-      root,
-      recorded.map((window) =>
-        window.reportedAt === null ? { ...window, reportedAt: now.toISOString() } : window,
-      ),
+): Promise<
+  (KnowledgeStopUnshownAttentionItemV1 | KnowledgeStopUnshownUnreadableAttentionItemV1)[]
+> {
+  try {
+    if (!report) return (await readWindows(root)).filter(waiting).map(unshownStopItem);
+    const path = join(root, UNSHOWN_STOPS_PATH);
+    return await withPrivateFileLock(
+      path,
+      async () => {
+        const recorded = await readWindows(root);
+        const shown = recorded.filter(waiting);
+        if (shown.length > 0)
+          await writeWindows(
+            root,
+            recorded.map((window) =>
+              waiting(window) ? { ...window, reportedAt: now.toISOString() } : window,
+            ),
+          ).catch(() => undefined);
+        return shown.map(unshownStopItem);
+      },
+      { waitMs: RECORD_LOCK_WAIT_MS },
     );
-  return waiting.map(unshownStopItem);
+  } catch (error) {
+    if (error instanceof UnshownStopsUnreadableError) return [unreadableItem(error.reason)];
+    // Any other failure is the lock file's own, such as a directory the user cannot write.
+    return [unreadableItem(isSqliteLockContention(error) ? "lock" : "file")];
+  }
+}
+
+function waiting(window: RecordedWindow): boolean {
+  return window.reportedAt === null;
+}
+
+function unreadableItem(
+  reason: KnowledgeStopUnshownUnreadableAttentionItemV1["reason"],
+): KnowledgeStopUnshownUnreadableAttentionItemV1 {
+  return {
+    schemaVersion: 1,
+    kind: "knowledge_stop_unshown_unreadable",
+    itemId: "knowledge_stop_unshown_unreadable",
+    state: "observed",
+    path: UNSHOWN_STOPS_PATH,
+    reason,
+    actionOwner: "agent",
+    requiresUserAction: false,
+    blocking: false,
+    instruction:
+      "Lervo could not read its record of knowledge stops that ended unshown, so whether one " +
+      "waits to be shown is unknown. The next health prefetch replaces the record from the events.",
+  };
 }
 
 function unshownStopItem(window: UnshownStopWindow): KnowledgeStopUnshownAttentionItemV1 {
@@ -154,7 +234,15 @@ function unshownStopItem(window: UnshownStopWindow): KnowledgeStopUnshownAttenti
 }
 
 /** Lervo found the window after it ended; nothing waits on anyone. */
-export function knowledgeStopUnshownStep(item: KnowledgeStopUnshownAttentionItemV1) {
+export function knowledgeStopUnshownStep(
+  item: KnowledgeStopUnshownAttentionItemV1 | KnowledgeStopUnshownUnreadableAttentionItemV1,
+) {
+  if (item.kind === "knowledge_stop_unshown_unreadable")
+    return {
+      actor: "knowledge resident",
+      waitingSince: null,
+      recommendation: "The next health prefetch replaces the record from the events",
+    };
   return {
     actor: "knowledge resident",
     waitingSince: item.until,

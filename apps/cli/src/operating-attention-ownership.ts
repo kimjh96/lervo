@@ -131,6 +131,7 @@ export function attributeOperatingAttention(
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
     case "knowledge_stop_unshown":
+    case "knowledge_stop_unshown_unreadable":
     case "knowledge_convergence_continuity":
     case "knowledge_publication":
       ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeResidentStep(item));
@@ -208,13 +209,18 @@ function knowledgeResidentStep(
   item: Extract<
     OperatingAttentionItemV1,
     {
-      kind: "knowledge_stop_unshown" | "knowledge_convergence_continuity" | "knowledge_publication";
+      kind:
+        | "knowledge_stop_unshown"
+        | "knowledge_stop_unshown_unreadable"
+        | "knowledge_convergence_continuity"
+        | "knowledge_publication";
     }
   >,
 ) {
   switch (item.kind) {
     // ADR-0852 decision 7: a stop found after it ended.
     case "knowledge_stop_unshown":
+    case "knowledge_stop_unshown_unreadable":
       return { ...knowledgeStopUnshownStep(item), inspectCommand: ATTENTION };
     // ADR-0561: continuity renews within the installed policy limits; held continuity is debt.
     case "knowledge_convergence_continuity":
