@@ -58,20 +58,24 @@ export function parseCanonicalReview(value: unknown, batch: CanonicalBatch): Can
   return { ...binding(batch), decision: answer.decision, rationale: answer.rationale };
 }
 
+/** A recorded verdict names exactly this batch's assessment, source bytes, and draft bytes. */
+export function bindsCanonicalBatch(value: unknown, batch: CanonicalBatch): boolean {
+  const result = value as Partial<CanonicalReviewResult> | null;
+  const expected = binding(batch);
+  return (
+    result !== null &&
+    typeof result === "object" &&
+    result.assessmentHash === expected.assessmentHash &&
+    canonicalJson(result.sourceHashes ?? null) === canonicalJson(expected.sourceHashes) &&
+    canonicalJson(result.draftHashes ?? null) === canonicalJson(expected.draftHashes)
+  );
+}
+
 /** A verdict Lervo recorded earlier (ADR-0435) still binds exactly this batch. */
 export function retainedCanonicalReview(
   value: unknown,
   batch: CanonicalBatch,
 ): CanonicalReviewResult {
-  const result = value as Partial<CanonicalReviewResult> | null;
-  const expected = binding(batch);
-  if (
-    result === null ||
-    typeof result !== "object" ||
-    result.assessmentHash !== expected.assessmentHash ||
-    canonicalJson(result.sourceHashes ?? null) !== canonicalJson(expected.sourceHashes) ||
-    canonicalJson(result.draftHashes ?? null) !== canonicalJson(expected.draftHashes)
-  )
-    throw invalid();
-  return parseCanonicalReview(result, batch);
+  if (!bindsCanonicalBatch(value, batch)) throw invalid();
+  return parseCanonicalReview(value, batch);
 }

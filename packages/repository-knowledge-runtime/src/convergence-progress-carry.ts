@@ -5,6 +5,10 @@ import type {
 
 import { convergenceAssessmentSources } from "./assessment-scope.js";
 import { boundParkedSources, obligationParkedSources } from "./convergence-parking.js";
+import {
+  carriedCanonicalApproval,
+  carriedCanonicalAssessment,
+} from "./canonical-assessment-carry.js";
 
 /** The exact bytes a canonical review span judged, recorded with the span. */
 export interface JudgedSource {
@@ -89,7 +93,9 @@ function rebasedSpan(
  * ADR-0847: what a superseded obligation proved about bytes the successor still has. A rejected
  * canonical workset keeps its one feedback retry, a halved span keeps its limit, and parked sources
  * stay parked, so a repository that changes faster than a review round still reaches isolation.
- * The cursor is not carried: settled sources already left the successor's scope.
+ * The cursor is not carried: settled sources already left the successor's scope. A finished
+ * assessment that was not used yet goes along over unchanged bytes, with its review approval
+ * when it has one (ADR-0852 §6).
  */
 export async function carriedConvergenceProgress(
   repositoryRoot: string,
@@ -104,8 +110,12 @@ export async function carriedConvergenceProgress(
     obligationParkedSources(predecessor),
     baseline.sources,
   );
+  const assessment = carriedCanonicalAssessment(predecessor, baseline, scope);
+  const approval = assessment === null ? null : carriedCanonicalApproval(predecessor);
   return {
     ...(retry === null ? {} : { canonicalReviewRetry: retry }),
+    ...(assessment === null ? {} : { carriedAssessment: assessment }),
+    ...(approval === null ? {} : { carriedApproval: approval }),
     ...(isolation === null ? {} : { canonicalIsolation: isolation }),
     ...(parked.length === 0 ? {} : { parkedSources: parked }),
   };
