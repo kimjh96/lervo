@@ -12,6 +12,7 @@ import {
   ViewPresence,
 } from "@lervo/ui";
 
+import { ChunkFailure } from "../../../chunks";
 import { useApplicationCommands, useFiles } from "../../../ports";
 import {
   chosenParticipants,
@@ -28,6 +29,7 @@ import {
   useAttachments,
   useFileDrop,
   useOpenImages,
+  usePartFailure,
 } from "../../conversation";
 import { useCurrentProject } from "../../projects";
 import { chooseProvider, useProviderStore } from "../../providers";
@@ -280,19 +282,31 @@ function StartForm() {
 }
 
 /**
- * The line under the start card: a failed start, else an attachment notice. One replacing another
- * crossfades in place (ADE motion, "Changing in place").
+ * The line under the start card: a failed start, else an attachment notice, else a part an
+ * attached image opens in that could not load (`usePartFailure`). One replacing another crossfades
+ * in place (ADE motion, "Changing in place").
  */
 function StartAlert(props: { notice: MessageDescriptor | null }) {
   const error = useStartStore((store) => store.error);
+  const partFailure = usePartFailure();
   const { notice } = props;
   return (
     <Presence
       dwell={error === null}
       className={styles.error}
-      contentKey={error !== null ? `error:${error.code}` : notice !== null ? "attachments" : "none"}
+      contentKey={
+        error !== null
+          ? `error:${error.code}`
+          : notice !== null
+            ? "attachments"
+            : partFailure !== null
+              ? "part"
+              : "none"
+      }
     >
-      {notice !== null && error === null ? (
+      {error === null && notice === null && partFailure !== null ? (
+        <ChunkFailure code={partFailure} size="meta" place="inline" />
+      ) : notice !== null && error === null ? (
         <InlineAlert size="note">
           <FormattedMessage {...notice} values={attachmentNoticeValues} />
         </InlineAlert>

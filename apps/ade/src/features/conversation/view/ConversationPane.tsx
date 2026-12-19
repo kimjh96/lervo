@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from 
 import { useIntl } from "react-intl";
 import { FloatingCard, InlineAlert, Presence, Waiting } from "@lervo/ui";
 
+import { ChunkFailure } from "../../../chunks";
 import type { PreparedImage } from "../../../ports";
 import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
@@ -16,6 +17,7 @@ import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
 import { linePause } from "./messages";
 import { OpenFailure } from "./OpenFailure";
+import { usePartFailure } from "./parts";
 import { QuestionDock } from "./QuestionCard";
 import { StatusLine } from "./StatusLine";
 import {
@@ -77,6 +79,9 @@ export function ConversationPane(props: {
   const intl = useIntl();
   const { source } = props;
   const error = useConversationStore((store) => store.error);
+  // A part the conversation shows from its own chunk that could not load: its text stays plain
+  // and a pressed image opens nothing, so the failure's place says so.
+  const partFailure = usePartFailure();
   const opening = useConversationStore(
     (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
   );
@@ -120,13 +125,17 @@ export function ConversationPane(props: {
           person reads, as the failure arrives or leaves (rule_d49652619312c52a5e7b7958). */}
       <div className={styles.failure}>
         <Presence dwell={false}>
-          {error === null ? null : (
+          {error !== null ? (
             <FloatingCard className={styles.failureCard}>
               <InlineAlert size="meta">
                 <OpenFailure failure={error} />
               </InlineAlert>
             </FloatingCard>
-          )}
+          ) : partFailure !== null ? (
+            <FloatingCard className={styles.failureCard}>
+              <ChunkFailure code={partFailure} size="meta" place="inline" />
+            </FloatingCard>
+          ) : null}
         </Presence>
       </div>
       <QuestionAnswers answer={props.onAnswer}>

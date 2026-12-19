@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2a6065a9430d6834d7897e5f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A conversation's formatting or image viewer that fails to load now shows plain text and one failure line with its code and Restart, instead of leaving the window blank."

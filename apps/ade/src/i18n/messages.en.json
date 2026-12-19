@@ -2449,7 +2449,7 @@
   },
   "chunk.failed": {
     "defaultMessage": "Lervo could not load this part of the window ({code}).",
-    "description": "Where a part of the window that loads after the start screen opens, such as a conversation, a workspace's header, an agent's profile, a sheet, or a notice's details, when its code could not be loaded; {code} is view_unavailable."
+    "description": "Where a part of the window that loads after the start screen opens, such as a conversation, a workspace's header, an agent's profile, a sheet, or a notice's details, when its code could not be loaded, and once in a conversation or on the start screen when a conversation's formatting or image viewer could not; {code} is view_unavailable."
   },
   "chunk.restart": {
     "defaultMessage": "Restart",

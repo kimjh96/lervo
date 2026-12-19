@@ -1,8 +1,6 @@
 import {
   createContext,
-  lazy,
   type PropsWithChildren,
-  Suspense,
   useContext,
   useEffect,
   useMemo,
@@ -11,7 +9,9 @@ import {
 import { useIntl } from "react-intl";
 import type { ViewedImage } from "@lervo/ui";
 
+import { useViewChunk } from "../../../chunks";
 import { imageCache } from "../model/images";
+import { viewerChunk } from "./parts";
 
 interface Images {
   readonly read: (imageId: string) => Promise<string>;
@@ -19,12 +19,6 @@ interface Images {
 }
 
 const ImagesContext = createContext<Images | null>(null);
-
-// The full-size viewer loads as its own chunk as soon as the interface starts, so the start
-// screen's JavaScript stays within its budget; a person opens an image only after it has loaded.
-let viewer: typeof import("./image-viewer") | null = null;
-const loading = import("./image-viewer").then((module) => (viewer = module));
-const LoadingViewer = lazy(() => loading.then((module) => ({ default: module.ImageViewer })));
 
 /**
  * Reads the images a conversation's messages carried through `read`, and shows one at full size
@@ -41,8 +35,11 @@ export function ConversationImagesProvider(
     opened: number;
   } | null>(null);
   const { read } = props;
-  // A loaded chunk renders at once; React.lazy would suspend its first render even then.
-  const ImageViewer = viewer?.ImageViewer ?? LoadingViewer;
+  // The viewer's own chunk (`parts`): an image pressed while it loads opens once it has loaded,
+  // and one pressed after it failed opens nothing, which the place that shows the conversation's
+  // failures names (`usePartFailure`).
+  const viewer = useViewChunk(viewerChunk, false);
+  const ImageViewer = viewer.kind === "loaded" ? viewer.view : null;
   const images = useMemo<Images>(
     () => ({
       read,
@@ -56,28 +53,26 @@ export function ConversationImagesProvider(
       {props.children}
       {/* The viewer plays its own opening and closing; a presence around it would fade it as a
           whole, and WebKit draws no backdrop blur under a fading element. */}
-      <Suspense fallback={null}>
-        {/* motion: Overlays: command palette, menus, popovers */}
-        {viewing === null ? null : (
-          <ImageViewer
-            key={viewing.opened}
-            images={viewing.images}
-            index={viewing.index}
-            labels={{
-              dialog: intl.formatMessage({ id: "images.viewer.label" }),
-              close: intl.formatMessage({ id: "images.viewer.close" }),
-              previous: intl.formatMessage({ id: "images.viewer.previous" }),
-              next: intl.formatMessage({ id: "images.viewer.next" }),
-              count: intl.formatMessage(
-                { id: "images.viewer.count" },
-                { index: viewing.index + 1, count: viewing.images.length },
-              ),
-            }}
-            onIndex={(index) => setViewing({ ...viewing, index })}
-            onClose={() => setViewing(null)}
-          />
-        )}
-      </Suspense>
+      {/* motion: Overlays: command palette, menus, popovers */}
+      {viewing === null || ImageViewer === null ? null : (
+        <ImageViewer
+          key={viewing.opened}
+          images={viewing.images}
+          index={viewing.index}
+          labels={{
+            dialog: intl.formatMessage({ id: "images.viewer.label" }),
+            close: intl.formatMessage({ id: "images.viewer.close" }),
+            previous: intl.formatMessage({ id: "images.viewer.previous" }),
+            next: intl.formatMessage({ id: "images.viewer.next" }),
+            count: intl.formatMessage(
+              { id: "images.viewer.count" },
+              { index: viewing.index + 1, count: viewing.images.length },
+            ),
+          }}
+          onIndex={(index) => setViewing({ ...viewing, index })}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </ImagesContext>
   );
 }
