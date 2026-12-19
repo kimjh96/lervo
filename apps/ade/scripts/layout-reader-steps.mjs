@@ -138,11 +138,17 @@ export const scrollDown = async (page, { open = true, rest = false } = {}) => {
         left: after.left,
         scrolled: after.scrolled,
         below: after.below,
+        endRoomInView: after.endRoomInView,
       });
       landed = steps;
       // A reader who stops after a page landed: what waited lands while they rest, and the row
-      // they hold stays where it stands.
-      if (rest) landings.push({ step: steps, ...(await rested(page, REST_READ_MS)) });
+      // they hold stays where it stands. Once a page brings the window to the live end, what lands
+      // after it is the agent's next reply, so the reader reads on instead: resting after each let
+      // the next reply land in the rest, and at e976c20a5 the last 23 of 27 pages landed one reply
+      // each, 31 to 1,306 px above the end, and on Linux CI the scene did not finish within 600 s
+      // (pli_750bd8c7).
+      if (rest && !after.holdsLiveEnd)
+        landings.push({ step: steps, ...(await rested(page, REST_READ_MS)) });
     }
     pages = after.laterLanded;
     if (after.fromEnd > 0) continue;
