@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_18b941437add6915c6b481c6"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Add lervo work installed, which runs the installed CLI and records the run for a work item, and judge installed_app role checks from recorded runs on work done."

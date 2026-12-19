@@ -590,6 +590,7 @@ export {
 } from "./repository-watch-state.js";
 export { watchFiles } from "./resident-file-watch.js";
 export {
+  ensurePrivateDirectory,
   readPrivateJsonFile,
   writePrivateJsonFile,
   writePrivateTextFile,

@@ -15,7 +15,6 @@ import {
   splitProgram,
   workUsage,
   WorkUsageError,
-  type WorkAction,
 } from "./work-command-arguments.js";
 import {
   change,
@@ -27,6 +26,8 @@ import {
 } from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
+import { installedItemOf } from "./work-installed-item.js";
+import { installedWorkPorts, runInstalledWork } from "./work-installed-command.js";
 import { refusalFailure } from "./work-done-landed.js";
 import { learnedLine } from "./work-learned-command.js";
 import { answerOfReturn, answersOf, keepAnswerWords } from "./work-answer-words.js";
@@ -97,8 +98,21 @@ export async function runWorkCommand(
         );
         return 0;
       }
-      if (program.length > 0 && action !== "wait")
+      if (program.length > 0 && action !== "wait" && action !== "installed")
         throw new WorkUsageError(`${action} takes no program after --.`);
+      if (action === "installed") {
+        const { run, text } = await runInstalledWork(
+          {
+            root: roots.evidenceRoot,
+            agentId: caller.agent.agentId,
+            itemId: installedItemOf(context, readWorkLedger(storage), program),
+            program,
+          },
+          installedWorkPorts(io.cwd, environment),
+        );
+        io.stdout(text);
+        return run.exitCode ?? 1;
+      }
       if (action === "wait") {
         const answer = await answerWait(
           {
@@ -163,7 +177,7 @@ export async function runWorkCommand(
       io.stdout(
         changeAnswer({
           json,
-          action: action as WorkAction,
+          action: action as MoveAction,
           changed: move.events.length > 0,
           record,
           accepted,

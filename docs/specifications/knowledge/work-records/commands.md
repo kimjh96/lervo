@@ -16,9 +16,10 @@ lervo work drop <item-id> [--aside]
 lervo work wait [<item-id>] --run [--within <duration>] -- <program> [<argument>...]
 lervo work wait [<item-id>] --until <time>
 lervo work wait [<item-id>] --landed <commit>
+lervo work installed [<item-id>] -- <lervo argument>...
 ```
 
-Each also takes `--root <path>` and `--json`, before the `--` of `wait --run`.
+Each also takes `--root <path>` and `--json`, before the `--` of `wait --run`; `installed` takes no `--json`, since the installed CLI's own output is on stdout.
 
 **Refusals.** Every refused command exits with 1. With `--json`, stdout holds exactly one JSON object, `{"schemaVersion": 1, "status": "failed", "error": {"code": ..., "message": ...}}`, and stderr stays empty. Its `code` is stable, and a refusal from the records may add `itemId` and `involves`. A command line the action does not take is `work_usage`: an unknown option, an option without its value, a `--title` or `--done-when` that is not one line of 1 to 240 characters, or a malformed ID. Without `--json`, the message goes to stderr, followed by the usage for `work_usage`. Every refusal leaves through one writer, so a new one gets the same shape. Before this, `work_usage` printed plain text even with `--json`, and scripts that read stdout missed the refusal (pli_2c43deb9). `lervo workspace start` and `lervo workspace open` refuse their own command lines the same way, with `launch_intent_invalid`; as text, that message is followed by their usage.
 
@@ -56,7 +57,8 @@ The rules trust the commit they are given, so the commands check it first.
 
 A `done` that wrote a change judges the checks of the worker's role ([ADR-0846](../../../decisions/coordination/work-records/0846-judge-the-worker-roles-checks-on-work-done.md)): for a result, the record's worker on the result's commit; for a verdict, the reviewed work's worker on the commit the verdict names, else the reviewed result's commit. Each check is `passed`, `failed`, or `unknown`, with a reason code and the evidence it was judged on.
 
-- **No category has a reader yet**, so `tests`, `installed_app`, and every other check is `role_check_unread`. Nothing here asks a forge ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)).
+- **`installed_app` is read from installed runs** ([ADR-0850](../../../decisions/coordination/work-records/0850-record-installed-cli-runs-as-evidence-for-work.md)). `lervo work installed [<item-id>] -- <lervo argument>...` runs the installed release with those arguments and records the run for the work, or for the work a review reviews. The record keeps the release tag, the revision it was built from, and how the run ended. A CLI without a matching install marker runs nothing (`work_installed_unknown`). The latest run whose revision holds the judged commit decides: `installed_run_passed` or `installed_run_failed`. No commit, no run, and no run of a release holding the commit are `unknown`: `installed_run_no_commit`, `installed_run_unrecorded`, and `installed_run_before_commit`.
+- **Every other category has no reader yet**, so `tests` and the rest are `role_check_unread`. Nothing here asks a forge ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)).
 - **An agent the project does not know** is `role_check_agent_unknown`, and a role that does not read is `role_check_role_unreadable`.
 
 The judgment follows the change as text and is `roleChecks` in the JSON answer, absent when nothing was judged. It is not written to the record, and a failed or unknown check does not refuse the move.
