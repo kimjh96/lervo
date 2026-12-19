@@ -91,8 +91,9 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
   const delegation =
     (await loadConvergenceDelegation(repositoryRoot).catch(() => null))?.delegation ?? null;
   const lervos = lervoAgentIds(agents, delegation);
-  // A malformed role file names no role; the agent keeps its role ID.
   const defaults = await readAgentDefaults(repositoryRoot);
+  // A role file that does not resolve names no role, and its agent keeps its role ID (ADR-0848).
+  // Only a failure of the role directory itself reaches this catch; then no role is named.
   const { names, roles } = await roleCatalog(repositoryRoot).catch(() => ({
     names: new Map<string, string>(),
     roles: [] as { roleId: string; name: string; description: string }[],

@@ -199,6 +199,15 @@ export async function previewRoleContracts(
   return everyRoleContract(resolveRoleContracts(sources));
 }
 
+/**
+ * Every role that resolves, and the reason each repository role that does not resolve failed
+ * (ADR-0848). A listing that shows the team or the roles to hire reads this, so one role file fails
+ * only its own role there too; a failure of the role directory itself still fails the read.
+ */
+export async function readRoleRegistry(repositoryRoot: string): Promise<RoleRegistry> {
+  return resolveRoleContracts(await repositorySources(repositoryRoot));
+}
+
 function everyRoleContract(registry: RoleRegistry): ResolvedRoleContract[] {
   const [failure] = registry.failures.values();
   if (failure !== undefined) throw failure;
