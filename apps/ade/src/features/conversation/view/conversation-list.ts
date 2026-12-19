@@ -41,6 +41,16 @@ const OVERSCAN_ROWS = 8;
  * of under a wheel pressed against the edge (2026-11-28).
  */
 const PREFETCH_VIEWPORTS = 1.5;
+/**
+ * How near the virtualizer's end the reader stands for its end anchor to keep them there: never.
+ * The list counts from the live end, so the virtualizer's end is the top of the loaded rows, and
+ * the scroller's range ran past its size there (1285 px against 1261.06 px in a 900 px view; what
+ * fills the difference is not traced). Within that room each row that changed size moved the scroll
+ * by its change without asking `movesWithRow`, and a line pressed at the top moved 264 px (Orin on
+ * #1876 at c3e464181, pli_750bd8c7). The distance is never below 0, so the anchor's pin never holds;
+ * its hold of the reader's row when the count changes stays.
+ */
+const NEVER_AT_VIRTUAL_END_PX = -1;
 
 /**
  * The conversation's virtualized list, built as the owner's reference chat list builds one
@@ -140,6 +150,8 @@ export function useConversationList<W extends ShownWindow>(input: {
     paddingEnd: input.startRoom,
     // At the live end each new row shows where it lands; away from it, the row in view holds.
     anchorTo: live ? "start" : "end",
+    // A row's change of size moves the scroll only as `movesWithRow` decides, not by the anchor's pin.
+    scrollEndThreshold: NEVER_AT_VIRTUAL_END_PX,
     observeElementOffset: (instance, report) =>
       observeElementOffset(instance, (offset, scrolling) => {
         stands.current = distanceFromEnd(offset);

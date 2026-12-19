@@ -23,7 +23,7 @@ const READER_STEP_PX = 120;
 
 /**
  * Presses the tool line `which` ("last" or "middle" of those fully shown, or "same" as before),
- * after scrolling the list to `where` ("end" or "middle"), and reads every frame until
+ * after scrolling the list to `where` ("end", "middle", or "top"), and reads every frame until
  * `WATCH_MS` has passed: the line's top, the height of the space above it, and how far the list
  * is from its end. With `append`, a reply arrives at the end while the space moves; with
  * `step`, the reader scrolls up by that many pixels then.
@@ -38,9 +38,9 @@ const press = (page, where, which, append = false, step = 0) =>
       const frame = () => new Promise((done) => requestAnimationFrame(done));
       // A list that lays out from its end scrolls up from zero, its end's position, to below zero.
       const reversed = getComputedStyle(scroller).flexDirection === "column-reverse";
-      if (where === "middle") {
-        scroller.scrollTop =
-          ((reversed ? -1 : 1) * (scroller.scrollHeight - scroller.clientHeight)) / 2;
+      if (where === "middle" || where === "top") {
+        const far = (reversed ? -1 : 1) * (scroller.scrollHeight - scroller.clientHeight);
+        scroller.scrollTop = where === "top" ? far : far / 2;
         for (let wait = 0; wait < 20; wait += 1) await frame();
       }
       const view = scroller.getBoundingClientRect();
@@ -226,6 +226,18 @@ export const followingChecks = {
     assertLineStays("opened in the middle", await press(page, "middle", "middle"), true);
     await page.waitForTimeout(300);
     assertLineStays("closed in the middle", await press(page, "stay", "same"), false);
+  },
+
+  // At the top of the loaded rows the reader stands at the virtualizer's end, since the list counts
+  // from the live end: its end anchor moved the pressed line by the details' height there, 264 px
+  // in a 900 px view (Orin on #1876 at c3e464181).
+  "a line opened or closed at the top of the loaded rows stays where it was pressed": async (
+    page,
+  ) => {
+    await showConversation(page);
+    assertLineStays("opened at the top", await press(page, "top", "last"), true);
+    await page.waitForTimeout(300);
+    assertLineStays("closed at the top", await press(page, "stay", "same"), false);
   },
 
   // The reader may scroll while a line's space opens. The list writes nothing for a row in view, so
