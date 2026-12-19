@@ -281,6 +281,24 @@ describe("the checkout a test run reads, by Git (ADR-0859)", () => {
     });
   });
 
+  it("reads the whole worktree, with paths from its top, when the run starts in a subdirectory", async () => {
+    const root = await repository();
+    await mkdir(join(root, "pkg"));
+    await writeFile(join(root, "pkg", "check.mjs"), 'await import("../helper.mjs");\n');
+    git(root, "add", "pkg/check.mjs");
+    git(root, "commit", "-q", "-m", "check");
+    const head = git(root, "rev-parse", "HEAD");
+    const { checkout } = testedWorkPorts(join(root, "pkg"), process.env);
+    await expect(checkout()).resolves.toEqual({ commit: head, changed: [] });
+    await writeFile(join(root, "helper.mjs"), "export {};\n");
+    await writeFile(join(root, "pkg", "local.mjs"), "export {};\n");
+    await writeFile(join(root, "tracked.txt"), "two\n");
+    await expect(checkout()).resolves.toEqual({
+      commit: head,
+      changed: ["tracked.txt", "helper.mjs", "pkg/local.mjs"],
+    });
+  });
+
   it("names the full commit of an abbreviation, and throws for one Git does not know", async () => {
     const root = await repository();
     const head = git(root, "rev-parse", "HEAD");
@@ -431,6 +449,22 @@ describe("lervo work tested (ADR-0859)", () => {
     git(root, "commit", "-q", "-m", "check");
     await writeFile(join(root, "helper.mjs"), "export {};\n");
     const ports = testedWorkPorts(root, process.env);
+    const program = [process.execPath, "check.mjs"];
+    await expect(runTestedWork({ ...input(program), root }, ports)).rejects.toMatchObject({
+      code: "work_tested_uncommitted",
+      message: expect.stringContaining("helper.mjs"),
+    });
+    expect((await readTestRuns(root, ITEM)).runs).toEqual([]);
+  });
+
+  it("runs nothing from a subdirectory beside an untracked file outside it", async () => {
+    const root = await repository();
+    await mkdir(join(root, "pkg"));
+    await writeFile(join(root, "pkg", "check.mjs"), 'await import("../helper.mjs");\n');
+    git(root, "add", "pkg/check.mjs");
+    git(root, "commit", "-q", "-m", "check");
+    await writeFile(join(root, "helper.mjs"), "export {};\n");
+    const ports = testedWorkPorts(join(root, "pkg"), process.env);
     const program = [process.execPath, "check.mjs"];
     await expect(runTestedWork({ ...input(program), root }, ports)).rejects.toMatchObject({
       code: "work_tested_uncommitted",

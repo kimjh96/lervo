@@ -124,9 +124,19 @@ export function testedWorkPorts(cwd: string, environment: NodeJS.ProcessEnv): Te
       const commit = await runGit(cwd, ["rev-parse", "--verify", "HEAD^{commit}"]);
       // Staged and unstaged changes to tracked files alike, and each untracked file Git does not
       // ignore: a committed check can load one, so a run beside it tests bytes no commit holds.
+      // Both read the whole worktree with paths from its top, wherever in it the run starts: a
+      // check run from a package directory can load a file outside it (Bora on #1926).
       const [tracked, untracked] = await Promise.all([
-        runGit(cwd, ["diff", "--name-only", "-z", "HEAD", "--"]),
-        runGit(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--"]),
+        runGit(cwd, ["diff", "--no-relative", "--name-only", "-z", "HEAD", "--"]),
+        runGit(cwd, [
+          "ls-files",
+          "--others",
+          "--exclude-standard",
+          "--full-name",
+          "-z",
+          "--",
+          ":/",
+        ]),
       ]);
       const changed = `${tracked}\0${untracked}`.split("\0").filter((path) => path !== "");
       return { commit: commit.trim(), changed };
