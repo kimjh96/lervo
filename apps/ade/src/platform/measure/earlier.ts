@@ -9,6 +9,7 @@
 
 import { LOG, openWorkspace, quantile, type Report, rounded, shownProject, waitFor } from "./page";
 import { ALERT, fromStart, pageOf, type Read, read, strayCount } from "./reading";
+import { countReplaced, type Replaced } from "./replaced";
 import { countWrites } from "./writes";
 
 /** The scripted core's workspace over its 100,000 seeded items. */
@@ -67,8 +68,8 @@ function openSteps(): string {
     .join(" ");
 }
 
-/** What a scene's reads found together: their steps, strays, writes, and frames. */
-export function readsReport(reads: readonly Read[]): Report {
+/** What a scene's reads found together: their steps, strays, writes, replacements, and frames. */
+export function readsReport(reads: readonly Read[], replaced?: Replaced): Report {
   const frames = reads.flatMap((found) => found.frames);
   return {
     project: shownProject(),
@@ -103,6 +104,10 @@ export function readsReport(reads: readonly Read[]): Report {
     strays: reads
       .flatMap((found) => found.named.slice(0, Math.ceil(NAMED_STRAYS / reads.length)))
       .join("; "),
+    // Elements the list drew again from nothing in rows that stayed in view (pli_a6c47ffe); a
+    // scene that did not listen for them reports them as unknown, not 0.
+    replacedInView: replaced?.count() ?? "unknown",
+    replacedNamed: replaced === undefined ? "unknown" : replaced.named().join("; ") || "none",
     frameP95Ms: rounded(quantile(frames, 0.95)),
     frameMaxMs: rounded(Math.max(...frames)),
   };
@@ -120,15 +125,17 @@ export async function earlierPages(
 ): Promise<Report> {
   const log = await openHistory(theme, title, project);
   const writes = countWrites(log);
+  const replaced = countReplaced(log);
   const slowUp = await read(log, writes, "slow up", [-SLOW_STEP_PX], SLOW_STEPS);
   const up = await read(log, writes, "up", [-STEP_PX], STEPS);
   const slowDown = await read(log, writes, "slow down", [SLOW_STEP_PX], SLOW_STEPS);
   const down = await read(log, writes, "down", [STEP_PX], STEPS);
   writes.stop();
+  replaced.stop();
   return {
     theme,
     workspace: title,
-    ...readsReport([slowUp, up, slowDown, down]),
+    ...readsReport([slowUp, up, slowDown, down], replaced),
     landings: up.landings,
     landingsDown: slowDown.landings + down.landings,
     fromStart: rounded(fromStart(log)),
@@ -151,14 +158,16 @@ export async function pageKeys(
   const page = pageOf(log);
   const rest = Array.from({ length: PAGE_REST_FRAMES }, () => 0);
   const writes = countWrites(log);
+  const replaced = countReplaced(log);
   const steps = PAGES * (1 + PAGE_REST_FRAMES);
   const up = await read(log, writes, "page up", [-page, ...rest], steps, "page key");
   const down = await read(log, writes, "page down", [page, ...rest], steps, "page key");
   writes.stop();
+  replaced.stop();
   return {
     theme,
     workspace: title,
-    ...readsReport([up, down]),
+    ...readsReport([up, down], replaced),
     pagePx: rounded(page),
     landings: up.landings,
     landingsDown: down.landings,

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5658d6e30543c5aa1535c4d1"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep each speaker line in view mounted when an earlier page lands, instead of drawing every one anew"
