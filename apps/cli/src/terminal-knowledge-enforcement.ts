@@ -111,19 +111,19 @@ export async function enforceBeforeToolCall(input: {
     if (trigger.kind !== "action" || !knowledgeGateAction(trigger.action)) continue;
     // Records that do not read leave the session unknown: the action runs unchecked, recorded as
     // such, never as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`). Past
-    // the hook's wait, its own deadline record says so already.
+    // the hook's wait it is recorded all the same, under the hook's check ID, so the check counts
+    // as finished late rather than as one that never finished (ADR-0855).
     if (input.agent.status === "unreadable") {
-      if (input.answering())
-        recordUnidentifiedCheck(
-          input.storage,
-          {
-            executionRoot: input.executionRoot,
-            action: trigger.action,
-            enforcementPoint: "provider_hook",
-            checkId: input.checkId(trigger.action),
-          },
-          input.now,
-        );
+      recordUnidentifiedCheck(
+        input.storage,
+        {
+          executionRoot: input.executionRoot,
+          action: trigger.action,
+          enforcementPoint: "provider_hook",
+          checkId: input.checkId(trigger.action),
+        },
+        input.now,
+      );
       continue;
     }
     const gated = await gateKnowledgeAction({

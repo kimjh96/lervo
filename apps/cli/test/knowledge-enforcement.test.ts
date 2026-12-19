@@ -20,11 +20,13 @@ import { sha256 } from "@lervo/repository-knowledge";
 import {
   acknowledgeKnowledge,
   changeKnowledgeRule,
+  readDeliverableKnowledgeRules,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
+import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "../src/knowledge-action-gate.js";
 import { assertClaimAcknowledged, KnowledgeClaimHeldError } from "../src/knowledge-claim-gate.js";
 import {
   failedOpenReplayNotice,
@@ -34,7 +36,10 @@ import { checkKnowledgeAction } from "../src/knowledge-gate-check.js";
 import { GATE_HELD_EXIT, runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { providerCheckId } from "../src/knowledge-late-check.js";
 import { runKnowledgeAck } from "../src/knowledge-store-command.js";
+import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import type { ParsedPreToolUseInput } from "../src/terminal-hook-contract.js";
+import type { SessionAgentLookup } from "../src/session-agent.js";
+import { enforceBeforeToolCall } from "../src/terminal-knowledge-enforcement.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { runWorkforceCommand } from "../src/workforce-command.js";
 import {
@@ -89,6 +94,13 @@ async function launched(
     preparedAt: "2026-12-01T08:00:00.000Z",
     agentId,
   });
+}
+
+/** Launch records that do not read: a file that is not JSON. */
+async function corruptLaunchRecords(): Promise<void> {
+  const path = hostedLaunchRecordsPath();
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, "{ not json", { mode: 0o600 });
 }
 
 /** A session that read a path rule, then wrote under it, before the rule changed. */
@@ -370,13 +382,6 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
 });
 
 describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
-  /** Launch records that do not read: a file that is not JSON. */
-  async function corruptLaunchRecords(): Promise<void> {
-    const path = hostedLaunchRecordsPath();
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, "{ not json", { mode: 0o600 });
-  }
-
   const actions = [
     ["commit", "git commit -m 'feat: x'"],
     ["push", "git push origin HEAD"],
@@ -895,6 +900,64 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     ]);
   });
 
+  /** Runs the pre-tool check of a commit after the hook stopped waiting, as `agent` says of it. */
+  async function lateCommitCheck(root: string, agent: SessionAgentLookup): Promise<void> {
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      await enforceBeforeToolCall({
+        storage,
+        rules: await readDeliverableKnowledgeRules(storage, root, sha256(session)),
+        session: await readTerminalKnowledgeSession(root, "claude", session),
+        triggers: [{ kind: "action", action: "commit" }],
+        agent,
+        providerSessionId: session,
+        executionRoot: root,
+        characterLimit: 9000,
+        versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
+        answering: () => false,
+        checkId: (action) => providerCheckId(session, "toolu_late", action),
+        now,
+      });
+    } finally {
+      await storage.close();
+    }
+  }
+  const lateCheck = providerCheckId(session, "toolu_late", "commit");
+
+  it("records what a check finished past the hook's wait decided, under the call's check ID", async () => {
+    const root = await repository(29);
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    await lateCommitCheck(root, { status: "agent", agent: { agentId, conversationId: null } });
+    expect(await checks(root)).toMatchObject([
+      {
+        actor: "agent",
+        action: "commit",
+        enforcementPoint: "provider_hook",
+        outcome: "failed_open",
+        failedOpenCause: "deadline",
+        lateOutcome: "held",
+        checkId: lateCheck,
+      },
+    ]);
+  });
+
+  it("records a check finished past the hook's wait whose launch records do not read", async () => {
+    const root = await repository(29);
+    await lateCommitCheck(root, { status: "unreadable" });
+    expect(await checks(root)).toMatchObject([
+      {
+        actor: "unmanaged",
+        action: "commit",
+        enforcementPoint: "provider_hook",
+        outcome: "failed_open",
+        failedOpenCause: "session_unreadable",
+        checkId: lateCheck,
+      },
+    ]);
+  });
+
   it("leaves the marker, naming the provider hook, where the store cannot be written", async () => {
     const root = await repository(19);
     await answer(root, merge(root));
@@ -1046,7 +1109,10 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
     await changePathRule(root);
     const ran = await gate(root, false);
     expect(ran.status).toBe(GATE_HELD_EXIT);
-    expect(await readlink(ran.claim)).toBe("gate");
+    // The link names the decision, so a hook at its deadline acts on it without waiting; the
+    // reason is in the output before it, and only once.
+    expect(await readlink(ran.claim)).toBe("held");
+    expect(ran.stderr.join("").split("The commit did not run.")).toHaveLength(2);
     const [check] = await checks(root);
     expect(check).toMatchObject({ action: "commit", outcome: "held" });
     expect(check).not.toHaveProperty("checkId");
@@ -1070,6 +1136,47 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
         outcome: "failed_open",
         failedOpenCause: "deadline",
         lateOutcome: "held",
+        checkId: CHECK_ID,
+      },
+    ]);
+  });
+
+  it("names an allowed decision in the claim it takes in time", async () => {
+    const root = await repository(29);
+    await launched();
+    await sessionStart(root, "startup");
+    const ran = await gate(root, false);
+    expect(ran.status).toBe(0);
+    expect(await readlink(ran.claim)).toBe("allowed");
+    expect(await checks(root)).toMatchObject([{ action: "commit", outcome: "allowed" }]);
+  });
+
+  it("leaves the session as it was when it decides late, so its next act is held and told", async () => {
+    const root = await repository(29);
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    const before = await readTerminalKnowledgeSession(root, "claude", session);
+    await gate(root, true);
+    expect(await readTerminalKnowledgeSession(root, "claude", session)).toEqual(before);
+    // The same check in time tells the session, so the comparison above can see a write.
+    await gate(root, false);
+    expect(await readTerminalKnowledgeSession(root, "claude", session)).not.toEqual(before);
+  });
+
+  it("records a late check whose launch records do not read under the hook's check ID", async () => {
+    const root = await repository(29);
+    await corruptLaunchRecords();
+    const ran = await gate(root, true);
+    expect(ran.status).toBe(0);
+    await expect(readlink(ran.claim)).rejects.toThrow();
+    // Finished late without deciding: counted as finished, not as a check that never did.
+    expect(await checks(root)).toMatchObject([
+      {
+        action: "commit",
+        enforcementPoint: "git_hook",
+        outcome: "failed_open",
+        failedOpenCause: "session_unreadable",
         checkId: CHECK_ID,
       },
     ]);
@@ -1122,6 +1229,25 @@ describe("the failed-open marker's cause and check ID (ADR-0855)", () => {
     });
     expect(claim).toMatchObject({ outcome: "failed_open", failedOpenCause: "check_failed" });
     expect(claim).not.toHaveProperty("checkId");
+  });
+
+  it("replays no line whose late outcome is not one a check decides", async () => {
+    const root = await repository(29);
+    await mkdir(resolve(root, ".git/lervo"), { recursive: true });
+    await writeFile(
+      resolve(root, ".git/lervo/failed-open"),
+      "push git_hook 2026-12-01T08:00:00Z deadline lervo-gate.AbCdEf0123 unknown\n",
+    );
+    const checked = await checkKnowledgeAction({
+      workingDirectory: root,
+      action: "commit",
+      enforcementPoint: "git_hook",
+      environment: {},
+      now,
+    });
+    // The replay reads past the line and finishes; it records nothing a writer never leaves.
+    expect(checked.replayFailure).toBeNull();
+    expect((await checks(root)).filter((check) => check.action === "push")).toEqual([]);
   });
 
   it("keeps the record of a store below schema 29 without the fields it cannot read", async () => {

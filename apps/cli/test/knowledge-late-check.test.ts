@@ -9,6 +9,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,49 +23,79 @@ import {
 
 const ID = "lervo-gate.AbCdEf0123";
 const directory = () => mkdtemp(join(tmpdir(), "lervo-late-check-"));
+const ALLOWED = { outcome: "allowed" } as const;
+const ignore = () => undefined;
 
 describe("checkClaimAt", () => {
-  it("gives the result to the gate that claims first and keeps its link for the hook", async () => {
+  it("gives the result to the gate that claims first, naming its decision for the hook", async () => {
     const root = await directory();
-    const claim = checkClaimAt(join(root, ID))!;
+    const claim = checkClaimAt(join(root, ID), ignore)!;
     expect(claim.id).toBe(ID);
-    await expect(claim.settle()).resolves.toBe("gate");
-    expect(await readlink(join(root, ID))).toBe("gate");
+    expect(claim.published()).toBeNull();
+    await expect(claim.settle(ALLOWED)).resolves.toBe("gate");
+    expect(await readlink(join(root, ID))).toBe("allowed");
+    expect(claim.published()).toBe("allowed");
   });
 
-  it("gives the result to the hook that stopped waiting and removes its link", async () => {
+  it("shows a held decision's reason before the link names it", async () => {
+    const root = await directory();
+    const seen: string[] = [];
+    const claim = checkClaimAt(join(root, ID), (reason) =>
+      seen.push(`${reason} with link ${String(existsSync(join(root, ID)))}`),
+    )!;
+    await expect(claim.settle({ outcome: "held", reason: "Held: x" })).resolves.toBe("gate");
+    expect(seen).toEqual(["Held: x with link false"]);
+    expect(await readlink(join(root, ID))).toBe("held");
+    expect(claim.published()).toBe("held");
+  });
+
+  it("shows no held reason once the hook stopped waiting, since the action ran", async () => {
     const root = await directory();
     await symlink("deadline", join(root, ID));
-    await expect(checkClaimAt(join(root, ID))!.settle()).resolves.toBe("hook");
-    expect(await readdir(root)).toEqual([]);
+    const seen: string[] = [];
+    const claim = checkClaimAt(join(root, ID), (reason) => seen.push(reason))!;
+    await expect(claim.settle({ outcome: "held", reason: "Held: x" })).resolves.toBe("hook");
+    expect(seen).toEqual([]);
   });
 
-  it("settles once, whatever the link becomes after", async () => {
+  it("gives the result to the hook that stopped waiting, removes its link, and publishes nothing", async () => {
     const root = await directory();
-    const claim = checkClaimAt(join(root, ID))!;
-    await expect(claim.settle()).resolves.toBe("gate");
+    await symlink("deadline", join(root, ID));
+    const claim = checkClaimAt(join(root, ID), ignore)!;
+    await expect(claim.settle(ALLOWED)).resolves.toBe("hook");
+    expect(await readdir(root)).toEqual([]);
+    expect(claim.published()).toBeNull();
+  });
+
+  it("settles once with its first decision, whatever the link becomes after", async () => {
+    const root = await directory();
+    const seen: string[] = [];
+    const claim = checkClaimAt(join(root, ID), (reason) => seen.push(reason))!;
+    await expect(claim.settle(ALLOWED)).resolves.toBe("gate");
     // The hook removes the gate's link; a second settle must not claim the check again.
     await rm(join(root, ID));
-    await expect(claim.settle()).resolves.toBe("gate");
+    await expect(claim.settle({ outcome: "held", reason: "Held: x" })).resolves.toBe("gate");
     expect(await readdir(root)).toEqual([]);
+    expect(seen).toEqual([]);
+    expect(claim.published()).toBe("allowed");
   });
 
   it("rejects a claim it cannot write instead of choosing an owner", async () => {
     const root = await directory();
-    await expect(checkClaimAt(join(root, "missing", ID))!.settle()).rejects.toMatchObject({
-      code: "ENOENT",
-    });
+    const claim = checkClaimAt(join(root, "missing", ID), ignore)!;
+    await expect(claim.settle(ALLOWED)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(claim.published()).toBeNull();
   });
 
   it.each([["has space"], ["x".repeat(65)], ["ünicode"], ["a:b"]])(
     "is null for a path whose name %j is not a check ID",
     (name) => {
-      expect(checkClaimAt(join("/tmp", name))).toBeNull();
+      expect(checkClaimAt(join("/tmp", name), ignore)).toBeNull();
     },
   );
 
   it("accepts a name of 64 characters, the length of a provider check ID", () => {
-    expect(checkClaimAt(join("/tmp", "a".repeat(64)))?.id).toBe("a".repeat(64));
+    expect(checkClaimAt(join("/tmp", "a".repeat(64)), ignore)?.id).toBe("a".repeat(64));
   });
 });
 
@@ -117,7 +148,7 @@ describe("providerCheckId", () => {
     const id = providerCheckId("session-1", "toolu_1", "commit");
     expect(id).toBe(providerCheckId("session-1", "toolu_1", "commit"));
     expect(id).toMatch(/^[0-9a-f]{64}$/u);
-    expect(checkClaimAt(join("/tmp", id))?.id).toBe(id);
+    expect(checkClaimAt(join("/tmp", id), ignore)?.id).toBe(id);
   });
 
   it("differs when any part differs, including parts that join to the same text", () => {

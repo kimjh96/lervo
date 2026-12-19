@@ -125,22 +125,29 @@ claim="$checks/$check"
 ( lervo knowledge gate --action "$action" --claim "$claim" </dev/null >"$output" 2>&1
   echo $? >"$output.status" ) </dev/null >/dev/null 2>&1 &
 gate=$!
-( sleep ${GATE_SECONDS}; ln -s deadline "$claim" 2>/dev/null && kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+# At the deadline the hook stops waiting whatever the gate is doing: a gate that decided named its
+# decision in the claim, and one that did not finds the claim taken and records its result late.
+( sleep ${GATE_SECONDS}; ln -s deadline "$claim" 2>/dev/null; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
 watchdog=$!
 wait "$gate" 2>/dev/null
 # Both waits discard the shell's own job report, such as \`Terminated: 15\`: a gate the watchdog
 # gave up on shows only as the failed-open marker line below.
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
-if [ ! -f "$output.status" ]; then
+status=$(cat "$output.status" 2>/dev/null)
+rm -f "$output.status"
+# The claim names the gate's decision, which is the answer even while the gate still records; the
+# hook removes it. A late gate removes the watchdog's link itself.
+case "$(readlink "$claim" 2>/dev/null)" in
+  held) rm -f "$claim"; status=${HELD_STATUS} ;;
+  allowed) rm -f "$claim"; status=0 ;;
+  deadline) status= ;;
+esac
+if [ -z "$status" ]; then
   lervo_failed_open deadline "$check"
   rm -f "$output"
   repository_hook "$@"
 fi
-status=$(cat "$output.status" 2>/dev/null)
-rm -f "$output.status"
-# A gate that won the claim left it; one that lost removed the watchdog's link itself.
-[ "$(readlink "$claim" 2>/dev/null)" != gate ] || rm -f "$claim"
 if [ "$status" = ${HELD_STATUS} ]; then
   cat "$output" >&2
   rm -f "$output"

@@ -23,7 +23,7 @@ import {
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
 import { leaveFailedOpenMarker, replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
-import type { CheckClaim } from "./knowledge-late-check.js";
+import type { CheckClaim, CheckDecision } from "./knowledge-late-check.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -65,9 +65,11 @@ export async function checkKnowledgeAction(input: {
   /** The Git hook's claim on this check's result; a check without one always owns it. */
   claim?: CheckClaim;
 }): Promise<KnowledgeGateCheck> {
-  // Settled once, just before the check records or writes, so a check never records twice.
-  const lateCheck = async (claim = input.claim) =>
-    claim !== undefined && (await claim.settle()) === "hook" ? { checkId: claim.id } : null;
+  // Settled once, as soon as the check decides and before it records or writes, so the hook acts on
+  // the decision at its deadline and a check never records twice. Every path settles, so a claim
+  // the hook took is removed by the gate that finds it.
+  const lateCheck = async (decision: CheckDecision, claim = input.claim) =>
+    claim !== undefined && (await claim.settle(decision)) === "hook" ? { checkId: claim.id } : null;
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(input.workingDirectory);
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
   try {
@@ -79,13 +81,15 @@ export async function checkKnowledgeAction(input: {
       () => null,
       (error: unknown) => ({ error }),
     );
-    if (!knowledgeStoreWritable(storage))
+    if (!knowledgeStoreWritable(storage)) {
+      await lateCheck(ALLOWED);
       return { outcome: "inactive", reason: null, recorded: false, replayFailure };
+    }
     const found = await knowledgeCommandIdentity(input.environment);
     if (found.status === "unreadable") {
-      // A late check learned nothing the hook's own deadline record does not say.
-      if ((await lateCheck()) !== null)
-        return { outcome: "late", reason: null, recorded: false, replayFailure };
+      // Finished, in time or late, the check records why it could not decide under the hook's
+      // check ID, so a reader counts it as finished, not as one that never did (ADR-0855).
+      const late = await lateCheck(ALLOWED);
       const recorded = recordUnidentifiedCheck(
         storage,
         {
@@ -96,7 +100,12 @@ export async function checkKnowledgeAction(input: {
         },
         input.now,
       );
-      return { outcome: "failed_open", reason: null, recorded, replayFailure };
+      return {
+        outcome: late === null ? "failed_open" : "late",
+        reason: null,
+        recorded,
+        replayFailure,
+      };
     }
     const identity = found.status === "agent" ? found : null;
     const rules = await readDeliverableKnowledgeRules(
@@ -123,7 +132,9 @@ export async function checkKnowledgeAction(input: {
     });
     // The hook that stopped waiting showed nothing, so a late check leaves the session as it was:
     // its next tool call is held, or told, with the rule's words (ADR-0855).
-    const late = await lateCheck();
+    const late = await lateCheck(
+      gated.decision.outcome === "held" ? { outcome: "held", reason: gated.reason ?? "" } : ALLOWED,
+    );
     if (identity !== null && late === null && gated.session !== stored)
       await writeTerminalKnowledgeSession(
         evidenceRoot,
@@ -131,25 +142,49 @@ export async function checkKnowledgeAction(input: {
         identity.providerSessionId,
         gated.session,
       );
-    const recorded = recordKnowledgeGateCheck(
-      storage,
-      {
-        decision: gated.decision,
-        actor: identity === null ? "unmanaged" : "agent",
-        providerSessionId: identity?.providerSessionId ?? null,
-        executionRoot,
-        action: input.action,
-        enforcementPoint: input.enforcementPoint,
-        versionVerification: input.versionVerification ?? LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-        late,
-      },
-      input.now,
-    );
+    const record = () =>
+      recordKnowledgeGateCheck(
+        storage,
+        {
+          decision: gated.decision,
+          actor: identity === null ? "unmanaged" : "agent",
+          providerSessionId: identity?.providerSessionId ?? null,
+          executionRoot,
+          action: input.action,
+          enforcementPoint: input.enforcementPoint,
+          versionVerification: input.versionVerification ?? LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
+          late,
+        },
+        input.now,
+      );
+    // A late result the store cannot take goes to the checkout's marker, which keeps the outcome.
+    const recorded =
+      late === null
+        ? record()
+        : await lateRecord(record, () =>
+            leaveFailedOpenMarker(executionRoot, input.action, input.enforcementPoint, input.now, {
+              cause: "deadline",
+              checkId: late.checkId,
+              lateOutcome: gated.decision.outcome,
+            }),
+          );
     return late === null
       ? { outcome: gated.decision.outcome, reason: gated.reason, recorded, replayFailure }
       : { outcome: "late", reason: null, recorded, replayFailure };
   } finally {
     await storage.close();
+  }
+}
+
+const ALLOWED: CheckDecision = { outcome: "allowed" };
+
+/** Records a late result, or keeps it in the marker when the store throws; never both. */
+async function lateRecord(record: () => boolean, mark: () => Promise<void>): Promise<boolean> {
+  try {
+    return record();
+  } catch {
+    await mark();
+    return false;
   }
 }
 

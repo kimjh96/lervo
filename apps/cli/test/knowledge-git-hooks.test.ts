@@ -168,15 +168,20 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     return { root, commit, marker, claims };
   }
 
-  /** A stand-in gate that waits `seconds`, then takes its claim as Lervo's gate does, and keeps
-   * what the claim said in `settled` at the checkout's root. */
-  const claimingGate = (seconds: number, status: number) =>
+  /**
+   * A stand-in gate that waits `seconds`, then takes its claim with `decision` as Lervo's gate
+   * does, keeps what the claim said in `settled` at the checkout's root, and goes on recording for
+   * `after` seconds before it exits with the decision's status.
+   */
+  const claimingGate = (seconds: number, decision: "allowed" | "held", after = 0) =>
     [
       'while [ "$#" -gt 0 ]; do [ "$1" = --claim ] && claim=$2; shift; done',
       `sleep ${seconds}`,
       "top=$(git rev-parse --show-toplevel)",
-      'if ln -s gate "$claim" 2>/dev/null; then echo gate >"$top/settled"; else rm -f "$claim"; echo hook >"$top/settled"; fi',
-      `exit ${status}`,
+      decision === "held" ? "echo 'Held: owner rules changed' >&2" : ":",
+      `if ln -s ${decision} "$claim" 2>/dev/null; then echo gate >"$top/settled"; else rm -f "$claim"; echo hook >"$top/settled"; fi`,
+      `sleep ${after}`,
+      `exit ${decision === "held" ? 3 : 0}`,
     ].join("\n");
 
   it("lets the commit run when the gate allows it", async () => {
@@ -223,7 +228,7 @@ describe("Lervo's pre-commit hook under a real commit", () => {
   }, 30_000);
 
   it("removes the claim of a gate that decided in time and writes no marker", async () => {
-    const { root, commit, marker, claims } = await committing(claimingGate(0, 0));
+    const { root, commit, marker, claims } = await committing(claimingGate(0, "allowed"));
     expect((await commit()).committed).toBe(true);
     expect(await readFile(resolve(root, "settled"), "utf8")).toBe("gate\n");
     expect(await claims()).toEqual([]);
@@ -231,7 +236,7 @@ describe("Lervo's pre-commit hook under a real commit", () => {
   });
 
   it("lets a gate the watchdog gave up on run to its end, which finds the claim lost", async () => {
-    const { root, commit, marker, claims } = await committing(claimingGate(3, 3));
+    const { root, commit, marker, claims } = await committing(claimingGate(3, "held"));
     const result = await commit();
     // The gate would have held, but the hook stopped waiting: the commit runs, and the gate,
     // still running, learns it is late instead of being stopped mid-record.
@@ -243,6 +248,27 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     expect(await readFile(resolve(root, "settled"), "utf8")).toBe("hook\n");
     expect(await claims()).toEqual([]);
   }, 15_000);
+
+  describe("a gate that decided but still records at the hook's deadline (ADR-0855)", () => {
+    it.each([
+      ["allowed", true],
+      ["held", false],
+    ] as const)(
+      "acts on a decision of %s named in the claim after two seconds, without waiting for the gate",
+      async (decision, committed) => {
+        const { root, commit, marker, claims } = await committing(claimingGate(0, decision, 6));
+        const result = await commit();
+        expect(result.committed).toBe(committed);
+        expect(result.seconds).toBeLessThan(4);
+        if (!committed) expect(result.stderr).toContain("Held: owner rules changed");
+        expect(await readFile(resolve(root, "settled"), "utf8")).toBe("gate\n");
+        // The gate decided in time: no miss to record, and its claim is gone.
+        expect(await marker()).toBeNull();
+        expect(await claims()).toEqual([]);
+      },
+      20_000,
+    );
+  });
 });
 
 describe("the repository's own hook after Lervo's gate", () => {
