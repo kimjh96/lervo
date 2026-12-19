@@ -27,7 +27,12 @@ import { defaultRepositoryKnowledgePolicy } from "../src/policy.js";
 import { readObservedSourceText, readRepositoryFile } from "../src/scanner-file-source.js";
 import { scanRepositoryKnowledge } from "../src/scanner.js";
 import { SourceUnitCache } from "../src/source-unit-cache.js";
-import type { KeyedPreparationProjection, RepositoryKnowledgeScan } from "../src/types.js";
+import type {
+  KeyedPreparationProjection,
+  RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
+} from "../src/types.js";
+import { scanWithUnitCache, unitIdentities } from "./source-unit-cache-scan.js";
 
 vi.mock("../src/scanner-file-source.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/scanner-file-source.js")>();
@@ -87,7 +92,7 @@ async function nextProcess(root: string, cache: RepositoryFileReadCache, now = l
 }
 
 /** A scan as identities and units see it: a deferred source names the same bytes as a held one. */
-function withoutText(scan: RepositoryKnowledgeScan) {
+function withoutText(scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>) {
   return {
     ...scan,
     sources: scan.sources.map(({ content: _content, ...source }) => {
@@ -142,15 +147,14 @@ describe("file readings reused across processes", () => {
     const full = await scanRepositoryKnowledge(input);
     const units = new SourceUnitCache();
     const first = new RepositoryFileReadCache(null, later);
-    await scanRepositoryKnowledge({ ...input, fileReadCache: first, sourceUnitCache: units });
+    await scanWithUnitCache({ ...input, fileReadCache: first }, units);
     const second = await nextProcess(input.repositoryRoot, first);
     vi.mocked(readRepositoryFile).mockClear();
-    const reused = await scanRepositoryKnowledge({
-      ...input,
-      fileReadCache: second,
-      sourceUnitCache: new SourceUnitCache(units.snapshot()),
-    });
-    expect(withoutText(reused)).toEqual(withoutText(full));
+    const reused = await scanWithUnitCache(
+      { ...input, fileReadCache: second },
+      new SourceUnitCache(units.snapshot()),
+    );
+    expect(withoutText(unitIdentities(reused))).toEqual(withoutText(unitIdentities(full)));
     expect(vi.mocked(readRepositoryFile)).not.toHaveBeenCalled();
     expect(vi.mocked(readObservedSourceText)).not.toHaveBeenCalled();
   });

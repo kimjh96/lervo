@@ -15,8 +15,14 @@ import {
 import { observeRepositoryDocumentStaleness } from "../src/document-staleness-state.js";
 import { compareScanPaths } from "../src/scan-priority.js";
 import { scanRetentionDigest } from "../src/scan-retention.js";
+import type { RepositoryKnowledgeScanInput } from "../src/scanner-intake.js";
 import { SourceUnitCache } from "../src/source-unit-cache.js";
-import type { RepositorySupplementalSource } from "../src/types.js";
+import type {
+  RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
+  RepositorySupplementalSource,
+} from "../src/types.js";
+import { scanWithUnitCache, unitIdentities } from "./source-unit-cache-scan.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -60,8 +66,8 @@ async function repository(files: Record<string, string> = { ...documents, ...cod
   return root;
 }
 
-function scan(root: string, maxTotalBytes: number, sourceUnitCache?: SourceUnitCache) {
-  return scanRepositoryKnowledge({
+function scanInput(root: string, maxTotalBytes: number): RepositoryKnowledgeScanInput {
+  return {
     repositoryRoot: root,
     projectId: "prj_scanretention",
     policy: {
@@ -70,13 +76,23 @@ function scan(root: string, maxTotalBytes: number, sourceUnitCache?: SourceUnitC
     },
     observeRevision: async () => ({ status: "unavailable", reason: "git_head_unavailable" }),
     supplementalSources: [evidence],
-    ...(sourceUnitCache === undefined ? {} : { sourceUnitCache }),
-  });
+  };
 }
 
-const retained = (result: Awaited<ReturnType<typeof scan>>) =>
+function scan(root: string, maxTotalBytes: number) {
+  return scanRepositoryKnowledge(scanInput(root, maxTotalBytes));
+}
+
+/** A scan with the query preparation's unit cache, as a query reads it (ADR-0842). */
+async function scanWithCache(root: string, maxTotalBytes: number, cache: SourceUnitCache) {
+  return unitIdentities(await scanWithUnitCache(scanInput(root, maxTotalBytes), cache));
+}
+
+type ScannedSources = Pick<RepositoryKnowledgeScan<RepositorySourceUnitIdentity>, "sources">;
+
+const retained = (result: ScannedSources) =>
   result.sources.filter((source) => source.content !== undefined).map((source) => source.path);
-const observed = (result: Awaited<ReturnType<typeof scan>>) =>
+const observed = (result: ScannedSources) =>
   result.sources
     .filter((source) => source.contentRetention === "observed_only")
     .map((source) => source.path);
@@ -235,9 +251,9 @@ describe("observe every source and budget only retained content", () => {
     const root = await repository();
     const budget = documentBytes + codeBytes;
     const notes = "docs/research/notes.md";
-    const cold = () => scan(root, budget);
+    const cold = async () => unitIdentities(await scan(root, budget));
     const first = new SourceUnitCache();
-    const retainedScan = await scan(root, budget, first);
+    const retainedScan = await scanWithCache(root, budget, first);
     expect(observed(retainedScan)).toEqual([evidence.path]);
     // The same policy now retains the grown document instead of the code.
     await writeFile(
@@ -245,16 +261,19 @@ describe("observe every source and budget only retained content", () => {
       documents[notes].padEnd(documents[notes].length + codeBytes - 1, "n"),
     );
     const second = new SourceUnitCache(first.snapshot());
-    const observedScan = await scan(root, budget, second);
+    const observedScan = await scanWithCache(root, budget, second);
     expect(observed(observedScan)).toContain("src/a.ts");
     expect(observedScan).toEqual(await cold());
     expect(second.statistics.reusedSources).toBe(Object.keys(documents).length - 1);
-    expect(observedScan.units.filter((unit) => unit.path === "src/a.ts")).toHaveLength(1);
+    const observedCode = observedScan.sources.find((source) => source.path === "src/a.ts")!;
+    expect(
+      observedScan.units.filter((unit) => unit.sourceId === observedCode.sourceId),
+    ).toHaveLength(1);
     // Observed-only sources neither consult nor create entries.
     expect(second.snapshot()?.entries).toHaveLength(Object.keys(documents).length);
     await writeFile(resolve(root, notes), documents[notes]);
     const third = new SourceUnitCache(second.snapshot());
-    expect(await scan(root, budget, third)).toEqual(retainedScan);
+    expect(await scanWithCache(root, budget, third)).toEqual(retainedScan);
     expect(third.statistics.recomputedSources).toBe(Object.keys(code).length + 1);
     expect(scanRetentionDigest(observedScan)).not.toBe(scanRetentionDigest(retainedScan));
   });

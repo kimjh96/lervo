@@ -10,7 +10,11 @@ import {
 } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
-import type { RepositoryKnowledgeScan } from "./types.js";
+import type {
+  RepositoryKnowledgeScan,
+  RepositorySourceUnit,
+  RepositorySourceUnitIdentity,
+} from "./types.js";
 
 /**
  * Distinct scan inputs one command keeps. Upgrade inspections and lint scan with the same inputs;
@@ -18,8 +22,10 @@ import type { RepositoryKnowledgeScan } from "./types.js";
  */
 const MAXIMUM_REUSED_SCANS = 2;
 
-export interface FingerprintedScan {
-  scan: RepositoryKnowledgeScan;
+export interface FingerprintedScan<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+> {
+  scan: RepositoryKnowledgeScan<Unit>;
   /** Null when an input of the scan cannot be observed again exactly. */
   fingerprint: RepositoryScanFingerprint | null;
 }
@@ -53,14 +59,13 @@ export async function withRepositoryKnowledgeScanReuse<T>(run: () => Promise<T>)
 }
 
 /**
- * The exact scan inputs. Injected observers or a source-unit or file-read cache describe a
- * caller's own scan and are never reused, so they have no key.
+ * The exact scan inputs. Injected observers or a file-read cache describe a caller's own scan and
+ * are never reused, so they have no key.
  */
 function reuseKey(input: RepositoryKnowledgeScanInput): string | null {
   if (
     input.observeRevision !== undefined ||
     input.observeIgnoredPaths !== undefined ||
-    input.sourceUnitCache !== undefined ||
     input.fileReadCache !== undefined
   )
     return null;

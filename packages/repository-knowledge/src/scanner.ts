@@ -6,12 +6,17 @@ import { RepositoryScanFingerprintRecorder, repositoryScanWalkable } from "./sca
 import { repositoryScanSignal } from "./scan-abandonment.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { reuseRepositoryKnowledgeScan, type FingerprintedScan } from "./scan-reuse.js";
-import { extractScanUnits } from "./scanner-units.js";
+import { extractScanUnits, memoizedScanUnits, type ScanUnitSupply } from "./scanner-units.js";
 import {
   readRepositoryKnowledgeSources,
   type RepositoryKnowledgeScanInput,
 } from "./scanner-intake.js";
-import { RepositoryKnowledgeError, type RepositoryKnowledgeScan } from "./types.js";
+import {
+  RepositoryKnowledgeError,
+  type RepositoryKnowledgeScan,
+  type RepositorySourceUnit,
+  type RepositorySourceUnitIdentity,
+} from "./types.js";
 
 /** Attempts per scan when another writer moves the revision or a file under it. */
 const REPOSITORY_KNOWLEDGE_SCAN_ATTEMPTS = 3;
@@ -28,32 +33,38 @@ export async function scanRepositoryKnowledge(
   const scanned = signal === undefined || signal === input.signal ? input : { ...input, signal };
   const observations = new RepositoryScanObservations(Date.now);
   return reuseRepositoryKnowledgeScan(scanned, observations, (recordFingerprint) =>
-    scanRepositoryKnowledgeWithRetries(scanned, recordFingerprint, observations),
+    scanRepositoryKnowledgeWithRetries(scanned, recordFingerprint, observations, memoizedScanUnits),
   );
 }
 
 /**
  * A fresh scan and its fingerprint, for a caller that keeps what it derives from the scan beyond
  * this process (ADR-0837). The fingerprint is null when an input cannot be observed again exactly.
- * The scan reads what `observations` already holds, such as a missed reuse check's listings.
+ * The scan reads what `observations` already holds, such as a missed reuse check's listings, and
+ * takes the units of an ordinary source from `units` (ADR-0842).
  */
-export async function scanRepositoryKnowledgeFingerprinted(
+export async function scanRepositoryKnowledgeFingerprinted<
+  Unit extends RepositorySourceUnitIdentity,
+>(
   input: RepositoryKnowledgeScanInput,
   observations: RepositoryScanObservations,
-): Promise<FingerprintedScan> {
+  units: ScanUnitSupply<Unit>,
+): Promise<FingerprintedScan<Unit | RepositorySourceUnit>> {
   const signal = repositoryScanSignal(input.signal);
   return scanRepositoryKnowledgeWithRetries(
     signal === undefined || signal === input.signal ? input : { ...input, signal },
     true,
     observations,
+    units,
   );
 }
 
-async function scanRepositoryKnowledgeWithRetries(
+async function scanRepositoryKnowledgeWithRetries<Unit extends RepositorySourceUnitIdentity>(
   input: RepositoryKnowledgeScanInput,
   recordFingerprint: boolean,
   observations: RepositoryScanObservations,
-): Promise<FingerprintedScan> {
+  units: ScanUnitSupply<Unit>,
+): Promise<FingerprintedScan<Unit | RepositorySourceUnit>> {
   for (let attempt = 1; ; attempt += 1) {
     // A repeated attempt follows a change under the scan, so it observes the repository anew.
     const observed = attempt === 1 ? observations : observations.again();
@@ -67,7 +78,7 @@ async function scanRepositoryKnowledgeWithRetries(
       : undefined;
     try {
       const scan = await withProcessCostScope("scan", () =>
-        scanRepositoryKnowledgeOnce(input, observed, fingerprint),
+        scanRepositoryKnowledgeOnce(input, observed, fingerprint, units),
       );
       return { scan, fingerprint: fingerprint?.finish() ?? null };
     } catch (error) {
@@ -81,11 +92,12 @@ async function scanRepositoryKnowledgeWithRetries(
   }
 }
 
-async function scanRepositoryKnowledgeOnce(
+async function scanRepositoryKnowledgeOnce<Unit extends RepositorySourceUnitIdentity>(
   input: RepositoryKnowledgeScanInput,
   observations: RepositoryScanObservations,
   fingerprint: RepositoryScanFingerprintRecorder | undefined,
-): Promise<RepositoryKnowledgeScan> {
+  supply: ScanUnitSupply<Unit>,
+): Promise<RepositoryKnowledgeScan<Unit | RepositorySourceUnit>> {
   const {
     sources,
     observedUnits,
@@ -108,12 +120,15 @@ async function scanRepositoryKnowledgeOnce(
     sources,
     supplementalByPath,
     fingerprint,
+    supply,
   });
   units.push(...observedUnits);
+  // Unit ids are lowercase hexadecimal after one prefix, so code-unit order is the order a locale
+  // comparison gave before ADR-0842 and the snapshot ids stay the same; it costs no collation.
   units.sort(
     (left, right) =>
-      left.unitId.localeCompare(right.unitId) ||
-      left.unitVersionId.localeCompare(right.unitVersionId),
+      codeUnitOrder(left.unitId, right.unitId) ||
+      codeUnitOrder(left.unitVersionId, right.unitVersionId),
   );
   for (const lineage of sourceLineages.records.filter((item) => item.activeTerminal)) {
     const source = included.find((item) => item.path === lineage.value.toPath);
@@ -181,6 +196,10 @@ async function scanRepositoryKnowledgeOnce(
     sources,
     units,
   };
+}
+
+function codeUnitOrder(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 export {

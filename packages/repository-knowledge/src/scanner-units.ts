@@ -13,6 +13,7 @@ import type { ReadableSource } from "./source-unit-cache-codec.js";
 import type {
   RepositorySource,
   RepositorySourceUnit,
+  RepositorySourceUnitIdentity,
   RepositorySupplementalSource,
 } from "./types.js";
 
@@ -41,6 +42,24 @@ export function unitSource(source: RepositorySource): source is UnitSource {
 }
 
 /**
+ * Where a scan gets the units of an ordinary source (ADR-0842): what a store kept for its bytes, or
+ * else an extraction. The query preparation cache keeps unit identities only, so a scan that uses
+ * it holds `RepositorySourceUnitIdentity` units; a scan without it holds whole units.
+ */
+export interface ScanUnitSupply<Unit extends RepositorySourceUnitIdentity> {
+  /** Starts one scan attempt and returns how it extracts a source whose text it holds. */
+  begin(scan: RepositoryKnowledgeScanInput): (source: ReadableSource) => Unit[];
+  /** The units kept for a source whose text the scan did not hold, or null; reads no text. */
+  stored(source: UnitSource): Unit[] | null;
+}
+
+/** Whole units, extracted again unless this process extracted the same bytes before. */
+export const memoizedScanUnits: ScanUnitSupply<RepositorySourceUnit> = {
+  begin: (scan) => beginMemoizedSourceUnits(scan.projectId, scan.sourceUnitFailureMode),
+  stored: () => null,
+};
+
+/**
  * Extracts every unit of the included sources. Observed-only sources never reach here: their units
  * were computed before their text was released. A deferred source is served by the source-unit
  * cache when it holds the source's extraction; only otherwise is its text read, checked against
@@ -48,12 +67,13 @@ export function unitSource(source: RepositorySource): source is UnitSource {
  * sources it lets due timers run and then stops with the signal's reason once the scan was
  * abandoned.
  */
-export async function extractScanUnits(input: {
+export async function extractScanUnits<Unit extends RepositorySourceUnitIdentity>(input: {
   scan: RepositoryKnowledgeScanInput;
   sources: readonly RepositorySource[];
   supplementalByPath: ReadonlyMap<string, RepositorySupplementalSource>;
   fingerprint: RepositoryScanFingerprintRecorder | undefined;
-}): Promise<{ included: UnitSource[]; units: RepositorySourceUnit[] }> {
+  supply: ScanUnitSupply<Unit>;
+}): Promise<{ included: UnitSource[]; units: (Unit | RepositorySourceUnit)[] }> {
   const { scan, fingerprint } = input;
   const root = scan.repositoryRoot;
   const included = input.sources.filter(unitSource);
@@ -64,9 +84,7 @@ export async function extractScanUnits(input: {
       readObservedSourceText(root, source));
     return { ...metadata, content };
   };
-  const extractSourceUnits =
-    scan.sourceUnitCache?.begin(scan) ??
-    beginMemoizedSourceUnits(scan.projectId, scan.sourceUnitFailureMode);
+  const extractSourceUnits = input.supply.begin(scan);
   const skillDescriptors = await extractSkillContractUnitDescriptors({
     repositoryRoot: root,
     sources: included,
@@ -82,7 +100,7 @@ export async function extractScanUnits(input: {
     values.push(descriptor);
     skillDescriptorByPath.set(descriptor.path, values);
   }
-  const units: RepositorySourceUnit[] = [];
+  const units: (Unit | RepositorySourceUnit)[] = [];
   for (const [index, source] of included.entries()) {
     if (index % SOURCES_BETWEEN_TIMER_TURNS === 0) {
       await timerTurn();
@@ -92,7 +110,7 @@ export async function extractScanUnits(input: {
     const descriptors = skillDescriptorByPath.get(source.path) ?? [];
     const stored =
       supplemental === undefined && descriptors.length === 0 && source.content === undefined
-        ? (scan.sourceUnitCache?.stored(source) ?? null)
+        ? input.supply.stored(source)
         : null;
     if (stored !== null) {
       units.push(...stored);

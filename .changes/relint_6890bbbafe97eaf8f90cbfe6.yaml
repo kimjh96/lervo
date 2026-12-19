@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6890bbbafe97eaf8f90cbfe6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query after an edit keeps only each unit's id, version, and kind in its source-unit cache, so it reads about a third of the bytes it read before; the first query after upgrading extracts every source again."

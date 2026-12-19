@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md)
-Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md)
+Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md)
 Related: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md)
 
 ## Context
@@ -21,7 +21,7 @@ Each projection is a header and a list of `[key, value]` entries, where the key 
 | Projection         | Header                                 | Key                              | Value                                                                      |
 | ------------------ | -------------------------------------- | -------------------------------- | -------------------------------------------------------------------------- |
 | `file-reads`       | schema version                         | path and stat stamp              | byte count, content hash, why the bytes have no text, generated entrypoint |
-| `source-units`     | schema version and extraction binding  | source identity and content hash | packed units                                                               |
+| `source-units`     | schema version and extraction binding  | source identity and content hash | each unit's id, version id, and kind (ADR-0842)                            |
 | `concept-sidecars` | parser build                           | sidecar path and content hash    | decoded sidecar                                                            |
 | `ranker`           | adapter build and field analysis build | field name, value, and weight    | analyzed field                                                             |
 

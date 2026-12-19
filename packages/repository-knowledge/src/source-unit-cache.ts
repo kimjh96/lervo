@@ -4,18 +4,14 @@ import {
   extractUnitsWithOutcome,
   REPOSITORY_SOURCE_UNIT_BUILD,
 } from "./repository-source-units.js";
-import {
-  packSourceUnits,
-  unpackSourceUnits,
-  validPackedUnits,
-  type PackedSourceUnit,
-  type ReadableSource,
-} from "./source-unit-cache-codec.js";
+import type { ReadableSource } from "./source-unit-cache-codec.js";
+import type { ScanUnitSupply } from "./scanner-units.js";
 import type {
   KeyedPreparationProjection,
   RepositoryKnowledgePolicy,
   RepositorySource,
   RepositorySourceUnit,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 
 interface ScanCoordinates {
@@ -25,7 +21,38 @@ interface ScanCoordinates {
 }
 
 /** Changes whenever the packed units or their key change meaning, so older entries never load. */
-const SOURCE_UNIT_CACHE_SCHEMA_VERSION = 2;
+const SOURCE_UNIT_CACHE_SCHEMA_VERSION = 3;
+
+/**
+ * What the cache keeps of a unit (ADR-0842): only what a query reads, so a query after an edit
+ * decodes no locator, range, or title of a source it did not reextract.
+ */
+type PackedUnitIdentity = [id: string, version: string, kind: RepositorySourceUnit["unitKind"]];
+
+const unitKinds = new Set<unknown>([
+  "file",
+  "markdown_section",
+  "code_symbol",
+  "config_key",
+  "revision",
+]);
+
+function validPackedUnits(value: unknown): value is PackedUnitIdentity[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (item: unknown) =>
+        Array.isArray(item) &&
+        item.length === 3 &&
+        typeof item[0] === "string" &&
+        /^unit_[a-f0-9]{24}$/u.test(item[0]) &&
+        typeof item[1] === "string" &&
+        /^uv_[a-f0-9]{24}$/u.test(item[1]) &&
+        unitKinds.has(item[2]),
+    )
+  );
+}
 
 /** A source whose units a stored extraction can supply: its key needs no text. */
 type KeyedSource = RepositorySource & { contentHash: string };
@@ -47,11 +74,14 @@ function cacheable(source: RepositorySource): boolean {
   return source.classification === "ordinary" && source.kind !== "revision_metadata";
 }
 
-/** One preparation owns this projection. It never supplies source bytes or admission decisions. */
-export class SourceUnitCache {
+/**
+ * One preparation owns this projection. It never supplies source bytes or admission decisions. A
+ * source it serves gets unit identities only; a source it extracts gets whole units.
+ */
+export class SourceUnitCache implements ScanUnitSupply<RepositorySourceUnitIdentity> {
   private binding = "";
-  private previous = new Map<string, PackedSourceUnit[]>();
-  private current = new Map<string, PackedSourceUnit[]>();
+  private previous = new Map<string, PackedUnitIdentity[]>();
+  private current = new Map<string, PackedUnitIdentity[]>();
   private changed = false;
   /** Set once this attempt stores an extraction: what a scan that stops still leaves to keep. */
   private extracted = false;
@@ -64,7 +94,7 @@ export class SourceUnitCache {
 
   constructor(private loaded: KeyedPreparationProjection | null = null) {}
 
-  begin(input: ScanCoordinates): (source: ReadableSource) => RepositorySourceUnit[] {
+  begin(input: ScanCoordinates): (source: ReadableSource) => RepositorySourceUnitIdentity[] {
     this.binding = sha256(
       canonicalJson({
         projectId: input.projectId,
@@ -114,7 +144,10 @@ export class SourceUnitCache {
       // A successful extraction is identical in strict and file-only mode. A fallback is never
       // cached, so switching back to strict mode still parses and rejects invalid source bytes.
       if (complete) {
-        this.current.set(sourceKey(source), packSourceUnits(units));
+        this.current.set(
+          sourceKey(source),
+          units.map((unit) => [unit.unitId, unit.unitVersionId, unit.unitKind]),
+        );
         this.changed = true;
         this.extracted = true;
       }
@@ -125,18 +158,24 @@ export class SourceUnitCache {
   }
 
   /**
-   * The units a stored extraction holds for `source` in the current scan, or null when none does.
-   * It reads no text, so a source whose text was deferred (ADR-0831) needs its bytes only on a miss.
+   * The unit identities a stored extraction holds for `source` in the current scan, or null when
+   * none does. It reads no text, so a source whose text was deferred (ADR-0831) needs its bytes
+   * only on a miss.
    */
-  stored(source: KeyedSource): RepositorySourceUnit[] | null {
+  stored(source: KeyedSource): RepositorySourceUnitIdentity[] | null {
     if (!cacheable(source)) return null;
     const key = sourceKey(source);
     const cached = this.previous.get(key);
-    if (cached === undefined || !cached.every((item) => item[6] <= source.byteCount)) return null;
+    if (cached === undefined) return null;
     this.current.set(key, cached);
     this.statistics.reusedSources++;
     this.statistics.reusedUnits += cached.length;
-    return unpackSourceUnits(source, cached);
+    return cached.map(([unitId, unitVersionId, unitKind]) => ({
+      unitId,
+      unitVersionId,
+      sourceId: source.sourceId,
+      unitKind,
+    }));
   }
 
   /** Only the successful scan's inventory survives; unchanged observations cause no disk write. */
