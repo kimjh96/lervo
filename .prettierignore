@@ -28,9 +28,9 @@ apps/ade/src/i18n/generated/
 /apps/cli/README/first-use.md
 # sha256:77df5de0d84e83ea7bcc1750f12abbb62e4b97bd5e48ebf2c1ce938d6d8d5b62
 /apps/cli/README/install.md
-# sha256:b691d01bb3a039cd7b481e036c0ff01fac9544ce953afd9cabaefbe918f8bc54
-/docs/architecture/data-ownership-and-failure.md
 # sha256:981e00b9caf87ee59220b9e6a9f80f06dc49e56e370ec2f07d1ab19a1f2bcf74
+/docs/architecture/data-ownership-and-failure.md
+# sha256:29f8f6aa67d08cdce32fd7f89d4df98e60ba482ff252a0800f05acdb492eade4
 /docs/architecture/repository-knowledge.md
 # sha256:ebf1984ed009180a2d67b6399d6f448ba9fd6b248558017296afcb6fc582cccd
 /docs/architecture/repository-knowledge/document-ownership.md
