@@ -570,15 +570,17 @@ it("names what held the server and each lane when it declines a hook as busy (AD
     },
     { lane: 3, state: "loading" },
   ];
-  // Asked at a decline, the lanes answer a second later, as a busy lane's wait may last.
+  // Asked at a decline, the lanes answer a second later, as a busy lane's wait may last; the
+  // server's own request may end meanwhile.
   let clock = 1_700_000_000_000;
+  let meanwhile = () => Promise.resolve();
   const lanes: TerminalContextLanes = {
     hand: () => false,
     busy: () => true,
     finish: () => Promise.resolve(),
     slots: () => {
       clock += 1_000;
-      return Promise.resolve(laneSlots);
+      return meanwhile().then(() => laneSlots);
     },
   };
   const declines: Parameters<TerminalContextBusyDeclineListener>[] = [];
@@ -622,11 +624,14 @@ it("names what held the server and each lane when it declines a hook as busy (AD
   // Answered, the server still holds the slot for what the records left running.
   answerNow();
   await vi.waitFor(() => expect(received.length).toBeGreaterThan(1));
+  // The records drain before the lanes answer: the server's slot is what held it at the decline.
+  meanwhile = async () => {
+    drain(true);
+    await vi.waitFor(() => expect(current.busy()).toBe(false));
+  };
   expect(await declineOnce()).toEqual([
     ["stop", holding("records", ["claim_record", "prompt_memory"])],
   ]);
-  drain(true);
-  await vi.waitFor(() => expect(current.busy()).toBe(false));
 });
 
 it("finishes at once when nothing is in flight", async () => {
