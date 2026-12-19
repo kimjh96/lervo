@@ -33,6 +33,20 @@ pub(crate) use command::{Command, Range, Reply};
 /// Where a session reports each status change for connections that watch every session.
 pub(crate) type StatusSink = crate::watch::WatchSender;
 
+/// Where a session's provider process is, as its actor alone writes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Run {
+    /// It runs with work the session host must not end: a turn, a question for the person, a
+    /// delivered turn that waits, what the owner wrote during a stop, or background work within its
+    /// hold. A session is here from its start until it says otherwise, and a terminal session,
+    /// which never tells, stays here while it runs.
+    Occupied,
+    /// It runs with none of that work.
+    Free,
+    /// It ended.
+    Ended,
+}
+
 /// A handle that sends commands to a session's actor.
 #[derive(Clone)]
 pub(crate) struct SessionHandle {
@@ -40,8 +54,8 @@ pub(crate) struct SessionHandle {
     /// The terminal channel `session.opened` assigned. Native sessions do not use it.
     pub(crate) channel: u32,
     commands: mpsc::Sender<Command>,
-    /// Becomes `true` when the provider process ended; the actor alone writes it.
-    ended: watch::Receiver<bool>,
+    /// Where the provider process is; the actor alone writes it.
+    run: watch::Receiver<Run>,
     /// The way a stop takes to a native session's provider.
     brake: Option<Brake>,
 }
@@ -51,17 +65,17 @@ impl SessionHandle {
     pub(crate) fn new(
         mode: ConversationMode,
         channel: u32,
-    ) -> (Self, mpsc::Receiver<Command>, watch::Sender<bool>) {
+    ) -> (Self, mpsc::Receiver<Command>, watch::Sender<Run>) {
         let (commands, receiver) = mpsc::channel(COMMAND_QUEUE);
-        let (ended_sender, ended) = watch::channel(false);
+        let (run_sender, run) = watch::channel(Run::Occupied);
         let handle = Self {
             mode,
             channel,
             commands,
-            ended,
+            run,
             brake: None,
         };
-        (handle, receiver, ended_sender)
+        (handle, receiver, run_sender)
     }
 
     /// The handle of a session whose provider a stop reaches through `brake`.
@@ -88,7 +102,12 @@ impl SessionHandle {
 
     /// Whether the provider process still runs.
     pub(crate) fn is_running(&self) -> bool {
-        !*self.ended.borrow() && !self.commands.is_closed()
+        *self.run.borrow() != Run::Ended && !self.commands.is_closed()
+    }
+
+    /// Whether the provider process runs with work the session host must not end (`Run`).
+    pub(crate) fn is_occupied(&self) -> bool {
+        *self.run.borrow() == Run::Occupied && !self.commands.is_closed()
     }
 
     /// Whether the actor exited.
@@ -103,9 +122,9 @@ impl SessionHandle {
 
     /// Waits until the provider process ended.
     pub(crate) async fn ended(&self) {
-        let mut ended = self.ended.clone();
+        let mut run = self.run.clone();
         // A dropped sender means the actor exited, so the process ended too.
-        let _ = ended.wait_for(|ended| *ended).await;
+        let _ = run.wait_for(|run| *run == Run::Ended).await;
     }
 }
 
@@ -121,16 +140,12 @@ pub(crate) struct Fanout {
     hold: BackgroundHold,
     sequences: SequenceCounter,
     subscribers: Vec<Subscriber>,
-    ended: watch::Sender<bool>,
+    run: watch::Sender<Run>,
     watchers: StatusSink,
 }
 
 impl Fanout {
-    pub(crate) fn new(
-        session: Identifier,
-        ended: watch::Sender<bool>,
-        watchers: StatusSink,
-    ) -> Self {
+    pub(crate) fn new(session: Identifier, run: watch::Sender<Run>, watchers: StatusSink) -> Self {
         Self {
             session,
             status: SessionStatus::Starting,
@@ -139,7 +154,7 @@ impl Fanout {
             hold: BackgroundHold::default(),
             sequences: SequenceCounter::new(),
             subscribers: Vec::new(),
-            ended,
+            run,
             watchers,
         }
     }
@@ -165,9 +180,22 @@ impl Fanout {
         };
         self.status = next;
         if next.is_ended() {
-            self.ended.send_replace(true);
+            self.run.send_replace(Run::Ended);
         }
         self.report_status();
+    }
+
+    /// Says whether the provider runs with work the session host must not end. An ended session
+    /// stays ended.
+    pub(crate) fn occupied(&self, occupied: bool) {
+        let next = if occupied { Run::Occupied } else { Run::Free };
+        self.run.send_if_modified(|run| {
+            let changes = *run != Run::Ended && *run != next;
+            if changes {
+                *run = next;
+            }
+            changes
+        });
     }
 
     /// Applies `change` to the session's activity and background work, and reports the status
@@ -294,7 +322,7 @@ pub(crate) fn undelivered(commands: &mut mpsc::Receiver<Command>) -> Vec<String>
 mod tests {
     use std::time::Duration;
 
-    use super::{Command, Fanout, SessionHandle, undelivered};
+    use super::{Command, Fanout, Run, SessionHandle, undelivered};
     use crate::subscriber::{Output, Subscriber};
     use lervo_session_core::ports::ConversationMode;
     use lervo_session_protocol::Identifier;
@@ -320,8 +348,32 @@ mod tests {
         let (handle, _commands, ended) = SessionHandle::new(ConversationMode::Cli, 1);
         assert!(!handle.ended_within(Duration::from_millis(20)).await);
         assert!(handle.is_running());
-        ended.send_replace(true);
+        ended.send_replace(Run::Ended);
         assert!(handle.ended_within(Duration::from_millis(20)).await);
+        assert!(!handle.is_running());
+    }
+
+    #[tokio::test]
+    async fn counts_a_session_occupied_from_its_start_until_it_says_otherwise_and_never_after_it_ended()
+     {
+        let (handle, _commands, run) = SessionHandle::new(ConversationMode::Native, 1);
+        assert!(handle.is_occupied(), "a session that starts");
+        let fanout = Fanout::new(
+            Identifier::try_from("ses_1").unwrap(),
+            run,
+            crate::watch::spawn(),
+        );
+        fanout.occupied(false);
+        assert!(!handle.is_occupied());
+        assert!(handle.is_running());
+        fanout.occupied(true);
+        assert!(handle.is_occupied());
+        let mut fanout = fanout;
+        fanout.change(lervo_session_core::status::SessionEvent::Exited(
+            lervo_session_core::status::EndReason::Completed,
+        ));
+        fanout.occupied(true);
+        assert!(!handle.is_occupied(), "an ended session stays ended");
         assert!(!handle.is_running());
     }
 
@@ -329,7 +381,7 @@ mod tests {
     async fn lets_a_session_rest_that_only_a_rooms_lane_follows() {
         let mut fanout = Fanout::new(
             Identifier::try_from("ses_1").unwrap(),
-            watch::channel(false).0,
+            watch::channel(Run::Occupied).0,
             crate::watch::spawn(),
         );
         let (sender, _queue) = mpsc::unbounded_channel();
