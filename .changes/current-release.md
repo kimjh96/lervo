@@ -1,7 +1,8 @@
-<!-- lervo-release package="@lervo/cli" version="0.102.11" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.102.12" schema="1" -->
 
 ## What's changed
 
-- A command loads only the schema validators it uses, each from its own file on first use, instead of loading all of them the first time it needs one outside a fixed list; a knowledge query no longer loads 8.4 MB of validators.
-- Record what held the resident context server and each lane when it declines a hook as busy, in context-stats.json busyDeclines.
-- work done says the worker role's checks, each unknown as unread until a reader of recorded evidence exists; roles may name tests and installed_app checks; nothing asks GitHub
+- An agent session is now offered each stored document proposal left unapplied for 7 days, even when its change does not touch that document.
+- knowledge convergence keeps a rejected canonical workset's retry, halved span, and parked sources across superseded obligations when their bytes are unchanged
+- Let the context server join its own holder to each busy decline's slots, where a test checks it.
+- One role file that does not resolve fails only its own role: the team still lists, with that agent role_unresolved (evaluation_bundle_invalid included).
