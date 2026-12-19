@@ -61,6 +61,8 @@ function link(
   } = {},
 ) {
   const did: string[] = [];
+  /** How many reports each step passed to the room. */
+  const reportSteps: number[] = [];
   let failing = options.failing ?? 0;
   let ownerFails = options.ownerFails ?? 0;
   let endFails = options.endFails ?? 0;
@@ -132,10 +134,11 @@ function link(
       did.push(`cutOff ${running.toSorted().join(",")}`);
       return dueNow();
     },
-    reported: async ({ deliveryId, outcome }) => {
-      did.push(`reported ${deliveryId} ${outcome}`);
-      return deliveryId !== "wrk_9";
-    },
+    reported: async (reports) =>
+      (reportSteps.push(reports.length), reports).map(({ deliveryId, outcome }) => {
+        did.push(`reported ${deliveryId} ${outcome}`);
+        return { status: "fulfilled", value: deliveryId !== "wrk_9" } as const;
+      }),
     due: async () => {
       if (options.looking !== undefined) {
         did.push("due");
@@ -182,6 +185,7 @@ function link(
   return {
     made,
     did,
+    reportSteps,
     notices,
     failures,
     turnMessages,
@@ -648,6 +652,38 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     await ended;
     await made.settled();
     expect(did).toEqual(["due", "ended juno normal done done", "due"]);
+  });
+
+  // pli_c9284e4b: a new core hears every report the app kept. On 0.102.12 a turn's end waited 25s
+  // behind 253 of them, one step each (generation 14, 12-19 07:54Z).
+  it("passes every report said while a step waits on in one step, so a turn's end waits behind one", async () => {
+    let free = () => {};
+    const freed = new Promise<void>((settle) => (free = settle));
+    const { made, did, change, end, reportSteps } = link({ looking: () => freed });
+    const watch = made.watch(() => undefined, NONE);
+    await made.settled();
+    did.length = 0;
+    change();
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    const written = (n: number) =>
+      ({ deliveryId: `wrk_${n}`, outcome: "written", sessionId: "s", code: null }) as const;
+    const kept = Array.from({ length: 253 }, (_, n) => watch.reported(written(1000 + n)));
+    const ended = end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    // A report said after the end is passed on after it, never with the reports before it.
+    const after = watch.reported(written(9));
+    expect(made.placeOf("haru")).toEqual({
+      given: [],
+      ahead: 5,
+      aheadBy: { look: 1, report: 2, turn_end: 1, end: 1 },
+    });
+    free();
+    expect(await Promise.all(kept)).toEqual(kept.map(() => true));
+    await ended;
+    expect(await after).toBe(false);
+    expect(reportSteps).toEqual([253, 1]);
+    const at = (line: string) => did.indexOf(line);
+    expect(at("reported wrk_1252 written")).toBeLessThan(at("ended juno normal done done"));
+    expect(at("ended juno normal done done")).toBeLessThan(at("reported wrk_9 written"));
   });
 
   it("gives a session nothing while its end waits behind a look, and judges that end before its next call (pli_3c0801e7)", async () => {

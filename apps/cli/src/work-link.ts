@@ -21,6 +21,15 @@ type End = HostedTurnEnd | { readonly kind: "cut_off" };
 type Session = WorkSession<End>;
 
 type Push = (turns: readonly RoomDelivery[]) => void;
+/** Of each report of a step, in order: whether it was known, or why it failed. */
+type Known = readonly PromiseSettledResult<boolean>[];
+
+function settledOf<T>(pending: Promise<T>): Promise<PromiseSettledResult<T>> {
+  return pending.then(
+    (value) => ({ status: "fulfilled", value }),
+    (reason: unknown) => ({ status: "rejected", reason }),
+  );
+}
 
 /**
  * What a step passed on in order is for: an owner's message, a call written, a turn's end and the
@@ -66,6 +75,15 @@ export class WorkLink {
    * starts, behind looks for up to 150 minutes in 0.101.1 and 0.102.0 (pli_f3a66916).
    */
   private waitingLook: Promise<void> | null = null;
+  /**
+   * The reports queued last whose step has not begun; a report said before then joins them, so the
+   * records are read once for all (pli_c9284e4b). A new core hears every report the app kept, and
+   * one step each held a turn's end behind 253 of them for 25s.
+   */
+  private waitingReports: {
+    readonly reports: TurnReport[];
+    readonly known: Promise<Known>;
+  } | null = null;
   private push: Push | null = null;
   /**
    * False once the app asked another process for the turns (`turns.unwatch`, pli_3c8d04bb): the
@@ -102,8 +120,10 @@ export class WorkLink {
   }
 
   private inOrder<T>(step: WorkStep, work: () => Promise<T>): Promise<T> {
-    // What comes after a waiting look may change what a later look reads, so that one is queued.
+    // What comes after a waiting look may change what a later look reads, so that one is queued;
+    // a report said after this step is passed on after it, never with reports queued before it.
     this.waitingLook = null;
+    this.waitingReports = null;
     this.queued.set(step, (this.queued.get(step) ?? 0) + 1);
     const done = this.last.then(work).finally(() => {
       const left = this.queued.get(step)! - 1;
@@ -317,16 +337,50 @@ export class WorkLink {
     const sessionId = report.sessionId ?? held ?? null;
     const session = sessionId === null ? undefined : this.sessions.get(sessionId);
     const late = outcome === "written" ? null : (session?.notGiven(deliveryId) ?? null);
-    const known = await this.inOrder("report", () => this.passReport({ ...report, sessionId }));
+    const known = await this.inReports({ ...report, sessionId });
     if (late !== null) await this.judged(sessionId!, late);
     // The agent may be free for what waited.
     else if (outcome !== "written") await this.look();
     return known;
   }
 
-  private async passReport(report: TurnReport): Promise<boolean> {
+  /** Passes the report on in order, with the reports said before its step begins. */
+  private async inReports(report: TurnReport): Promise<boolean> {
+    let waiting = this.waitingReports;
+    if (waiting === null) {
+      const reports: TurnReport[] = [];
+      const known = this.inOrder("report", () => {
+        if (this.waitingReports?.reports === reports) this.waitingReports = null;
+        return this.passReports(reports);
+      });
+      waiting = { reports, known };
+      this.waitingReports = waiting;
+    }
+    const at = waiting.reports.push(report) - 1;
+    const result = (await waiting.known)[at]!;
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  }
+
+  /** Calls next to each other go to the room together; each message of the owner's alone. */
+  private async passReports(reports: readonly TurnReport[]): Promise<Known> {
+    const known: PromiseSettledResult<boolean>[] = [];
+    for (let at = 0; at < reports.length;) {
+      if (isMessage(reports[at]!.deliveryId)) {
+        known.push(await settledOf(this.passMessageReport(reports[at]!)));
+        at += 1;
+        continue;
+      }
+      let end = at + 1;
+      while (end < reports.length && !isMessage(reports[end]!.deliveryId)) end += 1;
+      known.push(...(await this.room.reported(reports.slice(at, end))));
+      at = end;
+    }
+    return known;
+  }
+
+  private async passMessageReport(report: TurnReport): Promise<boolean> {
     const { deliveryId, sessionId, outcome } = report;
-    if (!isMessage(deliveryId)) return this.room.reported(report);
     const context = sessionId === null ? null : await this.contextOf(sessionId);
     if (sessionId === null || context === null) return false;
     const itemId = itemOfMessage(deliveryId);

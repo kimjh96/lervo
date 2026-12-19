@@ -32,16 +32,16 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:685d957985293be14e4276f4005db75f5e6cb97076eb1c0209a35f4f834bbabd",
+      "contentHash": "sha256:99e86246c75e08e5749429d84378a313e81b4e37757debf2afbf5d44a9be8480",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
-      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its waiting steps counted by kind, its look coalescing, the watch, and whether the process still gives calls out (cleared by turns.unwatch, set again by turns.watch) share the one order, so splitting them would split that invariant.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its steps counted by kind, the looks and reports it passes on together, the watch, and whether the process still gives calls out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
     },
     {
       "path": "apps/cli/src/work-room.ts",
-      "contentHash": "sha256:572067beec9dcfcd58a6ab0710a16e26ef73b8bc46aee132c3e760d9162ba5e4",
+      "contentHash": "sha256:eb22bf3dc9272668b56708dda00643a427476569d4276430b1d8f6adb725414f",
       "responsibility": "Ordering a conversation's arrivals into work ledger moves",
-      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, look timing, waits, words, and record reads are in their own modules.",
+      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, host reports read together, look timing, waits, words, and record reads are in their own modules.",
       "disposition": "cohesive"
     },
     {
