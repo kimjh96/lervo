@@ -1,5 +1,5 @@
-<!-- lervo-release package="@lervo/cli" version="0.102.14" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.103.0" schema="1" -->
 
 ## What's changed
 
-- lervo terminal hook-times splits each served hook's time into the client's part before it connected and the server's part after, so an installed tail shows whether the client's start or the server costs it.
+- Add lervo work installed --check, which runs the installed CLI and records the run for one installed_app check of a work item, and judge each such check on work done only from the runs recorded for it.
