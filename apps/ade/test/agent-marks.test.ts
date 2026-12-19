@@ -1,12 +1,8 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import {
-  type AgentMarkDependencies,
-  bindAgentMarks,
-  chooseAgentMark,
-  clearAgentMark,
-} from "../src/features/agents/model/marks";
+import { chooseAgentMark, clearAgentMark } from "../src/features/agents/model/mark-choice";
+import { type AgentMarkDependencies, bindAgentMarks } from "../src/features/agents/model/marks";
 import { changeFailureCode } from "../src/features/agents/model/roles";
 import { useAgentStore } from "../src/features/agents/model/store";
 import { useProjectStore } from "../src/features/projects/model/store";
