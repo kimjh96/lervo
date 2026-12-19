@@ -18,7 +18,7 @@ A role contract lists evaluation checks, each with a category such as `artifact_
 3. No category has a reader yet. `tests` and `installed_app` are `unknown` with `role_check_unread` until test runs and installed runs are recorded as evidence bound to a commit. `project_verification` and the other categories are not read by `work done` either.
 4. A `work done` that wrote a change judges the checks of the worker's role: for a result, the record's worker on the result's commit; for a verdict, the reviewed work's worker on the commit the verdict names, else the reviewed result's commit. A verdict on work the ledger does not hold is not judged. The role is read from the current role source. An agent the project does not know is `role_check_agent_unknown`, and a role that cannot be read is `role_check_role_unreadable`.
 5. The judgment is said with the move, as text after the change and as `roleChecks` in the JSON answer. It is not written to the record: the role source and the evidence can be read again. A failed or unknown check does not refuse the move.
-6. `core-engineer` and `ade-engineer` add a `tests` check and an `installed_app` check.
+6. No role source names the new categories in the release that adds them. A release that does not know a category refuses the whole role source with `evaluation_bundle_invalid`, and one unreadable role fails the team listing, so a role source names `tests` or `installed_app` only after a release that reads them is installed on every repository.
 
 ## Rejected alternatives
 
@@ -29,17 +29,18 @@ A role contract lists evaluation checks, each with a category such as `artifact_
 
 ## Consequences
 
-- The role sources changed, so their contract hashes changed. An agent hired on the earlier hash gets a new assignment refused until `lervo upgrade --apply` refreshes its binding (ADR-0561). A release that carries this change must run the upgrade on every repository.
+- No role source changes here, so no contract hash changes and no upgrade is needed to refresh bindings. Until a role names `tests` or `installed_app`, `work done` says the checks the roles already have, each `unknown` as unread.
 - A `done` that writes a change reads the worker's role source once; it asks no other system.
 
 ## Verification
 
 - `role-check-judgment.test.ts`: `judges each check in the role's order by the reader of its category`, `keeps a failed check failed with what it failed on`, `says a reader that fails is unknown with how it failed, never passed`, and a reading with no evidence kept `unknown`.
-- `work-role-checks.test.ts`: who and which commit a result and a verdict are judged on, and nothing for a review of work not recorded; every check `unknown` as unread; an unknown agent and an unreadable role kept apart; the text; and that this repository's `core-engineer` and `ade-engineer` roles carry `tests` and `installed_app` checks.
+- `work-role-checks.test.ts`: who and which commit a result and a verdict are judged on, and nothing for a review of work not recorded; every check `unknown` as unread; an unknown agent and an unreadable role kept apart; and the text.
 - `no-forge.test.ts`: nothing in work or memory reaches GitHub.
 - `work-owner-delegate.test.ts`: a `done` on a result the owner holds prints the role checks after the change.
 
 ## Follow-up
 
+- After a release that reads `tests` and `installed_app` is installed on every repository, add a check of each to `core-engineer` and `ade-engineer`, and run `lervo upgrade --apply` for the new role hashes.
 - Record test runs as evidence bound to a commit, and give `tests` its reader.
 - Record installed product runs as evidence bound to the installed version and revision, and give `installed_app` its reader.

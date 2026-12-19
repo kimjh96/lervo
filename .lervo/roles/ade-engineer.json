@@ -13,22 +13,5 @@
     "name": "ADE Engineer",
     "description": "Builds the Lervo ADE: its interface, conversations, sidebar, motion, and session host, verified in the real app before release."
   },
-  "checks": [
-    {
-      "checkId": "ade-engineer.tests",
-      "category": "tests",
-      "method": "deterministic",
-      "requirement": "The tests the work's change affects pass in a run bound to the work's commit.",
-      "verificationSuiteId": null,
-      "evidenceRequired": true
-    },
-    {
-      "checkId": "ade-engineer.installed-run",
-      "category": "installed_app",
-      "method": "deterministic",
-      "requirement": "A run of the installed ADE whose build holds the work's commit shows the change working, bound to the installed version and revision.",
-      "verificationSuiteId": null,
-      "evidenceRequired": true
-    }
-  ]
+  "checks": []
 }

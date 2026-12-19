@@ -1,6 +1,3 @@
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
 import { ROLE_CHECK_REASONS } from "@lervo/roles";
 import type { RoleEvaluationCheck } from "@lervo/schemas";
@@ -11,11 +8,9 @@ import {
   judgeWorkRoleChecks,
   roleCheckSubject,
   WORK_ROLE_CHECK_REASONS,
-  workRoleCheckPorts,
   type WorkRoleCheckPorts,
 } from "../src/work-role-checks.js";
 
-const REPOSITORY_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const NOEL = { kind: "agent", agentId: "agt_noel", workspaceId: "wsp_1" } as const;
 const BORA = { kind: "agent", agentId: "agt_bora", workspaceId: "wsp_1" } as const;
 const WORK_COMMIT = "a".repeat(40);
@@ -173,16 +168,4 @@ describe("workRoleChecksText (ADR-0846)", () => {
       "The checks of agt_gone's role with no commit are unknown: role_check_agent_unknown.\n",
     );
   });
-});
-
-describe("the repository's code roles (ADR-0846)", () => {
-  it.each(["core-engineer", "ade-engineer"])(
-    "%s carries a tests check and an installed_app check",
-    async (roleId) => {
-      const checks = await workRoleCheckPorts(REPOSITORY_ROOT).checksOf(roleId);
-      expect(checks.map((item) => item.category)).toEqual(
-        expect.arrayContaining(["tests", "installed_app"]),
-      );
-    },
-  );
 });

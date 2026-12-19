@@ -13,22 +13,5 @@
     "name": "Core Engineer",
     "description": "Builds the Lervo core and CLI: knowledge, coordination, conversations, upgrades, and their contracts, with the full checks before every push."
   },
-  "checks": [
-    {
-      "checkId": "core-engineer.tests",
-      "category": "tests",
-      "method": "deterministic",
-      "requirement": "The tests the work's change affects pass in a run bound to the work's commit.",
-      "verificationSuiteId": null,
-      "evidenceRequired": true
-    },
-    {
-      "checkId": "core-engineer.installed-run",
-      "category": "installed_app",
-      "method": "deterministic",
-      "requirement": "A run of the installed CLI whose build holds the work's commit shows the change working, bound to the installed version and revision.",
-      "verificationSuiteId": null,
-      "evidenceRequired": true
-    }
-  ]
+  "checks": []
 }
