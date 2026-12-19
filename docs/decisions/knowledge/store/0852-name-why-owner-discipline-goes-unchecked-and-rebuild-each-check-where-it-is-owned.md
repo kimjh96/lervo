@@ -26,7 +26,7 @@ No count treats an unchecked turn as kept. One ends without a hold, as ADR-0738 
 
 **Cause.** An agent's own instructions are never judged, and they never stand next to the line the agent writes.
 
-The turn judge's subjects are the owner rules and Lervo's promise records, never an agent instruction. On 2026-12-18, 0 of 672 turns had a verdict on any agent instruction, such as an agent's language, polite style, or form of address. The instructions reach a session in its launch prompt and at `SessionStart`. The context on each prompt and tool call carries owner-rule titles, never the agent's instructions. A language break is counted, never held (ADR-0770). It reaches the agent from its second break, at the next prompt. The line check at the next tool call (ADR-0744) has no code. Yet 50 of 51 confirmed breaks had the rule in full at launch, none by ID only ([ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md)).
+The turn judge's subjects are the owner rules and Lervo's promise records, never an agent instruction. On 2026-12-18, 0 of 672 turns had a verdict on an agent instruction, such as an agent's language, style, or form of address. The instructions reach a session in its launch prompt and at `SessionStart`. The context on each prompt and tool call carries owner-rule titles, never agent instructions. A language break is counted, never held (ADR-0770). It reaches the agent from its second break, at the next prompt. The line check at the next tool call (ADR-0744) has no code. Yet 50 of 51 confirmed breaks had the rule in full at launch, none by ID since its last reset ([ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md)).
 
 ### Knowledge use
 

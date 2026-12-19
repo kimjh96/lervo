@@ -13,10 +13,10 @@ The [rule delivery evidence](../../../evidence/quality/owner-rule-delivery-2026-
 
 **Cause.** The rules reach the agent before it breaks them. What is missing is a check at the act. Lervo's records cannot show either fact, because a delivery record leaves out the rules for every reply and the kind of call it answered.
 
-- **Reach.** 50 of the 51 broken rules were in full in the session's launch prompt before the break. None reached the session only as an ID.
-- **At hand.** The rules for every reply were also in the turn. The language rule was in the hook answer right before the breaking line in 27 of 27 readable breaks, and more tool calls followed the line in 26. The other four rules apply to every action. After the launch prompt, no hook answer in the turn named them, in 19 of 19 readable turns.
-- **The one rule that did not reach.** It is scoped to `release`. The agent decided the release in words and in a work record, so no release action selected the rule. The owner had ordered that release in the same turn.
-- **Cut for space.** At a read, 81% of selected rules (15,717 of 19,425) were named by ID only, as ADR-0729 decided. 89% of the rules cut in the window arrived whole later in the same session. None of the 51 breaks followed such a cut.
+- **Reach.** Reach is read since the session's last context reset: a launch prompt survives compaction, and any other delivery counts only after the last `session_start`, which empties the delivered set. 50 of the 51 broken rules were in full in the session's launch prompt before the break. Since the last reset, none reached the session only as an ID. Over the whole session, one did: the `release` rule below was named by ID for space once, 22.2 hours and 21 session starts before its break.
+- **At hand.** The rules for every reply were also in the turn. The language rule was in the hook answer right before the breaking line in 27 of 27 readable breaks, and more tool calls followed the line in 26. Of the other four rules, three apply to every action and one is scoped to `release`. After the launch prompt, no hook answer in the turn named the broken rule, for 19 of the 19 readable breaks of these 21.
+- **The one rule that did not reach since the last reset.** It is scoped to `release`. The agent decided the release in words and in a work record, so no release action selected the rule. The owner had ordered that release in the same turn.
+- **Cut for space.** At a read, 81% of selected rules (15,717 of 19,425) were named by ID only, as ADR-0729 decided. 89% of the rules cut in the window arrived whole later in the same session before its next `session_start`, and 95.2% at any later point in the session. Since the last reset, none of the 51 breaks followed such a cut.
 - **Unrecorded.** The rules for every reply are appended after the delivery record is written (`apps/cli/src/terminal-knowledge-hooks.ts:136-138`, `apps/cli/src/terminal-prompt-hook.ts:310-328`), so only transcripts show them. A `tool_call` record has no call kind. Whether the 1,841 cut rules that never arrived whole covered a later write or action is `unknown`.
 - **Unchecked actions.** 220 of 1,702 commits, pushes, and merges (12.9%) ran `failed_open`, because the hook ran out of time before the gate could check them.
 
@@ -34,7 +34,7 @@ ADR-0852's implementation order gains this decision in its step 2, with sections
 
 ## Rejected alternatives
 
-- **Send every rule whole at every call, or drop the ID form.** No break followed a rule cut to an ID, and the language rule broke 29 times while it ended every answer. More text in every answer costs time against the 200 ms hook target and stops no break.
+- **Send every rule whole at every call, or drop the ID form.** Since the last reset, no break followed a rule cut to an ID. The one break whose rule was cut earlier in the session was of a rule that no action selected. Meanwhile the language rule broke 29 times while it ended every answer. More text in every answer costs time against the 200 ms hook target and stops no break.
 - **Widen a rule's scope to the words that decide its action.** That fits one case, in which the owner had ordered the act. The judge already reads the turn's words.
 - **Infer the rules for every reply from the rule set at read time.** The set changes between versions, so an inferred record could claim a rule that the answer never carried. The record is written from the answer that was sent.
 

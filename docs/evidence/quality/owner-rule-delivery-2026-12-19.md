@@ -25,18 +25,21 @@ A confirmed break is a rule entry with result `violated`. `cleared` entries are 
 
 ## Did the rule reach the session before the break
 
-| Rule                                                      | Breaks | Full in the last launch before the break | Cut to an ID before the break | Never delivered |
-| --------------------------------------------------------- | ------ | ---------------------------------------- | ----------------------------- | --------------- |
-| `rule_c57d6e8b`, conversation language                    | 29     | 29                                       | 0                             | 0               |
-| `rule_6521fb1a`, the owner verifies delivered fixes       | 15     | 15                                       | 0                             | 0               |
-| `rule_6fe42568`, never fail silently                      | 3      | 3                                        | 0                             | 0               |
-| `rule_c460e176`, success counts only as measured outcomes | 2      | 2                                        | 0                             | 0               |
-| `rule_f6e52295`, reconcile related open work              | 1      | 1                                        | 0                             | 0               |
-| `rule_4506ba89`, batch releases (scope `release`)         | 1      | 0                                        | 0                             | 1               |
-| All                                                       | 51     | 50                                       | 0                             | 1               |
+Reach is read since the session's last context reset. A `launch` delivery counts whenever it came, because a hosted session's launch prompt survives compaction. Any other delivery counts only after the last `session_start` before the break, because that start empties the session's delivered set.
+
+| Rule                                                      | Breaks | Full in the last launch before the break | Cut to an ID since the last reset | Not delivered since the last reset |
+| --------------------------------------------------------- | ------ | ---------------------------------------- | --------------------------------- | ---------------------------------- |
+| `rule_c57d6e8b`, conversation language                    | 29     | 29                                       | 0                                 | 0                                  |
+| `rule_6521fb1a`, the owner verifies delivered fixes       | 15     | 15                                       | 0                                 | 0                                  |
+| `rule_6fe42568`, never fail silently                      | 3      | 3                                        | 0                                 | 0                                  |
+| `rule_c460e176`, success counts only as measured outcomes | 2      | 2                                        | 0                                 | 0                                  |
+| `rule_f6e52295`, reconcile related open work              | 1      | 1                                        | 0                                 | 0                                  |
+| `rule_4506ba89`, batch releases (scope `release`)         | 1      | 0                                        | 0                                 | 1                                  |
+| All                                                       | 51     | 50                                       | 0                                 | 1                                  |
 
 - Each break's session had a `launch` delivery before the turn ended. The median gap from the last launch to the turn's end was 17.3 minutes, and the largest was 830.2 minutes.
-- No break followed a delivery that omitted its rule for space. In 0 of 51, the rule's only appearance was an ID.
+- Since the last reset, no break followed a delivery that omitted its rule for space. In 0 of 51, the rule's only appearance since then was an ID.
+- Over the whole session, without the reset frame, 50 breaks had their rule in full and 1 had it only as an ID. `rule_4506ba89` reached that session once, named by ID for space (`character_limit`), in a prompt answer at 2026-12-18T05:18:15Z. That was 22.2 hours and 21 `session_start` deliveries before the break.
 - `rule_4506ba89` is scoped to the `release` action. In the turn at 2026-12-19T03:31:23Z, the agent decided in words and through `lervo work assign` that a fix would be released on its own. No release action ran, so the rule was not selected. The owner's prompt in that same turn was "Noel의 pli_df20dc97는 바로 출시까지간다" (release Noel's pli_df20dc97 right away). The verdict contradicts the owner's own directive in that turn.
 
 ## What the turn carried right before the break
@@ -50,7 +53,7 @@ Read from the 47 transcripts that still exist. The other 4 transcript files are 
 | The 4 other rules            | 21     | 19              | 0                               | 0                                          | 19                   | 8                                |
 
 - The rules for every reply were at hand: the full text in a hook answer of the same turn in 27 of 28 readable turns, and the rule in the hook answer right before the breaking line in 28 of 28. The language rule was broken anyway. In 26 of its 27 readable breaks, more tool calls followed the breaking line in the same turn.
-- The other rules apply to every action, but no placement puts them in every reply. After the launch prompt, no hook answer in the turn named them, in 19 of 19 readable turns.
+- Of the 4 other rules, 3 apply to every action, and `rule_4506ba89` is scoped to `release`. No placement puts them in every reply. After the launch prompt, no hook answer in the turn named the broken rule, for 19 of the 19 readable breaks of these 21.
 - 8 of the 51 breaks quote an action, such as a command or a work record: 6 only an action (3 of `rule_6521fb1a`, 2 of `rule_c57d6e8b`, 1 of `rule_6fe42568`) and 2 both an action and words. Only the turn judge at `Stop`, or the resident after it, reads an action.
 
 ## How often deliveries cut rules for space
@@ -64,7 +67,7 @@ Read from the 47 transcripts that still exist. The other 4 transcript files are 
 | `tool_call`, `deny`    | 515        | 41                         | 1,350          | 1,181             | 169                         |
 
 - At a read, 81% of selected rules (15,717 of 19,425) were named by ID only. This follows [ADR-0729](../../decisions/knowledge/store/0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md): a read names what does not fit, and a write or action is denied until its rules arrive whole.
-- Of the 16,714 rule occurrences cut for space in the window, 14,873 (89%) arrived in full later in the same session before it was compacted or ended. 1,841 (11%) did not. Whether a write or action those rules cover followed is `unknown`, because the record has no call kind.
+- Of the 16,714 rule occurrences cut for space in the window, 14,873 (89.0%) arrived in full later in the same session before its next `session_start`, the point at which the delivered set resets. 1,841 (11.0%) did not. Counting any later delivery in the session, across resets, 15,908 (95.2%) arrived in full. Whether a write or action those rules cover followed is `unknown`, because the record has no call kind.
 - The session-start line "N more owner rules reach you before the reads and actions they cover" names rules that do not apply yet. It cut 0 rules for space.
 
 ## Did the gate deliver before the action
