@@ -16,6 +16,31 @@ describe("the covered-window watch", () => {
     expect(watchCovered("idle-hidden")).toBeNull();
   });
 
+  it("keeps a scenario running while its window shows again within the while", async () => {
+    vi.useFakeTimers();
+    const page = hiddenPage();
+    vi.stubGlobal("document", page);
+    const watch = watchCovered("conversation");
+    const settled = vi.fn();
+    void watch?.covered.catch(settled);
+    vi.advanceTimersByTime(1999);
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+
+    // Shown before the while ends, as a window the shell opened hidden: the count starts over.
+    page.visibilityState = "visible";
+    page.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(5000);
+    page.visibilityState = "hidden";
+    page.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(1999);
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    await Promise.resolve();
+    expect(settled).toHaveBeenCalledOnce();
+  });
+
   it("stops a scenario whose window stays hidden past the while, and not once stopped", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("document", hiddenPage());
