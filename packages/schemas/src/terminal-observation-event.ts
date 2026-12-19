@@ -6,6 +6,7 @@ import {
   eventIdSchema,
   repositoryRelativePathSchema,
   sha256Schema,
+  timestampSchema,
 } from "./common.js";
 import {
   terminalTurnObservedUnobservedRules,
@@ -151,6 +152,20 @@ const queryProjectionReceiptSchema = {
  * rules Lervo prepared, never that the provider applied them. `omittedCount` is null exactly when
  * the catalog could not be read, as in the report.
  */
+/**
+ * Schema 27 (ADR-0852): the convergence stop line this turn's prepared context carried, by the
+ * stop's start when the projection knew it and its reason code. Absent means no such line.
+ */
+const convergenceStopShownSchema = {
+  type: "object",
+  properties: {
+    since: { anyOf: [timestampSchema, { type: "null" }] },
+    reason: { type: ["string", "null"], minLength: 1, maxLength: 256 },
+  },
+  required: ["since", "reason"],
+  additionalProperties: false,
+} as const;
+
 const appliedInstructionsSchema = {
   type: "object",
   properties: {
@@ -281,6 +296,7 @@ export const terminalContextPreparedEventPayloadSchema = {
     leaseGeneration: optionalPositiveIntegerSchema,
     writerSessionId: optionalWriterSessionIdSchema,
     appliedInstructions: appliedInstructionsSchema,
+    convergenceStopShown: convergenceStopShownSchema,
   },
   required: [
     "observationId",
@@ -583,6 +599,22 @@ export const terminalContextPreparedBeforeV15 = {
   then: {
     properties: {
       payload: { type: "object", propertyNames: { not: { const: "appliedInstructions" } } },
+    },
+  },
+} as const;
+
+/** Keeps `convergenceStopShown` out of the envelope versions older readers accept (ADR-0852). */
+export const terminalContextPreparedBeforeV27 = {
+  if: {
+    properties: {
+      type: { const: "terminal.context.prepared" },
+      schemaVersion: { type: "integer", maximum: 26 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: { type: "object", propertyNames: { not: { const: "convergenceStopShown" } } },
     },
   },
 } as const;
