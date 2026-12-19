@@ -189,10 +189,7 @@ export async function runWorkCommand(
   }
 }
 
-/**
- * ADR-0846: a written `done` judges the checks of the role of the agent that did the work, on its
- * commit; any other move, and work no agent did, judges none.
- */
+/** ADR-0846: the checks of the worker's role the move judges, when `roleCheckSubject` names any. */
 async function judgedRoleChecks(
   action: string,
   move: Parameters<BeforeMove>[0],
@@ -200,8 +197,7 @@ async function judgedRoleChecks(
   record: WorkRecord,
   root: string,
 ): Promise<WorkRoleChecks | null> {
-  if (action !== "done" || move.events.length === 0) return null;
-  const subject = roleCheckSubject(ledger, record);
+  const subject = roleCheckSubject(ledger, record, { action, written: move.events.length > 0 });
   return subject === null ? null : judgeWorkRoleChecks(subject, workRoleCheckPorts(root));
 }
 

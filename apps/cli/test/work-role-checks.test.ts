@@ -45,6 +45,9 @@ const check = (
   evidenceRequired: true,
 });
 
+/** A `done` that wrote its move. */
+const DONE = { action: "done", written: true } as const;
+
 const ROLE_CHECKS = [check("core.tests", "tests"), check("core.installed-run", "installed_app")];
 
 function ports(overrides: Partial<WorkRoleCheckPorts> = {}): WorkRoleCheckPorts {
@@ -58,7 +61,7 @@ function ports(overrides: Partial<WorkRoleCheckPorts> = {}): WorkRoleCheckPorts 
 describe("roleCheckSubject (ADR-0846)", () => {
   it("judges the worker's own result on its commit", () => {
     const work = record("pli_work", NOEL, null, WORK_COMMIT);
-    expect(roleCheckSubject(ledgerOf(work), work)).toEqual({
+    expect(roleCheckSubject(ledgerOf(work), work, DONE)).toEqual({
       agentId: NOEL.agentId,
       commit: WORK_COMMIT,
     });
@@ -67,7 +70,7 @@ describe("roleCheckSubject (ADR-0846)", () => {
   it("judges a verdict on the reviewed work's worker, on the commit the verdict names", () => {
     const work = record("pli_work", NOEL, null, WORK_COMMIT);
     const review = record("pli_review", BORA, "pli_work", FIX_COMMIT);
-    expect(roleCheckSubject(ledgerOf(work, review), review)).toEqual({
+    expect(roleCheckSubject(ledgerOf(work, review), review, DONE)).toEqual({
       agentId: NOEL.agentId,
       commit: FIX_COMMIT,
     });
@@ -76,12 +79,21 @@ describe("roleCheckSubject (ADR-0846)", () => {
   it("takes the reviewed work's commit when the verdict names none", () => {
     const work = record("pli_work", NOEL, null, WORK_COMMIT);
     const review = record("pli_review", BORA, "pli_work", null);
-    expect(roleCheckSubject(ledgerOf(work, review), review)?.commit).toBe(WORK_COMMIT);
+    expect(roleCheckSubject(ledgerOf(work, review), review, DONE)?.commit).toBe(WORK_COMMIT);
+  });
+
+  // pli_a15e2274: a move that is not a written done changes no result, so it judges nothing.
+  it("judges nothing for a done that wrote nothing, or for any other move", () => {
+    const work = record("pli_work", NOEL, null, WORK_COMMIT);
+    const ledger = ledgerOf(work);
+    expect(roleCheckSubject(ledger, work, { action: "done", written: false })).toBeNull();
+    for (const action of ["return", "drop", "assign"])
+      expect(roleCheckSubject(ledger, work, { action, written: true })).toBeNull();
   });
 
   it("judges nothing for a review of work not recorded", () => {
     const review = record("pli_review", BORA, "pli_gone", FIX_COMMIT);
-    expect(roleCheckSubject(ledgerOf(review), review)).toBeNull();
+    expect(roleCheckSubject(ledgerOf(review), review, DONE)).toBeNull();
   });
 });
 

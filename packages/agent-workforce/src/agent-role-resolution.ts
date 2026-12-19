@@ -10,6 +10,7 @@ import { fail } from "./workforce-state-validation.js";
 const UNRESOLVED_CODES: ReadonlySet<string> = new Set<AgentRoleUnresolvedCode>([
   "role_not_found",
   "role_profile_invalid",
+  "evaluation_bundle_invalid",
   "role_contract_stale",
 ]);
 

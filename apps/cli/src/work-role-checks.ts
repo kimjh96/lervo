@@ -46,15 +46,24 @@ export interface WorkRoleCheckPorts {
   checksOf(roleId: string): Promise<readonly RoleEvaluationCheck[]>;
 }
 
+/** The move that may judge checks: its action, and whether it wrote anything. */
+export interface WorkRoleCheckMove {
+  readonly action: string;
+  readonly written: boolean;
+}
+
 /**
- * The work a `done` judges: a verdict's reviewed work, else the record itself. Its commit is the one
- * the move names, else the one the work's result names. A verdict on work the ledger does not hold
- * judges nothing.
+ * The work a move judges. Only a written `done` judges: any other move, and a `done` that wrote
+ * nothing, judge none, since the record did not change. A `done` judges a verdict's reviewed work,
+ * else the record itself; its commit is the one the move names, else the one the work's result
+ * names. A verdict on work the ledger does not hold judges nothing.
  */
 export function roleCheckSubject(
   ledger: WorkLedger,
   record: WorkRecord,
+  move: WorkRoleCheckMove,
 ): WorkRoleCheckSubject | null {
+  if (move.action !== "done" || !move.written) return null;
   const work = record.reviews === null ? record : ledger.records.get(record.reviews);
   if (work === undefined) return null;
   const commit = record.result?.commit ?? work.result?.commit ?? null;
