@@ -76,7 +76,9 @@ describe("role contract resolver", () => {
     await writeFile(resolve(root, ".lervo/roles/broken.json"), "not json");
     const resolveRole = createRoleContractResolver(root);
     await expect(resolveRole("Not A Role")).rejects.toMatchObject({ code: "role_not_found" });
-    await expect(resolveRole("writer")).rejects.toMatchObject({ code: "role_profile_invalid" });
+    // A valid ID reads the sources: the broken file fails its own role, not the others (ADR-0848).
+    await expect(resolveRole("broken")).rejects.toMatchObject({ code: "role_profile_invalid" });
+    await expect(resolveRole("writer")).resolves.toMatchObject({ roleId: "writer" });
   });
 });
 
@@ -199,6 +201,58 @@ describe("repository role contracts", () => {
       checks: [],
     });
     await expect(listRoleContracts(duplicateRoot)).rejects.toMatchObject({
+      code: "role_profile_invalid",
+    });
+  });
+
+  // ADR-0848: one role file that does not resolve fails its own role and the roles built on it.
+  it("fails only the role a file cannot resolve, and the roles built on it", async () => {
+    const root = await repository();
+    await source(root, legalResearcher);
+    await source(root, {
+      ...legalResearcher,
+      roleId: "patent-researcher",
+      version: "1.0.0",
+      profile: { name: "Patent Researcher", description: "Researches patents." },
+      checks: [
+        {
+          checkId: "patent.unknown",
+          category: "a_category_this_release_does_not_know",
+          method: "deterministic",
+          requirement: "The release names a category a later release reads.",
+          verificationSuiteId: null,
+          evidenceRequired: true,
+        },
+      ],
+    });
+    await source(root, {
+      ...legalResearcher,
+      roleId: "patent-clerk",
+      version: "1.0.0",
+      extends: [{ roleId: "patent-researcher", version: "1.0.0" }],
+      profile: { name: "Patent Clerk", description: "Files patents." },
+    });
+    await writeFile(resolve(root, ".lervo/roles/broken-json.json"), "{");
+
+    const resolveRole = createRoleContractResolver(root);
+    for (const resolveOne of [(id: string) => resolveRoleContract(root, id), resolveRole]) {
+      await expect(resolveOne("legal-researcher")).resolves.toMatchObject({
+        roleId: "legal-researcher",
+      });
+      await expect(resolveOne("developer")).resolves.toMatchObject({ roleId: "developer" });
+      await expect(resolveOne("patent-researcher")).rejects.toMatchObject({
+        name: "RoleContractError",
+        code: "evaluation_bundle_invalid",
+      });
+      await expect(resolveOne("patent-clerk")).rejects.toMatchObject({
+        code: "evaluation_bundle_invalid",
+      });
+      await expect(resolveOne("broken-json")).rejects.toMatchObject({
+        code: "role_profile_invalid",
+      });
+    }
+    // Listing every role still names the first role that does not resolve.
+    await expect(listRoleContracts(root)).rejects.toMatchObject({
       code: "role_profile_invalid",
     });
   });

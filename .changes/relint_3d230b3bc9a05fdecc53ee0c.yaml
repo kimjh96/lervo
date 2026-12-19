@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3d230b3bc9a05fdecc53ee0c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "One role file that does not resolve fails only its own role: the team still lists, with that agent role_unresolved (evaluation_bundle_invalid included)."

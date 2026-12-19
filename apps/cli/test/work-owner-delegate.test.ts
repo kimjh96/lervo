@@ -242,6 +242,26 @@ describe("lervo work for the owner (ADR-0765)", () => {
     expect((await at.ledger()).records.get(itemId)?.state).toBe("done");
   }, 30_000);
 
+  // pli_a15e2274: the JSON answer carries the checks the done judged, as the text answer does.
+  it("answers the role checks a done judged in JSON", async () => {
+    const at = await room();
+    const itemId = await at.resultAtTop();
+    const worker = (await at.ledger()).records.get(itemId)!.worker;
+    const taken = await at.run(at.yuna, "done", itemId, "--json");
+    expect(taken).toMatchObject({ code: 0, stderr: "" });
+    expect(JSON.parse(taken.stdout)).toMatchObject({
+      action: "done",
+      changed: true,
+      roleChecks: {
+        agentId: worker.kind === "agent" ? worker.agentId : null,
+        commit: null,
+        roleId: "developer",
+        unread: null,
+        checks: [{ checkId: "development.artifact-schema", status: "unknown" }],
+      },
+    });
+  }, 30_000);
+
   it("sends it back to its worker for the owner, and says so in JSON", async () => {
     const at = await room();
     const itemId = await at.stoppedAtTop();
