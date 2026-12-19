@@ -15,7 +15,6 @@ import {
   splitProgram,
   workUsage,
   WorkUsageError,
-  type WorkAction,
 } from "./work-command-arguments.js";
 import {
   change,
@@ -27,6 +26,8 @@ import {
 } from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
+import { installedCheckOf, installedItemOf } from "./work-installed-item.js";
+import { installedWorkPorts, runInstalledWork } from "./work-installed-command.js";
 import { refusalFailure } from "./work-done-landed.js";
 import { learnedLine } from "./work-learned-command.js";
 import { answerOfReturn, answersOf, keepAnswerWords } from "./work-answer-words.js";
@@ -97,8 +98,9 @@ export async function runWorkCommand(
         );
         return 0;
       }
-      if (program.length > 0 && action !== "wait")
+      if (program.length > 0 && action !== "wait" && action !== "installed")
         throw new WorkUsageError(`${action} takes no program after --.`);
+      if (action === "installed") return await answerInstalled(context, program, io, environment);
       if (action === "wait") {
         const answer = await answerWait(
           {
@@ -163,7 +165,7 @@ export async function runWorkCommand(
       io.stdout(
         changeAnswer({
           json,
-          action: action as WorkAction,
+          action: action as MoveAction,
           changed: move.events.length > 0,
           record,
           accepted,
@@ -187,6 +189,27 @@ export async function runWorkCommand(
     else writeCommandError(io, error, { json });
     return 1;
   }
+}
+
+/** ADR-0851: runs the installed CLI for the work, and exits as the run did. */
+async function answerInstalled(
+  context: Context,
+  program: readonly string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv,
+): Promise<number> {
+  const work = installedItemOf(context, readWorkLedger(context.storage), program);
+  const root = context.repositoryRoot;
+  const input = {
+    root,
+    agentId: context.caller.agent.agentId,
+    itemId: work.itemId,
+    checkId: await installedCheckOf(work, context.values.check!, workRoleCheckPorts(root)),
+    program,
+  };
+  const { run, text } = await runInstalledWork(input, installedWorkPorts(io.cwd, environment));
+  io.stdout(text);
+  return run.exitCode ?? 1;
 }
 
 /** ADR-0846: the checks of the worker's role the move judges, when `roleCheckSubject` names any. */

@@ -8,8 +8,10 @@ import {
   documentFreshnessReasonText,
   listOpenDocumentFreshnessSuspicions,
   sha256,
+  type DocumentFreshnessConfirmationTurn,
 } from "@lervo/repository-knowledge";
 
+import { confirmationTurnOf } from "./knowledge-freshness-open-turn.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
@@ -30,6 +32,11 @@ function formatSuspects(
     return `${document.documentPath}  ${state} (${enforcementPoint})  ${reasons}`;
   });
   return `${lines.join("\n")}\n`;
+}
+
+/** A confirmation whose turn change could not be checked, with the reason code first. */
+function uncheckedTurn(documentPath: string, reasonCode: string): string {
+  return `[${reasonCode}] Lervo could not check this turn's change, so ${documentPath} has no known suspicion to confirm; the turn end, else the resident, checks it.`;
 }
 
 export async function runFreshnessSuspicionAction(
@@ -53,13 +60,25 @@ export async function runFreshnessSuspicionAction(
     .split("\\")
     .join("/");
   const identity = await knowledgeCommandIdentity(environment);
-  const result = await confirmDocumentFreshnessSuspicion({
-    root: executionRoot,
-    stateRoot: evidenceRoot,
-    documentPath,
-    sessionDigest: identity.status === "agent" ? sha256(identity.providerSessionId) : null,
-    now,
-  });
+  const confirm = (turn?: DocumentFreshnessConfirmationTurn) =>
+    confirmDocumentFreshnessSuspicion({
+      root: executionRoot,
+      stateRoot: evidenceRoot,
+      documentPath,
+      sessionDigest: identity.status === "agent" ? sha256(identity.providerSessionId) : null,
+      ...(turn === undefined ? {} : { turn }),
+      now,
+    });
+  let result = await confirm();
+  // Without a recorded suspicion, the calling turn's own change may raise one only `Stop` records.
+  const turn =
+    result.status === "not_suspect"
+      ? await confirmationTurnOf({ evidenceRoot, executionRoot }, environment, now)
+      : undefined;
+  if (typeof turn === "string") throw new Error(uncheckedTurn(documentPath, turn));
+  if (turn !== undefined) result = await confirm(turn);
+  if (result.status === "turn_unchecked")
+    throw new Error(uncheckedTurn(documentPath, result.reasonCode));
   if (result.status === "not_suspect")
     throw new Error(`${documentPath} has no open freshness suspicion.`);
   if (result.status === "document_missing")
