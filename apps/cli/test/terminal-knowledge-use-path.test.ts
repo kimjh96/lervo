@@ -155,8 +155,46 @@ it("records each query run with its purpose's digest and never its sentence", as
   expect(JSON.stringify(recorded!.payload)).not.toContain("password");
 }, 60_000);
 
-it("records no query run below writer schema 28", async () => {
+it("records no query run below writer schema 28, and says no record failed", async () => {
   const root = await terminalHookRepository(27);
-  await query(root, "Raise the password limit in login.ts.");
+  const run = await query(root, "Raise the password limit in login.ts.");
+  // Below the writer is a decision, not a failed write: nothing is appended and nothing is named.
+  expect(run.stderr).not.toContain("could not record");
   expect(await terminalEvents(root, ["knowledge.query.answered"])).toEqual([]);
+}, 60_000);
+
+it("never takes an earlier prompt's open-turn marker as a later-closing turn's start", async () => {
+  const transcriptPath = await claudeTranscript();
+  const root = await terminalHookRepository(28);
+  const first = { ...session, transcript_path: transcriptPath };
+  await terminalHook(root, {
+    hook_event_name: "UserPromptSubmit",
+    ...first,
+    prompt: "Raise the password limit in login.ts.",
+  });
+  await appendFile(
+    transcriptPath,
+    called("msg_l", "Read", { file_path: resolve(root, "login.ts") }),
+  );
+  // A second prompt opens its own marker before the first turn's `Stop` arrives.
+  await terminalHook(root, {
+    hook_event_name: "UserPromptSubmit",
+    ...first,
+    turn_id: "turn-2",
+    prompt: "Also update the release notes.",
+  });
+  await terminalHook(root, {
+    hook_event_name: "Stop",
+    ...first,
+    last_assistant_message: "Done.",
+  });
+  const turns = await terminalEvents(root, ["terminal.turn.observed"]);
+  const contexts = await terminalEvents(root, ["terminal.context.prepared"]);
+  expect(contexts).toHaveLength(2);
+  const closed = turns.find((turn) => turn.payload.contextEventId === contexts[0]!.eventId);
+  expect(closed!.payload.loaded).toEqual({
+    origin: "agent_read",
+    status: "unknown",
+    reason: "turn_start_unknown",
+  });
 }, 60_000);
