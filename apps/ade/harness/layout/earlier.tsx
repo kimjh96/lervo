@@ -111,10 +111,12 @@ const MISSED_ITEMS = 2 * PAGE_ITEMS + 30;
 
 /**
  * The working agent at the live end: its next delta, its replies as the session host keeps them,
- * and a reconnect that missed `MISSED_ITEMS` of them.
+ * a reconnect that missed `MISSED_ITEMS` of them, and `arriveWithStep`, which makes the check's
+ * next delta bring the agent's next item too.
  */
 interface Work {
   readonly delta: () => void;
+  readonly arriveWithStep: () => void;
   readonly reconnect: () => void;
   readonly replies: ReadonlyMap<number, ConversationItem>;
 }
@@ -143,7 +145,10 @@ function work(from: number): Work {
     useConversationStore.setState({ window: applyAppended(window, [streaming(next)]) });
   };
   arrive();
-  const delta = () => {
+  // Whether the check's next delta brings the next item, as an item can arrive in the same task as
+  // the reader's step: the stream's own pace lands one there in one of `DELTAS_PER_ITEM` steps.
+  let arrivesWithStep = false;
+  const grow = (fromCheck: boolean) => {
     const { window } = useConversationStore.getState();
     deltas += 1;
     const text = deltas % 4 === 0 ? `${sentence}\n\n` : "The limit ";
@@ -153,23 +158,20 @@ function work(from: number): Work {
       window: applyDelta(window, `a${String(next)}`, text),
       grownAt: { [`a${String(next)}`]: performance.now() },
     });
-    if (deltas % DELTAS_PER_ITEM === 0) {
+    const arrives = deltas % DELTAS_PER_ITEM === 0 || (fromCheck && arrivesWithStep);
+    if (fromCheck) arrivesWithStep = false;
+    if (arrives) {
+      deltas = 0;
       next += 1;
       arrive();
     }
   };
-  // The session host keeps the replies the window missed, and the controller applies the newest page
-  // on reconnect: it no longer holds the window's last item, so the window ends before the live end.
+  // The session host keeps the items the window missed, as mixed as any work's: replies, messages,
+  // and tool lines a reader can open as they read down through them. The controller applies the
+  // newest page on reconnect: it no longer holds the window's last item, so the window ends before
+  // the live end.
   const reconnect = () => {
-    for (const end = next + MISSED_ITEMS; next < end; next += 1) {
-      replies.set(next, {
-        kind: "agent_message",
-        itemId: `a${String(next)}`,
-        createdAtMs: next,
-        state: "complete",
-        text: `${sentence}\n\n${sentence}`,
-      });
-    }
+    for (const end = next + MISSED_ITEMS; next < end; next += 1) replies.set(next, item(next));
     replies.set(next, streaming(next));
     const newest = Array.from({ length: PAGE_ITEMS }, (_, index) =>
       replies.get(next - PAGE_ITEMS + 1 + index),
@@ -179,15 +181,22 @@ function work(from: number): Work {
       window: applyLatest(window, { items: newest, hasEarlier: true, hasLater: false }),
     });
   };
-  setInterval(delta, STREAM_MS);
-  return { delta, reconnect, replies };
+  setInterval(() => grow(false), STREAM_MS);
+  return {
+    delta: () => grow(true),
+    arriveWithStep: () => {
+      arrivesWithStep = true;
+    },
+    reconnect,
+    replies,
+  };
 }
 
 /**
  * Shows the conversation's newest page at its live end, the window's full height. Returns the
- * working agent's next delta, a reconnect that missed more than a page, whether the window holds the
- * conversation's start, the item the window ends at, which moves on as a later page lands,
- * and the hold on later pages: `holdLater` keeps the next one the list asks for, `laterAsked` says
+ * working agent's next delta, `arriveWithStep`, which makes that delta bring its next item, a
+ * reconnect that missed more than a page, whether the window holds the conversation's start, the
+ * item the window ends at, which moves on as a later page lands, and the hold on later pages: `holdLater` keeps the next one the list asks for, `laterAsked` says
  * whether one waits, and `landLater` lands it at once and says whether one waited. `holdEarlier`,
  * `earlierAsked`, and `failEarlier` do the same for earlier pages, failing the read that waits.
  * `holdLatest`, `latestAsked`, `landLatest`, and `failLatest` do the same for the newest page a jump
@@ -202,6 +211,7 @@ export function earlier(
   opened: number = PAGE_ITEMS,
 ): {
   delta: () => void;
+  arriveWithStep: () => void;
   reconnect: () => void;
   holdsStart: () => boolean;
   mostItems: () => number;
@@ -230,7 +240,7 @@ export function earlier(
     earlierFailure: null,
     latestFailure: null,
   });
-  const { delta, reconnect, replies } = work(total);
+  const { delta, arriveWithStep, reconnect, replies } = work(total);
   const at = (position: number) => (position < total ? item(position) : replies.get(position));
   const newest = () => total + replies.size;
   const later = answers();
@@ -260,6 +270,7 @@ export function earlier(
   });
   return {
     delta,
+    arriveWithStep,
     reconnect: () => flushSync(reconnect),
     holdsStart: () => !useConversationStore.getState().window.hasEarlier,
     mostItems: () => most,

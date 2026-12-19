@@ -6,7 +6,8 @@
 /* global document -- handed to the page */
 import assert from "node:assert/strict";
 
-import { readBackAndReconnect, REST_READ_MS } from "./layout-reader-frames.mjs";
+import { readBackAndReconnect } from "./layout-read-back.mjs";
+import { REST_READ_MS } from "./layout-reader-frames.mjs";
 
 /** The jump and its place in the dock, with how many of the place's layers still leave. */
 const theJump = (page) =>
