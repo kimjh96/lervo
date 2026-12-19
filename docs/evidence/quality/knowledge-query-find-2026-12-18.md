@@ -59,25 +59,26 @@ Bora, an adversarial reviewer, judged a blind sample of 24 of the 92 calls that 
 | Measure                                               | Result   |
 | ----------------------------------------------------- | -------- |
 | Governing documents returned                          | 26 of 63 |
-| Governing documents on `main` at query time, returned | 24 of 49 |
+| Governing documents on `main` at query time, returned | 26 of 60 |
 | Calls with at least one governing document returned   | 17 of 24 |
 | Calls with every governing document returned          | 5 of 24  |
 
-14 of the 63 were first committed to `main` after the query. A query can read documents of its own branch, and 2 of the 14 were returned, so whether the other 12 were in the corpus that query read is unknown. They are left out of the second row.
+Each document's time on `main` is the commit time of the first-parent commit that added it, compared with the query's UTC time as an instant. 3 of the 63 were first committed to `main` after the query: ADR-0837 in call 7, ADR-0840 in call 11, and ADR-0852 in call 24. None of the 3 was returned. A query can read documents of its own branch, so whether they were in the corpus that query read is unknown. They are left out of the second row.
 
 Each of the 37 misses, by where the current ranker puts it today without preference, at limit 50:
 
-| Count | Where it ranks                                 | Cause in code                                                                                                                             |
-| ----: | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-|    12 | First committed after the query                | Unknown: the corpus that query read is not recorded                                                                                       |
-|     4 | Top 20                                         | The ranker or corpus at query time differed. Today the installed CLI returns 3 of the 4; the fourth is moved out by preferred conventions |
-|    10 | Top 20 only with the phrase branch at weight 0 | Large documents win the phrase branch (`indexer.ts:188`, `:301`)                                                                          |
-|     4 | 21 to 50 at every weight                       | The document shares too few terms with the purpose to outrank the large documents                                                         |
-|     7 | Below 50 at every weight                       | The purpose and the document share no distinguishing term, and the document names no path the turn edited                                 |
+| Count | Where it ranks                                      | Cause in code                                                                                                                                      |
+| ----: | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+|     3 | First committed after the query                     | Unknown: the corpus that query read is not recorded                                                                                                |
+|     8 | Top 20 at the current weight 3                      | The ranker or corpus at query time differed. Today the installed CLI 0.102.14 returns 7 of the 8; the eighth is moved out by preferred conventions |
+|    15 | Top 20 only with the phrase branch at weight 1 or 0 | Large documents win the phrase branch (`indexer.ts:188`, `:301`)                                                                                   |
+|     3 | Below 50 at weight 3, 21 to 50 at a lower weight    | Large documents win the phrase branch; a lower weight lifts the document, but not into the top 20                                                  |
+|     1 | 21 to 50 at every weight                            | The document shares too few terms with the purpose to outrank the large documents                                                                  |
+|     7 | Below 50 at every weight                            | The purpose and the document share no distinguishing term, and the document names no path the turn edited                                          |
 
-None of the 37 missed documents names a path its turn edited, so no preference could have reached them. The installed CLI, rerun on the fourth top-20 miss (call 8), puts five preferred conventions first, each with score 1: ADR-0742, ADR-0352, ADR-0716, ADR-0608, and ADR-0725. Six documents over 50 KB follow, and `repository-knowledge-query.md` falls out of the top 20.
+None of the 37 missed documents names a path its turn edited, so no preference could have reached them. The installed CLI, rerun on the eighth top-20 miss (call 8), puts five preferred conventions first, each with score 1: ADR-0742, ADR-0352, ADR-0716, ADR-0608, and ADR-0725. Six documents over 50 KB follow, and `repository-knowledge-query.md` falls out of the top 20.
 
-Over the 49 documents on `main` at query time, the replay below gives 28 in the top 20 with the phrase branch at weight 3, 35 at weight 1, and 38 at weight 0.
+Over the 60 documents on `main` at query time, the replay below gives 34 in the top 20 with the phrase branch at weight 3, 45 at weight 1, and 49 at weight 0.
 
 ## Causes in code
 
@@ -91,11 +92,11 @@ The 128 queries were replayed through the current ranker with the legacy branch 
 |             1 |                          310 |                           893 of 2,560 | `ade-coordination.md`, 80 of 128                    |                                    7 |
 |             0 |                          652 |                           295 of 2,560 | `scan-budget-priority-implementation.md`, 45 of 128 |                                    7 |
 
-Removing the branch spreads the results across the corpus. On these 9 it returns no more governing documents, but on the reviewer sample it raises the governing documents in the top 20 from 28 to 38 of 49.
+Removing the branch spreads the results across the corpus. On these 9 it returns no more governing documents, but on the reviewer sample it raises the governing documents in the top 20 from 34 to 49 of 60.
 
 **A named document is never preferred.** The query command prefers documents that govern the paths a query names (`knowledge-query-command.ts:163`). The governing index skips every path that ends in `.md` (`document-governing-index.ts:42`), and `governingDocumentsFor` returns only documents that name the path (`document-governing-index.ts:51`). A query that names a canonical document therefore never prefers that document. Of the 11 calls whose purpose named a `docs/…md` path, 5 returned it.
 
-**Top-level directories fill the preferred slots.** `governingDocumentsFor` walks every directory above the named path, up to `apps` and `packages` (`document-governing-index.ts:54`). Five documents name `apps/` and seven name `packages/`. They are conventions such as ADR-0352, ADR-0716, ADR-0608, ADR-0725, and `code-quality-and-commit-ci.md`. Each preferred document is weighted by how many of the named paths it governs (`governing-preference.ts:43-45`), so a convention that names `apps/` governs every named path under it and outweighs a document that names one file. Up to five preferred documents go first, heaviest first (`query-evaluation.ts:100`, `:127`). Of the 128 queries, 116 named an existing path, and for 33 of them every preferred document came only through a top-level directory. In the third miss above, the governing specification ranked 19th on its own. The five preferred conventions moved it out of the top 20.
+**Top-level directories fill the preferred slots.** `governingDocumentsFor` walks every directory above the named path, up to `apps` and `packages` (`document-governing-index.ts:54`). Five documents name `apps/` and seven name `packages/`. They are conventions such as ADR-0352, ADR-0716, ADR-0608, ADR-0725, and `code-quality-and-commit-ci.md`. Each preferred document is weighted by how many of the named paths it governs (`governing-preference.ts:43-45`), so a convention that names `apps/` governs every named path under it and outweighs a document that names one file. Up to five preferred documents go first, heaviest first (`query-evaluation.ts:100`, `:127`). Of the 128 queries, 116 named an existing path, and for 33 of them every preferred document came only through a top-level directory. In call 8 above, the governing specification ranked 19th on its own. The five preferred conventions moved it out of the top 20.
 
 **The governing specification does not name the code.** Among the 192 code paths edited after a query, 41 are named by a canonical document. For 73 the nearest named key is an intermediate directory. For 55 only a top-level directory is named, and for 23 nothing is. `turns-the-core-starts.md` does not name `conversation-turn-reconciliation.ts`, and `runtime-preparation.md` does not name `scanner-units.ts`.
 
