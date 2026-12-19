@@ -5,10 +5,10 @@ import { assertNoKnowledgeMaterializationTransaction } from "./materialization-o
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { queryPreparationBuild } from "./preparation-build.js";
+import { rankedDocuments } from "./ranked-documents.js";
 import {
   preparedCorpusWitness,
   reusablePreparedCorpus,
-  type PreparedCorpus,
   type PreparedCorpusKey,
 } from "./prepared-corpus.js";
 import {
@@ -111,7 +111,7 @@ export class RepositoryKnowledgeQueryIndex {
     }
     signal?.throwIfAborted();
     const ranker = await input.ranker?.prepare(
-      rankedDocuments(corpus),
+      rankedDocuments(corpus.entries),
       store === undefined ? undefined : { previousProjection: await store.read("ranker") },
     );
     signal?.throwIfAborted();
@@ -130,23 +130,6 @@ export class RepositoryKnowledgeQueryIndex {
   query(input: KnowledgeQueryInput): KnowledgeQueryResult {
     return evaluateKnowledgeQuery(this.data, input);
   }
-}
-
-/** The corpus as the ranker's documents: identity, labels, and search text. */
-function rankedDocuments(corpus: PreparedCorpus) {
-  return corpus.entries.map((entry) => ({
-    conceptId: entry.hit.conceptId,
-    title: entry.hit.title,
-    path: entry.hit.path,
-    contentHash: entry.hit.contentHash,
-    labels: [
-      entry.hit.ownership,
-      entry.hit.assurance,
-      entry.hit.freshness,
-      ...(entry.historical ? ["historical"] : []),
-    ],
-    text: entry.searchText,
-  }));
 }
 
 /**

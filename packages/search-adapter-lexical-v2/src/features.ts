@@ -1,4 +1,4 @@
-import type { SearchHit } from "@lervo/search";
+import type { SearchHit, SearchSourceInput } from "@lervo/search";
 
 export type LexicalV2FieldName = SearchHit["matchedFields"][number];
 
@@ -41,6 +41,18 @@ export function lexicalV2IdentifierTerms(
   excludedTerms: ReadonlySet<string> = new Set(),
 ): string[] {
   return identifierTerms(value.normalize("NFKC"), excludedTerms);
+}
+
+/** The fields a source is indexed under, with their weights; an empty field is not indexed. */
+export function lexicalV2SourceFields(
+  source: SearchSourceInput,
+): Array<{ name: LexicalV2FieldName; value: string; weight: number }> {
+  return [
+    { name: "title" as const, value: source.title ?? "", weight: 12 },
+    { name: "path" as const, value: source.path ?? "", weight: 8 },
+    ...source.labels.map((label) => ({ name: "label" as const, value: label, weight: 10 })),
+    { name: "text" as const, value: source.text, weight: 2 },
+  ].filter((field) => field.value.length > 0);
 }
 
 export function analyzeLexicalV2Field(

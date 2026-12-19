@@ -26,6 +26,7 @@ function entry(conceptId: string, title: string, path: string, text: string) {
       reads.count++;
       return text;
     },
+    searchKey: `key-${conceptId}`,
     historical: false,
   };
   return { value, reads };

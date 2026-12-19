@@ -151,7 +151,7 @@ describe("lexical v2 search evaluation adapter", () => {
     const changed = new LexicalV2SearchIndex(edited, { fieldCache: incremental });
     const rebuilt = new LexicalV2SearchIndex(edited);
     for (const query of queries) expect(changed.search(query)).toEqual(rebuilt.search(query));
-    expect(incremental.statistics.analyzedFields).toBe(2);
+    expect(incremental.statistics.analyzedFields).toBe(4);
     const compacted = incremental.snapshot() as { entries: unknown[] };
     expect(compacted.entries.length).toBeLessThan(persisted.entries.length);
   });
@@ -161,20 +161,64 @@ describe("lexical v2 search evaluation adapter", () => {
     const full = new LexicalV2SearchIndex(sources, { fieldCache: cold });
     const broken = structuredClone(cold.snapshot()) as {
       header: { build: string };
-      entries: Array<[string, [Map<string, number>, Map<string, number>]]>;
+      entries: Array<[string, [string, Array<[Map<string, number>, Map<string, number>]>]]>;
     };
-    const frequencies = broken.entries[0]![1][0];
+    const frequencies = broken.entries[0]![1][1][0]![0];
     frequencies.set(frequencies.keys().next().value!, 0);
     for (const snapshot of [
       broken,
       { ...broken, header: { build: "old-analysis" } },
       { header: { build: "invalid" } },
-      { build: "lexical-v2-field-analysis-v2", entries: broken.entries },
+      { build: "lexical-v2-field-analysis-v3", entries: broken.entries },
+      { header: { build: "lexical-v2-field-analysis-v2" }, entries: broken.entries },
+      {
+        ...broken,
+        entries: structuredClone(cold.snapshot()!.entries).map(([key, [hash, fields]]) => [
+          key,
+          [hash, fields.slice(1)],
+        ]),
+      },
     ]) {
       const cache = new LexicalV2FieldAnalysisCache(snapshot);
       const recovered = new LexicalV2SearchIndex(sources, { fieldCache: cache });
       expect(recovered.search("runtime recovery")).toEqual(full.search("runtime recovery"));
       expect(cache.statistics.analyzedFields).toBeGreaterThan(0);
     }
+  });
+
+  it("recalls a keyed source without reading its text and analyzes it again when its key changes", () => {
+    const keyed = sources.map((source, index) => ({ ...source, projectionKey: `key-${index}` }));
+    const full = new LexicalV2SearchIndex(sources);
+    const cold = new LexicalV2FieldAnalysisCache();
+    expect(cold.recall("key-0")).toBeUndefined();
+    const first = new LexicalV2SearchIndex(keyed, { fieldCache: cold });
+    expect(first.indexId).toBe(full.indexId);
+    const persisted = structuredClone(cold.snapshot());
+
+    const warm = new LexicalV2FieldAnalysisCache(persisted);
+    expect(warm.recall("key-0")).toMatch(/^sha256:/);
+    const textless = keyed.map((source) => ({ ...source, text: "\u0001" }));
+    const second = new LexicalV2SearchIndex(textless, { fieldCache: warm });
+    expect(second.indexId).toBe(full.indexId);
+    expect(second.search("runtime recovery").hits).toEqual(full.search("runtime recovery").hits);
+    expect(warm.statistics.analyzedFields).toBe(0);
+    expect(warm.snapshot()).toBeNull();
+
+    const rekeyed = new LexicalV2FieldAnalysisCache(persisted);
+    const edited = [{ ...keyed[0]!, projectionKey: "key-0-edited", text: "recovery ".repeat(50) }];
+    const changed = new LexicalV2SearchIndex(edited, { fieldCache: rekeyed });
+    const rebuilt = new LexicalV2SearchIndex([{ ...sources[0]!, text: "recovery ".repeat(50) }]);
+    expect(changed.indexId).toBe(rebuilt.indexId);
+    expect(changed.search("recovery")).toEqual(rebuilt.search("recovery"));
+    expect(rekeyed.statistics.analyzedFields).toBe(4);
+    expect(
+      () =>
+        new LexicalV2SearchIndex(
+          [{ ...edited[0]!, projectionKey: "key-unknown", text: "\u0001" }],
+          {
+            fieldCache: new LexicalV2FieldAnalysisCache(persisted),
+          },
+        ),
+    ).toThrow("content contract");
   });
 });
