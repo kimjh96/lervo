@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f8b221713f563c8853a26ac5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tool hooks reuse a coordination collection listing while its directory is unchanged, instead of reading every workspace record on each call."

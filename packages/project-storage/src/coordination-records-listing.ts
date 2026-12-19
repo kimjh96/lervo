@@ -1,5 +1,3 @@
-import { lstat } from "node:fs/promises";
-
 /** One record of a collection as a listing read it. */
 export interface ListedRecordContent {
   readonly recordId: string;
@@ -7,52 +5,72 @@ export interface ListedRecordContent {
   readonly contentHash: string;
 }
 
-/** How many collection directories a process keeps a listing of; the oldest goes first. */
-const MAXIMUM_KEPT_LISTINGS = 32;
+/** A record file as its owner inspected it, before its bytes are read. */
+export interface InspectedRecordFile {
+  /** Every attribute of the file that a change of its bytes, mode, or identity moves. */
+  readonly version: string;
+  /** The later of the file's modification and change times, in nanoseconds. */
+  readonly changedAtNs: bigint;
+  /** Reads the file's bytes. */
+  read(): Promise<{ readonly content: string; readonly contentHash: string }>;
+}
+
+/** How many collection directories a process keeps record contents of; the oldest goes first. */
+const MAXIMUM_KEPT_DIRECTORIES = 32;
 /**
- * How long a directory must have stood unchanged before its listing is kept. A change within the
- * same timestamp tick as the listing would leave the directory's time as it was; two seconds
+ * How long a record file must have stood unchanged before its contents are kept. A change within
+ * the same timestamp tick as the read could leave every time of the file as it was; two seconds
  * covers the coarsest tick of a filesystem Lervo may keep its coordination home on.
  */
 const SETTLED_NANOSECONDS = 2_000_000_000n;
 
-interface KeptListing {
+interface KeptRecord {
   readonly version: string;
-  readonly records: readonly ListedRecordContent[];
+  readonly record: ListedRecordContent;
 }
 
 /**
- * The last listing of each collection directory, kept while the directory is unchanged. Every
- * hook of every session lists the workspaces collection, which keeps every generation ever
- * recorded, so reading each record again on every call made the hook's time grow with the
- * repository's history (pli_e25a5a25). Every writer of a collection replaces a record by a rename
- * into its directory or removes it by an unlink, and both move the directory's modification time,
- * so an unchanged modification time means unchanged records. The change time is no sign: every
- * process that initializes the home sets the directory's mode again, which moves it every few
- * seconds. Nothing in Lervo writes a record in place; a record edited in place by hand is seen at
- * the directory's next change.
+ * The contents of each listed record file, kept per collection directory while the file is
+ * unchanged. Every hook of every session lists the workspaces collection, which keeps every
+ * generation ever recorded, so reading and hashing each record again on every call made the hook's
+ * time grow with the repository's history (pli_e25a5a25). Each call still inspects every file, so
+ * a record whose mode became unsafe or whose bytes were edited in place is refused or read again
+ * exactly as a read of it would be; only the bytes of a file whose version is unchanged are reused.
+ * A directory keeps only the records its last listing found, so a removed record is dropped.
  */
-const kept = new Map<string, KeptListing>();
+const kept = new Map<string, ReadonlyMap<string, KeptRecord>>();
 
 /**
- * The records of the collection at `directory`: the kept listing while the directory is
- * unchanged, or what `read` reads, which is kept once the directory has settled.
+ * The contents of the records `recordIds` names in the collection at `directory`. `inspect` checks
+ * a record file and gives its version, or null when it is gone; it throws for an unsafe file, so
+ * a listing fails exactly where a read of that record fails.
  */
 export async function listedRecordContents(
   directory: string,
-  read: () => Promise<ListedRecordContent[]>,
-): Promise<readonly ListedRecordContent[]> {
-  // Taken before the directory's time, so a change after it is never older than this.
+  recordIds: readonly string[],
+  inspect: (recordId: string) => Promise<InspectedRecordFile | null>,
+): Promise<ListedRecordContent[]> {
+  // Taken before any file is inspected, so a change after it is never older than this.
   const listedAt = BigInt(Date.now()) * 1_000_000n;
-  const info = await lstat(directory, { bigint: true });
-  const version = `${info.dev}:${info.ino}:${info.mtimeNs}`;
-  const listing = kept.get(directory);
-  if (listing?.version === version) return listing.records;
+  const previous = kept.get(directory);
+  const next = new Map<string, KeptRecord>();
+  const listed = await Promise.all(
+    recordIds.map(async (recordId): Promise<ListedRecordContent | null> => {
+      const file = await inspect(recordId);
+      if (file === null) return null;
+      const earlier = previous?.get(recordId);
+      if (earlier?.version === file.version) {
+        next.set(recordId, earlier);
+        return earlier.record;
+      }
+      const record = { recordId, ...(await file.read()) };
+      if (listedAt - file.changedAtNs >= SETTLED_NANOSECONDS)
+        next.set(recordId, { version: file.version, record });
+      return record;
+    }),
+  );
   kept.delete(directory);
-  const records = await read();
-  if (listedAt - info.mtimeNs >= SETTLED_NANOSECONDS) {
-    if (kept.size >= MAXIMUM_KEPT_LISTINGS) kept.delete(kept.keys().next().value!);
-    kept.set(directory, { version, records });
-  }
-  return records;
+  if (kept.size >= MAXIMUM_KEPT_DIRECTORIES) kept.delete(kept.keys().next().value!);
+  kept.set(directory, next);
+  return listed.filter((record): record is ListedRecordContent => record !== null);
 }
