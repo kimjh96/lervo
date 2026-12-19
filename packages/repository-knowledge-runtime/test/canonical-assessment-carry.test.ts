@@ -76,7 +76,7 @@ it("reuses a carried assessment only for exactly the input it judged (ADR-0852)"
 
 function approvalFor(
   approved: CanonicalBatch,
-  state: { policyHash: string; delegationHash: string },
+  state: { policyHash: string; delegationHash: string | null },
 ) {
   return {
     assessmentHash: sha256(canonicalJson(approved.assessment)),

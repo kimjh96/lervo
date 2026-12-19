@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_e4f3f936483cfd88f0595deb"
+"intentId": "relint_fca312d08f59dd8ad48fee72"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "A convergence obligation that supersedes another keeps its finished assessment, and the review approval of an approved batch, when the judged bytes did not change, so upkeep no longer starts over after each commit."
