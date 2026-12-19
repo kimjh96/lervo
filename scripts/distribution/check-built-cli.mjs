@@ -2,6 +2,7 @@ import { verifyInstalledDocumentDeferrals } from "./lib/cli-document-deferrals.m
 import { verifyCliNativeArtifact } from "./lib/cli-native-artifact.mjs";
 import { findRetiredHubRoutes } from "./lib/retired-hub-routes.mjs";
 import { cliGraphPackageFiles } from "../shared/cli-release-files.mjs";
+import { terminalHookLauncherMaximumBytes } from "../../packages/runtime-security/dist/index.js";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { access, appendFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -176,7 +177,7 @@ async function verifySelfContainedTerminalHook(deploymentRoot, projectRoot, repo
     resolve(deploymentRoot, "dist/terminal-hook-launcher.mjs"),
     "utf8",
   );
-  assert.ok(Buffer.byteLength(runtimeContent) <= 16 * 1024);
+  assert.ok(Buffer.byteLength(runtimeContent) <= terminalHookLauncherMaximumBytes);
   assert.equal(
     runtimeContent,
     await readFile(resolve(repositoryRoot, "apps/cli/src/terminal-hook-launcher.mjs"), "utf8"),

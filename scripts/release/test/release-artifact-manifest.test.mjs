@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import {
+  terminalHookLauncherMaximumBytes,
+  terminalHookRuntimeMaximumBytes,
+} from "../../../packages/runtime-security/dist/index.js";
+import {
   canonicalDigest,
   releaseArchiveFileDifferences,
   releaseArtifactDifferences,
+  releaseArtifactDigest,
   validateReleaseArtifactManifest,
 } from "../../shared/release-artifact-manifest.mjs";
 
@@ -131,6 +136,24 @@ describe("release artifact manifest", () => {
   it("accepts a self-consistent bounded manifest", () => {
     const manifest = fixture();
     assert.equal(validateReleaseArtifactManifest(manifest), manifest);
+  });
+
+  it("bounds the terminal hook runtime by the limit the runtime store reads", () => {
+    const sized = (size) => {
+      const manifest = fixture();
+      manifest.archive.files.find((entry) => entry.path === "dist/terminal-hook.js").size = size;
+      manifest.archive.contentDigest = canonicalDigest(manifest.archive.files);
+      manifest.artifactDigest = releaseArtifactDigest(manifest);
+      return manifest;
+    };
+    const atLimit = sized(terminalHookRuntimeMaximumBytes);
+    assert.equal(validateReleaseArtifactManifest(atLimit), atLimit);
+    assert.throws(
+      () => validateReleaseArtifactManifest(sized(terminalHookRuntimeMaximumBytes + 1)),
+      {
+        code: "release_artifact_archive_invalid",
+      },
+    );
   });
 
   it("rejects a changed file without a matching content digest", () => {
@@ -324,6 +347,21 @@ it.each([9, 10, 11])(
     assert.throws(() => validateReleaseArtifactManifest(withoutLicense), {
       code: "release_artifact_archive_invalid",
     });
+    if (schemaVersion >= 10)
+      for (const [size, accepted] of [
+        [terminalHookLauncherMaximumBytes, true],
+        [terminalHookLauncherMaximumBytes + 1, false],
+      ]) {
+        const sized = structuredClone(manifest);
+        sized.archive.files.find((entry) => entry.path === "dist/terminal-hook-launcher.mjs").size =
+          size;
+        rebind(sized);
+        if (accepted) assert.equal(validateReleaseArtifactManifest(sized), sized);
+        else
+          assert.throws(() => validateReleaseArtifactManifest(sized), {
+            code: "release_artifact_archive_invalid",
+          });
+      }
     if (schemaVersion === 11) {
       const oversized = structuredClone(manifest);
       oversized.archive.files.find((entry) => entry.path === "LICENSE").size = 64 * 1024 + 1;
