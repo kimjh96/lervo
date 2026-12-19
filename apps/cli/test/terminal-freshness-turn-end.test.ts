@@ -6,11 +6,13 @@ import { dirname, resolve } from "node:path";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
 import {
   freshnessBlockAtStop,
+  freshnessConfirmationTurn,
   freshnessOpenAtDeclaration,
   freshnessTurnChange,
   settleFreshnessAtReenteredStop,
@@ -112,6 +114,44 @@ describe("ADR-0716 turn change at Stop", () => {
     expect(
       await freshnessOpenAtDeclaration({ workingDirectory: repo.root, ...turn, now: new Date() }),
     ).toEqual({ documents: ["docs/specs/runtime.md"], unchecked: null });
+  });
+
+  it("lets a confirmation answer a suspicion the declaration found before any Stop recorded it (pli_1cef0c26)", async () => {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.git("add", "-A");
+    repo.git("commit", "-q", "-m", "change the runtime");
+    const declare = () =>
+      freshnessOpenAtDeclaration({ workingDirectory: repo.root, ...turn, now: new Date() });
+    expect((await declare()).documents).toEqual(["docs/specs/runtime.md"]);
+    const confirm = (confirmationTurn?: Awaited<ReturnType<typeof freshnessConfirmationTurn>>) =>
+      confirmDocumentFreshnessSuspicion({
+        root: repo.root,
+        documentPath: "docs/specs/runtime.md",
+        sessionDigest: "sha256:session-1",
+        ...(typeof confirmationTurn === "object" && confirmationTurn !== null
+          ? { turn: confirmationTurn }
+          : {}),
+        now: new Date(),
+      });
+    // Nothing recorded the turn's suspicion, so only the turn can answer it.
+    expect(await confirm()).toEqual({ status: "not_suspect" });
+    const confirmationTurn = await freshnessConfirmationTurn({
+      workingDirectory: repo.root,
+      ...turn,
+    });
+    expect(confirmationTurn).toMatchObject({ turnStartedAt: turn.turnStartedAt });
+    expect(await confirm(confirmationTurn)).toMatchObject({ status: "confirmed" });
+    expect(await declare()).toEqual({ documents: [], unchecked: null });
+    expect(
+      await freshnessBlockAtStop({
+        workingDirectory: repo.root,
+        providerSessionId: "session-1",
+        ...turn,
+        now: new Date(),
+      }),
+    ).toBeNull();
   });
 
   it("never holds a later turn to a change an earlier turn left uncommitted", async () => {

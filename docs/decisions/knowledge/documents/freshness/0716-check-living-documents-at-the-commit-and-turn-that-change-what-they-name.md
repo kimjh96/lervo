@@ -84,6 +84,7 @@ A suspicion is settled when the document is **updated** (its bytes changed in th
 - The second `Stop` (`stop_hook_active`) lets the turn end. Open suspicions become `unresolved` and are bound to the work record when the session has one.
 - An unresolved suspicion stays with its open work for at most 24 hours, and the work's next turn receives it in its delta context. Then it enters the background queue of section 5.
 - `lervo terminal declare` refuses `canonical_sources_current` while the turn has open suspicions and names them.
+- The declaration's check records nothing, so before `Stop` the turn's suspicions are not in the store. When the document has no recorded open suspicion, `confirm` checks the calling session's open turn the same way and records the turn's suspicion of that document already confirmed. The declaration and the turn end then read that confirmation. The entry carries no session digest and no checked commits, so neither the second `Stop` nor the next turn's delta reads it as a turn end, and the resident still checks the turn's commits. A turn change that cannot be checked fails `confirm` with its reason code.
 
 ADR-0700 lets only the overlap check refuse a turn's end. This block concerns the turn's own change, not leftover work; without it, an agent that commits and stops never sees what it made suspect.
 
@@ -157,5 +158,6 @@ Fixtures:
 - An `unmanaged` session commits a `Supersedes:` record through the `pre-commit` hook: the resident records `suspicion.recorded` (`resident`) for each living document linking the superseded record.
 - A `docs/product` document that links three other areas and one `docs/product` document is a summary at threshold 4.
 - A summary document that names another only by a backticked path gets the same answer in the set and in the summary rule.
+- A turn commits a change that makes a living document suspect, and no `Stop` has run: `confirm` without the turn finds nothing, `confirm` with the turn records the document confirmed, and the declaration and the first `Stop` then name nothing.
 
 After activation, no record is in findings, candidates, debt, or holds. For 7 days, report notices per turn, confirmations, unresolved suspicions, and provider tokens per applied change.

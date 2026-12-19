@@ -197,6 +197,58 @@ describe("ADR-0716 turn end", () => {
       expect(later.suspicions.map((item) => item.documentPath)).toEqual(["docs/specs/runtime.md"]);
   });
 
+  it("records a turn's unrecorded suspicion already confirmed, outside the session's turn ends (pli_1cef0c26)", async () => {
+    const repo = await repository(living);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const code = repo.commit("change the runtime");
+    const change = {
+      baseRevision: repo.base,
+      headRevision: code,
+      authoredPaths: ["src/runtime.ts"],
+      createdCommits: [code],
+    };
+    const turn = {
+      change,
+      turnStartedAt: new Date("2026-12-05T09:00:00.000Z"),
+      checkoutDigest: "sha256:checkout",
+    };
+    const confirm = (documentPath: string) =>
+      confirmDocumentFreshnessSuspicion({
+        root: repo.root,
+        documentPath,
+        sessionDigest: "sha256:session",
+        turn,
+        now,
+      });
+    expect(await confirm("docs/guide.md")).toEqual({ status: "not_suspect" });
+    expect(await confirm("docs/specs/runtime.md")).toMatchObject({ status: "confirmed" });
+    const [set] = await readDocumentFreshnessSuspicionSets(repo.root);
+    expect(set).toMatchObject({
+      enforcementPoint: "turn_end",
+      workId: null,
+      documents: [
+        {
+          documentPath: "docs/specs/runtime.md",
+          settlement: { settlement: "confirmed", sessionDigest: "sha256:session" },
+        },
+      ],
+    });
+    expect(set?.sessionDigest).toBeUndefined();
+    expect(set?.checkedCommits).toBeUndefined();
+    // The declaration's dry check and the first Stop both read the confirmation.
+    expect(
+      await repo.turnEnd({ authoredPaths: ["src/runtime.ts"], createdCommits: [code] }, false),
+    ).toMatchObject({ status: "checked", suspicions: [], blockReason: null });
+    expect(
+      await settleDocumentFreshnessTurnEndUnresolved({
+        stateRoot: repo.root,
+        sessionDigest: "sha256:session",
+        workId: null,
+        now,
+      }),
+    ).toBe(0);
+  });
+
   it("records deadline_exceeded instead of a set its caller stopped waiting for, and stops before the web", async () => {
     const repo = await repository(living);
     await repo.write("src/runtime.ts", "export const alive = false;\n");
