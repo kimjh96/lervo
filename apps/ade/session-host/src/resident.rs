@@ -24,12 +24,13 @@ pub(crate) async fn follow<C: Core>(host: Weak<Host<C>>, mut successor: Option<S
     let mut interval = tokio::time::interval(CHECK_INTERVAL);
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        interval.tick().await;
+        // When the tick was due, not when the core answered: a file first seen at one tick has
+        // settled at the tick `successor::SETTLED` later, however long the core took to answer.
+        let now = interval.tick().await;
         // Held only for the check, so the host ends when it stops serving.
         let Some(host) = host.upgrade() else { return };
         host.watch.core(host.core.follow_install().await);
         if let Some(successor) = successor.as_mut() {
-            let now = tokio::time::Instant::now();
             successor
                 .check(now, || host.occupied(), &host.diagnostics)
                 .await;
