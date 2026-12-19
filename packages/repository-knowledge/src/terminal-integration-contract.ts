@@ -38,6 +38,12 @@ export interface TerminalRuntimeAsset {
   content: Uint8Array;
 }
 
+/** A file the runtime loads beside itself, bound by the digest its banner declares (ADR-0857). */
+export interface TerminalRuntimeMember {
+  path: string;
+  content: Uint8Array;
+}
+
 export interface TerminalRuntimeAssetBinding {
   path: TerminalRuntimeAsset["path"];
   contentHash: string;

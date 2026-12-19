@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0503](0503-compile-schema-validators-at-build-time.md)
+Amended by: [ADR-0857](0857-load-the-terminal-runtimes-validators-from-members-beside-it.md). The terminal hook runtime loads its validators from the same members, kept beside it.
 
 ## Context
 

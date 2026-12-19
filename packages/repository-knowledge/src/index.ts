@@ -313,6 +313,7 @@ export {
   terminalHookRuntimeStorePath,
 } from "./terminal-runtime-store-paths.js";
 export { materializeHostTerminalRuntime } from "./terminal-runtime-store.js";
+export { terminalRuntimeMembersBanner } from "./terminal-runtime-members.js";
 export {
   hostTerminalRuntimeNeedsMaterialization,
   inspectHostTerminalRuntime,

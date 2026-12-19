@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import ts from "typescript";
 import { compileSchemaValidators } from "../../../packages/schemas/scripts/compile-validators.mjs";
-import { createRuntimeValidatorMap } from "../lib/repository-runtime-validator-map.mjs";
+import { createRuntimeValidatorMap } from "../lib/runtime-validator-loading.mjs";
 import { schemaValidatorModulePath } from "../../shared/schema-validator-contract.mjs";
 import {
   buildRepositoryRuntimeValidators,
