@@ -104,7 +104,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   const { behind, shown } = useShownItems(window);
   const startsConversation = !window.hasEarlier;
   const atEnd = useAtEnd(scroller, input, window);
-  const live = atEnd && !window.hasLater;
+  const shownLater = useShownLater(window.hasLater);
+  const live = atEnd && !window.hasLater && !shownLater;
   const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
   const readBack = window.readBack === true;
   useEffect(() => {
@@ -253,6 +254,25 @@ function useAtEnd(
     if (element !== null) load(element, grown.edges);
   }, [scroller, grown.edges]);
   return atEnd;
+}
+
+/**
+ * Whether the window the view showed before this commit had later pages. A commit that changes the
+ * rows keeps the reader's row or follows the live end by the window the reader read before it: a
+ * later page that brings the window to the live end lands under a reader resting at the end of the
+ * loaded rows as under any reader away from the live end, with their row kept. Judged by the window
+ * the page brought, that reader counted as following the live end, the page grew under them with no
+ * scroll write, and the row they held moved by the page's height (103.9 px in the earlier-pages
+ * scene at 6ad45f075, 439.9 px in a local probe of that landing; pli_750bd8c7). The view follows
+ * the live end from the commit after, where the scroll then stands.
+ */
+function useShownLater(hasLater: boolean): boolean {
+  const [shown, setShown] = useState(hasLater);
+  // The value changes only once a commit has shown the window: set while rendering, React renders
+  // again before it commits, and the commit that lands the page would judge by the new window.
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the commit before is the value
+  useEffect(() => setShown(hasLater), [hasLater]);
+  return shown;
 }
 
 /** Both edges of the window. */

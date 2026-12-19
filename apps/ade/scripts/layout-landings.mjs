@@ -202,6 +202,47 @@ const landAtRest = (page) =>
     };
   }, REST_READ_MS);
 
+/** How many later pages a reader who rests at each window's end may land before the live end. */
+const PAGES = 8;
+
+/**
+ * Holds the next later page, scrolls down to the window's last row (or the list's end) once the
+ * list asked for that page, and lands it while the reader rests there. At the list's end a wheel
+ * that moves nothing asks for nothing, so the reader turns up a step first. Counts the steps in
+ * `found.steps`.
+ */
+const landAtWindowEnd = async (page, found) => {
+  await page.evaluate(() => globalThis.__layout.earlierHoldLater());
+  found.steps ??= 0;
+  let asked = false;
+  let turns = 0;
+  let after = null;
+  for (; turns < STEPS; turns += 1) {
+    after = await turn(page, -STEP_PX);
+    note(found.steps, after, found);
+    found.steps += 1;
+    asked ||= await page.evaluate(() => globalThis.__layout.earlierLaterAsked());
+    // A step down scrolls by a negative amount, toward the list's end at zero.
+    const stopped = -after.scrolled < STEP_PX;
+    if (asked && (stopped || (await windowEndInView(page)))) break;
+    if (!asked && stopped) {
+      note(found.steps, await turn(page, STEP_PX), found);
+      found.steps += 1;
+    }
+  }
+  assert.ok(
+    asked && turns < STEPS,
+    `the reader did not reach the window's last row: ${JSON.stringify({ asked, turns, fromEnd: after?.fromEnd, scrolled: after?.scrolled, windowEnd: after?.windowEnd })}`,
+  );
+  await page.waitForTimeout(REST_READ_MS);
+  const landing = await landAtRest(page);
+  assert.ok(
+    landing?.landed === true && landing.moved,
+    `no later page landed while the reader rested: ${JSON.stringify(landing)}`,
+  );
+  return landing;
+};
+
 /** Fails a reading down whose held row strayed in a painted frame or whose later pages moved the row. */
 const readDown = (phase, down) => {
   scrolledEnough(phase, down);
@@ -304,23 +345,8 @@ export const landingChecks = {
         `the reader did not reach the start: ${JSON.stringify(up.fromStart)}`,
       );
       await reconnect(page);
-      await page.evaluate(() => globalThis.__layout.earlierHoldLater());
       const found = { strays: [], rests: [] };
-      let steps = 0;
-      let asked = false;
-      for (; steps < STEPS; steps += 1) {
-        const after = await turn(page, -STEP_PX);
-        note(steps, after, found);
-        asked ||= await page.evaluate(() => globalThis.__layout.earlierLaterAsked());
-        if (asked && ((await windowEndInView(page)) || after.scrolled < STEP_PX)) break;
-      }
-      assert.ok(asked && steps < STEPS, "the reader did not reach the window's last row");
-      await page.waitForTimeout(REST_READ_MS);
-      const landing = await landAtRest(page);
-      assert.ok(
-        landing?.landed === true && landing.moved,
-        `no later page landed while the reader rested: ${JSON.stringify(landing)}`,
-      );
+      const landing = await landAtWindowEnd(page, found);
       assert.ok(
         landing.rowMoved !== null && Math.abs(landing.rowMoved) < STILL_PX,
         `the row the reader rested on moved ${String(landing.rowMoved)} px as a later page landed, ${String(landing.fromEnd)} px from the list's end`,
@@ -328,7 +354,43 @@ export const landingChecks = {
       assert.deepEqual(
         found.strays.slice(0, 12),
         [],
-        `scrolling down to the window's last row, the held row strayed from the scroll in ${String(found.strays.length)} of ${String(steps)} steps`,
+        `scrolling down to the window's last row, the held row strayed from the scroll in ${String(found.strays.length)} of ${String(found.steps)} steps`,
+      );
+    },
+  // The page that brings the window to the live end lands under a reader resting at the end of the
+  // loaded rows as every page before it: judged by the window that page brought, the list counted
+  // this reader as following the live end, and the page moved their row by its height (439.9 px in
+  // a local probe at 1a87e205a; here the row left the view at the third of 3 landings; pli_1cdc17b6).
+  "a reader who rests at the last row of each window until the live end sees no row move as each later page lands":
+    async (page) => {
+      await open(page);
+      await reconnect(page);
+      const found = { strays: [], rests: [] };
+      const landings = [];
+      for (let pages = 0; pages < PAGES; pages += 1) {
+        const landing = await landAtWindowEnd(page, found);
+        landings.push({
+          ...landing,
+          liveEnd: await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()),
+        });
+        if (landings.at(-1).liveEnd) break;
+      }
+      assert.ok(
+        landings.at(-1).liveEnd,
+        `the window did not reach the live end in ${String(PAGES)} later pages: ${JSON.stringify(landings)}`,
+      );
+      const moved = landings.filter(
+        (landing) => landing.rowMoved === null || Math.abs(landing.rowMoved) >= STILL_PX,
+      );
+      assert.deepEqual(
+        moved,
+        [],
+        `the row the reader rested on moved in ${String(moved.length)} of ${String(landings.length)} later pages landing`,
+      );
+      assert.deepEqual(
+        found.strays.slice(0, 12),
+        [],
+        `scrolling down to each window's last row, the held row strayed from the scroll in ${String(found.strays.length)} of ${String(found.steps)} steps`,
       );
     },
 };
