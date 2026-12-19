@@ -2,8 +2,10 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
-  agentMemoryCanonRules,
+  agentMemoryCanonRuleParts,
   parseAgentMemoryCanonResponse,
+  sha256,
+  type AgentMemoryCanonRule,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
 
@@ -79,6 +81,56 @@ async function applyVerdict(
   }
 }
 
+type CanonVerdict = ReturnType<typeof parseAgentMemoryCanonResponse>;
+
+/**
+ * ADR-0852 §7: one entry judged against every part of the rules, in order. It is consistent only
+ * when every part says so, and contradicted as soon as one part does. A part whose answer cannot
+ * be read ends the check unsettled. The first part keeps the call identity a single-part check
+ * always had; each later part has its own.
+ */
+async function judgeAgainstRuleParts(
+  context: InstructionCaptureContext,
+  stored: StoredAgentMemory,
+  key: string,
+  parts: readonly AgentMemoryCanonRule[][],
+  sourceRevision: string,
+): Promise<CanonVerdict | null | "deferred"> {
+  for (const [index, part] of parts.entries()) {
+    const call = await runGovernedCaptureCall({
+      context,
+      call: {
+        captureId: `kcap_${(index === 0 ? key : sha256(`${key}:${index}`)).slice(7, 31)}`,
+        runPrefix: "memcanon",
+        turnEventPrefix: "kmem",
+        stage: AGENT_MEMORY_CANON_STAGE,
+      },
+      systemPrompt: agentMemoryCanonInstruction,
+      catalogEntries: [],
+      sourceRevision,
+      request: async () =>
+        agentMemoryCanonRequest({
+          entry: {
+            kind: stored.entry.kind,
+            subject: stored.entry.subject,
+            text: stored.entry.text,
+          },
+          rules: part,
+        }),
+    });
+    if (call.status === "deferred") return "deferred";
+    if (call.status !== "assessed") return null;
+    let verdict: CanonVerdict;
+    try {
+      verdict = parseAgentMemoryCanonResponse(call.value, new Set(part.map((rule) => rule.ruleId)));
+    } catch {
+      return null;
+    }
+    if (verdict.verdict === "contradicts") return verdict;
+  }
+  return { verdict: "consistent" };
+}
+
 /** Checks up to two entries due a check; stops at a deferral, which the next cycle retries. */
 export async function checkAgentMemoryAgainstCanon(
   context: InstructionCaptureContext,
@@ -95,14 +147,15 @@ export async function checkAgentMemoryAgainstCanon(
   };
   const rules = await readDeliverableKnowledgeRules(store, root);
   const active = rules.rules.filter((rule) => rule.state === "active");
-  const carried = agentMemoryCanonRules(
+  const parts = agentMemoryCanonRuleParts(
     active.map((rule) => ({ ruleId: rule.ruleId, title: rule.title, text: rule.text })),
   );
-  // A rule that cannot be read is a rule the check did not see: like rules past the cap, it lets
+  const carried = parts.flat().length;
+  // A rule that cannot be read is a rule the check did not see: like a rule past the cap, it lets
   // no `consistent` verdict settle, and the record of checks is not pruned against a digest it
   // may have changed.
   const unreadable = rules.unreadable.length > 0;
-  const partial = carried.length < active.length || unreadable;
+  const partial = carried < active.length || unreadable;
   const state = await readAgentMemoryCanonState(root);
   const all = (await readAgentMemory(store, null)).entries;
   const candidates = all.filter((stored) => {
@@ -116,41 +169,18 @@ export async function checkAgentMemoryAgainstCanon(
   });
   for (const stored of candidates.slice(0, CHECKS_PER_CYCLE)) {
     const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
-    const call = await runGovernedCaptureCall({
+    // With no rule in force, one call still records that the entry was checked.
+    const verdict = await judgeAgainstRuleParts(
       context,
-      call: {
-        captureId: `kcap_${key.slice(7, 31)}`,
-        runPrefix: "memcanon",
-        turnEventPrefix: "kmem",
-        stage: AGENT_MEMORY_CANON_STAGE,
-      },
-      systemPrompt: agentMemoryCanonInstruction,
-      catalogEntries: [],
-      sourceRevision: rules.ruleSetDigest,
-      request: async () =>
-        agentMemoryCanonRequest({
-          entry: {
-            kind: stored.entry.kind,
-            subject: stored.entry.subject,
-            text: stored.entry.text,
-          },
-          rules: carried,
-        }),
-    });
-    if (call.status === "deferred") {
+      stored,
+      key,
+      parts.length === 0 ? [[]] : parts,
+      rules.ruleSetDigest,
+    );
+    if (verdict === "deferred") {
       result.deferred = true;
       break;
     }
-    let verdict: ReturnType<typeof parseAgentMemoryCanonResponse> | null = null;
-    if (call.status === "assessed")
-      try {
-        verdict = parseAgentMemoryCanonResponse(
-          call.value,
-          new Set(carried.map((rule) => rule.ruleId)),
-        );
-      } catch {
-        verdict = null;
-      }
     // A consistent verdict over part of the rules settles nothing; a contradiction still holds.
     if (verdict === null || (partial && verdict.verdict === "consistent")) {
       fail(

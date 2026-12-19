@@ -258,7 +258,7 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     ).toMatchObject({ ruleIds: [ruleId] });
   });
 
-  it("settles nothing on a consistent verdict over only part of the rules", async () => {
+  it("settles nothing on a consistent verdict when a rule alone is past the cap", async () => {
     const storage = await project();
     await writeFile(
       resolve(
@@ -274,6 +274,69 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       failed: 1,
     });
     expect([...(await unsettled(storage)).values()]).toEqual(["rules_over_cap"]);
+  });
+
+  it("checks a rule set past the cap in parts, and settles only when every part agrees (ADR-0852)", async () => {
+    const storage = await project();
+    const second = `rule_${"2".repeat(24)}`;
+    // Each rule fits one call; together they do not, so the check sends two parts.
+    for (const id of [ruleId, second])
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Rule ${id}\n\n${"Keep every line short. ".repeat(600)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    governed
+      .mockResolvedValueOnce({
+        status: "assessed",
+        provider: "claude",
+        value: { schemaVersion: 1, verdict: "consistent", ruleIds: [] },
+        usage: null,
+      })
+      .mockResolvedValueOnce({
+        status: "assessed",
+        provider: "claude",
+        value: { schemaVersion: 1, verdict: "contradicts", ruleIds: [second] },
+        usage: null,
+      });
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 1,
+      held: 1,
+      failed: 0,
+    });
+    const calls = governed.mock.calls.map(([input]) => input);
+    expect(calls).toHaveLength(2);
+    // Each part is its own call with its own rules, and no rule is sent twice.
+    expect(new Set(calls.map((input) => input.call.captureId)).size).toBe(2);
+    const sent = await Promise.all(
+      calls.map(async (input) =>
+        ((await input.request()) as unknown as { rules: { ruleId: string }[] }).rules.map(
+          (rule) => rule.ruleId,
+        ),
+      ),
+    );
+    expect(sent).toEqual([[ruleId], [second]]);
+    expect(
+      (await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon,
+    ).toMatchObject({ ruleIds: [second] });
+  });
+
+  it("settles a rule set past the cap as consistent when every part says so (ADR-0852)", async () => {
+    const storage = await project();
+    for (const id of [ruleId, `rule_${"2".repeat(24)}`])
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Rule ${id}\n\n${"Keep every line short. ".repeat(600)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 1,
+      held: 0,
+      failed: 0,
+    });
+    expect(governed).toHaveBeenCalledTimes(2);
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
   });
 
   it("reports a check record it cannot read, and keeps only today's keys", async () => {
