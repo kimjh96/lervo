@@ -1,7 +1,8 @@
-<!-- lervo-release package="@lervo/cli" version="0.102.8" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.102.9" schema="1" -->
 
 ## What's changed
 
-- A suspended agent's turn end no longer holds its Stop or wakes it with Lervo's turn: the resident checks its unchecked work every 5 minutes until the agent is resumed, then tells it what remains, and the wait outlives the usual hour and a resident restart (pli_d1aae995)
-- A turn end no longer holds a clean worktree as unchecked when the claim after its listing fails, such as a suspended agent's, and the resident no longer wakes that agent about it.
-- Each work look logs the time of each of its steps and of its slowest repository, and Git's answer that main does not hold a commit is kept while main's tip and history stay, so a look no longer asks it again.
+- A knowledge query after an edit keeps only each unit's id, version, and kind in its source-unit cache, so it reads about a third of the bytes it read before; the first query after upgrading extracts every source again.
+- A knowledge query on an unchanged repository builds its lexical index without checking, copying, or hashing each document's text again when its content and labels have not changed; the first query after upgrading analyzes every document again.
+- A session that continues another after its transcript reached the bound now takes that session's place in the launch records, so a later turn never starts the old session again under its removed ID.
+- A work look keeps its landing judgments while main's tips and history stay, so it no longer asks Git again about the same open results at every look.

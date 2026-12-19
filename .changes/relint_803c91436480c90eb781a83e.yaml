@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_803c91436480c90eb781a83e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query on an unchanged repository builds its lexical index without checking, copying, or hashing each document's text again when its content and labels have not changed; the first query after upgrading analyzes every document again."
