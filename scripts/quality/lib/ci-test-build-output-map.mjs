@@ -1,3 +1,8 @@
+import {
+  schemaValidatorModulePath,
+  validSchemaValidatorNames,
+} from "../../shared/schema-validator-contract.mjs";
+
 /**
  * Maps built outputs that tests read back to tracked sources (ADR-0565). Stage 1 records the
  * mapping as a note only; it does not yet decide reuse. A bundle maps to every input in its esbuild
@@ -33,15 +38,22 @@ export function readBundleMetafile(metafile) {
 
 /**
  * Reads the schema validator manifest, whose `inputs` are the exact sources its generator hashed,
- * as `{ output: { via, sources } }` for every file the generator writes into `directory`.
+ * as `{ output: { via, sources } }` for every file the generator writes into `directory`: the
+ * fixed `outputs` and one module per schema name the manifest lists.
  */
 export function readSchemaValidatorManifest(manifest, directory, outputs) {
   const sources = (manifest?.inputs ?? [])
     .map((input) => input?.[0])
     .filter((path) => typeof path === "string" && !path.startsWith("/"))
     .sort();
+  const perName = validSchemaValidatorNames(manifest?.byName?.names)
+    ? manifest.byName.names.map(schemaValidatorModulePath)
+    : [];
   return new Map(
-    outputs.map((name) => [`${directory}/${name}`, { via: "schema_validator_manifest", sources }]),
+    [...outputs, ...perName].map((name) => [
+      `${directory}/${name}`,
+      { via: "schema_validator_manifest", sources },
+    ]),
   );
 }
 

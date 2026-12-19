@@ -1,10 +1,28 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { validSchemaValidatorManifest } from "./schema-validator-contract.mjs";
+import {
+  schemaValidatorFileMaximumBytes,
+  schemaValidatorModulePath,
+  schemaValidatorNameDirectory,
+  schemaValidatorNamesFile,
+  schemaValidatorNamesSource,
+  validSchemaValidatorManifest,
+} from "./schema-validator-contract.mjs";
 
 export const schemaValidatorDigest = (bytes) =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+
+/** One digest and length over every per-name module, in name order. */
+export function schemaValidatorModules(entries) {
+  return {
+    names: entries.map(([name]) => name),
+    contentHash: schemaValidatorDigest(
+      JSON.stringify(entries.map(([name, bytes]) => [name, schemaValidatorDigest(bytes)])),
+    ),
+    byteLength: entries.reduce((sum, [, bytes]) => sum + bytes.length, 0),
+  };
+}
 
 /** Bind the complete schema source catalog, generator and locked compiler inputs. */
 export async function schemaValidatorSourceIdentity(repositoryRoot) {
@@ -40,7 +58,7 @@ export async function schemaValidatorSourceIdentity(repositoryRoot) {
   return { inputs, sourceHash: schemaValidatorDigest(JSON.stringify(inputs)) };
 }
 
-async function artifactFile(path, maximumBytes) {
+async function artifactFile(path, maximumBytes = schemaValidatorFileMaximumBytes) {
   const stat = await lstat(path);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > maximumBytes)
     throw new Error("schema_validator_artifact_invalid");
@@ -60,21 +78,31 @@ export async function verifySchemaValidatorArtifact(
   const manifest = JSON.parse(
     (await artifactFile(resolve(directory, "manifest.json"), 262144)).toString("utf8"),
   );
-  const bytes = await artifactFile(resolve(directory, "validators.js"), 16 * 1024 * 1024);
-  const selectedBytes = await artifactFile(
-    resolve(directory, "selected-validators.js"),
-    16 * 1024 * 1024,
-  );
+  if (!validSchemaValidatorManifest(manifest)) throw new Error("schema_validator_artifact_stale");
+  const bytes = await artifactFile(resolve(directory, "validators.js"));
   const coordinateDataBytes = await artifactFile(
     resolve(directory, "coordinate-data-validators.js"),
-    16 * 1024 * 1024,
   );
+  const names = manifest.byName.names;
+  const namesBytes = await artifactFile(resolve(directory, schemaValidatorNamesFile));
+  const modules = resolve(directory, schemaValidatorNameDirectory);
+  const moduleStat = await lstat(modules);
+  if (!moduleStat.isDirectory() || moduleStat.isSymbolicLink())
+    throw new Error("schema_validator_artifact_invalid");
+  const present = (await readdir(modules)).sort();
+  const expected = names.map((name) => schemaValidatorModulePath(name).split("/").at(-1)).sort();
+  if (JSON.stringify(present) !== JSON.stringify(expected))
+    throw new Error("schema_validator_artifact_stale");
+  const entries = [];
+  for (const name of names)
+    entries.push([name, await artifactFile(resolve(directory, schemaValidatorModulePath(name)))]);
+  const byName = schemaValidatorModules(entries);
   if (
-    !validSchemaValidatorManifest(manifest) ||
     manifest.coordinateData.contentHash !== schemaValidatorDigest(coordinateDataBytes) ||
     manifest.coordinateData.byteLength !== coordinateDataBytes.length ||
-    manifest.selected.contentHash !== schemaValidatorDigest(selectedBytes) ||
-    manifest.selected.byteLength !== selectedBytes.length ||
+    !namesBytes.equals(Buffer.from(schemaValidatorNamesSource(names))) ||
+    manifest.byName.contentHash !== byName.contentHash ||
+    manifest.byName.byteLength !== byName.byteLength ||
     manifest.sourceHash !== identity.sourceHash ||
     JSON.stringify(manifest.inputs) !== JSON.stringify(identity.inputs) ||
     manifest.contentHash !== schemaValidatorDigest(bytes) ||

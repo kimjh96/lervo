@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-11
+Amended by: [ADR-0844](0844-load-each-schema-validator-on-first-use.md). Per-schema modules replace the twelve selected validators and the complete-map fallback in the shared runtime.
 
 ## Context
 

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
+import { schemaValidatorNamesFile } from "../../shared/schema-validator-contract.mjs";
 import { readBundleMetafile, readSchemaValidatorManifest } from "./ci-test-build-output-map.mjs";
 import { createCiTestLedger } from "./ci-test-ledger.mjs";
 import {
@@ -22,8 +23,8 @@ const BUNDLE_METAFILE = "apps/cli/dist/bin.metafile.json";
 const SCHEMA_VALIDATORS = "packages/schemas/dist/generated";
 const SCHEMA_VALIDATOR_OUTPUTS = [
   "validators.js",
-  "selected-validators.js",
   "coordinate-data-validators.js",
+  schemaValidatorNamesFile,
   "manifest.json",
 ];
 /** The shard's start: its toolchain and shard, written before any test runs. */

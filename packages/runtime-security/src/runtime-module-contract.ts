@@ -3,8 +3,13 @@ import { createHash } from "node:crypto";
 export const runtimeModuleEntry = "repository-runtime.js";
 export const runtimeModuleManifest = "repository-runtime.json";
 export const runtimeModuleMaximumBytes = 64 * 1024 * 1024;
-export const runtimeModuleManifestMaximumBytes = 64 * 1024;
-export const runtimeModuleMaximumFiles = 128;
+/**
+ * The runtime carries one validator member per schema (ADR-0503 caps the catalog at 1,024)
+ * beside up to 128 other members. A pretty-printed manifest entry stays under 256 bytes even at
+ * the longest accepted name, so the manifest bound follows the member bound.
+ */
+export const runtimeModuleMaximumFiles = 1024 + 128;
+export const runtimeModuleManifestMaximumBytes = runtimeModuleMaximumFiles * 256;
 
 export interface RuntimeModuleFile {
   name: string;
