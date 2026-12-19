@@ -19,6 +19,7 @@ import {
 import { grownEdges } from "../model/grown-edges";
 import { showsNothing } from "../model/shown-items";
 import { distanceFromEnd, standsAtEnd } from "./live-end";
+import { movesWithRow } from "./reading-line";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -206,21 +207,18 @@ function writesTheChange(
 }
 
 /**
- * Whether a row's change of size moves the scroll with it: every row whose edge nearest the end
- * stands below the view's bottom edge, measured for the first time or again, in either direction.
- * In this reversed list a row grows away from the end, so a row below the view, or one that spans
- * its bottom edge, moves every row the reader sees by its change unless the scroll moves with it.
- * The virtualizer's own rule is made for a list that grows toward its end: it moves the scroll for
- * a row it measures again only when the row stands wholly before the view, since a spanning row
- * there grows below the reader's line, and not while the scroll runs back toward the row, which in
- * this list is the reader scrolling down to the live end.
+ * Whether a row's change of size moves the scroll with it (`movesWithRow`), measured for the first
+ * time or again, in either direction. The virtualizer's own rule is made for a list that grows
+ * toward its end: it moves the scroll for a row it measures again only when the row stands wholly
+ * before the view, since a spanning row there grows below the reader's line, and not while the
+ * scroll runs back toward the row, which in this list is the reader scrolling down to the live end.
  */
 function movesWithRowsBelow(
   item: VirtualItem,
   _delta: number,
   instance: Virtualizer<HTMLDivElement, Element>,
 ): boolean {
-  return item.start < (instance.scrollOffset ?? 0);
+  return movesWithRow(item.start, instance.scrollOffset ?? 0, instance.options.paddingStart);
 }
 
 /**
