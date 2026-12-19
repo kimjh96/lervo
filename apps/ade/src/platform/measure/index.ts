@@ -3,8 +3,9 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
-import { onceHiddenFor } from "../visibility";
+import { captureScenes } from "./capture";
 import { chunkRestart } from "./chunk-restart";
+import { watchCovered } from "./covered";
 import { dragBusy } from "./drag-busy";
 import { earlierHeld } from "./earlier-held";
 import { earlierPages, pageKeys } from "./earlier";
@@ -347,30 +348,8 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "chunk-restart-dark": () => chunkRestart("dark", "chunk-restart-dark"),
   streaming,
   keystroke,
+  ...captureScenes,
 };
-
-/** The scenarios that hide the window themselves; every other one reads a window a person sees. */
-const HIDES_ITSELF: ReadonlySet<string> = new Set(["idle-hidden"]);
-/**
- * How long a window that a scenario reads may stay hidden or covered before the scenario stops:
- * longer than the shell takes to show a window it opened hidden, and short of every wait.
- */
-const COVERED_MS = 2_000;
-
-/**
- * Fails once the window has stayed hidden or covered for `COVERED_MS`, naming when. WebKit stops a
- * covered window's frames, and every wait here counts its limit in frames, so a covered scenario
- * otherwise never reports (pli_f16e819f: a preview covered by another window from 2 s on).
- */
-function whenCovered(): { covered: Promise<never>; stop: () => void } {
-  let stop = () => {};
-  const covered = new Promise<never>((_, reject) => {
-    stop = onceHiddenFor(() => {
-      reject(new Error(`measure_window_covered: ${String(Math.round(performance.now()))} ms`));
-    }, COVERED_MS);
-  });
-  return { covered, stop };
-}
 
 /**
  * Runs `scenario` and hands its report to the shell, which writes it where the harness reads. A
@@ -381,7 +360,7 @@ export async function runMeasurement(scenario: string, host: HostMessages): Prom
   const { invoke } = await import("@tauri-apps/api/core");
   const run = scenarios[scenario];
   const startup = watchStartup(host);
-  const watch = HIDES_ITSELF.has(scenario) ? null : whenCovered();
+  const watch = watchCovered(scenario);
   let report: Report;
   try {
     report =
@@ -393,5 +372,10 @@ export async function runMeasurement(scenario: string, host: HostMessages): Prom
   } finally {
     watch?.stop();
   }
-  await invoke("measure_report", { report: JSON.stringify({ scenario, ...startup(), ...report }) });
+  // The store the webview keeps the page's state in, as the shell reads it from the webview, tells
+  // a capture whether this window is apart from the user's (`measure.rs`).
+  const store = await invoke<string>("measure_store").catch(() => "unread");
+  await invoke("measure_report", {
+    report: JSON.stringify({ scenario, store, ...startup(), ...report }),
+  });
 }
