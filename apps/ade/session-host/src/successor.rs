@@ -143,6 +143,16 @@ impl Successor {
         (successor, handed)
     }
 
+    /// When the file first seen at a check will have stood unchanged for `settled`, while one is
+    /// settling: a check then finds it settled, and finding it, or another file, ends the wait.
+    pub(crate) fn settles_at(&self) -> Option<Instant> {
+        if self.handover.is_none() || self.found.is_some() {
+            return None;
+        }
+        let (_, since) = self.watching.other.as_ref()?;
+        Some(*since + self.settled)
+    }
+
     /// One check at `now`: looks at the installed file, asks a settled new one its version, and
     /// hands over when one names another version and nothing is `occupied`.
     pub(crate) async fn check(

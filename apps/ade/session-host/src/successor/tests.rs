@@ -2,28 +2,13 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, Disconnected, Failure, FailureCode, Launch,
-    TranscriptPage,
-};
-use lervo_session_protocol::Identifier;
-use lervo_session_protocol::codec::MessageCodec;
-use lervo_session_transport::handshake::HostIdentity;
-use lervo_session_transport::token::Token;
-use serde_json::{Map, Value};
 use tokio::time::Instant;
 
 use super::version::{ask_version, version_in};
 use super::{Following, SETTLED, Successor, Watching, stamp, version_line};
-use crate::claims::Claims;
 use crate::diagnostics::Diagnostics;
-use crate::host::{Host, Kept};
-use crate::session::{Run, SessionHandle};
-use crate::turns::Turns;
 
 const OWN: &str = "0.28.0+1111111111111111";
 const OTHER: &str = "0.28.1+2222222222222222";
@@ -50,72 +35,6 @@ fn following(
     let path = executable(directory);
     install(&path, &version_line(OWN));
     Successor::settling(Following::at(path), OWN.to_owned(), Duration::ZERO)
-}
-
-/// A core that opens nothing; the session host's own records decide what is occupied. Its first
-/// answer to `follow_install` takes `first_answer`.
-struct Unreached {
-    first_answer: Duration,
-    answered: AtomicBool,
-}
-
-impl Core for Unreached {
-    type Decoder = Disconnected;
-
-    async fn follow_install(&self) -> bool {
-        if !self.answered.swap(true, Ordering::Relaxed) {
-            tokio::time::sleep(self.first_answer).await;
-        }
-        false
-    }
-
-    fn decoder(&self, _launch: &Launch) -> Disconnected {
-        Disconnected
-    }
-
-    async fn open(&self, _: &str, _: Option<ConversationMode>) -> Result<Launch, Failure> {
-        Err(Failure::new(FailureCode::ApplicationUnavailable))
-    }
-
-    async fn command(&self, _: &str, _: Map<String, Value>) -> Result<CommandOutcome, Failure> {
-        Err(Failure::new(FailureCode::ApplicationUnavailable))
-    }
-
-    async fn transcript(
-        &self,
-        _: &str,
-        _: Option<&str>,
-        _: Option<&str>,
-        _: u64,
-        _: u64,
-    ) -> Result<TranscriptPage, Failure> {
-        Err(Failure::new(FailureCode::ApplicationUnavailable))
-    }
-}
-
-fn host(directory: &tempfile::TempDir, first_answer: Duration) -> Host<Unreached> {
-    let identity = HostIdentity {
-        host_id: "host_test".to_owned(),
-        name: "lervo-session-host".to_owned(),
-        version: OWN.to_owned(),
-    };
-    let kept = Kept {
-        indexes: directory.path().join("indexes"),
-        claims: Claims::new(directory.path().join("claims")),
-        turns: Turns::open(directory.path().join("turns.json")).0,
-    };
-    let core = Unreached {
-        first_answer,
-        answered: AtomicBool::new(false),
-    };
-    Host::new(
-        core,
-        MessageCodec::new().unwrap(),
-        Token::generate().unwrap(),
-        identity,
-        Diagnostics::disabled(),
-        kept,
-    )
 }
 
 #[test]
@@ -208,69 +127,28 @@ async fn hands_over_to_an_installed_file_of_another_version_once_nothing_is_occu
     assert_eq!(handed.try_recv().unwrap(), executable(&directory));
 }
 
-/// What `resident::follow` asks: a turn the core started holds the handover even while every
-/// session is free, an occupied session holds it once no turn runs, and it happens once both
-/// are free.
+/// The follow loop wakes for a settling file only while one settles: never once it is found,
+/// which waits for the work at the interval instead, and never after the handover.
 #[cfg(unix)]
 #[tokio::test]
-async fn hands_over_only_once_no_turn_runs_and_no_session_is_occupied() {
+async fn wakes_for_a_file_only_while_it_settles() {
     let directory = tempfile::tempdir().unwrap();
-    let host = host(&directory, Duration::ZERO);
-    let (mut successor, mut handed) = following(&directory);
-    let diagnostics = Diagnostics::disabled();
-    let (session, _commands, run) = SessionHandle::new(ConversationMode::Native, 1);
-    let (workspace, id) = (
-        Identifier::try_from("wks_1").unwrap(),
-        Identifier::try_from("ses_1").unwrap(),
-    );
-    host.registry().insert(workspace, id, session);
-    run.send_replace(Run::Free);
-    host.room.turns.runs_ahead("ses_2");
-    install(&executable(&directory), &version_line(OTHER));
-    for _ in 0..2 {
-        successor
-            .check(Instant::now(), || host.occupied(), &diagnostics)
-            .await;
-    }
-    assert!(successor.found.is_some(), "found");
-    assert!(handed.try_recv().is_err(), "a running turn holds it");
-    host.room.turns.runs("ses_2", false);
-    run.send_replace(Run::Occupied);
-    successor
-        .check(Instant::now(), || host.occupied(), &diagnostics)
-        .await;
-    assert!(handed.try_recv().is_err(), "an occupied session holds it");
-    run.send_replace(Run::Free);
-    successor
-        .check(Instant::now(), || host.occupied(), &diagnostics)
-        .await;
-    assert_eq!(handed.try_recv().unwrap(), executable(&directory));
-}
-
-/// The resident follow counts the settling from when its checks were due: a file first seen at
-/// a check whose core answered late still hands over at the check `SETTLED` later, not one
-/// interval after it.
-#[cfg(unix)]
-#[tokio::test(start_paused = true)]
-async fn follow_settles_by_its_checks_however_long_the_core_answered() {
-    let directory = tempfile::tempdir().unwrap();
-    let late = Duration::from_secs(2);
-    let host = Arc::new(host(&directory, late));
     let path = executable(&directory);
     install(&path, &version_line(OWN));
-    let (successor, handed) =
+    let (mut successor, _handed) =
         Successor::settling(Following::at(path.clone()), OWN.to_owned(), SETTLED);
+    let diagnostics = Diagnostics::disabled();
+    assert_eq!(successor.settles_at(), None, "nothing installed yet");
     install(&path, &version_line(OTHER));
-    let started = Instant::now();
-    let follow = tokio::spawn(crate::resident::follow(
-        Arc::downgrade(&host),
-        Some(successor),
-    ));
-    assert_eq!(handed.await.unwrap(), path);
-    let waited = started.elapsed();
-    follow.abort();
-    assert!(waited >= SETTLED, "{waited:?}");
-    assert!(waited < SETTLED + late, "{waited:?}");
+    let seen = Instant::now();
+    successor.check(seen, || true, &diagnostics).await;
+    assert_eq!(successor.settles_at(), Some(seen + SETTLED));
+    successor.check(seen + SETTLED, || true, &diagnostics).await;
+    assert_eq!(successor.settles_at(), None, "found, held by the work");
+    successor
+        .check(seen + SETTLED, || false, &diagnostics)
+        .await;
+    assert_eq!(successor.settles_at(), None, "handed over");
 }
 
 #[cfg(unix)]
@@ -338,3 +216,6 @@ fn ends_a_file_that_does_not_answer_in_time() {
     assert_eq!(ask_version(&path, Duration::from_millis(200)), None);
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[cfg(unix)]
+mod follow;
