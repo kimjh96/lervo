@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import type { RoomContext } from "../src/room-delivery.js";
 import { residentRoomPorts } from "../src/work-link-resident.js";
-import { type WorkLook, workLookLine } from "../src/work-look-cost.js";
+import { LOOK_STEPS, type LookStep, type WorkLook, workLookLine } from "../src/work-look-cost.js";
 import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 /**
@@ -35,6 +35,9 @@ const context: RoomContext = {
 /** What one read of a repository's records costs on this host's clock. */
 const READ_MS = 1000;
 const NONE = { running: [], unknown: [] };
+/** Each step's time: the steps named take theirs, every other step none. */
+const steps = (took: Partial<Record<LookStep, number>> = {}): Record<LookStep, number> =>
+  Object.fromEntries(LOOK_STEPS.map((step) => [step, took[step] ?? 0])) as Record<LookStep, number>;
 
 class Host {
   readonly ledgers = new Map<string, WorkLedger>([
@@ -49,6 +52,8 @@ class Host {
   /** How many times a conversation was loaded, and how many loads fail before one reads. */
   contexts = 0;
   contextsFailing = 0;
+  /** What loading a conversation costs on this host's clock. */
+  contextMs = 0;
   /** Whether Haru's turn runs, so each of Haru's calls is held back and stays due. */
   haruRuns = false;
   private ms = Date.parse("2026-12-18T09:00:00.000Z");
@@ -72,6 +77,7 @@ class Host {
     },
     contextOf: async () => {
       this.contexts += 1;
+      this.ms += this.contextMs;
       if (this.contextsFailing > 0) {
         this.contextsFailing -= 1;
         throw new Error("launch records unreadable");
@@ -122,7 +128,37 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     expect(await host.room.due()).toHaveLength(1);
     // Nothing was owed, so settling read nothing; the look read both repositories.
     expect(host.looks).toEqual([
-      { tookMs: 2 * READ_MS, settleMs: 0, repositories: 2, held: 0, given: 1 },
+      {
+        tookMs: 2 * READ_MS,
+        settleMs: 0,
+        repositories: 2,
+        held: 0,
+        given: 1,
+        steps: steps({ read: 2 * READ_MS }),
+        slowestMs: READ_MS,
+      },
+    ]);
+  });
+
+  it("names the step that took the time, summed over repositories, and the slowest repository (pli_48ffcee4)", async () => {
+    const host = new Host();
+    host.contextMs = 300;
+    host.given("/a");
+    host.given("/b");
+    host.locked.add("/b");
+    expect(await host.room.due()).toHaveLength(1);
+    // "/b" did not read, so only "/a" looked for its call: its read and its call are its time.
+    // The failed read of "/b" counts as a read, and not toward "/a".
+    expect(host.looks).toEqual([
+      {
+        tookMs: 2 * READ_MS + 300,
+        settleMs: 0,
+        repositories: 1,
+        held: 0,
+        given: 1,
+        steps: steps({ read: 2 * READ_MS, calls: 300 }),
+        slowestMs: READ_MS + 300,
+      },
     ]);
   });
 
@@ -133,7 +169,15 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     // The app came back: settling reads both; "/b" cannot be read, so the look skips it.
     expect(await host.room.cutOff(NONE)).toHaveLength(1);
     expect(host.looks).toEqual([
-      { tookMs: 3 * READ_MS, settleMs: 2 * READ_MS, repositories: 1, held: 1, given: 1 },
+      {
+        tookMs: 3 * READ_MS,
+        settleMs: 2 * READ_MS,
+        repositories: 1,
+        held: 1,
+        given: 1,
+        steps: steps({ read: READ_MS }),
+        slowestMs: READ_MS,
+      },
     ]);
   });
 
@@ -143,7 +187,17 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     host.rootsFail = true;
     expect(await host.room.cutOff(NONE)).toEqual([]);
     expect(host.lookFailures).toEqual([new Error("registry unreadable")]);
-    expect(host.looks).toEqual([{ tookMs: 0, settleMs: null, repositories: 0, held: 0, given: 0 }]);
+    expect(host.looks).toEqual([
+      {
+        tookMs: 0,
+        settleMs: null,
+        repositories: 0,
+        held: 0,
+        given: 0,
+        steps: steps(),
+        slowestMs: 0,
+      },
+    ]);
   });
 
   it("loads a conversation once however many of its calls it looks at, and again at the next look (pli_d9f2fa68)", async () => {
@@ -174,14 +228,38 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
       (line) => lines.push(line),
       () => undefined,
     );
-    ports.looked!({ tookMs: 1234, settleMs: 56, repositories: 7, held: 1, given: 2 });
-    ports.looked!({ tookMs: 9, settleMs: null, repositories: 0, held: 0, given: 0 });
+    const read = { steps: steps({ read: 800, close_landed: 300, calls: 70 }), slowestMs: 900 };
+    ports.looked!({ tookMs: 1234, settleMs: 56, repositories: 7, held: 1, given: 2, ...read });
+    ports.looked!({
+      tookMs: 9,
+      settleMs: null,
+      repositories: 0,
+      held: 0,
+      given: 0,
+      steps: steps(),
+      slowestMs: 0,
+    });
+    const none = "read_ms=0 landed_waits_ms=0 waits_run_out_ms=0 handed_runs_ms=0 runners_ms=0";
     expect(lines).toEqual([
-      "work_look took_ms=1234 settle_ms=56 repositories=7 held=1 given=2",
-      "work_look took_ms=9 settle_ms=failed repositories=0 held=0 given=0",
+      "work_look took_ms=1234 settle_ms=56 repositories=7 held=1 given=2 slowest_ms=900 " +
+        "read_ms=800 landed_waits_ms=0 waits_run_out_ms=0 handed_runs_ms=0 runners_ms=0 " +
+        "close_landed_ms=300 delegate_ms=0 calls_ms=70",
+      "work_look took_ms=9 settle_ms=failed repositories=0 held=0 given=0 slowest_ms=0 " +
+        `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0`,
     ]);
-    expect(workLookLine({ tookMs: 0, settleMs: 0, repositories: 0, held: 0, given: 0 })).toBe(
-      "work_look took_ms=0 settle_ms=0 repositories=0 held=0 given=0",
+    expect(
+      workLookLine({
+        tookMs: 0,
+        settleMs: 0,
+        repositories: 0,
+        held: 0,
+        given: 0,
+        steps: steps(),
+        slowestMs: 0,
+      }),
+    ).toBe(
+      "work_look took_ms=0 settle_ms=0 repositories=0 held=0 given=0 slowest_ms=0 " +
+        `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0`,
     );
   });
 });
