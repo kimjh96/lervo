@@ -147,9 +147,7 @@ it("lists the team when one role source fails its evaluation bundle, with only t
     [teammate.agentId, learning.agentId, reviewer.agentId].sort(),
   );
   for (const agentId of [teammate.agentId, learning.agentId])
-    expect(agents.find((agent) => agent.agentId === agentId)).not.toHaveProperty(
-      "roleResolution",
-    );
+    expect(agents.find((agent) => agent.agentId === agentId)).not.toHaveProperty("roleResolution");
   expect(agents.find((agent) => agent.agentId === reviewer.agentId)).toMatchObject({
     roleResolution: { status: "unresolved", code: "evaluation_bundle_invalid" },
   });

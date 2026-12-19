@@ -91,8 +91,7 @@ function customContract(
  * lacks, since every worktree shares one agent registry. Its own source of a role wins.
  */
 type RepositoryRoleEntry = { path: string } & (
-  | { source: RepositoryRoleSource }
-  | { invalid: RoleContractError }
+  { source: RepositoryRoleSource } | { invalid: RoleContractError }
 );
 
 async function repositorySources(
@@ -213,7 +212,8 @@ function resolveRoleContracts(sources: Map<string, RepositoryRoleEntry>): RoleRe
 function resolveRoleRegistry(sources: Map<string, RepositoryRoleEntry>): RoleRegistry {
   const resolved = new Map<string, ResolvedRoleContract>();
   const failures = new Map<string, RoleContractError>();
-  for (const [roleId, entry] of sources) if ("invalid" in entry) failures.set(roleId, entry.invalid);
+  for (const [roleId, entry] of sources)
+    if ("invalid" in entry) failures.set(roleId, entry.invalid);
   for (const definition of listBuiltInRoleDefinitions())
     resolved.set(
       definition.profile.roleId,
@@ -274,7 +274,9 @@ function resolveRoleRegistry(sources: Map<string, RepositoryRoleEntry>): RoleReg
   }
   // The memo hands out private clones of these contracts.
   return {
-    contracts: [...resolved.values()].sort((left, right) => left.roleId.localeCompare(right.roleId)),
+    contracts: [...resolved.values()].sort((left, right) =>
+      left.roleId.localeCompare(right.roleId),
+    ),
     failures,
   };
 }

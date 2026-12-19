@@ -7,8 +7,7 @@ const MAXIMUM_REGISTRIES = 16;
 
 /** One repository role file: its parsed source, or the reason that role alone cannot resolve. */
 export type RoleSourceEntry = { path: string } & (
-  | { source: unknown }
-  | { invalid: RoleContractError }
+  { source: unknown } | { invalid: RoleContractError }
 );
 
 /**

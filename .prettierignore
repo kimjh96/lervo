@@ -2101,8 +2101,6 @@ apps/ade/src/i18n/generated/
 # sha256:e1b7e63c755f7241a1c61bf9a52f65e8f4e0aab8bb03a3cbbcb38a4375ecdbad
 /docs/specifications/execution/authority-and-repository/capability-decisions/packages-and-evidence.md
 # sha256:b77ba0f4ba01f1ed971c8798615c49a94a22dd0d035f4fe20a54e69472637ebf
-/docs/specifications/execution/authority-and-repository/capability-decisions/role-contracts.md
-# sha256:8d4b57166733ca95b5eb21f2ea7d665ae42c2e0cebaff8025e2f98a42b402358
 /docs/specifications/execution/authority-and-repository/capability-decisions/write-approval.md
 # sha256:779cf9d20e3dd85448d816c59035d04f30aeea5a0c9257e2fd7abebb6abec3aa
 /docs/specifications/execution/authority-and-repository/entrypoints-and-language.md

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b8b00aa244a13a81566c54fa"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The session host accepts evaluation_bundle_invalid as a role_unresolved code, so a team with one role whose evaluation bundle is invalid still lists."
