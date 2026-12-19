@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-31
 Amends: [ADR-0470](../../../operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (service tool directories)
-Amended by: [ADR-0612](0612-choose-models-by-role-from-one-selection.md), [ADR-0762](0762-ask-the-owners-interactive-login-shell-for-the-tool-path.md)
+Amended by: [ADR-0612](0612-choose-models-by-role-from-one-selection.md), [ADR-0762](0762-ask-the-owners-interactive-login-shell-for-the-tool-path.md), [ADR-0849](0849-close-the-admission-probe-budget-by-time.md)
 
 ## Context
 
@@ -66,7 +66,7 @@ Each candidate is identified by its real path, version, content hash, invocation
 
 Each host publishes its detected and admitted providers and versions in its continuity peer record (ADR-0469). Hosts may run different installed versions, because each runs what its owner installed. They behave the same because each runs only executables that pass the same contract. The health projection shows the provider and version each host uses, and shows a difference when it exists. The selected provider comes from the worker’s last model-call observation. Reconciliation publishes currently admissible candidates separately and never substitutes the first delegation entry for that observation.
 
-Automatic pause re-probes normalize native timeouts to `probe_timed_out` and invalid responses to `probe_failed`, including runner preparation failures. These results leave the pause intact and permit evaluation of the next allowed candidate. Authority, budget, and usage-recording errors retain their original scope and propagate.
+Automatic pause re-probes normalize native timeouts to `probe_timed_out` and invalid responses to `probe_failed`, including runner preparation failures. These results leave the pause intact and permit evaluation of the next allowed candidate. Authority and usage-recording errors retain their original scope and propagate; a spent probe budget skips the provider (ADR-0849).
 
 ### Nothing silent
 
@@ -95,7 +95,7 @@ Focused tests must show:
 - A NULL-reset pause first re-probes after one hour, doubles later delays to 24 hours, and clears only on native success with observed usage. A newer failure during that probe is preserved. Disallowed providers and cached-only observers never probe; continuity still reports pause age and next eligibility.
 - Unprobed native candidates reuse detection identities without rehashing or another version command. Later delegation or preference changes still require their first contract probe.
 - Concurrent cache readers and probes cannot overwrite a newer admission; cached-only observers never write. Local continuity inspection preserves database bytes, permissions, schema, and sidecar files for current and old stores. An absent or failed admission read never hides unrelated findings.
-- A timed-out or invalid native pause re-probe leaves the pause intact and evaluates an allowed fallback. Authority and budget errors still abort resolution.
+- A timed-out or invalid native pause re-probe leaves the pause intact and evaluates an allowed fallback. Authority errors still abort resolution.
 - Schema-before-4 conversation background normalization uses the same admission and per-call identity checks.
 - Continuity preserves the worker observation when preferred and delegation orders differ.
 - A Codex build that exposes tool definitions is rejected, and an admitted Claude runs the stage.

@@ -625,21 +625,20 @@ it("reuses unprobed script detection until the candidate is evaluated for use", 
   expect(createReadStream).toHaveBeenCalledTimes(hashes);
 });
 
-it.each([
-  "knowledge_authority_unavailable",
-  "normalization_budget_exceeded",
-  "knowledge_capacity_unavailable",
-])("preserves the resolution failure scope for %s", async (code) => {
-  const f = await fixture();
-  const probe = vi.fn(async () => {
-    throw Object.assign(new Error("unavailable"), { code });
-  });
-  await expect(
-    resolveAdmittedProviderCli({ ...f.input, preferred: "claude", probe }),
-  ).rejects.toMatchObject({ code });
-  expect(probe).toHaveBeenCalledTimes(1);
-  expect(probe).toHaveBeenCalledWith(expect.objectContaining({ provider: "claude" }));
-});
+it.each(["knowledge_authority_unavailable", "knowledge_capacity_unavailable"])(
+  "preserves the resolution failure scope for %s",
+  async (code) => {
+    const f = await fixture();
+    const probe = vi.fn(async () => {
+      throw Object.assign(new Error("unavailable"), { code });
+    });
+    await expect(
+      resolveAdmittedProviderCli({ ...f.input, preferred: "claude", probe }),
+    ).rejects.toMatchObject({ code });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledWith(expect.objectContaining({ provider: "claude" }));
+  },
+);
 
 it("serializes concurrent probes while cached-only observers cannot overwrite new results", async () => {
   const f = await fixture();

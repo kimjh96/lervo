@@ -10,6 +10,9 @@ import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 /**
  * One bounded private projection. Reservations survive failures and process restarts under one
  * evaluation logic; ADR-0520 gives each batch a fresh budget once new logic is deployed.
+ *
+ * A batch whose obligation no event ever closes passes `windowMs`: its spend closes that long after
+ * its first reservation, and the next reservation opens a fresh budget (ADR-0536).
  */
 export async function reserveConvergenceProviderCall(input: {
   repositoryRoot: string;
@@ -17,6 +20,8 @@ export async function reserveConvergenceProviderCall(input: {
   events: OutboxStore;
   batchId: string;
   maximumCalls: number;
+  windowMs?: number;
+  now?: Date;
 }): Promise<number> {
   const directory = resolve(input.repositoryRoot, ".lervo/state/knowledge");
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -33,16 +38,16 @@ export async function reserveConvergenceProviderCall(input: {
   db.exec(
     "CREATE TABLE IF NOT EXISTS budgets (batch_hash TEXT PRIMARY KEY, calls INTEGER NOT NULL, obligation_id TEXT)",
   );
-  if (
-    !sqliteRows(db.prepare("PRAGMA table_info(budgets)").all()).some(
-      (row) => row.name === "obligation_id",
-    )
-  )
+  const columns = sqliteRows(db.prepare("PRAGMA table_info(budgets)").all()).map((row) => row.name);
+  if (!columns.includes("obligation_id"))
     db.exec("ALTER TABLE budgets ADD COLUMN obligation_id TEXT");
+  if (!columns.includes("closes_at")) db.exec("ALTER TABLE budgets ADD COLUMN closes_at INTEGER");
+  const now = (input.now ?? new Date()).getTime();
   let transaction = false;
   try {
     db.exec("BEGIN IMMEDIATE");
     transaction = true;
+    db.prepare("DELETE FROM budgets WHERE closes_at IS NOT NULL AND closes_at<=?").run(now);
     for (const row of sqliteRows(
       db
         .prepare(
@@ -60,21 +65,44 @@ export async function reserveConvergenceProviderCall(input: {
       )
         db.prepare("DELETE FROM budgets WHERE obligation_id=?").run(id);
     }
+    // A windowed obligation's rows spent before windows existed, under this evaluation logic or
+    // an earlier one no reservation reads again, have no close yet; their window starts now.
+    const windowed =
+      input.windowMs === undefined
+        ? 0
+        : Number(
+            db
+              .prepare("UPDATE budgets SET closes_at=? WHERE obligation_id=? AND closes_at IS NULL")
+              .run(now + input.windowMs, input.obligationId).changes,
+          );
     const id = sha256(canonicalJson([input.batchId, convergenceEvaluationContract()]));
-    const prior = sqliteRow(db.prepare("SELECT calls FROM budgets WHERE batch_hash=?").get(id));
+    const prior = sqliteRow(
+      db.prepare("SELECT calls,closes_at FROM budgets WHERE batch_hash=?").get(id),
+    );
     const count = prior === undefined ? 0 : Number(prior.calls);
+    const closesAt =
+      input.windowMs === undefined
+        ? null
+        : prior === undefined
+          ? now + input.windowMs
+          : Number(prior.closes_at);
     if (!Number.isSafeInteger(count) || count < 0)
       throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain");
-    if (count >= input.maximumCalls)
+    if (count >= input.maximumCalls) {
+      if (windowed > 0) {
+        db.exec("COMMIT");
+        transaction = false;
+      }
       throw new KnowledgeConvergenceRuntimeError("normalization_budget_exceeded");
+    }
     if (
       prior === undefined &&
       Number(sqliteRow(db.prepare("SELECT count(*) AS count FROM budgets").get())!.count) >= 8192
     )
       throw new KnowledgeConvergenceRuntimeError("knowledge_capacity_unavailable");
     db.prepare(
-      "INSERT INTO budgets(batch_hash,calls,obligation_id) VALUES(?,?,?) ON CONFLICT(batch_hash) DO UPDATE SET calls=excluded.calls",
-    ).run(id, count + 1, input.obligationId);
+      "INSERT INTO budgets(batch_hash,calls,obligation_id,closes_at) VALUES(?,?,?,?) ON CONFLICT(batch_hash) DO UPDATE SET calls=excluded.calls,closes_at=excluded.closes_at",
+    ).run(id, count + 1, input.obligationId, closesAt);
     db.exec("COMMIT");
     transaction = false;
     return count + 1;
