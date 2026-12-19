@@ -68,17 +68,27 @@ export function servedTerminalContextWarmRunner(
     admit: async () => {
       if (!(await warmth.beforeRequest())) throw new TerminalContextRunBlocked(["warming"]);
     },
-    run: servedTerminalContextRun(store, warmth),
+    run: servedRun(store, warmth),
   };
 }
 
 /**
- * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
- * server warms the checkout it served last; a lane passes no `warmth`.
+ * What a lane runs: a served hook that warms nothing. A run that warms comes only with its
+ * admission, from `servedTerminalContextWarmRunner`.
  */
 export function servedTerminalContextRun(
   store: string,
-  warmth?: TerminalContextWarmth,
+): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
+  return servedRun(store, null);
+}
+
+/**
+ * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
+ * server warms the checkout it served last.
+ */
+function servedRun(
+  store: string,
+  warmth: TerminalContextWarmth | null,
 ): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
   return async (request) => {
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
