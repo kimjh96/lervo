@@ -311,8 +311,9 @@ describe("lervo work (ADR-0700)", () => {
     expect(nearly.record?.itemId).not.toBe(record.itemId);
   });
 
-  // ADR-0850: a run of a development build is no evidence of the installed product.
-  it("runs nothing and records nothing for `installed` from a lervo that is no installed release", async () => {
+  // ADR-0850: a run for a check the worker's role does not name is evidence for nothing. No role
+  // source names an installed_app check yet (ADR-0846 decision 6).
+  it("runs nothing and records nothing for `installed` naming a check the worker's role does not name", async () => {
     const at = await setup();
     const record = await given(at);
     const entry = process.env.LERVO_CLI_ENTRY;
@@ -320,13 +321,13 @@ describe("lervo work (ADR-0700)", () => {
     try {
       const session = io(at.root);
       const code = await runWorkCommand(
-        ["installed", record.itemId, "--", "--version"],
+        ["installed", record.itemId, "--check", "core.installed-run", "--", "--version"],
         session.value,
         caller(at.orin),
       );
       expect(code).toBe(1);
       expect(session.stdout.join("")).toBe("");
-      expect(session.stderr.join("")).toContain("work_installed_unknown");
+      expect(session.stderr.join("")).toContain("work_installed_check_unknown");
     } finally {
       if (entry !== undefined) process.env.LERVO_CLI_ENTRY = entry;
     }

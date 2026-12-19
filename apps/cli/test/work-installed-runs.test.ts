@@ -17,7 +17,7 @@ import {
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
 
 import type { Context } from "../src/work-command-moves.js";
-import { installedItemOf } from "../src/work-installed-item.js";
+import { installedCheckOf, installedItemOf } from "../src/work-installed-item.js";
 import { INSTALLED_RUN_REASONS } from "../src/work-installed-reader.js";
 import {
   readInstalledRuns,
@@ -52,6 +52,7 @@ afterEach(async () => {
 const run = (overrides: Partial<InstalledRun> = {}): InstalledRun => ({
   at: "2026-12-19T06:00:00.000Z",
   itemId: ITEM,
+  checkId: "core.installed-run",
   agentId: "agt_noel",
   product: "cli",
   version: "0.103.0",
@@ -220,6 +221,52 @@ describe("the installed_app reader (ADR-0850)", () => {
     expect(failed.evidence[0]?.said).toContain("ended by SIGTERM");
   });
 
+  // Bora on #1886 (273c9acc7): every installed_app check took the same verdict, and the latest run
+  // of any command decided it; a run is now evidence only for the check it was recorded under.
+  it("judges each check on the runs recorded for it, never on a run for another check", async () => {
+    const ade: RoleEvaluationCheck = {
+      ...INSTALLED_CHECK,
+      checkId: "ade.opens-conversation",
+      requirement: "The installed ADE opens a conversation.",
+    };
+    const both: WorkRoleCheckPorts = {
+      ...ports([
+        run({ command: [] }),
+        run({ checkId: "core.other-run", exitCode: 1, at: "2026-12-19T06:10:00.000Z" }),
+      ]),
+      checksOf: async () => [INSTALLED_CHECK, ade],
+    };
+    const { checks } = await judgeWorkRoleChecks(
+      { agentId: "agt_noel", itemId: ITEM, commit: WORK_COMMIT },
+      both,
+    );
+    expect(
+      checks.map(({ checkId, status, reason, detail }) => [checkId, status, reason, detail]),
+    ).toEqual([
+      [
+        "core.installed-run",
+        "passed",
+        INSTALLED_RUN_REASONS.passed,
+        "1 run(s) recorded for other checks",
+      ],
+      [
+        "ade.opens-conversation",
+        "unknown",
+        INSTALLED_RUN_REASONS.unrecorded,
+        "2 run(s) recorded for other checks",
+      ],
+    ]);
+  });
+
+  it("reads the work's runs once for all its checks", async () => {
+    const installedRuns = vi.fn(async () => ({ runs: [run()], skipped: 0 }));
+    await judgeWorkRoleChecks(
+      { agentId: "agt_noel", itemId: ITEM, commit: WORK_COMMIT },
+      { ...ports([]), installedRuns, checksOf: async () => [INSTALLED_CHECK, INSTALLED_CHECK] },
+    );
+    expect(installedRuns).toHaveBeenCalledTimes(1);
+  });
+
   it("says unread lines, and is unreadable when Git cannot tell", async () => {
     const counted = await judge(WORK_COMMIT, ports([], undefined, 2));
     expect(counted).toMatchObject({
@@ -293,7 +340,13 @@ describe("lervo work installed (ADR-0850)", () => {
     };
     return { value, recorded };
   }
-  const input = (program: string[]) => ({ root: "/r", agentId: "agt_noel", itemId: ITEM, program });
+  const input = (program: string[]) => ({
+    root: "/r",
+    agentId: "agt_noel",
+    itemId: ITEM,
+    checkId: "core.installed-run",
+    program,
+  });
 
   it("records the run with its release, revision, command words, and how it ended", async () => {
     const { value, recorded } = workPorts();
@@ -305,13 +358,14 @@ describe("lervo work installed (ADR-0850)", () => {
       at: "2026-12-19T06:00:00.000Z",
       tag: "v0.103.0",
       revision: NEW_BUILD,
+      checkId: "core.installed-run",
       command: ["knowledge", "query"],
       exitCode: 0,
       durationMs: 1500,
     });
     expect(JSON.stringify(kept)).not.toContain("private words");
     expect(text).toBe(
-      `Recorded for ${ITEM}: lervo knowledge query on v0.103.0 (cccccccccccc) exited 0 (installed-run:${ITEM}@2026-12-19T06:00:00.000Z).\n`,
+      `Recorded for core.installed-run of ${ITEM}: lervo knowledge query on v0.103.0 (cccccccccccc) exited 0 (installed-run:${ITEM}@2026-12-19T06:00:00.000Z).\n`,
     );
   });
 
@@ -344,29 +398,30 @@ describe("lervo work installed (ADR-0850)", () => {
     expect(commandWordsOf(["--version"])).toEqual([]);
   });
 
-  it("takes no --json and no option of another action", () => {
+  it("takes --check, no --json, and no option of another action", () => {
     const check = (args: string[]) => {
       const { values, positionals } = parseWorkArguments(args);
       checkWorkArguments(positionals[0], positionals, values);
     };
-    expect(() => check(["installed", ITEM, "--json"])).toThrow(/no --json/u);
+    expect(() => check(["installed", ITEM, "--check", "a", "--json"])).toThrow(/no --json/u);
     expect(() => check(["installed", "--commit", WORK_COMMIT])).toThrow(/no --commit/u);
-    expect(() => check(["installed", ITEM])).not.toThrow();
+    expect(() => check(["installed", ITEM])).toThrow(/takes --check/u);
+    expect(() => check(["installed", ITEM, "--check", "core.installed-run"])).not.toThrow();
   });
 });
 
 describe("the work an installed run is recorded for (ADR-0850)", () => {
   const REVIEW = `pli_${"4".repeat(24)}`;
   const record = (itemId: string, reviews: string | null) =>
-    ({ itemId, reviews }) as unknown as WorkRecord;
+    ({ itemId, reviews, worker: { kind: "agent", agentId: "agt_noel" } }) as unknown as WorkRecord;
   const ledger = (...records: WorkRecord[]) =>
     ({ records: new Map(records.map((entry) => [entry.itemId, entry])) }) as unknown as WorkLedger;
   const context = (item: string) => ({ item }) as unknown as Context;
 
   it("records a reviewer's run for the work the review reviews", () => {
     const held = ledger(record(ITEM, null), record(REVIEW, ITEM));
-    expect(installedItemOf(context(REVIEW), held, ["--version"])).toBe(ITEM);
-    expect(installedItemOf(context(ITEM), held, ["--version"])).toBe(ITEM);
+    expect(installedItemOf(context(REVIEW), held, ["--version"]).itemId).toBe(ITEM);
+    expect(installedItemOf(context(ITEM), held, ["--version"]).itemId).toBe(ITEM);
   });
 
   it("refuses no program, work not recorded, and a review of work not recorded", () => {
@@ -378,5 +433,49 @@ describe("the work an installed run is recorded for (ADR-0850)", () => {
     expect(() => installedItemOf(context(REVIEW), held, ["status"])).toThrow(
       expect.objectContaining({ code: "work_installed_item_unknown" }),
     );
+  });
+
+  it("takes only an installed_app check of the worker's role, and says a role that did not read", async () => {
+    const work = record(ITEM, null);
+    const roles = (
+      checks: readonly RoleEvaluationCheck[],
+      roleId: string | null = "core-engineer",
+    ) => ({
+      roleOf: async () => roleId,
+      checksOf: async () => checks,
+    });
+    const tests = { ...INSTALLED_CHECK, checkId: "core.tests", category: "tests" } as const;
+    await expect(
+      installedCheckOf(work, "core.installed-run", roles([tests, INSTALLED_CHECK])),
+    ).resolves.toBe("core.installed-run");
+    await expect(
+      installedCheckOf(work, "core.tests", roles([tests, INSTALLED_CHECK])),
+    ).rejects.toMatchObject({
+      code: "work_installed_check_unknown",
+      message: expect.stringContaining("it names core.installed-run"),
+    });
+    await expect(
+      installedCheckOf(work, "core.installed-run", roles([tests])),
+    ).rejects.toMatchObject({
+      code: "work_installed_check_unknown",
+      message: expect.stringContaining("names no installed_app check"),
+    });
+    await expect(
+      installedCheckOf(work, "core.installed-run", roles([], null)),
+    ).rejects.toMatchObject({
+      code: "work_installed_check_unknown",
+      message: expect.stringContaining("is no agent of this project"),
+    });
+    await expect(
+      installedCheckOf(work, "core.installed-run", {
+        roleOf: async () => "core-engineer",
+        checksOf: async () => {
+          throw new Error("role source hash mismatch");
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "work_installed_role_unreadable",
+      message: expect.stringContaining("role source hash mismatch"),
+    });
   });
 });

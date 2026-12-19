@@ -19,6 +19,8 @@ const KEPT_RUNS = 50;
 /** A file past this many bytes was not written by this store, and is read as unreadable. */
 const MAXIMUM_READ_BYTES = 2 * MAXIMUM_ITEM_BYTES;
 const ITEM_FILE = /^pli_[a-f0-9]{24}\.jsonl$/u;
+/** A role check's ID, as the role evaluation schema bounds it. */
+const CHECK_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -28,6 +30,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface InstalledRun {
   at: string;
   itemId: string;
+  /** The `installed_app` check of the worker's role the run is evidence for. */
+  checkId: string;
   agentId: string;
   product: "cli";
   version: string;
@@ -58,6 +62,8 @@ function runOf(value: unknown, itemId: string): InstalledRun | null {
     !isText(entry?.at) ||
     !Number.isFinite(Date.parse(entry.at)) ||
     entry.itemId !== itemId ||
+    typeof entry.checkId !== "string" ||
+    !CHECK_ID.test(entry.checkId) ||
     !isText(entry.agentId) ||
     entry.product !== "cli" ||
     !isText(entry.version) ||

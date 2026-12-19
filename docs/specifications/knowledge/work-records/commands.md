@@ -16,7 +16,7 @@ lervo work drop <item-id> [--aside]
 lervo work wait [<item-id>] --run [--within <duration>] -- <program> [<argument>...]
 lervo work wait [<item-id>] --until <time>
 lervo work wait [<item-id>] --landed <commit>
-lervo work installed [<item-id>] -- <lervo argument>...
+lervo work installed [<item-id>] --check <check-id> -- <lervo argument>...
 ```
 
 Each also takes `--root <path>` and `--json`, before the `--` of `wait --run`; `installed` takes no `--json`, since the installed CLI's own output is on stdout.
@@ -57,7 +57,10 @@ The rules trust the commit they are given, so the commands check it first.
 
 A `done` that wrote a change judges the checks of the worker's role ([ADR-0846](../../../decisions/coordination/work-records/0846-judge-the-worker-roles-checks-on-work-done.md)): for a result, the record's worker on the result's commit; for a verdict, the reviewed work's worker on the commit the verdict names, else the reviewed result's commit. Each check is `passed`, `failed`, or `unknown`, with a reason code and the evidence it was judged on.
 
-- **`installed_app` is read from installed runs** ([ADR-0850](../../../decisions/coordination/work-records/0850-record-installed-cli-runs-as-evidence-for-work.md)). `lervo work installed [<item-id>] -- <lervo argument>...` runs the installed release with those arguments and records the run for the work, or for the work a review reviews. The record keeps the release tag, the revision it was built from, and how the run ended. A CLI without a matching install marker runs nothing (`work_installed_unknown`). The latest run whose revision holds the judged commit decides: `installed_run_passed` or `installed_run_failed`. No commit, no run, and no run of a release holding the commit are `unknown`: `installed_run_no_commit`, `installed_run_unrecorded`, and `installed_run_before_commit`.
+- **`installed_app` is read from installed runs** ([ADR-0850](../../../decisions/coordination/work-records/0850-record-installed-cli-runs-as-evidence-for-work.md)). `lervo work installed [<item-id>] --check <check-id> -- <lervo argument>...` runs the installed release with those arguments and records the run for the work, or for the work a review reviews, under the check it names. The record keeps the check, the release tag, the revision it was built from, and how the run ended.
+  - Nothing runs when the CLI has no matching install marker (`work_installed_unknown`), or when `--check` names no `installed_app` check of the worker's role (`work_installed_check_unknown`, naming the checks the role has). A role that does not read is `work_installed_role_unreadable`.
+  - Each check reads only the runs recorded under its own ID. The latest of them whose revision holds the judged commit decides: `installed_run_passed` or `installed_run_failed`. No commit, no run for the check, and no run of a release holding the commit are `unknown`: `installed_run_no_commit`, `installed_run_unrecorded`, and `installed_run_before_commit`. The detail counts runs recorded for other checks.
+  - Before, every `installed_app` check of a role took the verdict of the work's latest run, whatever it ran: a `--version` run passed a check about the ADE, and a later unrelated failure failed a passed check (Bora on #1886).
 - **Every other category has no reader yet**, so `tests` and the rest are `role_check_unread`. Nothing here asks a forge ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)).
 - **An agent the project does not know** is `role_check_agent_unknown`, and a role that does not read is `role_check_role_unreadable`.
 

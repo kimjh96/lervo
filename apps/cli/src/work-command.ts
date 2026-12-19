@@ -26,7 +26,7 @@ import {
 } from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
-import { installedItemOf } from "./work-installed-item.js";
+import { installedCheckOf, installedItemOf } from "./work-installed-item.js";
 import { installedWorkPorts, runInstalledWork } from "./work-installed-command.js";
 import { refusalFailure } from "./work-done-landed.js";
 import { learnedLine } from "./work-learned-command.js";
@@ -198,10 +198,13 @@ async function answerInstalled(
   io: CliIo,
   environment: NodeJS.ProcessEnv,
 ): Promise<number> {
+  const work = installedItemOf(context, readWorkLedger(context.storage), program);
+  const root = context.repositoryRoot;
   const input = {
-    root: context.repositoryRoot,
+    root,
     agentId: context.caller.agent.agentId,
-    itemId: installedItemOf(context, readWorkLedger(context.storage), program),
+    itemId: work.itemId,
+    checkId: await installedCheckOf(work, context.values.check!, workRoleCheckPorts(root)),
     program,
   };
   const { run, text } = await runInstalledWork(input, installedWorkPorts(io.cwd, environment));

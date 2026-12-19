@@ -19,7 +19,7 @@ export const workUsage = [
   "  lervo work wait [<item-id>] --for <item-id> [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --landed <commit> [--root <path>] [--json]",
   "  lervo work next <item-id>... | none [--root <path>] [--json]",
-  "  lervo work installed [<item-id>] [--root <path>] -- <lervo argument>...",
+  "  lervo work installed [<item-id>] --check <check-id> [--root <path>] -- <lervo argument>...",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
@@ -30,7 +30,7 @@ export const workUsage = [
   "    record it is not linked to, such as your merge for the release record: no step of rule 2 runs while it is open,",
   "    and your next turn starts when it ends (ADR-0737). --landed waits until the default branch holds that commit, as",
   "    of the last fetch, within 24 hours; Git must know the commit, and it must not be on the default branch yet.",
-  "    installed runs this installed release of lervo with the arguments after -- and records the run, its release and the revision it was built from, as evidence for the work, or for the work a review reviews; done judges installed_app role checks from it (ADR-0850). A lervo that is not an installed release runs nothing.",
+  "    installed runs this installed release of lervo with the arguments after -- and records the run, its release and the revision it was built from, as evidence for the installed_app check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from it (ADR-0850). A lervo that is not an installed release, or a check the role does not name, runs nothing.",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
   "    --rule-kept and --rule-violated name the owner rules with a review point that the verdict judged (ADR-0743); the day's rule report counts them. An approval names no violated rule.",
@@ -102,6 +102,7 @@ function parseOptions(args: string[]) {
       until: { type: "string" },
       for: { type: "string" },
       landed: { type: "string" },
+      check: { type: "string" },
       learned: { type: "string" },
       "learned-kind": { type: "string" },
       "learned-path": { type: "string", multiple: true },
@@ -150,7 +151,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   drop: ["aside", "next"],
   next: [],
   wait: ["run", "within", "until", "for", "landed"],
-  installed: [],
+  installed: ["check"],
 };
 
 /** `none`, or the records named as next steps; undefined when none were named (pli_a0cabb24). */
@@ -196,6 +197,10 @@ export function checkWorkArguments(
   // The installed CLI's own output is on stdout, so an envelope could not be the whole of it.
   if (action === "installed" && values.json === true)
     throw new WorkUsageError("installed takes no --json: the program's own output is on stdout.");
+  if (action === "installed" && values.check === undefined)
+    throw new WorkUsageError(
+      "installed takes --check <check-id>: the role check the run is evidence for.",
+    );
   checkLearned(action, values);
   if (values.problem !== undefined) problemReasonOf(values.problem);
   if (values.answer !== undefined) answerTextOf(values.answer);

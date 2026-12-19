@@ -21,6 +21,7 @@ export interface InstalledWorkInput {
   readonly root: string;
   readonly agentId: string;
   readonly itemId: string;
+  readonly checkId: string;
   readonly program: readonly string[];
 }
 
@@ -64,6 +65,7 @@ export async function runInstalledWork(
   const run: InstalledRun = {
     at: started.toISOString(),
     itemId: input.itemId,
+    checkId: input.checkId,
     agentId: input.agentId,
     product: "cli",
     ...reading.identity,
@@ -83,7 +85,10 @@ export async function runInstalledWork(
       `${said}, but the run was not recorded for ${input.itemId}: ${detail}`,
     );
   }
-  return { run, text: `Recorded for ${input.itemId}: ${said} (${ref}).\n` };
+  return {
+    run,
+    text: `Recorded for ${input.checkId} of ${input.itemId}: ${said} (${ref}).\n`,
+  };
 }
 
 /** The ports of this process: the CLI's own entry, run with the caller's directory and environment. */
