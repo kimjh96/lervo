@@ -118,6 +118,27 @@ async function readOwnerRuleAttention(repositoryRoot: string, observedAt: Date) 
   return { everyReply, ownerRuleTurns, ownerRuleUnenforced, denialEffects };
 }
 
+/** What attention reads of the background steps that keep a record of their own failures. */
+async function readBackgroundStepAttention(repositoryRoot: string) {
+  const [
+    agentMemoryUnattributed,
+    agentMemoryStepFailures,
+    knowledgeObserverFailures,
+    turnSettlementFailures,
+  ] = await Promise.all([
+    readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
+    readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
+    readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
+    terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
+  ]);
+  return {
+    agentMemoryUnattributed,
+    agentMemoryStepFailures,
+    knowledgeObserverFailures,
+    turnSettlementFailures,
+  };
+}
+
 export const inspectOperatingAttention: InspectOperatingAttention = async (input) => {
   const storage = await (input.cachedSourcesOnly ? openReadOnlyProjectStorage : openProjectStorage)(
     input.repositoryRoot,
@@ -146,10 +167,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       repositoryRuleSetMisses,
       sessionBlock,
       ownerRules,
-      agentMemoryUnattributed,
-      agentMemoryStepFailures,
-      knowledgeObserverFailures,
-      turnSettlementFailures,
+      backgroundSteps,
       conversationCleanup,
       knowledgeProposals,
       work,
@@ -186,10 +204,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
-      readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
-      readAgentMemoryStepFailures(input.repositoryRoot).catch(() => null),
-      readKnowledgeObserverFailures(input.repositoryRoot).catch(() => null),
-      terminalTurnSettlementFailures.read(input.repositoryRoot).catch(() => null),
+      readBackgroundStepAttention(input.repositoryRoot),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
@@ -257,10 +272,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       repositoryRuleSetMisses,
       sessionBlock,
       ...ownerRules,
-      agentMemoryUnattributed,
-      agentMemoryStepFailures,
-      knowledgeObserverFailures,
-      turnSettlementFailures,
+      ...backgroundSteps,
       conversationCleanup,
       unshownStops,
       cliResidents,

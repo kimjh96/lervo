@@ -130,23 +130,14 @@ export function attributeOperatingAttention(
     case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
-    // ADR-0852 decision 7: a stop found after it ended; nothing waits on anyone.
     case "knowledge_stop_unshown":
-      ({ actor, waitingSince, recommendation } = knowledgeStopUnshownStep(item));
-      break;
     case "knowledge_convergence_continuity":
-      ({ actor, waitingSince, recommendation, inspectCommand } = continuityStep(item));
+    case "knowledge_publication":
+      ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeResidentStep(item));
       break;
     case "knowledge_convergence_owner":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
         convergenceOwnerStep(item));
-      break;
-    // ADR-0708: publication is retired; this kind now carries held supersession and the
-    // ADR-0704 local base items, which the resident works through itself.
-    case "knowledge_publication":
-      actor = "knowledge resident";
-      waitingSince = item.firstObservedAt;
-      inspectCommand = "lervo knowledge convergence owner status";
       break;
     // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":
@@ -212,16 +203,37 @@ function failedBackgroundStep(
   }
 }
 
-/** ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt. */
-function continuityStep(
-  item: Extract<OperatingAttentionItemV1, { kind: "knowledge_convergence_continuity" }>,
+/** What the knowledge resident works through itself; nothing waits on the owner. */
+function knowledgeResidentStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    {
+      kind: "knowledge_stop_unshown" | "knowledge_convergence_continuity" | "knowledge_publication";
+    }
+  >,
 ) {
-  return {
-    actor: "knowledge resident",
-    waitingSince: item.observedAt,
-    recommendation: "Restore continuity within the installed policy limits",
-    inspectCommand: "lervo knowledge convergence doctor --json",
-  };
+  switch (item.kind) {
+    // ADR-0852 decision 7: a stop found after it ended.
+    case "knowledge_stop_unshown":
+      return { ...knowledgeStopUnshownStep(item), inspectCommand: ATTENTION };
+    // ADR-0561: continuity renews within the installed policy limits; held continuity is debt.
+    case "knowledge_convergence_continuity":
+      return {
+        actor: "knowledge resident",
+        waitingSince: item.observedAt,
+        recommendation: "Restore continuity within the installed policy limits",
+        inspectCommand: "lervo knowledge convergence doctor --json",
+      };
+    // ADR-0708: publication is retired; this kind now carries held supersession and the
+    // ADR-0704 local base items, which the resident works through itself.
+    case "knowledge_publication":
+      return {
+        actor: "knowledge resident",
+        waitingSince: item.firstObservedAt,
+        recommendation: "Recover within the existing delegation",
+        inspectCommand: "lervo knowledge convergence owner status",
+      };
+  }
 }
 
 /** The item with its attribution: the owner acts only when a consequence is the owner's. */
