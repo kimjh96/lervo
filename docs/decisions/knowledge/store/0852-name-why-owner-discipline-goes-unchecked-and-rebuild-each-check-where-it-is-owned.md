@@ -38,12 +38,7 @@ Queries that return sources are `context.selected` with origin `agent_query` ([A
 
 **Cause.** While agents work, a new commit opens a successor obligation about every half hour, and the successor starts again at assessment. It drops every stage its predecessor finished, so no obligation reaches normalization, which has never run.
 
-All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. Four findings follow:
-
-- **Back links.** The freshness cycle, the only writer of back links, runs only while convergence is parked, so the 98 back links and 140 unlinked documents wait on it.
-- **The 38-hour stop.** It ended on 2026-12-01. It reads as never shown because the longest stop is taken over all history, and a stop counts as shown only through the current status line.
-- **Memory checks.** They settle nothing: the 66 owner rules, about 59,895 characters, exceed the 24,000-character cap of one check, and a partial set can settle only a contradiction.
-- **Throughput.** Since 12-05, 29 of 35 reviews rejected their batch. Normalization waits for the canonical pass over all 1,267 sources, so its debt cannot fall before then.
+All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. The [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md#convergence) also shows four findings: back links wait on parked convergence; the 38-hour stop that ended on 2026-12-01 reads as never shown; memory checks settle nothing, as 66 owner rules exceed the cap of one check; and normalization debt cannot fall before the canonical pass over all 1,267 sources, while 29 of 35 reviews since 12-05 rejected their batch.
 
 ## Decision
 
