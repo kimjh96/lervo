@@ -70,11 +70,16 @@ const BURST_REST_MS = REST_MS + 20;
  * Reads a little above the live end in bursts while the agent's reply streams below the reader,
  * resting between them, and notes each step whose held row strayed in a painted frame. The
  * reader first rests at the live end, where what waited out their scroll down lands and the list
- * follows the reply, which moves the rows by the reply's growth, not by their scroll.
+ * follows the reply, which moves the rows by the reply's growth, not by their scroll. The agent's
+ * next reply arrives in the task of the reader's first step up, before the scroll's event: a list
+ * that learned the reader left the live end only from that event landed the reply as at the end
+ * and moved the row they held 20 px against their 60 px step (CI run 50502034679, where the
+ * stream's own pace met that step in one of 20 runs; pli_750bd8c7).
  */
 const nearTheEnd = async (page) => {
   const found = { strays: [], rests: [] };
   await page.waitForTimeout(REST_READ_MS);
+  await page.evaluate(() => globalThis.__layout.earlierArriveWithStep());
   let steps = 0;
   for (; steps < NEAR_STEPS; steps += 1) note(steps, await turn(page, STEP_PX), found);
   for (let burst = 0; burst < BURSTS; burst += 1) {

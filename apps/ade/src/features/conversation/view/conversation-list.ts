@@ -13,6 +13,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { grownEdges } from "../model/grown-edges";
@@ -202,16 +203,20 @@ function writesTheChange(
 }
 
 /**
- * Whether the view rests at the list's end, heard at each scroll: the virtualizer renders again
- * only when its range changes. Each scroll asks for the page at either edge the view is within
- * reach of, so the page lands as the reader rests at the end of what the view holds.
+ * Whether the view rests at the list's end, read where the scroll stands at each render and heard
+ * at each scroll: the virtualizer renders again only when its range changes. Heard only at the
+ * scroll's event, a frame after the scroll, an item that arrived between them landed as at the
+ * live end under a reader who had already scrolled away: the agent's next reply landed in the task
+ * of the reader's first step up and moved the row they held 20 px against their 60 px scroll (CI
+ * run 50502034679, and every local run of that step, pli_750bd8c7). Each scroll asks for the page
+ * at either edge the view is within reach of, so the page lands as the reader rests at the end of
+ * what the view holds.
  */
 function useAtEnd(
   scroller: RefObject<HTMLDivElement | null>,
   loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
   window: ShownWindow,
 ): boolean {
-  const [atEnd, setAtEnd] = useState(true);
   const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
     const offset = distanceFromEnd(element.scrollTop);
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
@@ -219,14 +224,20 @@ function useAtEnd(
     if (edges.earlier && window.hasEarlier && toStart < reach) loaders.onLoadEarlier();
     if (edges.later && window.hasLater && offset < reach) loaders.onLoadLater();
   });
-  const heard = useEffectEvent((element: HTMLElement) => {
-    setAtEnd(standsAtEnd(element));
-    load(element);
+  // The scroll's subscription, made once: the scroller's ref object never changes.
+  const [heard] = useState(() => (changed: () => void) => {
+    const element = scroller.current;
+    if (element === null) return () => undefined;
+    element.addEventListener("scroll", changed, { passive: true });
+    return () => element.removeEventListener("scroll", changed);
   });
+  const atEnd = useSyncExternalStore(heard, () =>
+    scroller.current === null ? true : standsAtEnd(scroller.current),
+  );
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    const scrolled = () => heard(element);
+    const scrolled = () => load(element);
     element.addEventListener("scroll", scrolled, { passive: true });
     return () => element.removeEventListener("scroll", scrolled);
   }, [scroller]);
