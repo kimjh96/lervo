@@ -81,6 +81,10 @@ routes:
     path: knowledge/semantics
     priority: 94
     description: "Scope carried from the legacy title terms: semantic candidate; knowledge graph; duplicate; contradiction; cross provider; compilation comparison."
+  - id: knowledge.semantics.canonical-review
+    path: knowledge/semantics/canonical-review
+    priority: 97
+    description: "How the canonical review of a convergence workset retries, settles, and keeps its progress: review contexts that cannot load, failures whose cause repeats, and progress carried across superseded obligations."
   - id: knowledge.repository.canonicalization.patterns
     path: knowledge/repository/canonicalization/patterns
     priority: 97

@@ -15,6 +15,7 @@ export function costScopedConvergenceHost(host: KnowledgeConvergenceHost): {
   const scoped = <T>(phase: string, run: () => T) =>
     withProcessCostScope(`${current}.${phase}`, run);
   const prepareStage = host.prepareStage?.bind(host);
+  const carriedStageData = host.carriedStageData?.bind(host);
   const evaluationContract = host.evaluationContract;
   return {
     enterStage(stage) {
@@ -33,6 +34,12 @@ export function costScopedConvergenceHost(host: KnowledgeConvergenceHost): {
         ? {}
         : {
             prepareStage: (stage, state) => scoped("prepare", () => prepareStage(stage, state)),
+          }),
+      ...(carriedStageData === undefined
+        ? {}
+        : {
+            carriedStageData: (predecessor, baseline) =>
+              withProcessCostScope("discover", () => carriedStageData(predecessor, baseline)),
           }),
     },
   };

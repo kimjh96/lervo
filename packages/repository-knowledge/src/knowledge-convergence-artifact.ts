@@ -162,3 +162,32 @@ export async function resolveConvergenceInputReference(
   if (!("kind" in rest)) delete rest.obligationId;
   return { ...rest, input };
 }
+
+/** Reads one obligation's input by digest and checks that it belongs to that obligation. */
+export async function loadConvergenceInput(
+  artifacts: Pick<ArtifactStore, "get">,
+  hash: string,
+  projectId: string,
+  obligationId: string,
+): Promise<KnowledgeConvergenceInput> {
+  if (!/^sha256:[a-f0-9]{64}$/u.test(hash))
+    throw new Error("The convergence input coordinate is invalid.");
+  const bytes = await artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
+  if (bytes.byteLength > 16 * 1024 * 1024 || sha256(bytes) !== hash)
+    throw new Error("The convergence input artifact is invalid.");
+  // ADR-0667: a referenced input reads back with its baseline and large stage data entries.
+  const value = (await resolveConvergenceInput(
+    artifacts,
+    JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)),
+  )) as KnowledgeConvergenceInput;
+  if (
+    value.schemaVersion !== 1 ||
+    value.obligationId !== obligationId ||
+    value.baseline?.projectId !== projectId ||
+    !Array.isArray(value.receipts) ||
+    value.stageData === null ||
+    typeof value.stageData !== "object"
+  )
+    throw new Error("The convergence input identity is invalid.");
+  return value;
+}

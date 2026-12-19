@@ -30,6 +30,7 @@ import {
 } from "./source-observation.js";
 import { assertConvergenceDelegation, loadConvergenceDelegation } from "./delegation.js";
 import { assessCanonicalBaseline } from "./canonical-assessment.js";
+import { carriedConvergenceProgress } from "./convergence-progress-carry.js";
 import { reviewCanonicalBaseline } from "./canonical-review.js";
 import { integrateCanonicalBaseline } from "./canonical-integration-stage.js";
 import { generateNormalizationBatch } from "./normalization-generation.js";
@@ -121,6 +122,142 @@ function hostConvergenceDiscovery(context: ConvergenceRuntimeContext) {
   );
 }
 
+/** Whether a settled stall's recorded dependency still holds, so the owner keeps it parked. */
+async function convergenceDependencyCurrent(
+  context: ConvergenceRuntimeContext,
+  discover: KnowledgeConvergenceHost["discover"],
+  hash: string,
+): Promise<boolean> {
+  const root = context.storage.paths.repositoryRoot;
+  const bytes = await context.storage.artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
+  if (sha256(bytes) !== hash)
+    throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_invalid");
+  const dependency = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)) as {
+    code?: string;
+    snapshotHash?: string;
+    delegationHash?: string | null;
+    kind?: string;
+    targetRef?: string;
+    targetCommit?: string;
+    evidenceHash?: string;
+    reevaluateAt?: string;
+    evaluationContract?: string;
+    obligationId?: string;
+    stage?: string;
+  };
+  const baseline = await discover();
+  if (
+    dependency.snapshotHash !== undefined &&
+    dependency.snapshotHash !== baseline.sourceSnapshotHash
+  )
+    return false;
+  if (
+    dependency.delegationHash !== undefined &&
+    dependency.delegationHash !== baseline.delegationHash
+  )
+    return false;
+  // ADR-0485: a stall settled by earlier evaluation logic is reevaluated once by this logic.
+  // Uncertain effects keep their own inspection; requeueing them could repeat a write.
+  if (settledUnderEarlierContract(dependency) && !UNCERTAIN_EFFECT_CODES.has(dependency.code ?? ""))
+    return false;
+  if (dependency.kind === "canonical_target_preimage") {
+    const authority = await loadConvergenceDelegation(root);
+    if (!authority || authority.delegation.integrationTarget.ref !== dependency.targetRef)
+      return false;
+    const target = await resolveIntegrationTarget(root, authority.delegation.integrationTarget.ref);
+    if (target !== dependency.targetCommit) return false;
+    // ADR-0482: a squash merge that absorbed the ref lets integration preflight move it.
+    const head = await resolveIntegrationTarget(root, "HEAD");
+    return (
+      head === null ||
+      (await inspectIntegrationTargetAbsorption(root, target, head).catch(() => null)) === null
+    );
+  }
+  // The attention clears once the delegated ref exists, whoever created it.
+  if (dependency.code === "knowledge_integration_target_unavailable") {
+    const authority = await loadConvergenceDelegation(root);
+    return (
+      authority !== null &&
+      (await resolveIntegrationTarget(root, authority.delegation.integrationTarget.ref)) === null
+    );
+  }
+  if (dependency.code === "knowledge_authority_unavailable") {
+    const authority = await loadConvergenceDelegation(root);
+    return (
+      authority === null ||
+      authority.delegation.state !== "active" ||
+      Date.parse(authority.delegation.expiresAt) <= Date.now()
+    );
+  }
+  if (dependency.code === "provider_not_admitted") {
+    try {
+      await admittedBackgroundContext(context);
+      return false;
+    } catch (error) {
+      if (RESOLUTION_WAITS.has((error as { code: string }).code)) return true;
+      throw error;
+    }
+  }
+  if (dependency.code === "knowledge_cancelled") return context.signal.aborted;
+  if (
+    ["knowledge_effect_uncertain", "host_effect_uncertain"].includes(dependency.code ?? "") &&
+    dependency.evidenceHash
+  ) {
+    // ADR-0586: a pruned failure proof leaves nothing to inspect; the stall stays in place.
+    const read = await readConvergenceAssignmentResult(
+      context.storage.artifacts,
+      dependency.evidenceHash,
+    );
+    if (read.state === "invalid")
+      throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain");
+    const proof = (read.state === "available" ? (read.value ?? {}) : {}) as {
+      kind?: string;
+      input?: KnowledgeConvergenceInput;
+      assignmentId?: unknown;
+      returnedAt?: unknown;
+    };
+    const batch = proof.input?.stageData.canonicalBatch as CanonicalBatch | undefined;
+    if (
+      proof.kind === "convergence_assignment_failure" &&
+      proof.input &&
+      batch?.assessment.drafts.length &&
+      (await inspectRetainedCanonicalIntegration(context, proof.input, batch.assessment.drafts))
+    )
+      return false;
+    // An earlier lease's unfinished attempt on the target blocks every new generation.
+    if (
+      proof.kind === "convergence_assignment_failure" &&
+      (await releasedIntegrationStall(root, proof))
+    )
+      return false;
+  }
+  const admissionWait = await admissionWaitHolds(context, dependency.code);
+  if (admissionWait !== undefined) return admissionWait;
+  if (
+    [
+      "knowledge_recovery_required",
+      "knowledge_recovery_busy",
+      "knowledge_recovery_invalid",
+    ].includes(dependency.code ?? "")
+  ) {
+    try {
+      await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
+      return false;
+    } catch {
+      return true;
+    }
+  }
+  if (dependency.code === LINT_FAILED) return lintFailureHolds(root, dependency as never);
+  // An untyped or unfinished host failure may have been external: it holds until reevaluation.
+  if (reevaluatedConvergenceFailure(dependency.code ?? ""))
+    return Date.parse(dependency.reevaluateAt ?? "") > Date.now();
+  // Semantic refusals and unknown provider resets remain content-bound until explicit reviewed change.
+  // A claim refusal waits only while a holder overlaps the stage's paths.
+  if (dependency.code === "assignment_path_conflict")
+    return convergencePathConflictHolds(root, dependency);
+  return true;
+}
+
 export function createConvergenceRuntimeHost(
   context: ConvergenceRuntimeContext,
 ): KnowledgeConvergenceHost {
@@ -140,6 +277,8 @@ export function createConvergenceRuntimeHost(
   const discover = hostConvergenceDiscovery(context);
   return {
     discover,
+    carriedStageData: (predecessor, baseline) =>
+      carriedConvergenceProgress(root, predecessor, baseline),
     evaluationContract: convergenceEvaluationContract(),
     // Settlement guards the durable claim inside the event lock, so it alone stays exact here.
     assertSettlement: (state) => {
@@ -172,142 +311,7 @@ export function createConvergenceRuntimeHost(
         return staleReviewContext(error) ? regenerateStaleReview(context, state, stage) : null;
       }
     },
-    dependencyCurrent: async (hash) => {
-      const bytes = await context.storage.artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
-      if (sha256(bytes) !== hash)
-        throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_invalid");
-      const dependency = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)) as {
-        code?: string;
-        snapshotHash?: string;
-        delegationHash?: string | null;
-        kind?: string;
-        targetRef?: string;
-        targetCommit?: string;
-        evidenceHash?: string;
-        reevaluateAt?: string;
-        evaluationContract?: string;
-        obligationId?: string;
-        stage?: string;
-      };
-      const baseline = await discover();
-      if (
-        dependency.snapshotHash !== undefined &&
-        dependency.snapshotHash !== baseline.sourceSnapshotHash
-      )
-        return false;
-      if (
-        dependency.delegationHash !== undefined &&
-        dependency.delegationHash !== baseline.delegationHash
-      )
-        return false;
-      // ADR-0485: a stall settled by earlier evaluation logic is reevaluated once by this logic.
-      // Uncertain effects keep their own inspection; requeueing them could repeat a write.
-      if (
-        settledUnderEarlierContract(dependency) &&
-        !UNCERTAIN_EFFECT_CODES.has(dependency.code ?? "")
-      )
-        return false;
-      if (dependency.kind === "canonical_target_preimage") {
-        const authority = await loadConvergenceDelegation(root);
-        if (!authority || authority.delegation.integrationTarget.ref !== dependency.targetRef)
-          return false;
-        const target = await resolveIntegrationTarget(
-          root,
-          authority.delegation.integrationTarget.ref,
-        );
-        if (target !== dependency.targetCommit) return false;
-        // ADR-0482: a squash merge that absorbed the ref lets integration preflight move it.
-        const head = await resolveIntegrationTarget(root, "HEAD");
-        return (
-          head === null ||
-          (await inspectIntegrationTargetAbsorption(root, target, head).catch(() => null)) === null
-        );
-      }
-      // The attention clears once the delegated ref exists, whoever created it.
-      if (dependency.code === "knowledge_integration_target_unavailable") {
-        const authority = await loadConvergenceDelegation(root);
-        return (
-          authority !== null &&
-          (await resolveIntegrationTarget(root, authority.delegation.integrationTarget.ref)) ===
-            null
-        );
-      }
-      if (dependency.code === "knowledge_authority_unavailable") {
-        const authority = await loadConvergenceDelegation(root);
-        return (
-          authority === null ||
-          authority.delegation.state !== "active" ||
-          Date.parse(authority.delegation.expiresAt) <= Date.now()
-        );
-      }
-      if (dependency.code === "provider_not_admitted") {
-        try {
-          await admittedBackgroundContext(context);
-          return false;
-        } catch (error) {
-          if (RESOLUTION_WAITS.has((error as { code: string }).code)) return true;
-          throw error;
-        }
-      }
-      if (dependency.code === "knowledge_cancelled") return context.signal.aborted;
-      if (
-        ["knowledge_effect_uncertain", "host_effect_uncertain"].includes(dependency.code ?? "") &&
-        dependency.evidenceHash
-      ) {
-        // ADR-0586: a pruned failure proof leaves nothing to inspect; the stall stays in place.
-        const read = await readConvergenceAssignmentResult(
-          context.storage.artifacts,
-          dependency.evidenceHash,
-        );
-        if (read.state === "invalid")
-          throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain");
-        const proof = (read.state === "available" ? (read.value ?? {}) : {}) as {
-          kind?: string;
-          input?: KnowledgeConvergenceInput;
-          assignmentId?: unknown;
-          returnedAt?: unknown;
-        };
-        const batch = proof.input?.stageData.canonicalBatch as CanonicalBatch | undefined;
-        if (
-          proof.kind === "convergence_assignment_failure" &&
-          proof.input &&
-          batch?.assessment.drafts.length &&
-          (await inspectRetainedCanonicalIntegration(context, proof.input, batch.assessment.drafts))
-        )
-          return false;
-        // An earlier lease's unfinished attempt on the target blocks every new generation.
-        if (
-          proof.kind === "convergence_assignment_failure" &&
-          (await releasedIntegrationStall(root, proof))
-        )
-          return false;
-      }
-      const admissionWait = await admissionWaitHolds(context, dependency.code);
-      if (admissionWait !== undefined) return admissionWait;
-      if (
-        [
-          "knowledge_recovery_required",
-          "knowledge_recovery_busy",
-          "knowledge_recovery_invalid",
-        ].includes(dependency.code ?? "")
-      ) {
-        try {
-          await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
-          return false;
-        } catch {
-          return true;
-        }
-      }
-      if (dependency.code === LINT_FAILED) return lintFailureHolds(root, dependency as never);
-      // An untyped or unfinished host failure may have been external: it holds until reevaluation.
-      if (reevaluatedConvergenceFailure(dependency.code ?? ""))
-        return Date.parse(dependency.reevaluateAt ?? "") > Date.now();
-      // Semantic refusals and unknown provider resets remain content-bound until explicit reviewed change.
-      // A claim refusal waits only while a holder overlaps the stage's paths.
-      if (dependency.code === "assignment_path_conflict")
-        return convergencePathConflictHolds(root, dependency);
-      return true;
-    },
+    dependencyCurrent: (hash) => convergenceDependencyCurrent(context, discover, hash),
     runStage: async (stage, state, assertLease): Promise<KnowledgeConvergenceStageResult> => {
       const stageContext = [
         "assessment",

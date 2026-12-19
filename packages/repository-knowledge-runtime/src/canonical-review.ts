@@ -17,6 +17,7 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { retainedCanonicalRejection } from "./canonical-rejection.js";
 import { isolateRejectedCanonicalBatch } from "./canonical-isolation.js";
 import { convergenceSourceObservation } from "./source-observation.js";
+import { canonicalReviewRetryFor, judgedSources } from "./convergence-progress-carry.js";
 import { contextDocumentReferences, contextDocumentView } from "./review-context-references.js";
 import {
   CANONICAL_REVIEW_PROMPT,
@@ -148,9 +149,7 @@ async function rejectedCanonicalBatch(
   evidence: unknown,
 ): Promise<KnowledgeConvergenceStageResult> {
   const assessmentHash = sha256(canonicalJson(batch.assessment));
-  const previousRetry = state.stageData.canonicalReviewRetry as
-    { offset: number; count: number; rationale: string } | null | undefined;
-  const retried = previousRetry?.offset === batch.offset ? previousRetry.count : 0;
+  const retried = canonicalReviewRetryFor(state.stageData, batch.offset, batch.sources)?.count ?? 0;
   if (retried < 1)
     return completeConvergenceStage({
       sources: convergenceSourceObservation(context),
@@ -161,7 +160,12 @@ async function rejectedCanonicalBatch(
       stageData: {
         canonicalBatch: null,
         canonicalApproval: null,
-        canonicalReviewRetry: { offset: batch.offset, count: 1, rationale: result.rationale },
+        canonicalReviewRetry: {
+          offset: batch.offset,
+          count: 1,
+          rationale: result.rationale,
+          sources: judgedSources(batch.sources),
+        },
       },
       proof: {
         status: "review_rejected_for_bounded_retry",

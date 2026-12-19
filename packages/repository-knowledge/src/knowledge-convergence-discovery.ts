@@ -13,9 +13,35 @@ import { reconcileUndoneObligation } from "./knowledge-convergence-rewind.js";
 import { convergenceEventId } from "./knowledge-convergence-settlement.js";
 import {
   CONVERGENCE_DIGEST_REFERENCES_WRITABLE,
+  loadConvergenceInput,
   openedConvergenceInput,
   putConvergenceInput,
 } from "./knowledge-convergence-artifact.js";
+
+/**
+ * ADR-0847: the newest open obligation is the one this discovery supersedes. Its latest input
+ * holds its progress, and the host decides which of it the successor keeps.
+ */
+async function carriedStageData(
+  input: { artifacts: ArtifactStore; host: KnowledgeConvergenceHost },
+  rows: readonly KnowledgeConvergenceProjection[],
+  baseline: KnowledgeConvergenceBaseline,
+): Promise<Record<string, unknown>> {
+  const predecessor = rows.findLast((row) => row.outcome === null);
+  if (predecessor === undefined || input.host.carriedStageData === undefined) return {};
+  const latest = predecessor.latest?.payload;
+  const hash =
+    latest?.resultArtifactHash ??
+    latest?.inputArtifactHash ??
+    predecessor.baseline.payload.inputArtifactHash;
+  const state = await loadConvergenceInput(
+    input.artifacts,
+    hash,
+    baseline.projectId,
+    predecessor.baseline.payload.obligationId,
+  );
+  return input.host.carriedStageData(state, baseline);
+}
 
 /**
  * Opens at most one obligation for the observed baseline and supersedes every older open one in
@@ -74,7 +100,7 @@ export async function discoverKnowledgeConvergenceObligation(
       baseline,
       snapshotHash: baseline.sourceSnapshotHash,
       receipts: [],
-      stageData: {},
+      stageData: await carriedStageData(input, rows, baseline),
     },
     input.digestReferences ?? CONVERGENCE_DIGEST_REFERENCES_WRITABLE,
   );

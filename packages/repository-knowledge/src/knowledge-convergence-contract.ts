@@ -101,6 +101,14 @@ export interface KnowledgeConvergenceHost {
    * it, so new logic reevaluates each earlier stall once. Absent means the reviewed constant.
    */
   evaluationContract?: string;
+  /**
+   * ADR-0847: the stage data a successor opens with, taken from the obligation it supersedes. The
+   * host keeps only progress still bound to the successor's bytes. Absent carries nothing.
+   */
+  carriedStageData?(
+    predecessor: KnowledgeConvergenceInput,
+    baseline: KnowledgeConvergenceBaseline,
+  ): Promise<Record<string, unknown>>;
 }
 
 export interface KnowledgeConvergenceStatus {

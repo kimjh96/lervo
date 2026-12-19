@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-10
-Amends: [ADR-0472](../documents/0472-start-absent-integration-refs-and-bound-untyped-stage-failures.md) (which settled stage failures retry and reevaluate)
+Amends: [ADR-0472](../../documents/0472-start-absent-integration-refs-and-bound-untyped-stage-failures.md) (which settled stage failures retry and reevaluate)
 Amended by: [ADR-0820](0820-settle-a-review-context-failure-its-cause-says-will-repeat.md) (a failure whose original cause declares itself content-bound does not retry)
-Related: [ADR-0485](0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md), [ADR-0659](0659-bound-review-instructions-by-bytes-not-by-count.md)
+Related: [ADR-0485](../0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md), [ADR-0659](../0659-bound-review-instructions-by-bytes-not-by-count.md)
 
 ## Context
 

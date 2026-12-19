@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-11
-Amends: [ADR-0818](0818-retry-a-review-context-that-could-not-load-and-names-no-document.md) (which review context failures retry), [ADR-0600](../maintenance/0600-rewind-an-obligation-whose-own-commits-were-undone.md) (which requeued stages carry their attempts)
-Related: [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md)
+Amends: [ADR-0818](0818-retry-a-review-context-that-could-not-load-and-names-no-document.md) (which review context failures retry), [ADR-0600](../../maintenance/0600-rewind-an-obligation-whose-own-commits-were-undone.md) (which requeued stages carry their attempts)
+Related: [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md)
 
 ## Context
 
