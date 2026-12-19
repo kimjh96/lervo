@@ -26,7 +26,9 @@ import { terminalRuntimeManifest } from "./terminal-runtime-manifest.js";
 import {
   TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES,
   type TerminalRuntimeAsset,
+  type TerminalRuntimeMember,
 } from "./terminal-integration-contract.js";
+import { terminalRuntimeMembersMatch } from "./terminal-runtime-members.js";
 import { safeOptionalText } from "./terminal-integration-files.js";
 import { acquireTerminalRuntimeStoreLock } from "./terminal-runtime-store-lock.js";
 import {
@@ -58,10 +60,36 @@ async function directoryExists(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * Another writer can replace or remove the pointer meanwhile. Only a pointer that names a
+ * directory that is there lets the other runtime directories go: with none to read, or one
+ * naming a directory that is gone, a reader may still name any of them, so all are kept.
+ */
+async function pruneHostTerminalRuntimeStore(store: string): Promise<void> {
+  const read = await readTerminalRuntimePointer(store).catch(() => null);
+  const current =
+    read !== null && (await directoryExists(resolve(store, read.directory))) ? read : null;
+  for (const name of await readdir(store))
+    if (
+      (current !== null &&
+        /^[a-f0-9]{16}(?:-repair-[a-f0-9]{16})?$/u.test(name) &&
+        name !== current.directory &&
+        name !== current.predecessor?.directory) ||
+      name.startsWith(".stage-") ||
+      /^\.(?:current|unavailable|repair)-[0-9]+\.tmp$/u.test(name)
+    )
+      await rm(resolve(store, name), { recursive: true, force: true });
+  await rm(resolve(store, "repair.json"), { force: true });
+  await rm(resolve(store, "unavailable.json"), { force: true });
+  await rm(resolve(store, ".pending.json"), { force: true });
+}
+
 export async function materializeHostTerminalRuntime(input: {
   store: string;
   runtimeContent: string;
   assets: readonly TerminalRuntimeAsset[];
+  /** The files the runtime loads beside itself, exactly the set its banner declares. */
+  members?: readonly TerminalRuntimeMember[];
   publisher?: string;
   /** What the runtime can do, recorded in the pointer that names it; none when omitted. */
   capabilities?: readonly string[];
@@ -69,9 +97,11 @@ export async function materializeHostTerminalRuntime(input: {
   failureInjector?: (checkpoint: "staged" | "published" | "pointed") => void | Promise<void>;
 }): Promise<"current" | "materialized" | "busy"> {
   const contentHash = sha256(input.runtimeContent);
+  const members = input.members ?? [];
   if (
     !input.runtimeContent.startsWith("#!/usr/bin/env node\n") ||
-    Buffer.byteLength(input.runtimeContent) > TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES
+    Buffer.byteLength(input.runtimeContent) > TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES ||
+    !terminalRuntimeMembersMatch(input.runtimeContent, members)
   )
     throw new Error("Invalid host terminal runtime.");
   terminalRuntimeAssetBindings(input.assets);
@@ -124,6 +154,7 @@ export async function materializeHostTerminalRuntime(input: {
         ["runtime-v2.mjs", input.runtimeContent],
         ["runtime-v2.json", manifest],
         ...input.assets.map((asset) => [asset.path, asset.content] as const),
+        ...members.map((member) => [member.path, member.content] as const),
       ] as const) {
         await privateDirectory(dirname(resolve(stage, path)));
         await writeFile(resolve(stage, path), content, { mode: 0o600 });
@@ -178,25 +209,7 @@ export async function materializeHostTerminalRuntime(input: {
       pointerStage = null;
     }
     await input.failureInjector?.("pointed");
-    // Another writer can replace or remove the pointer meanwhile. Only a pointer that names a
-    // directory that is there lets the other runtime directories go: with none to read, or one
-    // naming a directory that is gone, a reader may still name any of them, so all are kept.
-    const read = await readTerminalRuntimePointer(input.store).catch(() => null);
-    const current =
-      read !== null && (await directoryExists(resolve(input.store, read.directory))) ? read : null;
-    for (const name of await readdir(input.store))
-      if (
-        (current !== null &&
-          /^[a-f0-9]{16}(?:-repair-[a-f0-9]{16})?$/u.test(name) &&
-          name !== current.directory &&
-          name !== current.predecessor?.directory) ||
-        name.startsWith(".stage-") ||
-        /^\.(?:current|unavailable|repair)-[0-9]+\.tmp$/u.test(name)
-      )
-        await rm(resolve(input.store, name), { recursive: true, force: true });
-    await rm(resolve(input.store, "repair.json"), { force: true });
-    await rm(resolve(input.store, "unavailable.json"), { force: true });
-    await rm(resolve(input.store, ".pending.json"), { force: true });
+    await pruneHostTerminalRuntimeStore(input.store);
     return previous?.contentHash === contentHash && valid ? "current" : "materialized";
   } finally {
     if (stage !== null) await rm(stage, { recursive: true, force: true });

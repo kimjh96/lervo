@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (what a `failed_open` action check records, and what a late check does)
+Amended by: [ADR-0857](../../execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md). The terminal hook runtime bound is 8 MiB again.
 Related: ADR-0853 (pull request #1906), [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [knowledge store events](../../../specifications/knowledge/knowledge-store/events.md), owner rule `rule_71ba2fb394f82b0827829cd2`, pli_4df4e079d1427540d07776ac
 
 ## Context
@@ -53,7 +54,7 @@ On a copy of the store, the installed gate took 390 to 716 ms for a push in a re
 
 - From schema 29, every `failed_open` record says why the check missed. Until a repository's writer selects 29, its records keep the pre-29 form.
 - No action waits longer than before. The Git hook still stops waiting after 2 seconds, and the pre-tool hook after its budget.
-- The terminal hook runtime grows by about 8 KB with this change and the selected canon check of pull request #1905. Main's `dist/terminal-hook.js` was already within 1 KB of its 8 MiB bound, because the one-file runtime carries the complete schema validator map, about 5.9 MB of 8.4 MB. The bound is 8 MiB plus 256 KiB until the runtime carries only the validators it uses. Then it returns to 8 MiB, tracked as pli_b3eb00b88070edd7a7197b3f, due 2027-01-15. The bound is defined once in `@lervo/runtime-security`, which the runtime store and the release manifest both read; before, the release manifest kept its own 8 MiB and refused the larger runtime (Bora, #1912).
+- The terminal hook runtime grows by about 8 KB with this change and the selected canon check of pull request #1905. Main's `dist/terminal-hook.js` was already within 1 KB of its 8 MiB bound, because the one-file runtime carries the complete schema validator map, about 5.9 MB of 8.4 MB. The bound is 8 MiB plus 256 KiB until the runtime carries only the validators it uses. Then it returns to 8 MiB, tracked as pli_b3eb00b88070edd7a7197b3f; [ADR-0857](../../execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md) did so. The bound is defined once in `@lervo/runtime-security`, which the runtime store and the release manifest both read; before, the release manifest kept its own 8 MiB and refused the larger runtime (Bora, #1912).
 - A late gate runs past the hook. It finishes one check and exits. It does no other work, so it does not compete with foreground work for longer than the check takes.
 
 ## Completion

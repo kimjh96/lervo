@@ -1,10 +1,7 @@
 import { resolve } from "node:path";
 import { verifySchemaValidatorArtifact } from "../../shared/schema-validator-artifact.mjs";
 import { schemaValidatorModulePath } from "../../shared/schema-validator-contract.mjs";
-import {
-  runtimeValidatorExtension,
-  runtimeValidatorModule,
-} from "./repository-runtime-validator-map.mjs";
+import { runtimeValidatorExtension, runtimeValidatorModule } from "./runtime-validator-loading.mjs";
 
 /** Only the shared application's validation import loads validators one schema at a time. */
 export function repositoryRuntimeValidationPlugin(repositoryRoot) {
