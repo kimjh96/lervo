@@ -30,6 +30,11 @@ interface RootAnswers {
 
 /** What one reading of a repository's refs knows and keeps. */
 export interface RefAnswersAt {
+  /**
+   * The history digest and the tip of each ref this reading found, as one string: whatever Git
+   * answers of the default branch's history is the same for two readings with the same state.
+   */
+  readonly state: string;
   /** The commit the ref named when it was read; undefined when it is not there. */
   tip(ref: string): string | undefined;
   /** Whether Git said this ref's tip holds the commit; undefined when that must be asked. */
@@ -65,7 +70,9 @@ export class DefaultBranchAnswers {
     this.#byRoot.set(root, { history, refs: kept });
     // This reading's tips: a later reading that drops one leaves this reading's answers apart.
     const reading = new Map(kept);
+    const tips = [...reading].map(([ref, { tip }]) => `${ref} ${tip}`).sort();
     return {
+      state: [history, ...tips].join("\n"),
       tip: (ref) => reading.get(ref)?.tip,
       known: (ref, commit) => reading.get(ref)?.answers.get(commit),
       keep: (ref, commit, answer) => {
