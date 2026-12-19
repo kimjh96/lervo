@@ -202,7 +202,7 @@ const landAtRest = (page) =>
     };
   }, REST_READ_MS);
 
-/** Fails a reading down whose held row strayed, whose list wrote while the reader scrolled, or whose later pages moved the row. */
+/** Fails a reading down whose held row strayed in a painted frame or whose later pages moved the row. */
 const readDown = (phase, down) => {
   scrolledEnough(phase, down);
   assert.ok(
@@ -213,11 +213,6 @@ const readDown = (phase, down) => {
     down.strays.slice(0, 12),
     [],
     `${phase}, the held row strayed from the scroll in ${String(down.strays.length)} of ${String(down.steps)} steps`,
-  );
-  assert.deepEqual(
-    down.writes.slice(0, 12),
-    [],
-    `${phase}, the list wrote its own scroll position in ${String(down.writes.length)} of ${String(down.steps)} steps`,
   );
   const strayed = down.landings.filter(
     (landing) => landing.moved === null || Math.abs(landing.moved) >= STILL_PX,
@@ -243,7 +238,7 @@ const openWhileLanding = async (page, when) => {
   );
   await reconnect(page);
   await page.evaluate(() => globalThis.__layout.earlierHoldLater());
-  const found = { strays: [], writes: [], rests: [] };
+  const found = { strays: [], rests: [] };
   let steps = 0;
   for (; steps < STEPS; steps += 1) {
     note(steps, await turn(page, -STEP_PX), found);
@@ -270,9 +265,9 @@ const openWhileLanding = async (page, when) => {
       `the ${what} moved ${String(moved)} px as a later page landed below it`,
     );
   assert.deepEqual(
-    { strays: found.strays.slice(0, 12), writes: found.writes.slice(0, 12) },
-    { strays: [], writes: [] },
-    "scrolling down to the held page, a row strayed or the list wrote",
+    found.strays.slice(0, 12),
+    [],
+    `scrolling down to the held page, the held row strayed from the scroll in ${String(found.strays.length)} of ${String(steps)} steps`,
   );
   readDown(`after the line opened (${when})`, await scrollDown(page, { open: false }));
 };
@@ -305,7 +300,7 @@ export const landingChecks = {
       );
       await reconnect(page);
       await page.evaluate(() => globalThis.__layout.earlierHoldLater());
-      const found = { strays: [], writes: [], rests: [] };
+      const found = { strays: [], rests: [] };
       let steps = 0;
       let asked = false;
       for (; steps < STEPS; steps += 1) {
@@ -326,9 +321,9 @@ export const landingChecks = {
         `the row the reader rested on moved ${String(landing.rowMoved)} px as a later page landed, ${String(landing.fromEnd)} px from the list's end`,
       );
       assert.deepEqual(
-        { strays: found.strays.slice(0, 12), writes: found.writes.slice(0, 12) },
-        { strays: [], writes: [] },
-        "scrolling down to the window's last row, a row strayed or the list wrote",
+        found.strays.slice(0, 12),
+        [],
+        `scrolling down to the window's last row, the held row strayed from the scroll in ${String(found.strays.length)} of ${String(steps)} steps`,
       );
     },
 };

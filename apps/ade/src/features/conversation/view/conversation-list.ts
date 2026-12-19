@@ -1,6 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
-  elementScroll,
   measureElement,
   observeElementOffset,
   useVirtualizer,
@@ -18,7 +17,6 @@ import {
 } from "react";
 
 import { grownEdges } from "../model/grown-edges";
-import { landedBelow } from "./landed-below";
 import { distanceFromEnd, standsAtEnd } from "./live-end";
 import { useShownItems } from "./shown-rows";
 
@@ -53,11 +51,10 @@ const PREFETCH_VIEWPORTS = 1.5;
  * stay at the end the same way.
  *
  * A row between the reader and the end that is measured or changes moves them by its change, and
- * the virtualizer's own size adjustment, as it ships, moves their scroll by the same amount. Its
- * offset counts from the end, so the adjustment is written with the offset, as the negative of
- * both; the reference wrote the adjustment with the opposite sign and doubled the move. A row that
- * lands below a reader who left the end is estimated at 0 px (`landedBelow`), so it moves nothing
- * until it mounts and the adjustment takes its measured height.
+ * the virtualizer's own size adjustment, as it ships, moves their scroll by the same amount. A row
+ * that lands below a reader who left the end is kept by the virtualizer's own anchor (`anchorTo`),
+ * which holds the row in view where it stood when the newest rows changed. Every write is the
+ * change from the offset the list last knew (`writesTheChange`), never an offset read before it.
  *
  * `endRoom` is the room under the newest row, which the dock covers; `startRoom` is the room above
  * the first row, where the earlier page's failure line stands.
@@ -99,7 +96,6 @@ export function useConversationList<W extends ShownWindow>(input: {
   useEffect(() => {
     if (live === readBack) standsAt(live);
   }, [live, readBack]);
-  const below = useLandedBelow(shown, live);
   const count = shown.length;
   // The conversation's first item keeps one key, so the session's copy of the first message
   // replaces the stand-in of work just sent in place instead of mounting its row again.
@@ -110,24 +106,39 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     [shown, count, startsConversation],
   );
+  const known = useRef(0);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: (index) => (index < below ? 0 : ESTIMATED_ROW_PX),
+    estimateSize: () => ESTIMATED_ROW_PX,
     getItemKey,
     measureElement: measuredExactly,
     overscan: OVERSCAN_ROWS,
+    // Rows render after the browser's frame, not inside it. A render forced inside the resize
+    // observer's delivery mounts rows the observer can watch only from the next frame, and the
+    // virtualizer skips its own measure while the reader scrolls: the frame painted those rows at
+    // their size while the padding had already dropped their estimate, and every row in view
+    // jumped 189 px for a frame as silent rows mounted (pli_750bd8c7). Rendered after the frame,
+    // a row is laid out and measured in the next frame before it paints.
+    useFlushSync: false,
     paddingStart: input.endRoom,
     paddingEnd: input.startRoom,
+    // At the live end each new row shows where it lands; away from it, the row in view holds.
+    anchorTo: live ? "start" : "end",
     observeElementOffset: (instance, report) =>
-      observeElementOffset(instance, (offset, scrolling) =>
-        report(distanceFromEnd(offset), scrolling),
-      ),
-    scrollToFn: (offset, { adjustments = 0, behavior }, instance) =>
-      elementScroll(-(offset + adjustments), behavior === undefined ? {} : { behavior }, instance),
+      observeElementOffset(instance, (offset, scrolling) => {
+        known.current = distanceFromEnd(offset);
+        report(known.current, scrolling);
+      }),
+    scrollToFn: (offset, { adjustments = 0, behavior }, instance) => {
+      const target = offset + adjustments;
+      const change = Math.round(target) - Math.round(known.current);
+      known.current = target;
+      writesTheChange(instance.scrollElement, change, behavior);
+    },
   });
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = movesWithRowsBelow;
 
@@ -152,6 +163,28 @@ function measuredExactly(
 }
 
 /**
+ * Writes a change of the list's offset as a change, never as an offset: the offset the list knew
+ * can be older than the scroll, since WebKit's scrolling thread moves it under a wheel or trackpad
+ * ahead of the page. An offset computed from the older one wrote over the reader's scroll: in the
+ * installed app's WebKit under 5 ms of page work every 50 ms, rows jumped back by the write and the
+ * reader lost 17 to 319 px of a 716 px scroll, while the same writes as changes kept all 716 px
+ * (pli_750bd8c7). The offset counts from the end, so a change away from it scrolls up.
+ *
+ * The change is written in whole pixels, from the whole-pixel offsets before and after it: WebKit
+ * truncates the result of each relative scroll to a whole pixel toward zero, so a change of 0.6 px
+ * was lost and one of 1037.8 px moved 1037, and the lost fractions added up to rows a pixel off
+ * per tool line. The offsets keep their fractions, so the writes add up to the offsets' change.
+ */
+function writesTheChange(
+  element: HTMLDivElement | null,
+  change: number,
+  behavior: ScrollBehavior | undefined,
+): void {
+  if (element === null || change === 0) return;
+  element.scrollBy(behavior === undefined ? { top: -change } : { top: -change, behavior });
+}
+
+/**
  * Whether a row's change of size moves the scroll with it: every row whose edge nearest the end
  * stands below the view's bottom edge, measured for the first time or again, in either direction.
  * In this reversed list a row grows away from the end, so a row below the view, or one that spans
@@ -167,18 +200,6 @@ function movesWithRowsBelow(
   instance: Virtualizer<HTMLDivElement, Element>,
 ): boolean {
   return item.start < (instance.scrollOffset ?? 0);
-}
-
-/**
- * How many of the newest rows landed after the reader left the end. They stand below the reader,
- * so they are estimated at 0 px and move nothing until they mount and are measured.
- */
-function useLandedBelow(shown: readonly ConversationItem[], live: boolean): number {
-  const newest = shown.at(-1)?.itemId ?? null;
-  const [left, setLeft] = useState<string | null>(null);
-  // The newest row when the reader left the end, derived as each render sees `live` change.
-  if (live ? left !== null : left === null && newest !== null) setLeft(live ? null : newest);
-  return live ? 0 : landedBelow(shown, left);
 }
 
 /**
