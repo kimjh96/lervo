@@ -242,6 +242,7 @@ export {
   type TurnJudgmentUncheckedReason,
   type TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
+export { turnAwaitsResident } from "./owner-rule-turn-rejudge-target.js";
 export {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
