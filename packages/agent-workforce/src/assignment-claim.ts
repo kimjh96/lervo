@@ -50,7 +50,11 @@ export async function claimAssignmentOnce(input: {
   const agents = await listAgents(input.repositoryRoot);
   const agent = agents.find((item) => item.agentId === input.agentId);
   if (agent === undefined || agent.status !== "active")
-    fail("agent_state_conflict", "Only an active agent can claim an assignment.");
+    fail(
+      // Only resuming lifts a suspension; a retired or missing agent is a stale lifecycle.
+      agent?.status === "suspended" ? "agent_suspended" : "agent_state_conflict",
+      "Only an active agent can claim an assignment.",
+    );
   assertAgentRoleResolved(agent);
   const target = await assignmentPath(input.repositoryRoot, input.assignmentId);
   const release = await acquireLock(target.lockPath, now);

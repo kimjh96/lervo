@@ -21,7 +21,12 @@ import {
   reconciliationMessage,
   unverifiedReconciliationMessage,
 } from "./reconciliation-message.js";
-import { clearTurnCheckWait, recordTurnCheckWait, turnCheckWaitsPath } from "./turn-check-waits.js";
+import {
+  clearTurnCheckWait,
+  recordTurnCheckWait,
+  turnCheckWaitsPath,
+  UNTIL_RESUMED,
+} from "./turn-check-waits.js";
 
 /**
  * How long after the `Stop` began its reconciliation may still list changes or take the scheduler
@@ -72,13 +77,22 @@ const NOTHING: TurnReconciliation = { blockReason: null, reconciliation: null };
  * Whether a reconciliation left the turn's changes unchecked: it could not finish, and no listing
  * that finished first showed that nothing is uncommitted. Only uncommitted paths are judged
  * (ADR-0679), so a clean worktree has nothing left to check even when the claim after its listing
- * failed, as one always does for a suspended agent (`agent_state_conflict`). The lease was not
- * narrowed, though, so the turn still waits for the resident's check that narrows it (Bora, #1844).
+ * failed. The lease was not narrowed, though, so the turn still waits for the resident's check that
+ * narrows it (Bora, #1844).
  */
 export function leftTurnUnchecked(reconciliation: ConversationReconciliation | null): boolean {
   if (reconciliation === null) return true;
   if (reconciliation.status !== "deferred") return false;
   return reconciliation.uncommittedPaths?.length !== 0;
+}
+
+/**
+ * Whether a reconciliation was deferred because its agent is not active. No retry lifts that: the
+ * claim refuses until the agent is resumed, so neither the agent nor the resident can check the
+ * turn sooner, and a turn given to the agent only ends deferred again (pli_d1aae995).
+ */
+export function deferredUntilResumed(reconciliation: ConversationReconciliation | null): boolean {
+  return reconciliation?.status === "deferred" && reconciliation.code === UNTIL_RESUMED;
 }
 
 /**
@@ -145,10 +159,11 @@ export async function reconcileConversationTurn(
       ...(input.reconciliationPorts === undefined ? {} : { ports: input.reconciliationPorts }),
     });
     if (reconciliation.status === "deferred") {
-      if (leftTurnUnchecked(reconciliation))
+      if (leftTurnUnchecked(reconciliation) && !deferredUntilResumed(reconciliation))
         return await unverified(reconciliation.code, reconciliation);
-      // Nothing is unchecked, so nothing blocks and no second `Stop` follows; the lease was not
-      // narrowed, so this `Stop` leaves the wait for the resident's check that narrows it.
+      // Nothing is unchecked, or only resuming the agent lets the check run, so blocking asks the
+      // agent for nothing it can do and no second `Stop` follows. The lease was not narrowed, and
+      // the changes may be unchecked, so this `Stop` leaves the wait with its code and paths.
       await waitOnLervo(reconciliation.code, reconciliation);
       return { blockReason: null, reconciliation };
     }
