@@ -114,10 +114,7 @@ export async function runKnowledgeGate(
   return 0;
 
   /** Holds a commit that deletes an owner rule, or, past the hook's wait, records that it ran. */
-  async function holdOrRecordLate(
-    deletion: string,
-    held: CheckClaim | undefined,
-  ): Promise<number> {
+  async function holdOrRecordLate(deletion: string, held: CheckClaim | undefined): Promise<number> {
     if (held === undefined || (await owner(held)) === "gate") {
       io.stderr(`${deletion}\n`);
       return GATE_HELD_EXIT;

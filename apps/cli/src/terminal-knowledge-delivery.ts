@@ -13,10 +13,7 @@ import {
   type DeliverableKnowledgeRules,
 } from "@lervo/repository-knowledge-runtime";
 
-import type {
-  KnowledgeGateAction,
-  KnowledgeVersionVerification,
-} from "./knowledge-action-gate.js";
+import type { KnowledgeGateAction, KnowledgeVersionVerification } from "./knowledge-action-gate.js";
 import type { SessionAgentLookup } from "./session-agent.js";
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
 import {

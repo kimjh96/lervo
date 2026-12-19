@@ -174,7 +174,7 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     [
       'while [ "$#" -gt 0 ]; do [ "$1" = --claim ] && claim=$2; shift; done',
       `sleep ${seconds}`,
-      'top=$(git rev-parse --show-toplevel)',
+      "top=$(git rev-parse --show-toplevel)",
       'if ln -s gate "$claim" 2>/dev/null; then echo gate >"$top/settled"; else rm -f "$claim"; echo hook >"$top/settled"; fi',
       `exit ${status}`,
     ].join("\n");

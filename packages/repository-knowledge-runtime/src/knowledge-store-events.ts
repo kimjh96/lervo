@@ -17,11 +17,7 @@ import { requireWritable, storeEventSchemaVersion } from "./knowledge-store-writ
 export type KnowledgeStoreEventType = Extract<EventDraftV24["type"], `knowledge.${string}`>;
 
 export type StoreDraft =
-  | EventDraftV20
-  | EventDraftV21
-  | EventDraftV23
-  | EventDraftV24
-  | EventDraftV29;
+  EventDraftV20 | EventDraftV21 | EventDraftV23 | EventDraftV24 | EventDraftV29;
 
 /** An event a write records in the same transaction as the version it publishes. */
 export interface KnowledgeVersionEvent {
