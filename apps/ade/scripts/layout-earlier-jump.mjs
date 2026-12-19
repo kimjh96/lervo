@@ -35,10 +35,10 @@ const atTheEnd = (page) =>
 /**
  * Turns the wheel down from where the reader rests until the window holds the live end, resting
  * where the list shows no more below them so the later page waiting there lands, and notes each
- * step whose held row strayed or that the list wrote in, and each rest that moved the row.
+ * step whose held row strayed in a painted frame, and each rest that moved the row.
  */
 const readDownToTheLiveEnd = async (page) => {
-  const found = { strays: [], writes: [], rests: [] };
+  const found = { strays: [], rests: [] };
   const moves = [];
   let steps = 0;
   let last = null;
@@ -98,7 +98,7 @@ export const earlierJumpChecks = {
           `the view is not at the live end ${when}: ${JSON.stringify({ waiting, landed, following })}`,
         );
     },
-  "a jump to the latest whose newest page fails shows its code and writes nothing when the reader scrolls to the live end":
+  "a jump to the latest whose newest page fails shows its code and moves no row when the reader scrolls to the live end":
     async (page) => {
       // A jump whose newest page failed stayed and waited, following, so the later page the reader
       // scrolled to that brought the live end landed the jump under their moving hand (Bora on
@@ -141,13 +141,9 @@ export const earlierJumpChecks = {
       );
       const rest = await rested(page, REST_READ_MS);
       assert.deepEqual(
-        {
-          strays: down.strays.slice(0, 12),
-          writes: down.writes.slice(0, 12),
-          moves: down.moves.slice(0, 4),
-        },
-        { strays: [], writes: [], moves: [] },
-        `after the failed jump, the held row strayed in ${String(down.strays.length)}, the list wrote its own scroll position in ${String(down.writes.length)} of ${String(down.steps)} steps, and ${String(down.moves.length)} rests moved it`,
+        { strays: down.strays.slice(0, 12), moves: down.moves.slice(0, 4) },
+        { strays: [], moves: [] },
+        `after the failed jump, the held row strayed in ${String(down.strays.length)} of ${String(down.steps)} steps, and ${String(down.moves.length)} rests moved it`,
       );
       assert.ok(
         rest.moved !== null && Math.abs(rest.moved) < RESTED_PX,

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { grownEdges } from "../src/features/conversation/model/grown-edges";
 import { itemsOver } from "../src/features/conversation/model/items-over";
-import { landedBelow } from "../src/features/conversation/view/landed-below";
 
 function agent(position: number): ConversationItem {
   return {
@@ -17,18 +16,6 @@ function agent(position: number): ConversationItem {
 
 const range = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, index) => agent(from + index));
-
-describe("landedBelow", () => {
-  it("counts the items after the newest one when the reader left the end", () => {
-    expect(landedBelow(range(0, 4), "i1")).toBe(2);
-    expect(landedBelow(range(0, 4), "i3")).toBe(0);
-  });
-
-  it("counts none while the reader is at the end or the item left the window", () => {
-    expect(landedBelow(range(0, 4), null)).toBe(0);
-    expect(landedBelow(range(0, 4), "i9")).toBe(0);
-  });
-});
 
 describe("grownEdges", () => {
   it("tells the edge a page lands at, and not the edge the window drops items from", () => {

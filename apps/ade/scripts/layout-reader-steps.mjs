@@ -1,8 +1,9 @@
 // The reader's passes through the layout check's long conversation (ADE motion, "Following the
 // stream"; pli_8ba71878, pli_293eb314): wheel steps up to its start or down to its live end, rests
 // at the end of what the list shows, and a line opened in view, each judged by how far the row the
-// reader holds moved and what wrote the scroll. `layout-earlier.mjs` and `layout-landings.mjs` send
-// them in their own orders; `layout-reader-frames.mjs` reads each frame.
+// reader holds moved in the frames the browser painted; what wrote the scroll is kept as evidence.
+// `layout-earlier.mjs` and `layout-landings.mjs` send them in their own orders;
+// `layout-reader-frames.mjs` reads each frame.
 import assert from "node:assert/strict";
 
 import { openInView, REST_READ_MS, rested, turn } from "./layout-reader-frames.mjs";
@@ -32,23 +33,30 @@ export const STEPS = 2400;
 export const WAITS = 10;
 
 /**
- * Notes a step whose held row moved but by the scroll, a step the list wrote in while the reader's
- * scroll moved, and a step whose frame came after it rested.
+ * Notes a step whose held row was painted anywhere but where the reader's scroll put it, or that no
+ * painted frame read, with the writes the list made in it, and a step whose frame came after the
+ * scroll rested. A write of the list's own is no failure by itself: the list keeps the reader's rows
+ * by writing the change of the rows below them, and only a row the reader sees move is one
+ * (pli_750bd8c7).
  */
-export const note = (step, after, { strays, writes, rests }) => {
-  if (after.kept && Math.abs(after.moved - after.scrolled) >= STILL_PX)
+export const note = (step, after, { strays, rests }) => {
+  if (
+    (after.kept && Math.abs(after.moved - after.scrolled) >= STILL_PX) ||
+    after.left === "unpainted"
+  )
     strays.push({
       step,
-      moved: Math.round(after.moved * 10) / 10,
+      moved: after.moved === null ? null : Math.round(after.moved * 10) / 10,
       scrolled: after.scrolled,
       // Where it strayed: how far above the end, and the item the window ended at.
       fromEnd: Math.round(after.fromEnd),
       windowEnd: after.windowEnd,
       // What changed in height from the held row down, which moved it by more than the scroll.
       below: after.below,
+      // How many painted frames read the row, and the list's writes in the step.
+      painted: after.painted,
+      wrote: after.wrote,
     });
-  if (after.writes > 0)
-    writes.push({ step, writes: after.writes, took: after.took, wrote: after.wrote });
   if (after.rested) rests.push({ step, took: after.took, wrote: after.wrote });
 };
 
@@ -61,7 +69,7 @@ export const scrolledEnough = (phase, { rests, steps }) =>
 
 /** Turns the wheel up step by step to the conversation's start. */
 export const scrollUp = async (page) => {
-  const found = { strays: [], writes: [], rests: [] };
+  const found = { strays: [], rests: [] };
   let steps = 0;
   let waited = 0;
   let fromStart = null;
@@ -83,7 +91,7 @@ export const scrollUp = async (page) => {
  * the first later page lands; `rest` rests after each later page lands.
  */
 export const scrollDown = async (page, { open = true, rest = false } = {}) => {
-  const found = { strays: [], writes: [], rests: [] };
+  const found = { strays: [], rests: [] };
   const landings = [];
   let steps = 0;
   let landed = 0;

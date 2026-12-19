@@ -1,5 +1,6 @@
 // The layout check's lines opened in place (ADE motion, "Disclosure"; pli_7de46136). The list
-// lays out from its end and writes no scroll for a row that changes size (pli_3350f6cc), and a
+// lays out from its end and writes no scroll for a row in view that changes size (pli_3350f6cc,
+// pli_750bd8c7: only a row below the view's bottom edge is kept by a write), and a
 // line's details open above it (pli_2ca6971b), so the line the person presses stays where it was
 // pressed: its details move only the rows above it, at the live end as in the middle. Writing the
 // scroll to keep the line's top moved the reader off their line in their own wheel (preview
@@ -227,8 +228,8 @@ export const followingChecks = {
     assertLineStays("closed in the middle", await press(page, "stay", "same"), false);
   },
 
-  // The reader may scroll while a line's space opens. The list writes nothing, so their step stays
-  // whole: a write that kept the line wrote over the step (Bora on #1678).
+  // The reader may scroll while a line's space opens. The list writes nothing for a row in view, so
+  // their step stays whole: a write that kept the line wrote over the step (Bora on #1678).
   "a reader who scrolls while a line opens keeps their step": async (page) => {
     await showConversation(page);
     const { before, frames, expanded } = await press(
