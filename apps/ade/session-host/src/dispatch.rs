@@ -27,6 +27,9 @@ impl<C: Core> Host<C> {
         match message {
             ClientMessage::HelloMessage(_) => {}
             ClientMessage::ApplicationCommandMessage(mut command) => {
+                // What the owner's instruction keeps as it arrives, so a stop of the session while
+                // it is prepared holds for it after later words lift that stop.
+                let arrived = self.room.turns.arrived();
                 // Images pasted with an instruction go with its first message; the core gets the
                 // text alone.
                 let images = if command.command.as_str() == "workspace.start" {
@@ -61,7 +64,7 @@ impl<C: Core> Host<C> {
                                 launch.initial_images = images;
                                 // Only a command that carries what the owner wrote gives it.
                                 let first = if starts || turn.is_some() {
-                                    FirstInput::Owner
+                                    FirstInput::Owner { arrived }
                                 } else {
                                     FirstInput::Other
                                 };

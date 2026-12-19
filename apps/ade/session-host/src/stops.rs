@@ -46,11 +46,12 @@ impl<C: Core> Host<C> {
     /// arrive: a stop after them holds, also while they wait for the core and once words after
     /// them lifted it. Answers what the words keep for `Turns::stopped_since`.
     pub(crate) fn go_on_for_owner(&self, session: &Identifier) -> u64 {
-        if self.room.turns.go_on(session.as_str()) {
+        let wrote = self.room.turns.go_on(session.as_str());
+        if wrote.lifted {
             let turns = Arc::clone(&self.room.turns);
             tokio::spawn(async move { turns.save().await });
         }
-        self.room.turns.arrived()
+        wrote.arrived
     }
 
     /// Stops the session's turn and holds its agent until the owner writes there. The provider has

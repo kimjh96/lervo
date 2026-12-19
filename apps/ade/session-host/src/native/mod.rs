@@ -56,9 +56,6 @@ struct Native<D> {
     /// The first instruction and its images, sent through the decoder once the provider runs.
     initial_input: Option<String>,
     initial_images: Vec<SentImage>,
-    /// What the first instruction kept when the session started, which is when it arrived
-    /// (`Turns::stopped_since`).
-    initial_arrived: u64,
     /// The session's index directory, which also keeps the images its messages carried.
     directory: PathBuf,
     transcript: Transcript,

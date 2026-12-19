@@ -21,6 +21,14 @@ pub(crate) use ledger::{Entry, MessageOutcome, Phase};
 use running::Reach;
 use stop_marks::StopMarks;
 
+/// What the owner's words did to their session's stop when they arrived (`Turns::go_on`).
+pub(crate) struct Wrote {
+    /// Whether they lifted a stop.
+    pub(crate) lifted: bool,
+    /// What they keep for `Turns::stopped_since`.
+    pub(crate) arrived: u64,
+}
+
 /// One per session host, shared by its native sessions and its delivery worker.
 pub(crate) struct Turns {
     path: PathBuf,
@@ -100,10 +108,16 @@ impl Turns {
         ledger.stop(session, true)
     }
 
-    /// The owner wrote there again, which holds from now on. False when it was not stopped. It is
-    /// saved with `save`.
-    pub(crate) fn go_on(&self, session: &str) -> bool {
-        lock(&self.ledger).stop(session, false)
+    /// The owner wrote there again, which holds from now on. The lift is saved with `save`.
+    pub(crate) fn go_on(&self, session: &str) -> Wrote {
+        let mut ledger = lock(&self.ledger);
+        // Under the ledger's lock, as `stop` numbers a stop, so no stop comes between the words'
+        // mark and the lift: one before them is theirs to lift, and one after holds for them.
+        let arrived = lock(&self.stops).mark();
+        Wrote {
+            lifted: ledger.stop(session, false),
+            arrived,
+        }
     }
 
     /// What the owner's message keeps when it arrives, for `stopped_since`.
@@ -231,7 +245,8 @@ mod tests {
         let after = open(&directory);
         assert_eq!(after.unsaved_stops(), Vec::<String>::new());
         assert!(after.is_stopped("ses_a"));
-        assert!(after.go_on("ses_a"));
+        assert!(after.go_on("ses_a").lifted);
+        assert!(!after.go_on("ses_a").lifted, "it was not stopped");
         assert!(after.save().await);
         assert!(!open(&directory).is_stopped("ses_a"));
     }
@@ -242,12 +257,20 @@ mod tests {
         let turns = open(&directory);
         let waiting = turns.arrived();
         assert!(turns.stop("ses_a"));
-        let next = turns.arrived();
-        assert!(turns.go_on("ses_a"));
+        let next = turns.go_on("ses_a");
+        assert!(next.lifted);
         assert!(!turns.is_stopped("ses_a"));
         assert!(turns.stopped_since("ses_a", waiting));
-        assert!(!turns.stopped_since("ses_a", next));
+        assert!(
+            !turns.stopped_since("ses_a", next.arrived),
+            "the words lifted it"
+        );
         assert!(!turns.stopped_since("ses_b", waiting));
+        assert!(turns.stop("ses_a"));
+        assert!(
+            turns.stopped_since("ses_a", next.arrived),
+            "it came after the words"
+        );
     }
 
     #[tokio::test]

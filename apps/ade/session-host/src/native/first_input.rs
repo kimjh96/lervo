@@ -10,8 +10,9 @@ use super::owner_message::NotGiven;
 /// Who a session's first instruction is from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FirstInput {
-    /// The owner wrote it in the app to start the work or to bring the agent in.
-    Owner,
+    /// The owner wrote it in the app to start the work or to bring the agent in. It keeps what
+    /// it kept when it arrived, before the session was prepared (`Turns::stopped_since`).
+    Owner { arrived: u64 },
     /// It performs this delivery.
     Delivery(String),
     /// Nobody wrote it in the app, such as what a conversation started elsewhere left to send.
@@ -31,8 +32,8 @@ impl<D: StreamDecoder> Native<D> {
             FirstInput::Delivery(delivery) => {
                 self.deliver_turn(process, delivery, text).await;
             }
-            FirstInput::Owner => {
-                let (pressed, arrived) = (super::now_ms(), self.initial_arrived);
+            FirstInput::Owner { arrived } => {
+                let pressed = super::now_ms();
                 let mut given = self
                     .give_message(process, &text, &images, pressed, None, arrived)
                     .await;
