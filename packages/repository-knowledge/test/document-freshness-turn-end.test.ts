@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -247,6 +247,32 @@ describe("ADR-0716 turn end", () => {
         now,
       }),
     ).toBe(0);
+  });
+
+  it("answers turn_unchecked, never not_suspect, when the turn's change cannot be read (pli_1cef0c26)", async () => {
+    const repo = await repository(living);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const code = repo.commit("change the runtime");
+    // Without its git directory, the checkout has no relation web the turn can be checked against.
+    await rename(join(repo.root, ".git"), join(repo.root, ".git-away"));
+    const confirmed = await confirmDocumentFreshnessSuspicion({
+      root: repo.root,
+      documentPath: "docs/specs/runtime.md",
+      sessionDigest: "sha256:session",
+      turn: {
+        change: {
+          baseRevision: repo.base,
+          headRevision: code,
+          authoredPaths: ["src/runtime.ts"],
+          createdCommits: [code],
+        },
+        turnStartedAt: new Date("2026-12-05T09:00:00.000Z"),
+        checkoutDigest: "sha256:checkout",
+      },
+      now,
+    });
+    expect(confirmed).toEqual({ status: "turn_unchecked", reasonCode: "relation_web_stale" });
+    expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
   });
 
   it("records deadline_exceeded instead of a set its caller stopped waiting for, and stops before the web", async () => {

@@ -52,6 +52,8 @@ async function openSessionTurn(
   root: string,
   providerSessionId: string,
   turn: { observationId: string; turnStartedAt: Date },
+  /** The provider that recorded the prepared context; the marker is always the Claude session's. */
+  contextProvider: "claude" | "codex" = "claude",
 ): Promise<void> {
   const coordinates = unmanagedTerminalCoordinates("claude", {
     event: "UserPromptSubmit",
@@ -66,7 +68,7 @@ async function openSessionTurn(
     contextEventId = storage.events.append(
       terminalEventDraft({
         projectId: storage.manifest.projectId,
-        provider: "claude",
+        provider: contextProvider,
         coordinates,
         type: "terminal.context.prepared",
         occurredAt: openedAt,
@@ -223,6 +225,18 @@ describe("ADR-0716 turn change at Stop", () => {
     ).toBeNull();
   });
 
+  it("reports store_unavailable, never no turn, when the turn's checkout cannot be resolved", async () => {
+    const outside = await mkdtemp(resolve(tmpdir(), "lervo-turn-end-outside-"));
+    roots.push(outside);
+    expect(
+      await freshnessConfirmationTurn({
+        workingDirectory: outside,
+        observationId: "obs_unresolved",
+        turnStartedAt: new Date(),
+      }),
+    ).toBe("store_unavailable");
+  });
+
   it("never holds a later turn to a change an earlier turn left uncommitted", async () => {
     const repo = await repository();
     // Turn 1 changes the runtime and leaves it uncommitted.
@@ -276,10 +290,10 @@ describe("ADR-0716 turn change at Stop", () => {
 
 describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () => {
   /** A turn of `session` that commits a runtime change `docs/specs/runtime.md` names. */
-  async function changedTurn(session: string) {
+  async function changedTurn(session: string, contextProvider: "claude" | "codex" = "claude") {
     const repo = await repository();
     const turn = await startTurn(repo.root);
-    await openSessionTurn(repo.root, session, turn);
+    await openSessionTurn(repo.root, session, turn, contextProvider);
     await repo.write("src/runtime.ts", "export const alive = false;\n");
     repo.git("add", "-A");
     repo.git("commit", "-q", "-m", "change the runtime");
@@ -313,6 +327,15 @@ describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () 
   it("confirms nothing for a session whose own turn is not the one that changed the code", async () => {
     const { repo, declare } = await changedTurn("session-cli");
     vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-other");
+    const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md"]);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("docs/specs/runtime.md has no open freshness suspicion.");
+    expect((await declare()).documents).toEqual(["docs/specs/runtime.md"]);
+  });
+
+  it("confirms nothing when the session's marker points at another provider's prepared context", async () => {
+    const { repo, declare } = await changedTurn("session-cli", "codex");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-cli");
     const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md"]);
     expect(run.code).toBe(1);
     expect(run.err).toContain("docs/specs/runtime.md has no open freshness suspicion.");
