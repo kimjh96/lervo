@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c5f62ba7ac2ce1276fc32f76"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Work sent back or handed on for the owner reaches the worker even when the sender moved it before, instead of staying with the owner."

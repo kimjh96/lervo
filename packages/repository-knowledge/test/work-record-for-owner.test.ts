@@ -154,6 +154,44 @@ describe("the owner's delegate (ADR-0765)", () => {
     expect(room.record(itemId).sentBack?.by).toEqual([yuna]);
   });
 
+  // Without the refusal the requester's next send-back took it down again, and round, while the
+  // owner never touched it (Bora, pli_99a0979b).
+  it("refuses a repeat that went up to the owner from anyone but the delegate, and moves nothing", () => {
+    const room = new Room();
+    const itemId = room.given(yuna, juno, room.owner(yuna));
+    for (let round = 0; round < 2; round += 1) {
+      room.calls();
+      room.end(juno, itemId);
+      room.calls();
+      room.end(juno, itemId);
+      expect(refusal(sendBack(room, itemId, yuna))).toBe("ok");
+    }
+    expect(room.record(itemId).with).toEqual(OWNER);
+    const held = room.record(itemId);
+    expect(refusal(sendBack(room, itemId, yuna))).toBe("work_with_owner");
+    expect(refusal(sendBack(room, itemId, yuna, false))).toBe("work_with_owner");
+    expect(room.record(itemId)).toEqual(held);
+  });
+
+  it("refuses a repeated hand-over of work it sent up to the owner from anyone but the delegate", () => {
+    const room = new Room();
+    const itemId = room.given(yuna, juno, room.owner(yuna));
+    expect(refusal(hand(room, itemId, yuna, haru))).toBe("ok");
+    room.calls();
+    room.end(haru, itemId);
+    room.calls();
+    room.end(haru, itemId);
+    expect(room.record(itemId)).toMatchObject({ with: yuna, worker: haru });
+    // Handed again with nothing new: it went one step up, past yuna to the owner.
+    expect(refusal(hand(room, itemId, yuna, juno))).toBe("ok");
+    expect(room.record(itemId)).toMatchObject({ with: OWNER, worker: haru });
+    const held = room.record(itemId);
+    expect(refusal(hand(room, itemId, yuna, juno))).toBe("work_with_owner");
+    expect(room.record(itemId)).toEqual(held);
+    expect(refusal(hand(room, itemId, yuna, juno, true))).toBe("ok");
+    expect(room.record(itemId)).toMatchObject({ with: juno, worker: juno });
+  });
+
   it("hands work the owner holds again although it handed it before, as the owner would", () => {
     const { room, itemId } = heldByOwner(juno);
     expect(refusal(hand(room, itemId, yuna, haru, true))).toBe("ok");

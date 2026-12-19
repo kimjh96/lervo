@@ -17,7 +17,7 @@ import {
 } from "./work-record.js";
 import { childrenOf, partyGone, inParties, partiesAbove } from "./work-record-links.js";
 import { askingSession, asksOwnQuestion, waitsForOwnerAnswer } from "./work-record-asker.js";
-import { delegateHolds } from "./work-record-for-owner.js";
+import { delegateHolds, repeatedMove } from "./work-record-for-owner.js";
 import { answerQuestion, withdrawQuestion } from "./work-record-questions.js";
 
 /** ADR-0700: answering a question, sending work back, and taking up what waited for the owner. */
@@ -111,9 +111,9 @@ export function returnWork(
   const isNew = record.sentBack === null || (commit !== null && commit !== record.sentBack.commit);
   const before = isNew ? [] : record.sentBack!.by;
   const repeat = inParties(before, input.by);
-  // Nothing is above the owner, so what is sent back for the owner reaches the worker, as the
-  // owner's own send-back does, even when the sender sent it back before (pli_bd3de1ae).
-  if (repeat && record.with.kind !== "owner") moveUp(draft, record, record.with);
+  const move = repeat ? repeatedMove(record, input.ownerDelegate) : "on";
+  if (move === "refused") return refuseWork("work_with_owner", record.itemId);
+  if (move === "up") moveUp(draft, record, record.with);
   else
     draft.change(
       record.itemId,
