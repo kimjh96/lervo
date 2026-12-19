@@ -39,34 +39,66 @@ export interface AgentMemoryCanonState {
       retryAt: string;
     }
   >;
+  /**
+   * ADR-0852 §7: for a check sent in parts, how many leading parts answered `consistent`, and the
+   * digest of the split they answered, so a deferred later part resumes where it stopped instead
+   * of asking the answered parts again. A different split starts over.
+   */
+  answered: Record<string, { partsDigest: string; parts: number }>;
   /** True when a record existed but could not be read; it is never taken for an empty one. */
   unreadable?: true;
 }
 
+function validAnswered(value: unknown): value is AgentMemoryCanonState["answered"] {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    Object.values(value).every(
+      (item: { partsDigest?: unknown; parts?: unknown } | null) =>
+        typeof item?.partsDigest === "string" &&
+        Number.isSafeInteger(item.parts) &&
+        (item.parts as number) > 0,
+    )
+  );
+}
+
 export async function readAgentMemoryCanonState(root: string): Promise<AgentMemoryCanonState> {
   const path = resolve(root, STATE_ROOT, STATE_FILE);
-  const unreadable: AgentMemoryCanonState = { checked: {}, failed: {}, unreadable: true };
-  let value: { schemaVersion?: unknown; checked?: unknown; failed?: unknown } | null;
+  const unreadable: AgentMemoryCanonState = {
+    checked: {},
+    failed: {},
+    answered: {},
+    unreadable: true,
+  };
+  let value: {
+    schemaVersion?: unknown;
+    checked?: unknown;
+    failed?: unknown;
+    answered?: unknown;
+  } | null;
   try {
     const observed = await lstat(path);
     if (!observed.isFile() || observed.size > STATE_BYTES) return unreadable;
     value = JSON.parse(await readFile(path, "utf8")) as typeof value;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT"
-      ? { checked: {}, failed: {} }
+      ? { checked: {}, failed: {}, answered: {} }
       : unreadable;
   }
   const record = (field: unknown) =>
     field !== null && typeof field === "object" ? (field as Record<string, never>) : null;
   const checked = record(value?.checked);
   const failed = value?.schemaVersion === 1 ? {} : record(value?.failed);
+  // Additive in schema 2: a record written before parts resumed has none.
+  const answered = value?.answered === undefined ? {} : value.answered;
   if (
     (value?.schemaVersion !== 1 && value?.schemaVersion !== 2) ||
     checked === null ||
-    failed === null
+    failed === null ||
+    !validAnswered(answered)
   )
     return unreadable;
-  return { checked, failed };
+  return { checked, failed, answered };
 }
 
 /** The entry's text and the rule set it was checked against; a change to either checks again. */
@@ -125,5 +157,6 @@ export async function writeAgentMemoryCanonState(
     schemaVersion: 2,
     checked: keep(state.checked),
     failed: keep(state.failed),
+    answered: keep(state.answered),
   });
 }

@@ -19,7 +19,10 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { agentMemoryCanonUnchecked } from "../src/agent-memory-canon-state.js";
+import {
+  agentMemoryCanonUnchecked,
+  readAgentMemoryCanonState,
+} from "../src/agent-memory-canon-state.js";
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
@@ -258,7 +261,7 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     ).toMatchObject({ ruleIds: [ruleId] });
   });
 
-  it("settles nothing on a consistent verdict over only part of the rules", async () => {
+  it("settles nothing on a consistent verdict when a rule alone is past the cap", async () => {
     const storage = await project();
     await writeFile(
       resolve(
@@ -274,6 +277,163 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       failed: 1,
     });
     expect([...(await unsettled(storage)).values()]).toEqual(["rules_over_cap"]);
+  });
+
+  it("checks a rule set past the cap in parts, and settles only when every part agrees (ADR-0852)", async () => {
+    const storage = await project();
+    const second = `rule_${"2".repeat(24)}`;
+    // Each rule fits one call; together they do not, so the check sends two parts.
+    for (const id of [ruleId, second])
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Rule ${id}\n\n${"Keep every line short. ".repeat(600)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    governed
+      .mockResolvedValueOnce({
+        status: "assessed",
+        provider: "claude",
+        value: { schemaVersion: 1, verdict: "consistent", ruleIds: [] },
+        usage: null,
+      })
+      .mockResolvedValueOnce({
+        status: "assessed",
+        provider: "claude",
+        value: { schemaVersion: 1, verdict: "contradicts", ruleIds: [second] },
+        usage: null,
+      });
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 1,
+      held: 1,
+      failed: 0,
+    });
+    const calls = governed.mock.calls.map(([input]) => input);
+    expect(calls).toHaveLength(2);
+    // Each part is its own call with its own rules, and no rule is sent twice.
+    expect(new Set(calls.map((input) => input.call.captureId)).size).toBe(2);
+    const sent = await Promise.all(
+      calls.map(async (input) =>
+        ((await input.request()) as unknown as { rules: { ruleId: string }[] }).rules.map(
+          (rule) => rule.ruleId,
+        ),
+      ),
+    );
+    expect(sent).toEqual([[ruleId], [second]]);
+    expect(
+      (await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon,
+    ).toMatchObject({ ruleIds: [second] });
+  });
+
+  it("settles a rule set past the cap as consistent when every part says so (ADR-0852)", async () => {
+    const storage = await project();
+    for (const id of [ruleId, `rule_${"2".repeat(24)}`])
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Rule ${id}\n\n${"Keep every line short. ".repeat(600)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 1,
+      held: 0,
+      failed: 0,
+    });
+    expect(governed).toHaveBeenCalledTimes(2);
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
+  });
+
+  async function twoParts(storage: ProjectStorage): Promise<string> {
+    const second = `rule_${"2".repeat(24)}`;
+    for (const id of [ruleId, second])
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Rule ${id}\n\n${"Keep every line short. ".repeat(600)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    return second;
+  }
+
+  const consistent = {
+    status: "assessed" as const,
+    provider: "claude" as const,
+    value: { schemaVersion: 1, verdict: "consistent", ruleIds: [] },
+    usage: null,
+  };
+  const deferred = { status: "deferred" as const, reason: "knowledge_provider_paused" as const };
+
+  async function sentRules(index: number): Promise<string[]> {
+    const input = governed.mock.calls[index]?.[0];
+    if (input === undefined) throw new Error(`no call ${index}`);
+    return ((await input.request()) as unknown as { rules: { ruleId: string }[] }).rules.map(
+      (rule) => rule.ruleId,
+    );
+  }
+
+  it("resumes a check deferred on a later part there, without asking the answered parts again (ADR-0852)", async () => {
+    const storage = await project();
+    const second = await twoParts(storage);
+    governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce(deferred);
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 0,
+      deferred: true,
+    });
+    governed.mockResolvedValue(consistent);
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 1,
+      failed: 0,
+    });
+    // The next cycle asks only the part that was deferred, under the same call identity.
+    expect(governed).toHaveBeenCalledTimes(3);
+    expect(await sentRules(2)).toEqual([second]);
+    expect(governed.mock.calls[2]?.[0].call.captureId).toBe(
+      governed.mock.calls[1]?.[0].call.captureId,
+    );
+    const state = resolve(
+      storage.paths.repositoryRoot,
+      ".lervo/state/knowledge/agent-memory/canon-checks.json",
+    );
+    const kept = JSON.parse(await readFile(state, "utf8")) as { answered: object };
+    expect(kept.answered).toEqual({});
+  });
+
+  it("starts a deferred check over when the rules are split differently (ADR-0852)", async () => {
+    const storage = await project();
+    await twoParts(storage);
+    governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce(deferred);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    const state = resolve(
+      storage.paths.repositoryRoot,
+      ".lervo/state/knowledge/agent-memory/canon-checks.json",
+    );
+    const kept = JSON.parse(await readFile(state, "utf8")) as {
+      answered: Record<string, { partsDigest: string; parts: number }>;
+    };
+    const entries = Object.values(kept.answered);
+    expect(entries).toEqual([{ partsDigest: expect.any(String), parts: 1 }]);
+    for (const entry of entries) entry.partsDigest = "another split";
+    await writeFile(state, JSON.stringify(kept));
+    governed.mockResolvedValue(consistent);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(governed).toHaveBeenCalledTimes(4);
+    expect(await sentRules(2)).toEqual([ruleId]);
+  });
+
+  it("refuses a part's answer that names a rule from another part (ADR-0852)", async () => {
+    const storage = await project();
+    await twoParts(storage);
+    governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce({
+      ...consistent,
+      value: { schemaVersion: 1, verdict: "contradicts", ruleIds: [ruleId] },
+    });
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 0,
+      held: 0,
+      failed: 1,
+    });
+    expect([...(await unsettled(storage)).values()]).toEqual(["check_failed"]);
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon).toBe(
+      undefined,
+    );
   });
 
   it("reports a check record it cannot read, and keeps only today's keys", async () => {
@@ -329,5 +489,38 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     // Nothing is pruned while a rule cannot be read: the earlier key is still there.
     expect(earlier).toBeDefined();
     expect(await keys()).toContain(earlier);
+  });
+});
+
+// pli_4f49fe22 (Orin, R6-R8): the record of checks stays readable across the parts change, and a
+// malformed resume point is never taken for one.
+describe("the record of checks against canon", () => {
+  async function recorded(value: unknown) {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-canon-state-"));
+    roots.push(root);
+    const directory = resolve(root, ".lervo/state/knowledge/agent-memory");
+    await mkdir(directory, { recursive: true });
+    await writeFile(resolve(directory, "canon-checks.json"), JSON.stringify(value));
+    return readAgentMemoryCanonState(root);
+  }
+  const before = { schemaVersion: 2, checked: { a: "consistent" }, failed: {} };
+  const resumed = { partsDigest: "split", parts: 1 };
+
+  it("reads a record written before parts resumed, with nothing answered", async () => {
+    expect(await recorded(before)).toEqual({ checked: before.checked, failed: {}, answered: {} });
+    expect(await recorded({ ...before, answered: { a: resumed } })).not.toHaveProperty(
+      "unreadable",
+    );
+  });
+
+  it("reads a record with a malformed resume point as unreadable", async () => {
+    for (const answered of [
+      null,
+      { a: { partsDigest: "split", parts: 0 } },
+      { a: { partsDigest: "split", parts: 1.5 } },
+      { a: { parts: 1 } },
+      { a: null },
+    ])
+      expect(await recorded({ ...before, answered })).toMatchObject({ unreadable: true });
   });
 });
