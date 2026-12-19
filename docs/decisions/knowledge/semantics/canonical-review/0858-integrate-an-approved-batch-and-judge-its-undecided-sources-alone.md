@@ -34,13 +34,13 @@ The decision lives where the batch outcome is owned: `canonical-review.ts` decid
 
 ### 2. Canonical upkeep is measured by the canonical pass first
 
-The ADR-0852 measure for canonical upkeep changes. Each day, over the installed build with agents working, Lervo reports:
+The ADR-0852 measure for canonical upkeep changes to the targets below. No Lervo command reports these figures yet. Until one does, they are read for each UTC day with agents working on the installed build, from the disposition ledger and the integration stage records, and recorded under pli_01e2c1161686186ed2ec5410. The targets are:
 
 - obligations whose canonical pass integrated at least one batch, against obligations opened, and integrated must be at least opened;
 - canonical sources settled that day, from the disposition ledger;
 - the canonical backlog (sources in the assessment scope that are neither settled nor parked), which must fall every day, with the projected date it reaches zero at the observed rate.
 
-Normalization debt is not deferred without a bound. Once the canonical backlog reaches zero, normalization debt must fall below 1,284 within 24 hours. A day whose figures cannot be read is reported as unknown, never as met.
+Normalization debt is not deferred without a bound. Once the canonical backlog reaches zero, normalization debt must fall below 1,284 within 24 hours. A day whose figures cannot be read is recorded as unknown, never as met. A command that reports these figures is decided separately, once reading them by hand under that record repeats.
 
 ## State, events, privacy, and failure meaning
 
@@ -59,4 +59,4 @@ Normalization debt is not deferred without a bound. Once the canonical backlog r
 - `canonical-rejection.test.ts`, "integrates an approved batch and judges its needs_review source alone before parking it": the batch `a, b, c, runtime` with `b` undecided is reviewed once and integrates `a`, `c`, and `runtime`; `b` is reviewed alone twice around one regeneration and then parks with 2 attempts. No workset is halved.
 - `convergence-progress-carry.test.ts`, "keeps a held source over unchanged bytes and judges it alone in the successor (ADR-0858)": an unchanged held source is carried, an edited one is not, a workset stops before a held source, and a settled source is skipped.
 - Reverting the approval condition, the alone window, the settled skip, or the carry each makes one of these tests fail.
-- The daily measures in section 2 are judged on the installed build by the owner under pli_01e2c1161686186ed2ec5410.
+- Not verified here: the daily targets in section 2. They are read and recorded on the installed build under pli_01e2c1161686186ed2ec5410; no test covers them.
