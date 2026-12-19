@@ -22,7 +22,7 @@ import { recordProviderCliAdmission } from "./provider-cli-events.js";
 import { withProviderCliCacheLock } from "./provider-cli-cache-lock.js";
 import { probeOnce } from "./provider-cli-probe-guard.js";
 import type { KnowledgeProviderAdmissionState } from "./provider-admission.js";
-import { providerCliProbePaused } from "./provider-cli-probe-failure.js";
+import { providerCliProbeSkipped } from "./provider-cli-probe-failure.js";
 
 export interface ResolveProviderCliInput {
   storage: ProjectStorage;
@@ -174,7 +174,7 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
         try {
           result = await probeOnce(identity, input.probe);
         } catch (error) {
-          if (!providerCliProbePaused(error)) throw error;
+          if (!providerCliProbeSkipped(error)) throw error;
           paused = true;
           if (cached !== undefined) entries.push(cached);
           observations.push({

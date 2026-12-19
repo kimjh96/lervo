@@ -76,3 +76,51 @@ it("gives a batch that earlier logic exhausted one fresh budget under new logic"
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
+
+it("closes a windowed batch's spend after its window, and starts one for a batch spent before windows", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-budget-"));
+  const start = new Date("2026-12-16T00:00:00.000Z");
+  const at = (milliseconds: number) => new Date(start.getTime() + milliseconds);
+  const input = {
+    repositoryRoot: root,
+    obligationId: `sha256:${"d".repeat(64)}`,
+    batchId: "provider-cli-admission:windowed",
+    maximumCalls: 2,
+    windowMs: 1000,
+    events: { get: () => null } as unknown as OutboxStore,
+  };
+  const path = resolve(root, ".lervo/state/knowledge/convergence-budgets.sqlite");
+  try {
+    expect(await reserveConvergenceProviderCall({ ...input, now: at(0) })).toBe(1);
+    expect(await reserveConvergenceProviderCall({ ...input, now: at(500) })).toBe(2);
+    await expect(reserveConvergenceProviderCall({ ...input, now: at(999) })).rejects.toMatchObject({
+      code: "normalization_budget_exceeded",
+    });
+    expect(await reserveConvergenceProviderCall({ ...input, now: at(1000) })).toBe(1);
+
+    // A row spent before windows existed has no close; exhausting it again starts its window.
+    const db = new DatabaseSync(path);
+    try {
+      db.prepare("UPDATE budgets SET calls=2, closes_at=NULL").run();
+    } finally {
+      db.close();
+    }
+    await expect(reserveConvergenceProviderCall({ ...input, now: at(2000) })).rejects.toMatchObject(
+      { code: "normalization_budget_exceeded" },
+    );
+    await expect(reserveConvergenceProviderCall({ ...input, now: at(2999) })).rejects.toMatchObject(
+      { code: "normalization_budget_exceeded" },
+    );
+    expect(await reserveConvergenceProviderCall({ ...input, now: at(3000) })).toBe(1);
+
+    // A batch without a window keeps its spend.
+    const { windowMs: _window, ...exact } = input;
+    const unwindowed = { ...exact, batchId: "exact-batch" };
+    expect(await reserveConvergenceProviderCall({ ...unwindowed, now: at(0) })).toBe(1);
+    expect(await reserveConvergenceProviderCall({ ...unwindowed, now: at(365 * 86_400_000) })).toBe(
+      2,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});

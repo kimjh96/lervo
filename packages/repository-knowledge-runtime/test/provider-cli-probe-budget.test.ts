@@ -9,7 +9,10 @@ import {
   createNoCapabilityProviderJsonRunner,
 } from "@lervo/repository-knowledge-compiler";
 import { recordTurnMeasurement } from "@lervo/execution-contract";
-import { probeBackgroundProviderCli } from "../src/provider-cli-probe-budget.js";
+import {
+  PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
+  probeBackgroundProviderCli,
+} from "../src/provider-cli-probe-budget.js";
 import {
   acquireKnowledgeProviderAdmission,
   pauseKnowledgeProvider,
@@ -98,6 +101,7 @@ it("reserves paid probe spend before calling Claude and records its native usage
       expect.objectContaining({
         maximumCalls: 8,
         batchId: `provider-cli-admission:${f.delegationHash}`,
+        windowMs: PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
       }),
     );
     await request.observeUsage?.(usage);

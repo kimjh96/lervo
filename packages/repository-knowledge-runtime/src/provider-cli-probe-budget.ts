@@ -16,6 +16,12 @@ import { reserveConvergenceProviderCall } from "./provider-budget.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import type { ProviderCliIdentity } from "./provider-cli-identity.js";
 
+/**
+ * Paid probes of one delegation may spend its call ceiling within this window. No event closes the
+ * admission-probe batch, so without a window its spend would only ever grow (ADR-0536).
+ */
+export const PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS = 24 * 60 * 60_000;
+
 /** Due pause recovery uses the same host slots, delegated spend and native usage as admission. */
 export async function probeBackgroundProviderCli(input: {
   storage: ProjectStorage;
@@ -55,6 +61,7 @@ export async function probeBackgroundProviderCli(input: {
       obligationId: input.delegationHash,
       batchId: `provider-cli-admission:${input.delegationHash}`,
       maximumCalls: input.maximumCalls,
+      windowMs: PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
     });
     let observed = false;
     const observeUsage: NonNullable<

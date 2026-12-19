@@ -299,29 +299,30 @@ it.each([
   },
 );
 
-it.each(["knowledge_authority_unavailable", "normalization_budget_exceeded"])(
-  "propagates %s from a re-probe instead of selecting a fallback",
-  async (code) => {
-    const f = await fixture("codex");
-    await f.installFallback();
-    vi.setSystemTime(new Date(origin.getTime() + hour));
-    const failure = Object.assign(new Error("re-probe authority denied"), { code });
-    vi.mocked(createNoCapabilityProviderJsonRunner).mockRejectedValue(failure);
-    await expect(f.run(["codex", "claude"])).rejects.toBe(failure);
-    expect(probeProviderCli).toHaveBeenCalledTimes(1);
-    expect((await f.state()).paused).toBe(true);
-  },
-);
-
-it("propagates a denied spend reservation without a native re-probe or fallback", async () => {
+it("propagates knowledge_authority_unavailable from a re-probe instead of selecting a fallback", async () => {
   const f = await fixture("codex");
   await f.installFallback();
   vi.setSystemTime(new Date(origin.getTime() + hour));
-  const failure = Object.assign(new Error("budget denied"), {
-    code: "normalization_budget_exceeded",
+  const failure = Object.assign(new Error("re-probe authority denied"), {
+    code: "knowledge_authority_unavailable",
   });
-  vi.mocked(reserveConvergenceProviderCall).mockRejectedValue(failure);
+  vi.mocked(createNoCapabilityProviderJsonRunner).mockRejectedValue(failure);
   await expect(f.run(["codex", "claude"])).rejects.toBe(failure);
+  expect(probeProviderCli).toHaveBeenCalledTimes(1);
+  expect((await f.state()).paused).toBe(true);
+});
+
+it("skips every provider a spent probe budget denies, with no native re-probe and no failure", async () => {
+  // pli_18ec77f7: a spent admission-probe budget leaves the providers unprobed until its window
+  // closes; resolution admits none instead of failing the cycle that asked.
+  const f = await fixture("codex");
+  await f.installFallback();
+  vi.setSystemTime(new Date(origin.getTime() + hour));
+  vi.mocked(reserveConvergenceProviderCall).mockRejectedValue(
+    Object.assign(new Error("budget denied"), { code: "normalization_budget_exceeded" }),
+  );
+  expect((await f.run(["codex", "claude"])).selected).toBeNull();
+  expect(reserveConvergenceProviderCall).toHaveBeenCalledTimes(2);
   expect(createNoCapabilityProviderJsonRunner).not.toHaveBeenCalled();
   expect(probeProviderCli).toHaveBeenCalledTimes(1);
   expect((await f.state()).paused).toBe(true);
