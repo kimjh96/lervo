@@ -55,7 +55,7 @@ function freshnessLine(
   return `Lervo health: ${parts.join(", ")}; freshness cycle.${stalled}`;
 }
 
-/** The current convergence stop line, or null; owner turns record its first appearance. */
+/** The current convergence stop line, or null; a prepared turn records that it carried one. */
 export function convergenceStopLine(
   health: RepositoryHealthProjectionV1,
   now: Date,
@@ -65,6 +65,21 @@ export function convergenceStopLine(
   const v = measure.value;
   const since = v.since === null ? null : now.getTime() - Date.parse(v.since);
   return `Lervo health: knowledge stopped ${duration(since)} (${v.reason ?? v.state}); ${v.owner}; recovery: ${v.recovery}.`;
+}
+
+/**
+ * ADR-0852: the convergence stop a prepared context carried, by its start and reason, or null when
+ * the context carries no stop line. Rendered at the projection's own time, as the context was.
+ */
+export function carriedConvergenceStop(
+  health: RepositoryHealthProjectionV1 | null,
+  observedAt: string,
+  additionalContext: string,
+): { since: string | null; reason: string | null } | null {
+  const line = health === null ? null : convergenceStopLine(health, new Date(observedAt));
+  const value = health?.measures.convergence.value ?? null;
+  if (line === null || value === null || !additionalContext.includes(line)) return null;
+  return { since: value.since, reason: value.reason };
 }
 
 /**
@@ -123,7 +138,7 @@ export function formatRepositoryHealth(
           ? ", never shown"
           : ", reporting unknown";
     lines.push(
-      `Lervo health: a knowledge stop lasted ${duration(v.ageMilliseconds)}${reporting}; resident.`,
+      `Lervo health: a knowledge stop in the last seven days lasted ${duration(v.ageMilliseconds)}${reporting}; resident.`,
     );
   }
   if (m.freshness.status === "gap" && m.freshness.value !== null)

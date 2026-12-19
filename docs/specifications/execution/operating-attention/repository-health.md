@@ -70,13 +70,17 @@ There is no event, history directory or append-only collection.
   owner observation is unknown with `owner_observation_missing_or_stale`; a local
   record never substitutes for it ([ADR-0548](../../../decisions/execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md)).
 - **Longest stop:** bounded stage history closes an episode on recorded progress
-  or resolution. Future events cannot open or close an episode. Stop duration
-  does not establish reporting. Owner terminal turns record each stop's first
-  prepared appearance in `.lervo/state/repository-health-appearance.json`.
-  A shown stop reports `reportedAt` and the time until it was shown; a stop
-  that started after recording began and was never shown reports its whole
-  duration as unreported. Older stops, or a missing record, keep both null with
-  `attention_appearance_unrecorded` and render `reporting unknown`.
+  or resolution. Future events cannot open or close an episode. The measure
+  names the longest stop that was still open at some point in the last seven
+  days, so a long stop that ended does not leave health once it recovers
+  ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)).
+  Stop duration does not establish reporting. Whether the stop was shown is read
+  from `terminal.context.prepared` events: the first one inside the stop that
+  carries `convergenceStopShown` gives `reportedAt` and the time until it was
+  shown, and a stop with no such turn reports its whole duration as unreported.
+  A stop that started before the eight-day activity window, or a prepared turn
+  inside it written below schema 27, keeps both null with
+  `attention_appearance_unrecorded` and renders `reporting unknown`.
 - **Freshness:** current-HEAD staleness evaluation and cycle summary are independent.
   Evaluation carries nullable stale/evaluated/unevaluated/unknown counts plus
   `evaluationObservedAt` and `evaluationValidUntil`. Cycle carries nullable

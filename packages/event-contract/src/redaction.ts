@@ -1092,6 +1092,7 @@ export const eventPayloadAllowlists = {
     "leaseGeneration",
     "writerSessionId",
     "appliedInstructions",
+    "convergenceStopShown",
   ],
   "terminal.turn.declared": [
     "declarationId",

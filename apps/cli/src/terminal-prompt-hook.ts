@@ -21,8 +21,6 @@ import {
 } from "./terminal-prompt-context.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
-import { recordHealthStopAppearance } from "./repository-health-appearance.js";
-import { convergenceStopLine } from "./repository-health-format.js";
 import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
 import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
@@ -281,7 +279,6 @@ export async function prepareAndRecordTerminalPrompt({
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt
   // already delivered it (ADR-0636). A failure loses only these observations.
   if (deliver === undefined) await context.proposalsShown?.();
-  await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
     await markTurnGovernanceShown(root, governance.session, governance.pendingAt, occurredAt).catch(
@@ -326,21 +323,4 @@ async function endedPromptContext(
       ? prepared.additionalContext
       : `${prepared.additionalContext}\n${bootstrapNotice}`;
   return { ...prepared, additionalContext: endedWithEveryReplyRules(noticed, await ending) };
-}
-
-async function recordOwnerTurnStopAppearance(
-  root: string,
-  context: PreparedTerminalPromptContext,
-  occurredAt: string,
-): Promise<void> {
-  const health = context.attention.health ?? null;
-  const line =
-    health === null ? null : convergenceStopLine(health, new Date(context.attention.observedAt));
-  const value = health?.measures.convergence.value ?? null;
-  const shown = line !== null && value?.since != null && context.additionalContext.includes(line);
-  await recordHealthStopAppearance({
-    root,
-    stop: shown ? { since: value!.since!, reason: value!.reason } : null,
-    at: occurredAt,
-  });
 }
