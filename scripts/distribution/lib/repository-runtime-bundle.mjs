@@ -15,15 +15,16 @@ export async function buildRepositoryRuntime(
   normalizeGeneratedTextFile,
   defines = {},
 ) {
+  // The entrypoint plugin below points `./entry.js` and `./main.js` here, so this module stands in
+  // for each whole module: a name an entrypoint imports is never missing at run time.
   const exports = [
-    'export { runNodeRuntimeEntry } from "../../apps/node-runtime/src/entry.ts";',
+    'export * from "../../apps/node-runtime/src/entry.ts";',
     'export { prepareRepositoryQualityContext, withRepositoryQualityObservation, verifyRepositoryContextOutcome, recordContextQualityVerification } from "@lervo/repository-context";',
     'export { canonicalHash } from "@lervo/search";',
     'export { openProjectStorage } from "@lervo/project-storage";',
     'export { inspectEventWriterCoordinate } from "@lervo/project";',
   ];
-  if (includeCli)
-    exports.push('export { runCli, ensureStartupHostTerminalRuntime } from "./src/main.ts";');
+  if (includeCli) exports.push('export * from "./src/main.ts";');
   const validators = await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory);
   const result = await build({
     absWorkingDir: repositoryRoot,
