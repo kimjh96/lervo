@@ -375,6 +375,7 @@ describe("attention authority at consequential effects", () => {
       correctionsUnchecked: 0,
       corrections: [],
       oldestAt: healthNow.toISOString(),
+      oldestUncheckedAt: healthNow.toISOString(),
     },
     owner_rule_repeated: {
       ...base,
@@ -671,6 +672,9 @@ describe("attention authority at consequential effects", () => {
     const line = report.split("\n").find((each) => each.startsWith(`  ${item.kind} `));
     expect(line).toMatch(/ · owner [^·]+ · \S/u);
     expect(line).not.toContain("undefined");
+    // ADR-0852: the turn the resident has waited longest to judge shows in the line.
+    if (item.kind === "rule_compliance_unchecked")
+      expect(line).toContain(`oldest unchecked ${healthNow.toISOString()}`);
   });
 
   it.each([

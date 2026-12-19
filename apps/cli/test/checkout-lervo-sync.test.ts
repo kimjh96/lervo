@@ -1,0 +1,91 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { withPrivateFileLock } from "../src/private-file-lock.js";
+import { CHECKOUT_LERVO_SYNC_LOCK, syncCheckoutLervo } from "../src/checkout-lervo-sync.js";
+import { keepCheckoutLervoLocal } from "../src/workspace-local-lervo.js";
+
+const run = promisify(execFile);
+const roots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function git(cwd: string, ...args: string[]): Promise<void> {
+  await run("git", args, { cwd });
+}
+
+/** A main checkout whose `.lervo/` Git does not track, and two worktrees that carry a copy. */
+async function project(): Promise<{ main: string; a: string; b: string }> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-checkout-sync-"));
+  roots.push(root);
+  const main = resolve(root, "main");
+  await mkdir(resolve(main, ".lervo/roles"), { recursive: true });
+  await git(main, "init", "--initial-branch", "main");
+  await git(main, "config", "user.email", "lervo-test@example.invalid");
+  await git(main, "config", "user.name", "Lervo Test");
+  await writeFile(resolve(main, "README.md"), "app\n");
+  await git(main, "add", "README.md");
+  await git(main, "commit", "-m", "init");
+  await writeFile(resolve(main, ".lervo/.gitignore"), "state/\n");
+  await writeFile(resolve(main, ".lervo/project.yaml"), "name: app\n");
+  await writeFile(resolve(main, ".lervo/roles/x.json"), "x0\n");
+  const a = resolve(root, "a");
+  const b = resolve(root, "b");
+  await git(main, "worktree", "add", "-b", "a", a);
+  await git(main, "worktree", "add", "-b", "b", b);
+  await keepCheckoutLervoLocal(main, a);
+  await keepCheckoutLervoLocal(main, b);
+  return { main, a, b };
+}
+
+const x = (checkout: string) => resolve(checkout, ".lervo/roles/x.json");
+const kept = (main: string) => resolve(main, ".lervo/state/checkout-lervo/previous/roles/x.json");
+
+describe("syncCheckoutLervo across worktrees (review of #1902)", () => {
+  it("writes nothing while another sync of the same main checkout holds it", async () => {
+    const { main, a } = await project();
+    await writeFile(x(a), "from-a\n");
+    let synced: Promise<unknown> | undefined;
+    await withPrivateFileLock(resolve(main, CHECKOUT_LERVO_SYNC_LOCK), async () => {
+      synced = syncCheckoutLervo(main, a);
+      await delay(300);
+      expect(await readFile(x(main), "utf8")).toBe("x0\n");
+    });
+    await expect(synced).resolves.toMatchObject({ toRepository: [".lervo/roles/x.json"] });
+    expect(await readFile(x(main), "utf8")).toBe("from-a\n");
+    expect(await readFile(kept(main), "utf8")).toBe("x0\n");
+  });
+
+  it("never loses one worktree's change when two worktrees sync at once", async () => {
+    for (let trial = 0; trial < 6; trial += 1) {
+      const { main, a, b } = await project();
+      await writeFile(x(a), "from-a\n");
+      await writeFile(x(b), "from-b\n");
+      const first = await Promise.all([syncCheckoutLervo(main, a), syncCheckoutLervo(main, b)]);
+      const second = await Promise.all([syncCheckoutLervo(main, a), syncCheckoutLervo(main, b)]);
+      // One worktree's change reaches the main checkout; the other is a conflict, not overwritten.
+      const shared = first.filter((sync) => sync.toRepository.length === 1);
+      expect(shared, `trial ${trial}`).toHaveLength(1);
+      const [winner, loser] = shared[0] === first[0] ? [a, b] : [b, a];
+      const conflicted = [...first, ...second].filter((sync) => sync.conflicts.length > 0);
+      expect(conflicted.length, `trial ${trial}`).toBeGreaterThan(0);
+      expect(await readFile(x(main), "utf8")).toBe(await readFile(x(winner), "utf8"));
+      expect(await readFile(x(loser), "utf8")).not.toBe(await readFile(x(main), "utf8"));
+      // The main checkout's earlier bytes are kept whole.
+      expect(await readFile(kept(main), "utf8")).toBe("x0\n");
+      // Nothing staged is left behind in either checkout.
+      for (const checkout of [main, a, b])
+        expect(
+          await readdir(resolve(checkout, ".lervo/state/checkout-lervo/staging")).catch(() => []),
+        ).toEqual([]);
+    }
+  });
+});

@@ -4,17 +4,27 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { openProjectStorage } from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
+import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
+import {
+  terminalEventDraft,
+  unmanagedTerminalCoordinates,
+} from "../src/terminal-event-coordinates.js";
 import {
   freshnessBlockAtStop,
+  freshnessConfirmationTurn,
   freshnessOpenAtDeclaration,
   freshnessTurnChange,
   settleFreshnessAtReenteredStop,
 } from "../src/terminal-freshness-turn-end.js";
+import { openTerminalTurn } from "../src/terminal-open-turns.js";
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
 import {
   readPreparedRepositorySnapshot,
@@ -37,8 +47,71 @@ async function startTurn(root: string): Promise<{ observationId: string; turnSta
   return { observationId, turnStartedAt: new Date() };
 }
 
+/** Records the prompt of `turn` for a Claude session as the prompt hook does: its event and marker. */
+async function openSessionTurn(
+  root: string,
+  providerSessionId: string,
+  turn: { observationId: string; turnStartedAt: Date },
+  /** The provider that recorded the prepared context; the marker is always the Claude session's. */
+  contextProvider: "claude" | "codex" = "claude",
+): Promise<void> {
+  const coordinates = unmanagedTerminalCoordinates("claude", {
+    event: "UserPromptSubmit",
+    providerSessionId,
+    providerTurnId: null,
+    stopHookActive: false,
+  });
+  const openedAt = turn.turnStartedAt.toISOString();
+  const storage = await openProjectStorage(root);
+  let contextEventId: string;
+  try {
+    contextEventId = storage.events.append(
+      terminalEventDraft({
+        projectId: storage.manifest.projectId,
+        provider: contextProvider,
+        coordinates,
+        type: "terminal.context.prepared",
+        occurredAt: openedAt,
+        payload: {
+          observationId: turn.observationId,
+          executionMode: "unmanaged",
+          providerSessionDigest: coordinates.providerSessionDigest,
+          providerTurnDigest: null,
+          sourceSnapshotId: `ksnap_${"a".repeat(24)}`,
+          queryDigest: sha256("query digest"),
+          contextHash: sha256("compact prompt"),
+          recommendationCount: 0,
+          loadedDocuments: [],
+        },
+      }),
+    ).event.eventId;
+  } finally {
+    await storage.close();
+  }
+  await openTerminalTurn(root, {
+    provider: "claude",
+    providerSessionDigest: coordinates.providerSessionDigest,
+    providerTurnDigest: null,
+    contextEventId,
+    openedAt,
+  });
+}
+
+/** Runs `lervo knowledge freshness <args>` in `root` with the environment the test stubbed. */
+async function freshnessCommand(root: string, args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runKnowledgeFreshness(args, {
+    cwd: root,
+    stdout: (message: string) => out.push(message),
+    stderr: (message: string) => err.push(message),
+  });
+  return { code, out: out.join(""), err: err.join("") };
+}
+
 const roots: string[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -114,6 +187,56 @@ describe("ADR-0716 turn change at Stop", () => {
     ).toEqual({ documents: ["docs/specs/runtime.md"], unchecked: null });
   });
 
+  it("lets a confirmation answer a suspicion the declaration found before any Stop recorded it (pli_1cef0c26)", async () => {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.git("add", "-A");
+    repo.git("commit", "-q", "-m", "change the runtime");
+    const declare = () =>
+      freshnessOpenAtDeclaration({ workingDirectory: repo.root, ...turn, now: new Date() });
+    expect((await declare()).documents).toEqual(["docs/specs/runtime.md"]);
+    const confirm = (confirmationTurn?: Awaited<ReturnType<typeof freshnessConfirmationTurn>>) =>
+      confirmDocumentFreshnessSuspicion({
+        root: repo.root,
+        documentPath: "docs/specs/runtime.md",
+        sessionDigest: "sha256:session-1",
+        ...(typeof confirmationTurn === "object" && confirmationTurn !== null
+          ? { turn: confirmationTurn }
+          : {}),
+        now: new Date(),
+      });
+    // Nothing recorded the turn's suspicion, so only the turn can answer it.
+    expect(await confirm()).toEqual({ status: "not_suspect" });
+    const confirmationTurn = await freshnessConfirmationTurn({
+      workingDirectory: repo.root,
+      ...turn,
+    });
+    expect(confirmationTurn).toMatchObject({ turnStartedAt: turn.turnStartedAt });
+    expect(await confirm(confirmationTurn)).toMatchObject({ status: "confirmed" });
+    expect(await declare()).toEqual({ documents: [], unchecked: null });
+    expect(
+      await freshnessBlockAtStop({
+        workingDirectory: repo.root,
+        providerSessionId: "session-1",
+        ...turn,
+        now: new Date(),
+      }),
+    ).toBeNull();
+  });
+
+  it("reports store_unavailable, never no turn, when the turn's checkout cannot be resolved", async () => {
+    const outside = await mkdtemp(resolve(tmpdir(), "lervo-turn-end-outside-"));
+    roots.push(outside);
+    expect(
+      await freshnessConfirmationTurn({
+        workingDirectory: outside,
+        observationId: "obs_unresolved",
+        turnStartedAt: new Date(),
+      }),
+    ).toBe("store_unavailable");
+  });
+
   it("never holds a later turn to a change an earlier turn left uncommitted", async () => {
     const repo = await repository();
     // Turn 1 changes the runtime and leaves it uncommitted.
@@ -162,5 +285,79 @@ describe("ADR-0716 turn change at Stop", () => {
       "Lervo: docs/specs/runtime.md is still suspect (names src/runtime.ts); update it in this work or run lervo knowledge freshness confirm docs/specs/runtime.md.",
     );
     expect((await next("session-2")).additionalContext).not.toContain("still suspect");
+  });
+});
+
+describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () => {
+  /** A turn of `session` that commits a runtime change `docs/specs/runtime.md` names. */
+  async function changedTurn(session: string, contextProvider: "claude" | "codex" = "claude") {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    await openSessionTurn(repo.root, session, turn, contextProvider);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.git("add", "-A");
+    repo.git("commit", "-q", "-m", "change the runtime");
+    const declare = () =>
+      freshnessOpenAtDeclaration({ workingDirectory: repo.root, ...turn, now: new Date() });
+    expect((await declare()).documents).toEqual(["docs/specs/runtime.md"]);
+    vi.stubEnv("CODEX_THREAD_ID", undefined);
+    return { repo, turn, declare };
+  }
+
+  it("confirms a suspicion the calling session's turn raised before any Stop recorded it", async () => {
+    const { repo, turn, declare } = await changedTurn("session-cli");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-cli");
+    const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md", "--json"]);
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(run.out)).toMatchObject({
+      documentPath: "docs/specs/runtime.md",
+      status: "confirmed",
+    });
+    expect(await declare()).toEqual({ documents: [], unchecked: null });
+    expect(
+      await freshnessBlockAtStop({
+        workingDirectory: repo.root,
+        providerSessionId: "session-cli",
+        ...turn,
+        now: new Date(),
+      }),
+    ).toBeNull();
+  });
+
+  it("confirms nothing for a session whose own turn is not the one that changed the code", async () => {
+    const { repo, declare } = await changedTurn("session-cli");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-other");
+    const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md"]);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("docs/specs/runtime.md has no open freshness suspicion.");
+    expect((await declare()).documents).toEqual(["docs/specs/runtime.md"]);
+  });
+
+  it("confirms nothing when the session's marker points at another provider's prepared context", async () => {
+    const { repo, declare } = await changedTurn("session-cli", "codex");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-cli");
+    const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md"]);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("docs/specs/runtime.md has no open freshness suspicion.");
+    expect((await declare()).documents).toEqual(["docs/specs/runtime.md"]);
+  });
+
+  it("fails with the reason code first when the turn's change cannot be read", async () => {
+    const { repo, turn } = await changedTurn("session-cli");
+    await rm(
+      resolve(
+        repo.root,
+        ".lervo/state/terminal-integration/prepared-snapshots",
+        `${turn.observationId}.json`,
+      ),
+    );
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-cli");
+    const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md"]);
+    expect(run.code).toBe(1);
+    expect(run.err).toMatch(/^\[store_unavailable\] Lervo could not check this turn's change/u);
+    expect(run.err).not.toContain("has no open freshness suspicion");
+    // Nothing was recorded, so the turn end, else the resident, still checks the document.
+    const listed = await freshnessCommand(repo.root, ["suspects", "--json"]);
+    expect(JSON.parse(listed.out)).toMatchObject({ suspects: [] });
   });
 });

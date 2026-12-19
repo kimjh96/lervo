@@ -3,6 +3,7 @@ import { ROLE_CHECK_REASONS } from "@lervo/roles";
 import type { RoleEvaluationCheck } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
+import { INSTALLED_RUN_REASONS } from "../src/work-installed-reader.js";
 import { workRoleChecksText } from "../src/work-role-check-text.js";
 import {
   judgeWorkRoleChecks,
@@ -54,6 +55,8 @@ function ports(overrides: Partial<WorkRoleCheckPorts> = {}): WorkRoleCheckPorts 
   return {
     roleOf: async (agentId) => (agentId === NOEL.agentId ? "core-engineer" : null),
     checksOf: async () => ROLE_CHECKS,
+    installedRuns: async () => ({ runs: [], skipped: 0 }),
+    holds: async () => true,
     ...overrides,
   };
 }
@@ -63,6 +66,7 @@ describe("roleCheckSubject (ADR-0846)", () => {
     const work = record("pli_work", NOEL, null, WORK_COMMIT);
     expect(roleCheckSubject(ledgerOf(work), work, DONE)).toEqual({
       agentId: NOEL.agentId,
+      itemId: "pli_work",
       commit: WORK_COMMIT,
     });
   });
@@ -72,6 +76,7 @@ describe("roleCheckSubject (ADR-0846)", () => {
     const review = record("pli_review", BORA, "pli_work", FIX_COMMIT);
     expect(roleCheckSubject(ledgerOf(work, review), review, DONE)).toEqual({
       agentId: NOEL.agentId,
+      itemId: "pli_work",
       commit: FIX_COMMIT,
     });
   });
@@ -98,27 +103,30 @@ describe("roleCheckSubject (ADR-0846)", () => {
 });
 
 describe("judgeWorkRoleChecks (ADR-0846)", () => {
-  it("reads no evidence yet: each check of the worker's role is unknown as unread", async () => {
+  it("reads installed runs only: a tests check is unread, an installed run unrecorded", async () => {
     const report = await judgeWorkRoleChecks(
-      { agentId: NOEL.agentId, commit: WORK_COMMIT },
+      { agentId: NOEL.agentId, itemId: "pli_work", commit: WORK_COMMIT },
       ports(),
     );
     expect(report).toMatchObject({ roleId: "core-engineer", unread: null, commit: WORK_COMMIT });
     expect(report.checks.map(({ checkId, status, reason }) => [checkId, status, reason])).toEqual([
       ["core.tests", "unknown", ROLE_CHECK_REASONS.unread],
-      ["core.installed-run", "unknown", ROLE_CHECK_REASONS.unread],
+      ["core.installed-run", "unknown", INSTALLED_RUN_REASONS.unrecorded],
     ]);
   });
 
   it("names an agent the project does not know, and a role that does not read, apart", async () => {
-    const unknownAgent = await judgeWorkRoleChecks({ agentId: "agt_gone", commit: null }, ports());
+    const unknownAgent = await judgeWorkRoleChecks(
+      { agentId: "agt_gone", itemId: "pli_work", commit: null },
+      ports(),
+    );
     expect(unknownAgent).toMatchObject({
       roleId: null,
       checks: [],
       unread: { reason: WORK_ROLE_CHECK_REASONS.agentUnknown, detail: null },
     });
     const unreadable = await judgeWorkRoleChecks(
-      { agentId: NOEL.agentId, commit: null },
+      { agentId: NOEL.agentId, itemId: "pli_work", commit: null },
       ports({
         checksOf: async () => {
           throw new Error("role_not_found");
@@ -135,14 +143,14 @@ describe("judgeWorkRoleChecks (ADR-0846)", () => {
 describe("workRoleChecksText (ADR-0846)", () => {
   it("counts each status and names why each check is unknown", async () => {
     const report = await judgeWorkRoleChecks(
-      { agentId: NOEL.agentId, commit: WORK_COMMIT },
+      { agentId: NOEL.agentId, itemId: "pli_work", commit: WORK_COMMIT },
       ports(),
     );
     expect(workRoleChecksText(report)).toBe(
       [
         `Role checks of core-engineer for agt_noel at ${WORK_COMMIT.slice(0, 12)}: 0 passed, 0 failed, 2 unknown.`,
         "  unknown core.tests (tests): role_check_unread",
-        "  unknown core.installed-run (installed_app): role_check_unread",
+        "  unknown core.installed-run (installed_app): installed_run_unrecorded",
         "",
       ].join("\n"),
     );
@@ -152,6 +160,7 @@ describe("workRoleChecksText (ADR-0846)", () => {
     expect(
       workRoleChecksText({
         agentId: NOEL.agentId,
+        itemId: "pli_work",
         commit: WORK_COMMIT,
         roleId: "core-engineer",
         unread: null,
@@ -175,7 +184,10 @@ describe("workRoleChecksText (ADR-0846)", () => {
   });
 
   it("says a role that was not read as unknown with its reason", async () => {
-    const report = await judgeWorkRoleChecks({ agentId: "agt_gone", commit: null }, ports());
+    const report = await judgeWorkRoleChecks(
+      { agentId: "agt_gone", itemId: "pli_work", commit: null },
+      ports(),
+    );
     expect(workRoleChecksText(report)).toBe(
       "The checks of agt_gone's role with no commit are unknown: role_check_agent_unknown.\n",
     );
