@@ -46,12 +46,14 @@ function buckets(...answers: readonly [milliseconds: number, count: number][]): 
 const read = (
   answered: Record<string, number[]>,
   untimed = 0,
-  split: { client?: Record<string, number[]>; server?: Record<string, number[]> } = {},
+  split: Partial<Record<"client" | "server" | "wait" | "run", Record<string, number[]>>> = {},
 ) => ({
   files: 1,
   answered,
   client: split.client ?? {},
   server: split.server ?? {},
+  wait: split.wait ?? {},
+  run: split.run ?? {},
   untimed,
   unreadable: [],
 });
@@ -92,6 +94,8 @@ describe("a server's hook times", () => {
       answered: { tool: buckets([120, 2]), prompt: buckets([900, 1]) },
       client: {},
       server: {},
+      wait: {},
+      run: {},
       untimed: 1,
       unreadable: [],
     });
@@ -113,6 +117,8 @@ describe("a server's hook times", () => {
       answered: { tool: buckets([50, 2]) },
       client: {},
       server: {},
+      wait: {},
+      run: {},
       untimed: 1,
       unreadable: [],
     });
@@ -193,6 +199,30 @@ describe("a server's hook times", () => {
     });
   });
 
+  it("names a file whose wait or run is not counts per kind as unreadable", async () => {
+    const times = await directory();
+    const writer = terminalHookTimes(times, () => NOON, 13);
+    writer.answered("tool", 180, 40, 25);
+    await writer.flush();
+    const [name] = await readdir(times);
+    const file = JSON.parse(await readFile(resolve(times, name!), "utf8")) as {
+      days: Record<string, Record<string, unknown>>;
+    };
+    const day = file.days["2026-12-17"]!;
+    await writeFile(
+      resolve(times, "server-8-8.json"),
+      JSON.stringify({ ...file, days: { "2026-12-17": { ...day, wait: { tool: [1] } } } }),
+    );
+    await writeFile(
+      resolve(times, "server-9-9.json"),
+      JSON.stringify({ ...file, days: { "2026-12-17": { ...day, run: { tool: "25" } } } }),
+    );
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+      files: 1,
+      unreadable: ["server-8-8.json", "server-9-9.json"],
+    });
+  });
+
   it("reads no file as no server, not as an error", async () => {
     const times = await directory();
     expect(await readTerminalHookTimes(times, "2026-12-17")).toEqual({
@@ -200,6 +230,8 @@ describe("a server's hook times", () => {
       answered: {},
       client: {},
       server: {},
+      wait: {},
+      run: {},
       untimed: 0,
       unreadable: [],
     });
@@ -215,6 +247,22 @@ describe("a server's hook times", () => {
       answered: { tool: buckets([180, 1], [120, 1]) },
       client: { tool: buckets([150, 1]) },
       server: { tool: buckets([30, 1]) },
+      wait: {},
+      run: {},
+    });
+  });
+
+  it("splits the server's part of an answer that came with the hook's run into the wait and the run", async () => {
+    const times = await directory();
+    const writer = terminalHookTimes(times, () => NOON, 12);
+    writer.answered("tool", 180, 40, 25);
+    writer.answered("tool", 180, 150);
+    await writer.flush();
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+      client: { tool: buckets([40, 1], [150, 1]) },
+      server: { tool: buckets([140, 1], [30, 1]) },
+      wait: { tool: buckets([115, 1]) },
+      run: { tool: buckets([25, 1]) },
     });
   });
 
@@ -234,6 +282,8 @@ describe("a server's hook times", () => {
       answered: { tool: buckets([90, 3]) },
       client: {},
       server: {},
+      wait: {},
+      run: {},
       untimed: 0,
       unreadable: [],
     });
@@ -251,6 +301,8 @@ describe("a day's report", () => {
         p95: { over: 90, atMost: 100 },
         client: null,
         server: null,
+        wait: null,
+        run: null,
         target: { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: "met" },
       },
     ]);
@@ -274,6 +326,28 @@ describe("a day's report", () => {
     expect(
       formatHookTimesReport(hookTimesReport("2026-12-17", read({ tool: buckets([180, 40]) }))),
     ).toContain("    split unknown: no answer came with the client's part");
+  });
+
+  it("shows the wait before the hook ran and the hook's run over the answers that came with the run, else says so", () => {
+    const split = hookTimesReport(
+      "2026-12-17",
+      read({ tool: buckets([180, 40]) }, 0, {
+        client: { tool: buckets([40, 30]) },
+        server: { tool: buckets([140, 30]) },
+        wait: { tool: buckets([115, 20]) },
+        run: { tool: buckets([25, 20]) },
+      }),
+    );
+    expect(split.kinds[0]).toMatchObject({
+      wait: { timed: 20, p95: { over: 110, atMost: 120 } },
+      run: { timed: 20, p95: { over: 20, atMost: 30 } },
+    });
+    expect(formatHookTimesReport(split)).toContain(
+      "    of 20 answers with the hook's run: waiting before the hook ran p50 110 to 120 ms, p95 110 to 120 ms; hook run p50 20 to 30 ms, p95 20 to 30 ms",
+    );
+    expect(
+      formatHookTimesReport(hookTimesReport("2026-12-17", read({ tool: buckets([180, 40]) }))),
+    ).toContain("    server's part split unknown: no answer came with the hook's run");
   });
 
   it("misses the tool target when the 95th answer is over it, and meets it at the target", () => {
@@ -347,6 +421,8 @@ describe("a day's report", () => {
       answered: {},
       client: {},
       server: {},
+      wait: {},
+      run: {},
       untimed: 0,
       unreadable: ["server-6-6.json"],
     });
