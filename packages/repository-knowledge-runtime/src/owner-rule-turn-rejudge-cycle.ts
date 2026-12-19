@@ -8,8 +8,9 @@
 // turn judged for promises is judged against its agent's records open when it ended (ADR-0747).
 // A held turn's correction its second `Stop` left unchecked is judged the same way, in its turn's
 // place in the order, and written onto every entry it speaks for at once (ADR-0764). A target
-// whose words cannot be read is settled as `transcript_unreadable` with one attempt spent, so the
-// drain goes on to the next target instead of stopping on it (ADR-0852).
+// whose words cannot be read spends one attempt, as `transcript_unreadable` when the file names
+// nothing or `transcript_read_failed` when the read failed in a way that can pass, and the drain
+// goes on to the next target instead of stopping on it (ADR-0852).
 import {
   canonicalJson,
   sha256,
@@ -23,7 +24,11 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { writeJudgedCorrection } from "./owner-rule-turn-correction.js";
-import { readTurnTranscript, turnJudgmentEvidence } from "./owner-rule-turn-evidence.js";
+import {
+  readTurnTranscriptOutcome,
+  turnJudgmentEvidence,
+  type TurnTranscriptRead,
+} from "./owner-rule-turn-evidence.js";
 import {
   judgedTurnEntry,
   judgeOwnerRuleTurn,
@@ -56,13 +61,14 @@ export type OwnerRuleTurnHold = Extract<
  * target would read either. A `deferred` result names `hold` when the host held a call back;
  * without it the judgment ran and did not settle, or a `Stop` changed the entry meanwhile.
  * `unreadable`: the target's words could not be read, so no call was made and one attempt was
- * spent on it, unless a `Stop` changed the entry meanwhile and a later cycle reads it again.
+ * spent on it, unless a `Stop` changed the entry meanwhile and a later cycle reads it again;
+ * `failed` says whether the read failed in a way that can pass, with its error code.
  */
 export type OwnerRuleTurnRejudgeResult =
   | { status: "idle" | "unavailable" | "judgments_unreadable" }
   | { status: "judged"; turnKey: string }
   | { status: "deferred"; turnKey: string; hold?: OwnerRuleTurnHold }
-  | { status: "unreadable"; turnKey: string };
+  | { status: "unreadable"; turnKey: string; failed: boolean; code: string | null };
 
 /** One resident call's answer: `deferred` when the host held it back, `attempted` when it ran. */
 export type OwnerRuleTurnResidentAnswer =
@@ -104,9 +110,11 @@ export async function runOwnerRuleTurnRejudgeCycle(
   context: InstructionCaptureContext,
   /**
    * Test seams: the provider call, the rules a turn is judged against, and an agent's open work
-   * records (null where the repository keeps none).
+   * records (null where the repository keeps none). `skip`: turns this drain already found
+   * unreadable, left for a later cycle.
    */
   options: {
+    skip?: ReadonlySet<string>;
     ask?: OwnerRuleTurnResidentAsk;
     rules?: typeof recordedRules;
     openWork?: (agentId: string, endedAt: string) => OwnerRuleTurnEvidence["openWork"] | null;
@@ -116,11 +124,11 @@ export async function runOwnerRuleTurnRejudgeCycle(
   const now = context.now();
   const record = await readTurnJudgmentRecord(root, now);
   if (record.status === "unreadable") return { status: "judgments_unreadable" };
-  const target = residentTarget(record.entries);
+  const target = residentTarget(record.entries, options.skip);
   if (target === null) return { status: "idle" };
   const { entry, range } = target;
   const reading = turnReadings.get(entry.provider)!;
-  const transcript = await readTurnTranscript(range.path, range.start, range.end);
+  const read = await readTurnTranscriptOutcome(range.path, range.start, range.end);
   const repositoryRules = await (options.rules ?? recordedRules)(root, entry, target.also).catch(
     () => null,
   );
@@ -136,7 +144,8 @@ export async function runOwnerRuleTurnRejudgeCycle(
     openWork = null;
   }
   if (repositoryRules === null || openWork === null) return { status: "unavailable" };
-  if (transcript === null) return settleUnreadable(context, root, target);
+  if (read.status !== "read") return settleUnreadable(context, root, target, read);
+  const { transcript } = read;
   const rules =
     openWork === "skip" ? repositoryRules : [...repositoryRules, TURN_PROMISE_REQUIREMENT];
   const residentAsk = options.ask ?? governedAsk(context);
@@ -227,26 +236,27 @@ export async function runOwnerRuleTurnRejudgeCycle(
 
 /**
  * ADR-0852, section 1: a target whose transcript stretch cannot be read is that target's outcome,
- * never the cycle's. It stays unchecked as `transcript_unreadable` and spends one attempt, so the
- * existing backoff stops trying it and the drain reaches the turns after it. No call is made, so
- * neither the judge nor the judgment calls change.
+ * never the cycle's. It stays unchecked and spends one attempt, so the existing backoff stops
+ * trying it and the drain reaches the turns after it. The reason keeps the two failures apart: a
+ * file that names nothing is `transcript_unreadable`, a read that failed is
+ * `transcript_read_failed`, and the drain leaves either for a later cycle, so a failure that
+ * passes is read again. No call is made, so neither the judge nor the judgment calls change.
  */
 async function settleUnreadable(
   context: InstructionCaptureContext,
   root: string,
   target: ResidentTarget,
+  read: Exclude<TurnTranscriptRead, { status: "read" }>,
 ): Promise<OwnerRuleTurnRejudgeResult> {
   const { entry } = target;
   const finished = context.now();
+  const failed = read.status === "failed";
+  const reason = failed ? "transcript_read_failed" : "transcript_unreadable";
   if (target.kind === "correction")
     await writeJudgedCorrection(root, {
       holder: entry,
       named: target.named,
-      result: {
-        judgment: { status: "unchecked", reason: "transcript_unreadable" },
-        end: null,
-        basis: "turn",
-      },
+      result: { judgment: { status: "unchecked", reason }, end: null, basis: "turn" },
       deferred: false,
       attempts: target.attempts,
       judgeCalls: target.judgeCalls,
@@ -259,11 +269,11 @@ async function settleUnreadable(
         {
           ...entry,
           updatedAt: finished.toISOString(),
-          reason: "transcript_unreadable",
+          reason,
           residentAttempts: target.attempts + 1,
         },
       ],
       { now: finished, waitMs: 2_000, readAs: [entry] },
     );
-  return { status: "unreadable", turnKey: entry.turnKey };
+  return { status: "unreadable", turnKey: entry.turnKey, failed, code: failed ? read.code : null };
 }

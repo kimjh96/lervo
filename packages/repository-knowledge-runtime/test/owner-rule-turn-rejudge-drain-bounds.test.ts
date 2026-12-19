@@ -44,14 +44,17 @@ it("runs one turn at most four times when it never settles", async () => {
   expect(result).toEqual({ ...unsettled, judgedTurns: 0, heldBack: 0, unreadable: 0 });
 });
 
-it("runs a turn whose words stay unreadable at most four times, and counts each (ADR-0852)", async () => {
+it("asks later runs to leave a turn it could not read, and still stops at four runs (ADR-0852)", async () => {
   const { context } = cycle();
-  runs({ status: "unreadable", turnKey: "t1" });
+  runs({ status: "unreadable", turnKey: "t1", failed: true, code: "EACCES" });
   const result = await drainOwnerRuleTurnRejudges(context, { wait: async () => {} });
   expect(run).toHaveBeenCalledTimes(4);
+  expect(run.mock.calls[1]![1]!.skip).toEqual(new Set(["t1"]));
   expect(result).toEqual({
     status: "unreadable",
     turnKey: "t1",
+    failed: true,
+    code: "EACCES",
     judgedTurns: 0,
     heldBack: 0,
     unreadable: 4,

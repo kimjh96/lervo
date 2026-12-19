@@ -16,6 +16,7 @@ import {
   readTurnJudgmentRecord,
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RECORD_PATH,
+  turnAwaitsResident,
   turnJudgmentUnjudgedAt,
   type TurnJudgmentEntry,
   type TurnJudgmentRecordUnreadableReason,
@@ -189,11 +190,16 @@ export function ruleComplianceUncheckedItems(
   const oldestAt = [...unchecked, ...unjudged, ...recent, ...corrections]
     .map((item) => item.at)
     .sort()[0]!;
-  const oldestUncheckedAt = unchecked.map((entry) => entry.at).sort()[0] ?? null;
+  // A turn past its resident attempts waits for no judgment, only to read as `unjudged`.
+  const oldestUncheckedAt =
+    unchecked
+      .filter(turnAwaitsResident)
+      .map((entry) => entry.at)
+      .sort()[0] ?? null;
   const waited =
     oldestUncheckedAt === null
       ? ""
-      : ` The oldest unchecked turn ended ${Math.floor((now.getTime() - Date.parse(oldestUncheckedAt)) / HOUR_MS)} h ago.`;
+      : ` The oldest turn the knowledge resident still has to judge ended ${Math.floor((now.getTime() - Date.parse(oldestUncheckedAt)) / HOUR_MS)} h ago.`;
   const named = corrections.slice(0, MAXIMUM_NAMED_CORRECTIONS);
   const correctionText =
     corrections.length === 0

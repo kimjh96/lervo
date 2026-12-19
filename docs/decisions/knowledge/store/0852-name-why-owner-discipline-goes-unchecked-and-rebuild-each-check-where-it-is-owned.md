@@ -53,7 +53,7 @@ Each fix lives in the module that owns the broken decision. None adds an excepti
 
 ### 1. A target the resident cannot read is settled, not retried first
 
-`owner-rule-turn-rejudge-cycle` treats a missing transcript as that target's outcome. The entry stays `unchecked` with `transcript_unreadable`, an attempt is recorded, and the cycle moves to the next target. Only a store-wide failure, unreadable rules or unreadable open work, still ends the drain. A target past its attempts is not tried again, which is the existing backoff.
+`owner-rule-turn-rejudge-cycle` treats a transcript it cannot read as that target's outcome. It stays `unchecked`, `transcript_unreadable` if no file is there and `transcript_read_failed` if the read failed, spends one attempt, and is left to a later cycle. Only unreadable rules or open work end the drain. Past its attempts, a target is not tried again.
 
 The `rule_compliance_unchecked` attention item gains the age of the oldest turn the resident has not judged. A resident that stops judging then shows up within a day, not two.
 

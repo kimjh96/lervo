@@ -110,17 +110,36 @@ export type ResidentTarget = {
   judgeCalls: number;
 } & ({ kind: "turn" } | { kind: "correction"; named: TurnJudgmentEntry[] });
 
-/** The oldest turn or correction a cycle can judge, a turn's own judgment before its correction. */
-export function residentTarget(entries: readonly TurnJudgmentEntry[]): ResidentTarget | null {
-  const within = (attempts = 0, calls = 0) =>
-    attempts < RESIDENT_ATTEMPTS && calls < RESIDENT_JUDGE_CALLS;
+const within = (attempts = 0, calls = 0) =>
+  attempts < RESIDENT_ATTEMPTS && calls < RESIDENT_JUDGE_CALLS;
+
+/**
+ * An unchecked turn the resident still judges: its provider's words can be read, its entry names
+ * the stretch to read, and it is within its attempts and judgment calls. Past them, or with no
+ * stretch, nothing judges it later and it waits only to read as `unjudged` (ADR-0852).
+ */
+export function turnAwaitsResident(entry: TurnJudgmentEntry): boolean {
+  return (
+    entry.status === "unchecked" &&
+    entry.transcript !== null &&
+    turnReadings.get(entry.provider)?.turnMessages !== undefined &&
+    within(entry.residentAttempts, entry.residentJudgeCalls)
+  );
+}
+
+/**
+ * The oldest turn or correction a cycle can judge, a turn's own judgment before its correction.
+ * `skip` names turns a drain already found unreadable, so it reaches them again only in a later
+ * cycle, never twice in a row (ADR-0852).
+ */
+export function residentTarget(
+  entries: readonly TurnJudgmentEntry[],
+  skip: ReadonlySet<string> = new Set(),
+): ResidentTarget | null {
   for (const entry of entries) {
     if (turnReadings.get(entry.provider)?.turnMessages === undefined) continue;
-    if (
-      entry.status === "unchecked" &&
-      entry.transcript !== null &&
-      within(entry.residentAttempts, entry.residentJudgeCalls)
-    )
+    if (skip.has(entry.turnKey)) continue;
+    if (turnAwaitsResident(entry) && entry.transcript !== null)
       return {
         kind: "turn",
         entry,

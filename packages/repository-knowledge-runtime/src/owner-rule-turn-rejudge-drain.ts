@@ -2,7 +2,8 @@
 // due, instead of one per cycle. A turn the host holds back because another call has the slot
 // is asked again after a short wait; a paused provider, a missing delegation, or a spent budget
 // ends the cycle's turn judgment. The cycle's time bounds it all. A turn whose words cannot be
-// read is that turn's outcome, and the drain goes on to the next one (ADR-0852).
+// read is that turn's outcome, and the drain goes on to the next one and leaves that turn for a
+// later cycle, so its two attempts are never spent back to back (ADR-0852).
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import {
   runOwnerRuleTurnRejudgeCycle,
@@ -65,13 +66,14 @@ export async function drainOwnerRuleTurnRejudges(
   options: DrainOptions = {},
 ): Promise<OwnerRuleTurnRejudgeDrainResult> {
   const { wait: pause = wait, ...cycle } = options;
+  const skip = new Set(cycle.skip);
   const deadline = context.now().getTime() + TURN_REJUDGE_DRAIN_MILLISECONDS;
   const runs = new Map<string, number>();
   let judgedTurns = 0;
   let heldBack = 0;
   let unreadable = 0;
   for (;;) {
-    const result = await runOwnerRuleTurnRejudgeCycle(context, cycle);
+    const result = await runOwnerRuleTurnRejudgeCycle(context, { ...cycle, skip });
     const ended = () => ({ ...result, judgedTurns, heldBack, unreadable });
     if (
       result.status !== "judged" &&
@@ -81,7 +83,10 @@ export async function drainOwnerRuleTurnRejudges(
       return ended();
     const held = result.status === "deferred" && result.hold !== undefined;
     if (result.status === "judged") judgedTurns += 1;
-    if (result.status === "unreadable") unreadable += 1;
+    if (result.status === "unreadable") {
+      unreadable += 1;
+      skip.add(result.turnKey);
+    }
     if (held) {
       heldBack += 1;
       if (!PASSING_HOLDS.has(result.hold!)) return ended();
