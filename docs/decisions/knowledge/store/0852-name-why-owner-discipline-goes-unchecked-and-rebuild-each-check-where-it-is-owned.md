@@ -86,7 +86,7 @@ A carried stage is kept only while every input it names is unchanged. Otherwise 
 
 ### 7. Upkeep that waits on convergence is visible and bounded
 
-- **Back-link repair runs while convergence waits.** Writing back links becomes a step of its own. It runs when the relation web equals `HEAD` and convergence is not running a stage, not only while convergence is parked. Back links are bytes the documents already imply, so the step makes no judgment. `docs:check` refuses a change that adds an `Amends:` header without the back link, or a canonical document linked from nowhere. The counts can then only fall.
+- **Back-link repair runs while convergence waits.** Writing back links becomes a step of its own. It runs when the relation web equals `HEAD` and convergence is not running a stage, not only while convergence is parked. Back links are bytes the documents already imply, so the step makes no judgment. `docs:check` refuses each new missing back link or unlinked canonical document, judged entry by entry against a baseline that only shrinks.
 - **The longest stop is counted over seven days.** It is recorded as shown when any prepared turn during the stop carried a convergence line about it, read from the event stream. A stop that ended unshown becomes one attention item that names its window, and is then marked reported.
 - **The memory canon check is split.** It sends the rules in parts within the cap. A lesson is consistent only when every part says so, and contradicted when any part does. A check deferred on a later part keeps how many parts answered and the split they answered, so the next cycle asks only the rest; a different split starts over. A part's answer may name only that part's rules.
 
