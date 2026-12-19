@@ -22,7 +22,7 @@ import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Repository, Workspace } from "../src/features/workspaces/model/types";
 import { markSquare } from "../src/platform/images/plan";
 import { localProjects } from "../src/platform/storage";
-import { RequestFailure } from "../src/ports";
+import { ImageFailure, RequestFailure } from "../src/ports";
 
 const SHA = "a".repeat(64);
 const OTHER_SHA = "b".repeat(64);
@@ -269,6 +269,14 @@ describe("project actions", () => {
     });
     expect(useProjectStore.getState().marks[SHA]).toBe(`data:image/png;base64,${btoa("prepared")}`);
     expect(deps.ran.some((item) => item.command === "project.mark.read")).toBe(false);
+  });
+
+  it("shows the image's code when the chosen file could not be read (pli_03302797)", async () => {
+    const deps = dependencies({}, { image: "/Users/me/gone.png" });
+    deps.value.files.readImage = () => Promise.reject(new ImageFailure("image_unreadable"));
+    await chooseMark(deps.value, "prj_a", "Choose a logo");
+    expect(useProjectStore.getState().failure).toBe("image_unreadable");
+    expect(deps.ran.some((item) => item.command === "project.mark.set")).toBe(false);
   });
 
   it("changes nothing when the person cancels the image panel", async () => {
