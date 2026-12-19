@@ -3442,6 +3442,12 @@
       "value": "Dropped work"
     }
   ],
+  "lervo.command.work.installed": [
+    {
+      "type": 0,
+      "value": "Ran the installed CLI"
+    }
+  ],
   "lervo.command.work.list": [
     {
       "type": 0,
