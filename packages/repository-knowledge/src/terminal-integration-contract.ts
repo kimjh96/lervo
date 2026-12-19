@@ -108,9 +108,11 @@ export interface TerminalIntegrationInspection {
 
 export const MAXIMUM_CONFIG_BYTES = 256 * 1024;
 /**
- * The host bundle budget also bounds legacy repository artifacts during migration.
+ * The host bundle budget also bounds legacy repository artifacts during migration. It is 8 MiB
+ * plus 256 KiB until the one-file runtime stops carrying the complete schema validator map
+ * (about 5.9 MB of it); then it returns to 8 MiB (ADR-0855, pli_b3eb00b88070edd7a7197b3f).
  */
-export const TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES = 8 * 1024 * 1024;
+export const TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES = 8 * 1024 * 1024 + 256 * 1024;
 export const TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES = 16 * 1024;
 export const FORMAT = {
   insertSpaces: true,

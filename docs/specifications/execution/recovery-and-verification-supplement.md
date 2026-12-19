@@ -88,13 +88,13 @@ The internal shared CLI/Node distribution carries each schema's validator as its
 
 ### Owned coordinate parsing
 
-`parseEventWriterCoordinateJson` owns JSON parsing and returns a schema-valid coordinate or null; malformed JSON retains its original syntax error. Only the internal shared CLI/Node build replaces this parser's private validation import with generated coordinate branches, matching the importer exactly. Ordinary package, Hub and terminal paths retain the full map. The terminal's unchanged 8 MiB limit excludes the additional branch representation there.
+`parseEventWriterCoordinateJson` owns JSON parsing and returns a schema-valid coordinate or null; malformed JSON retains its original syntax error. Only the internal shared CLI/Node build replaces this parser's private validation import with generated coordinate branches, matching the importer exactly. Ordinary package, Hub and terminal paths retain the full map. The terminal runtime's size bound excludes the additional branch representation there. That bound is 8 MiB plus 256 KiB until the runtime carries only the validators it uses, then 8 MiB again ([ADR-0855](../../decisions/knowledge/store/0855-finish-a-check-that-missed-its-deadline-and-record-why-it-missed.md)).
 
 The branch compiler accepts only schema metadata plus a root `oneOf` containing six object branches requiring distinct integer `selectedEventSchemaVersion` constants 1–6. Missing or overlapping discriminators, unsupported shapes or extra root constraints stop generation. The `coordinateData` manifest descriptor binds exact versions, digest and size. This permits validation of one complete applicable branch without constructing unrelated branch errors.
 
 Arbitrary-object `validateSchema` and `readEventWriterCoordinate` retain full validation and error contracts. Only the private file reader uses owned parsing after bounded, no-follow, stable reads. Syntax/schema distinctions, expected-project checks, reader capability evidence, activation identity and cloning remain intact. The post-schema continuation stays private. Valid bytes alone grant neither authority nor a receipt.
 
-Compiler, keyword adapter, generator and artifact-verification changes require reviewed release intent because they can change distributed behavior. Terminal minification preserves the 8 MiB bound; function names are not a separate contract. CLI, Hub and Node bundle formatting remains unchanged.
+Compiler, keyword adapter, generator and artifact-verification changes require reviewed release intent because they can change distributed behavior. Terminal minification keeps the runtime within that bound; function names are not a separate contract. CLI, Hub and Node bundle formatting remains unchanged.
 
 ### Failures and evidence limits
 

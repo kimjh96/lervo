@@ -1250,6 +1250,31 @@ describe("the failed-open marker's cause and check ID (ADR-0855)", () => {
     expect((await checks(root)).filter((check) => check.action === "push")).toEqual([]);
   });
 
+  it("keeps the cause and check ID of a non-deadline line but drops a late outcome it names", async () => {
+    const root = await repository(29);
+    await mkdir(resolve(root, ".git/lervo"), { recursive: true });
+    // Only a check that missed its deadline finishes late; no Lervo writer leaves this line.
+    await writeFile(
+      resolve(root, ".git/lervo/failed-open"),
+      "push git_hook 2026-12-01T08:00:00Z gate_failed lervo-gate.AbCdEf0123 allowed\n",
+    );
+    await checkKnowledgeAction({
+      workingDirectory: root,
+      action: "commit",
+      enforcementPoint: "git_hook",
+      environment: {},
+      now,
+    });
+    const pushes = (await checks(root)).filter((check) => check.action === "push");
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatchObject({
+      outcome: "failed_open",
+      failedOpenCause: "gate_failed",
+      checkId: "lervo-gate.AbCdEf0123",
+    });
+    expect(pushes[0]).not.toHaveProperty("lateOutcome");
+  });
+
   it("keeps the record of a store below schema 29 without the fields it cannot read", async () => {
     const root = await repository();
     await leaveFailedOpenMarker(root, "push", "git_hook", new Date("2026-12-01T08:00:00.000Z"), {
