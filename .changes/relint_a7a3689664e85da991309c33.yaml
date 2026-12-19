@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a7a3689664e85da991309c33"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "knowledge convergence keeps a rejected canonical workset's retry, halved span, and parked sources across superseded obligations when their bytes are unchanged"

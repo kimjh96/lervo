@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5fc4dd5a98770f2562090361"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An agent session is now offered each stored document proposal left unapplied for 7 days, even when its change does not touch that document."

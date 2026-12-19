@@ -23,6 +23,14 @@ describe("terminal context lane protocol", () => {
     expect(
       parseTerminalContextLaneMessage({ type: "timed", kind: "prompt", milliseconds: null }),
     ).toEqual({ type: "timed", kind: "prompt", milliseconds: null });
+    expect(
+      parseTerminalContextLaneMessage({
+        type: "timed",
+        kind: "tool",
+        milliseconds: 41,
+        clientMilliseconds: 30,
+      }),
+    ).toEqual({ type: "timed", kind: "tool", milliseconds: 41, clientMilliseconds: 30 });
     // What a lane holds at a busy decline (ADR-0816), or nothing.
     expect(
       parseTerminalContextLaneMessage({
@@ -48,6 +56,8 @@ describe("terminal context lane protocol", () => {
       { type: "served" },
       { type: "timed", kind: "tool" },
       { type: "timed", kind: "tool", milliseconds: "41" },
+      { type: "timed", kind: "tool", milliseconds: 41, clientMilliseconds: "30" },
+      { type: "timed", kind: "tool", milliseconds: null, clientMilliseconds: 30 },
       { type: "finish", kind: "tool" },
       { type: "holding", report: null },
       { type: "holding", query: 1 },
