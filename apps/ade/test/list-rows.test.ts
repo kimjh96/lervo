@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { grownEdges } from "../src/features/conversation/model/grown-edges";
 import { itemsOver } from "../src/features/conversation/model/items-over";
-import { laterRoom } from "../src/features/conversation/view/later-room";
+import { landedBelow } from "../src/features/conversation/view/landed-below";
 
 function agent(position: number): ConversationItem {
   return {
@@ -18,22 +18,22 @@ function agent(position: number): ConversationItem {
 const range = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, index) => agent(from + index));
 
-describe("laterRoom", () => {
-  it("keeps each owed row's measured height, or its estimate when never measured", () => {
-    const measured = new Map([
-      ["i5", 120.5],
-      ["i6", 40],
-    ]);
-    const room = laterRoom(range(5, 8), (item) => measured.get(item.itemId) ?? 72);
-    expect(room).toBe(120.5 + 40 + 72);
-    expect(laterRoom([], () => 72)).toBe(0);
+describe("landedBelow", () => {
+  it("counts the items after the newest one when the reader left the end", () => {
+    expect(landedBelow(range(0, 4), "i1")).toBe(2);
+    expect(landedBelow(range(0, 4), "i3")).toBe(0);
+  });
+
+  it("counts none while the reader is at the end or the item left the window", () => {
+    expect(landedBelow(range(0, 4), null)).toBe(0);
+    expect(landedBelow(range(0, 4), "i9")).toBe(0);
   });
 });
 
 describe("grownEdges", () => {
   it("tells the edge a page lands at, and not the edge the window drops items from", () => {
     expect(grownEdges([], range(0, 3))).toEqual({ earlier: true, later: true });
-    // An earlier page past the bound drops the newest items: it grows at its start only.
+    // A window that drops its newest items grows at its start only.
     expect(grownEdges(range(10, 20), range(5, 15))).toEqual({ earlier: true, later: false });
     // A later page drops the oldest: it grows at its end only.
     expect(grownEdges(range(10, 20), range(15, 25))).toEqual({ earlier: false, later: true });
