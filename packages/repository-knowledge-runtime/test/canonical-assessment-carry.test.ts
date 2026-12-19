@@ -139,3 +139,30 @@ it("refuses a carried approval of other bytes, another policy or delegation, or 
     }),
   ).toBeNull();
 });
+
+// pli_6076447b (Orin): an approval the review did not settle with is used up either way.
+it.each(["approve", "reject"] as const)(
+  "drops a carried approval it could not reuse once the review answers %s",
+  async (decision) => {
+    const { context, state } = await reviewing();
+    const approved = batch();
+    const stale = { ...approvalFor(approved, state.baseline), policyHash: sha256("policy edited") };
+    vi.mocked(reviewKnowledgeJson).mockResolvedValue({
+      value: {
+        decision,
+        rationale: "The reviewer read every draft against its quoted bytes. ".repeat(2),
+      },
+      usage: { fixture: true },
+      admissionObservationHash: sha256("admission"),
+      observationArtifactHash: sha256("observation"),
+    } as Awaited<ReturnType<typeof reviewKnowledgeJson>>);
+    const result = await reviewCanonicalBaseline(
+      context,
+      { ...state, stageData: { canonicalBatch: approved, carriedApproval: stale } },
+      () => {},
+    );
+    expect(reviewKnowledgeJson).toHaveBeenCalledTimes(1);
+    expect(result.nextStage).toBe(decision === "approve" ? "canonical_integration" : "assessment");
+    expect(result.input.stageData.carriedApproval).toBeNull();
+  },
+);

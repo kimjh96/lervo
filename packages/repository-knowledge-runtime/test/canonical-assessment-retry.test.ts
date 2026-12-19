@@ -153,14 +153,18 @@ it("assesses again when the carried assessment judged other bytes or has review 
     ...batch,
     sources: batch.sources.map((item) => ({ ...item, contentHash: sha256("other bytes") })),
   };
-  await assessCanonicalBaseline(
+  // pli_6076447b (Orin): an assessment made afresh uses neither carried value again.
+  const approval = { decision: "approve" };
+  const fresh = await assessCanonicalBaseline(
     context,
-    { ...state, stageData: { carriedAssessment: other } },
+    { ...state, stageData: { carriedAssessment: other, carriedApproval: approval } },
     () => {},
   );
   expect(reviewKnowledgeJson).toHaveBeenCalledTimes(2);
+  expect(fresh.input.stageData.carriedApproval).toBeNull();
   const feedback = {
     carriedAssessment: batch,
+    carriedApproval: approval,
     canonicalReviewRetry: {
       offset: 0,
       count: 1,
@@ -175,4 +179,5 @@ it("assesses again when the carried assessment judged other bytes or has review 
   );
   expect(reviewKnowledgeJson).toHaveBeenCalledTimes(3);
   expect(result.input.stageData.carriedAssessment).toBeNull();
+  expect(result.input.stageData.carriedApproval).toBeNull();
 });
