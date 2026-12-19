@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6946ea62e9cec7e6e7fa346e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read a turn's file steps over its whole transcript stretch in 1 MiB chunks, so turns longer than 1 MiB no longer report loaded and governance reads as unknown (transcript_truncated)."
