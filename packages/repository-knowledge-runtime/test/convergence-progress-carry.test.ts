@@ -189,18 +189,56 @@ it("carries a finished, unused assessment while every source it judged keeps its
       baseline({ ...before, "docs/c.md": "c edited" }),
     ),
   ).toEqual({});
-  expect(
-    await carriedConvergenceProgress("/unused", predecessor(before, { canonicalBatch: batch }), {
-      ...baseline(unrelated),
-      policyHash: hash("policy edited"),
-    }),
-  ).toEqual({});
+  for (const changed of [
+    { policyHash: hash("policy edited") },
+    { delegationHash: hash("delegation edited") },
+    { historicalEvents: [{ eventId: "evt_historical" }] },
+  ])
+    expect(
+      await carriedConvergenceProgress("/unused", predecessor(before, { canonicalBatch: batch }), {
+        ...baseline(unrelated),
+        ...changed,
+      } as KnowledgeConvergenceBaseline),
+    ).toEqual({});
   // A settled batch is cleared, so nothing is carried.
   expect(
     await carriedConvergenceProgress(
       "/unused",
       predecessor(before, { canonicalBatch: null }),
       baseline(unrelated),
+    ),
+  ).toEqual({});
+});
+
+it("carries a review approval with the approved batch it waits to integrate (ADR-0852)", async () => {
+  const batch = {
+    offset: 1,
+    count: 2,
+    sources: judged(before, ["docs/b.md", "docs/c.md"]),
+    assessment: { decisions: [], drafts: [] },
+    context: [],
+    batchId: hash("batch"),
+    generatorAgentId: "agt_generator",
+  };
+  const approval = { batchId: batch.batchId, decision: "approve", reviewerAgentId: "agt_reviewer" };
+  const unrelated = baseline({ ...before, "docs/d.md": "d edited" });
+  // Superseded while integration waits: the batch and its approval go on together.
+  const first = await carriedConvergenceProgress(
+    "/unused",
+    predecessor(before, { canonicalBatch: batch, canonicalApproval: approval }),
+    unrelated,
+  );
+  expect(first).toEqual({ carriedAssessment: batch, carriedApproval: approval });
+  // A successor superseded before it used them hands both on again.
+  expect(
+    await carriedConvergenceProgress("/unused", predecessor(before, first), unrelated),
+  ).toEqual(first);
+  // An approval never goes without its batch.
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: batch, canonicalApproval: approval }),
+      baseline({ ...before, "docs/b.md": "b edited" }),
     ),
   ).toEqual({});
 });

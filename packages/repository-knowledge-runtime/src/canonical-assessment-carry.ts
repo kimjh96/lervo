@@ -6,6 +6,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { CanonicalBatch } from "./canonical-review.js";
+import { bindsCanonicalBatch, type CanonicalReviewResult } from "./canonical-review-contract.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { completeConvergenceStage } from "./stage-receipt.js";
@@ -38,6 +39,54 @@ export function carriedCanonicalAssessment(
     ? batch
     : null;
 }
+
+/**
+ * ADR-0852 §6: the review approval that goes with a carried assessment. A review that approves
+ * keeps `canonicalBatch` and adds `canonicalApproval` until integration, so a predecessor superseded
+ * while integration waits hands both on. A predecessor that only carried its batch hands on the
+ * approval it carried. The successor's review checks it before settling with it.
+ */
+export function carriedCanonicalApproval(
+  predecessor: KnowledgeConvergenceInput,
+): Record<string, unknown> | null {
+  const value =
+    predecessor.stageData.canonicalBatch == null
+      ? predecessor.stageData.carriedApproval
+      : predecessor.stageData.canonicalApproval;
+  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+/** An approval a review recorded, with what it was bound to (canonical-review.ts). */
+export type CanonicalApproval = CanonicalReviewResult & {
+  reviewerAgentId: string;
+  delegationHash: string;
+  policyHash: string;
+};
+
+/**
+ * ADR-0852 §6: the carried approval the successor's review may settle with instead of a new call.
+ * It must approve exactly this batch's assessment, source bytes, and draft bytes, under the
+ * successor's policy and delegation, from a reviewer other than the batch's generator.
+ */
+export function reusableCarriedApproval(
+  state: KnowledgeConvergenceInput,
+  batch: CanonicalBatch,
+): CanonicalApproval | null {
+  const value = state.stageData.carriedApproval;
+  if (value === null || typeof value !== "object") return null;
+  const approval = value as Partial<CanonicalApproval>;
+  return approval.decision === "approve" &&
+    typeof approval.reviewerAgentId === "string" &&
+    approval.reviewerAgentId !== batch.generatorAgentId &&
+    approval.policyHash === state.baseline.policyHash &&
+    approval.delegationHash === state.baseline.delegationHash &&
+    bindsCanonicalBatch(approval, batch)
+    ? (approval as CanonicalApproval)
+    : null;
+}
+
+/** ADR-0852 §6: an assessment the stage makes or skips uses neither carried value again. */
+export const clearedCarry = { carriedAssessment: null, carriedApproval: null } as const;
 
 /** Everything an assessment call reads besides its prompt, as the batch records it. */
 export type CanonicalAssessmentInput = {
