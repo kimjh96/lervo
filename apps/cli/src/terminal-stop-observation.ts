@@ -46,12 +46,34 @@ import {
   type OpenTerminalTurn,
 } from "./terminal-open-turns.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
-import { turnFileSteps, turnLoaded, type TerminalTurnLoaded } from "./terminal-turn-reads.js";
+import {
+  turnFileSteps,
+  turnLoaded,
+  type TerminalTurnLoaded,
+  type TurnFileSteps,
+} from "./terminal-turn-reads.js";
+import { turnQueryRuns, type TurnQueryRuns } from "./knowledge-query-answered.js";
 import { knowledgeUseObservedEventSchemaVersion } from "@lervo/event-contract";
 
 /** A git commit ID, or null for a revision that names none, such as a content digest. */
 function commitRevision(revision: string): string | null {
   return /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(revision) ? revision : null;
+}
+
+/** What `Stop` recorded of the closing turn, and what its later checks read from it. */
+export interface ObservedTerminalTurn {
+  eventId: string;
+  referenceCount: number;
+  selectedCount: number;
+  pathMentionCount: number;
+  knowledgeJobQueued: boolean;
+  changedPaths: string[];
+  /** Documents this turn selected or loaded, for the governance check. */
+  consultedPaths: string[];
+  /** The turn's own file reads and writes, in order, for the governance check (ADR-0852). */
+  steps: TurnFileSteps;
+  /** Whether the turn ran a knowledge query, for the governance check. */
+  query: TurnQueryRuns;
 }
 
 export async function recordObservedTerminalTurn(input: {
@@ -66,16 +88,7 @@ export async function recordObservedTerminalTurn(input: {
   occurredAt: string;
   /** The hook process's: it locates the launch records, never names the agent (ADR-0693). */
   environment: NodeJS.ProcessEnv;
-}): Promise<{
-  eventId: string;
-  referenceCount: number;
-  selectedCount: number;
-  pathMentionCount: number;
-  knowledgeJobQueued: boolean;
-  changedPaths: string[];
-  /** Documents this turn selected or loaded, for the ADR-0552 governance check. */
-  consultedPaths: string[];
-}> {
+}): Promise<ObservedTerminalTurn> {
   const hint = await preparedContextHint(input.root, input.coordinates, new Date(input.occurredAt));
   const storage = await openProjectStorage(input.root);
   let contextEventId: string | null = null;
@@ -131,10 +144,12 @@ export async function recordObservedTerminalTurn(input: {
       (inspectedCommits === undefined ? undefined : Object.values(inspectedCommits)[0]) ??
       (await gitHeadRevision(checkout));
     const ownMarker = marker?.contextEventId === context.eventId ? marker : null;
+    const steps = await stopTurnSteps(input, ownMarker, transcriptEnd, checkout);
     const loaded =
       (storage.writableEventSchemaVersion ?? 1) < knowledgeUseObservedEventSchemaVersion
         ? null
-        : await stopTurnLoaded(input, ownMarker, transcriptEnd, selected, checkout);
+        : turnLoaded(steps, selected, checkout);
+    const query = proven ? turnQueryRuns(storage, context) : "unknown";
     // ADR-0605: only a host that runs knowledge jobs receives one.
     const admission = await readRepositoryKnowledgeJobAdmission(input.root);
     let knowledgeJobQueued = false;
@@ -206,6 +221,8 @@ export async function recordObservedTerminalTurn(input: {
       selectedCount: selected.length,
       pathMentionCount,
       knowledgeJobQueued,
+      steps,
+      query,
       consultedPaths: [
         ...new Set([...selected.map((item) => item.path), ...documents.map((item) => item.path)]),
       ],
@@ -292,28 +309,26 @@ function observedTurnDraft(turn: {
 }
 
 /**
- * Which selected sources the closing turn read through the provider's own file tools (ADR-0852,
- * section 5), from the same transcript range its skill and memory capture read: its own prompt's
- * start to the `Stop`'s end.
+ * What the closing turn read and wrote through the provider's own file tools (ADR-0852, section 5),
+ * from the same transcript range its skill and memory capture read: its own prompt's start to the
+ * `Stop`'s end.
  */
-async function stopTurnLoaded(
+async function stopTurnSteps(
   input: Parameters<typeof recordObservedTerminalTurn>[0],
   ownMarker: OpenTerminalTurn | null,
   end: TranscriptPosition | null,
-  selected: readonly { path: string; documentId: string }[],
   checkout: string,
-): Promise<TerminalTurnLoaded> {
+): Promise<TurnFileSteps> {
   const start =
     ownMarker === null
       ? null
       : openTurnTranscriptStart(ownMarker, end, input.hookInput.transcriptPath);
-  const steps = await turnFileSteps({
+  return await turnFileSteps({
     provider: input.provider,
     start,
     end,
     workingDirectory: checkout,
   });
-  return turnLoaded(steps, selected, checkout);
 }
 
 /**

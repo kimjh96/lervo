@@ -11,6 +11,7 @@ import {
 } from "../src/repository-health-events.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import { formatRepositoryHealth } from "../src/repository-health-format.js";
+import { validHealthProjection } from "../src/repository-health-validation.js";
 import { healthNow, healthRevision } from "./repository-health-fixture.js";
 import { healthFreshnessCandidate } from "./repository-health-freshness-fixture.js";
 
@@ -423,15 +424,49 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
       "1/3 turns selected governing documents, 0 cited",
     );
-    input.governance = { governedTurnCount: 4, missedTurnCount: 3 };
+    // ADR-0852, section 5: each count over its own denominator, with its unknowns apart.
+    input.governance = {
+      namedTurnCount: 6,
+      noQueryTurnCount: 2,
+      queryUnknownTurnCount: 1,
+      governedTurnCount: 4,
+      missedTurnCount: 3,
+      missedUnknownTurnCount: 1,
+    };
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
-      "3/4 changing turns missed governing canon",
+      "; 2/6 turns changed canon-named paths without a query, 1 unknown; 3/4 turns missed the canon they selected, 1 unknown",
+    );
+    // No turn changed a canon-named path: the check adds nothing.
+    input.governance = { ...input.governance, namedTurnCount: 0 };
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
+      "canon-named",
     );
     input.history!.events.push(turn(4, 1, 1));
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
       status: "within_target",
       value: { turnCount: 4, selectedTurnCount: 2, pathMentionCount: 1 },
     });
+  });
+
+  it("accepts the governance counts and rejects a stored projection with any of them invalid", () => {
+    const input = sources();
+    input.governance = {
+      namedTurnCount: 6,
+      noQueryTurnCount: 2,
+      queryUnknownTurnCount: 1,
+      governedTurnCount: 4,
+      missedTurnCount: 3,
+      missedUnknownTurnCount: 1,
+    };
+    const projection = projectRepositoryHealth(input);
+    expect(validHealthProjection(projection)).toBe(true);
+    const find = projection.measures.find;
+    for (const field of Object.keys(input.governance))
+      for (const invalid of [-1, 1.5, "1"]) {
+        const corrupt = structuredClone(projection);
+        corrupt.measures.find = { ...find, value: { ...find.value!, [field]: invalid } };
+        expect(validHealthProjection(corrupt), `${field}: ${String(invalid)}`).toBe(false);
+      }
   });
 
   it("keeps whole stage history but only the recent turn window, so volume stays complete", () => {
