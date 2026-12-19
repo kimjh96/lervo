@@ -271,6 +271,11 @@ mod tests {
             turns.stopped_since("ses_a", next.arrived),
             "it came after the words"
         );
+        // The stop right after the words holds for them once later words lifted it, too.
+        let later = turns.go_on("ses_a");
+        assert!(later.lifted);
+        assert!(turns.stopped_since("ses_a", next.arrived));
+        assert!(!turns.stopped_since("ses_a", later.arrived));
     }
 
     #[tokio::test]
