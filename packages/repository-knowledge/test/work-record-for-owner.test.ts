@@ -154,6 +154,33 @@ describe("the owner's delegate (ADR-0765)", () => {
     expect(room.record(itemId).sentBack?.by).toEqual([yuna]);
   });
 
+  // pli_d3efbea2: the worker's turns ended twice with nothing, rule 2 moved the record up to its
+  // requester, and the requester sent it back without a commit a second time. Sending that to the
+  // worker would loop for ever at two empty turns a round, so it goes up; a commit keeps it below.
+  it("sends a second send-back after the worker's empty ends up unless it names a new commit (pli_d3efbea2)", () => {
+    const room = new Room();
+    const itemId = room.given(yuna, juno, room.owner(yuna));
+    const stall = () => {
+      room.calls();
+      room.end(juno, itemId);
+      room.calls();
+      room.end(juno, itemId);
+      expect(room.record(itemId)).toMatchObject({ with: yuna, result: null, stopped: null });
+    };
+    stall();
+    expect(refusal(sendBack(room, itemId, yuna))).toBe("ok");
+    expect(room.record(itemId).with).toEqual(juno);
+    stall();
+    expect(refusal(room.send(yuna, itemId, "c-fix"))).toBe("ok");
+    expect(room.record(itemId)).toMatchObject({
+      with: juno,
+      sentBack: { commit: "c-fix", by: [yuna] },
+    });
+    stall();
+    expect(refusal(sendBack(room, itemId, yuna))).toBe("ok");
+    expect(room.record(itemId)).toMatchObject({ with: OWNER, worker: juno, result: null });
+  });
+
   // Without the refusal the requester's next send-back took it down again, and round, while the
   // owner never touched it (Bora, pli_99a0979b).
   it("refuses a repeat that went up to the owner from anyone but the delegate, and moves nothing", () => {
