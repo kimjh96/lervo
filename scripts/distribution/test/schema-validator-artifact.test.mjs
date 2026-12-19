@@ -12,6 +12,7 @@ import {
   coordinateDataVersions,
   schemaValidatorCompilerOptions,
   schemaValidatorNamesSource,
+  validSchemaValidatorNames,
 } from "../../shared/schema-validator-contract.mjs";
 
 const roots = [];
@@ -126,6 +127,9 @@ it("binds every per-name module, the name list and nothing else in their directo
   const path = resolve(directory, "by-name/event.js");
   await writeFile(path, "changed validator");
   await stale();
+  // The same length as the bound module, so only its hash tells them apart.
+  await writeFile(path, "export default [];");
+  await stale();
   await rm(path);
   await stale();
   await symlink(resolve(root, "pnpm-lock.yaml"), path);
@@ -148,6 +152,21 @@ it("binds every per-name module, the name list and nothing else in their directo
     );
     await stale();
   }
+});
+
+it("accepts only sorted names that stay distinct and portable as file names", () => {
+  expect(validSchemaValidatorNames(["event", "eventReaderCapabilities", "project"])).toBe(true);
+  for (const names of [
+    ["project", "event"],
+    ["event", "event"],
+    ["evEnt", "event"],
+    ["Event"],
+    ["../event"],
+    ["e".repeat(71)],
+    [],
+    "event",
+  ])
+    expect(validSchemaValidatorNames(names)).toBe(false);
 });
 
 it("binds parsed-coordinate bytes, discriminator versions and compiler source", async () => {

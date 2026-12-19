@@ -147,6 +147,15 @@ describe("salvage", () => {
     ]);
   });
 
+  it("fails when the schema generator's directory cannot be listed, instead of mapping nothing", async () => {
+    await start();
+    await mkdir(resolve(root, "packages/schemas/dist"), { recursive: true });
+    await writeFile(resolve(root, "packages/schemas/dist/generated"), "not a directory\n");
+    await expect(salvageCiTestLedger({ root, directory })).rejects.toMatchObject({
+      code: "ENOTDIR",
+    });
+  });
+
   it("reads a partial ledger without results as an empty record, not a missing ledger", async () => {
     await start();
     expect((await salvageCiTestLedger({ root, directory })).status).toBe("written");

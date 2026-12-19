@@ -94,14 +94,15 @@ async function readGeneratedOutputs(root) {
 
 /**
  * Lists the files the generator left in `directory`, relative and `/`-separated, so the map follows
- * what it wrote instead of a list of names. Dot paths are its staging; a missing directory lists none.
+ * what it wrote instead of a list of names. Dot paths are its staging; a missing directory lists none, and any other read failure is the ledger's.
  */
 async function listFiles(directory) {
   let entries;
   try {
     entries = await readdir(directory, { recursive: true, withFileTypes: true });
-  } catch {
-    return [];
+  } catch (error) {
+    if (error?.code === "ENOENT") return [];
+    throw error;
   }
   return entries
     .filter((entry) => entry.isFile())
