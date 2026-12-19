@@ -32,16 +32,16 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:685d957985293be14e4276f4005db75f5e6cb97076eb1c0209a35f4f834bbabd",
+      "contentHash": "sha256:bbe2c85045479defaa98bf96fcc9f021ddce5d66151cd873a94d4c59756716be",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
-      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its waiting steps counted by kind, its look coalescing, the watch, and whether the process still gives calls out (cleared by turns.unwatch, set again by turns.watch) share the one order, so splitting them would split that invariant.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its steps counted by kind, the looks and reports it passes on together, the watch, and whether the process still gives calls out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
     },
     {
       "path": "apps/cli/src/work-room.ts",
-      "contentHash": "sha256:572067beec9dcfcd58a6ab0710a16e26ef73b8bc46aee132c3e760d9162ba5e4",
+      "contentHash": "sha256:eb22bf3dc9272668b56708dda00643a427476569d4276430b1d8f6adb725414f",
       "responsibility": "Ordering a conversation's arrivals into work ledger moves",
-      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, look timing, waits, words, and record reads are in their own modules.",
+      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, host reports read together, look timing, waits, words, and record reads are in their own modules.",
       "disposition": "cohesive"
     },
     {
@@ -102,7 +102,7 @@
     },
     {
       "path": "packages/event-contract/src/redaction.ts",
-      "contentHash": "sha256:489fa00898e564c9c105d2e5ad6ca2d5c702a24c77ab863c1ebd596eb26f3334",
+      "contentHash": "sha256:ba7723787d556be49f08aa8e374769c58deab486f1095af918c54ed33d695672",
       "responsibility": "Canonical event payload privacy enforcement",
       "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, and agent commitment ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
       "disposition": "cohesive"
@@ -235,7 +235,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:0fcfe0c3d3b0cbffd6f4e973a3f6b7934ffa95ba74b7e9e040eefcd28f6711ac",
+      "contentHash": "sha256:bc0dfe3007b37b8ed9f8270a75c4b113a040f91415de7096e0fb4d9d78c99b94",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -263,7 +263,7 @@
     },
     {
       "path": "packages/schemas/src/terminal-observation-event.ts",
-      "contentHash": "sha256:99d30acfb1f343023fc330e302816cde1cf1938074e2cb1a9e9e95719983aead",
+      "contentHash": "sha256:ac26060de76264ebb0cdd50e8af35ea0a2494880dc9aaea03377ec04c3e19088",
       "responsibility": "Declarative terminal observation event schemas",
       "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, and paired counts are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, persistence, privacy enforcement, and reporting remain separate.",
       "disposition": "cohesive"

@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-19
-Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries)
+Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
@@ -88,7 +88,7 @@ A carried stage is kept only while every input it names is unchanged. Otherwise 
 
 - **Back-link repair runs while convergence waits.** Writing back links becomes a step of its own. It runs when the relation web equals `HEAD` and convergence is not running a stage, not only while convergence is parked. Back links are bytes the documents already imply, so the step makes no judgment. `docs:check` refuses a change that adds an `Amends:` header without the back link, or a canonical document linked from nowhere. The counts can then only fall.
 - **The longest stop is counted over seven days.** It is recorded as shown when any prepared turn during the stop carried a convergence line about it, read from the event stream. A stop that ended unshown becomes one attention item that names its window, and is then marked reported.
-- **The memory canon check is split.** It sends the rules in parts within the cap. A lesson is consistent only when every part says so, and contradicted when any part does.
+- **The memory canon check is split.** It sends the rules in parts within the cap. A lesson is consistent only when every part says so, and contradicted when any part does. A check deferred on a later part keeps how many parts answered and the split they answered, so the next cycle asks only the rest; a different split starts over. A part's answer may name only that part's rules.
 
 ### 8. A query prefers the canon nearest its target
 

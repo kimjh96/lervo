@@ -26,7 +26,8 @@ export interface WorkLinkRoom {
   /** `ordered`: what came before the stop is marked on disk as before it. */
   stopped(context: RoomContext, ordered: boolean): Promise<void>;
   cutOff(sessions: WatchedSessions): Promise<readonly RoomDelivery[]>;
-  reported(report: TurnReport): Promise<boolean>;
+  /** How calls went, in the order they came: of each, whether a record has it, or why it failed. */
+  reported(reports: readonly TurnReport[]): Promise<readonly PromiseSettledResult<boolean>[]>;
   due(): Promise<readonly RoomDelivery[]>;
   /** The earliest reset time of a usage limit that holds an agent, or wait deadline, or null. */
   nextReset(): Promise<string | null>;

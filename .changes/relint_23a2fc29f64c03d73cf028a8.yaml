@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_23a2fc29f64c03d73cf028a8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Report the longest knowledge stop of the last seven days, and read whether it was shown from prepared terminal turns, which name the stop line they carried from event schema 27."
