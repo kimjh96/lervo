@@ -46,7 +46,7 @@ export function closeAgentSheet(): void {
   if (useAgentStore.getState().sheet !== null) useAgentStore.setState({ sheet: null });
 }
 
-/** The core's code for a refused change, else the failure's own code (`failureCode`). */
+/** The core's code for a refused change, else the failure's own code. */
 export function changeFailureCode(failure: unknown): string {
   if (!(failure instanceof RequestFailure)) return failureCode(failure);
   const core = failure.parameters.coreCode;

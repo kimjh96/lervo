@@ -1,6 +1,7 @@
 // ADR-0719: how a hook gets the owner rules that apply to every action without depending on the
 // context server or a deadline. It reads the set Lervo built beside the knowledge store, checks it
-// against the store's later events only, and when the set is missing, unreadable, or stale it
+// against the store's later events only, moves its position past the versions that left the rules
+// unchanged, and when the set is missing, unreadable, or stale it
 // builds the whole set in process from the store. A hook never delivers part of a set, and each
 // miss is recorded where the attention report shows it.
 import {
@@ -11,9 +12,10 @@ import {
 } from "@lervo/project-storage";
 import type { RepositoryRuleSet } from "@lervo/repository-knowledge";
 import {
+  advanceRepositoryRuleSetPosition,
   buildRepositoryRuleSetFromStore,
   readRepositoryRuleSetFile,
-  repositoryRuleSetStale,
+  repositoryRuleSetFreshness,
 } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -90,7 +92,15 @@ async function loadWith(
   if (found.status === "read") {
     // Unchecked is said, never passed as current (owner rule `rule_71ba2fb394f82b0827829cd2`).
     if (storage === null) return { set: found.set, miss: "unchecked" };
-    if (!repositoryRuleSetStale(storage, found.set)) return { set: found.set, miss: null };
+    const freshness = repositoryRuleSetFreshness(storage, found.set);
+    if (!freshness.stale) {
+      // A failed advance keeps the old position: the set delivered is still current, and the next
+      // hook reads the same versions again and tries again.
+      await advanceRepositoryRuleSetPosition(storage, found.set, freshness.checkedThrough).catch(
+        () => false,
+      );
+      return { set: found.set, miss: null };
+    }
   }
   if (storage === null) return { set: null, miss: "unbuildable" };
   const reason: RepositoryRuleSetMissReason =

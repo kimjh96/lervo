@@ -5,8 +5,6 @@ import type {
   HostMessage,
 } from "@lervo/session-host-contract";
 
-import { ImageFailure } from "./images";
-
 /** The connection to the session host, as the interface shows it. */
 export type ConnectionState = "connecting" | "connected" | "reconnecting" | "unavailable";
 
@@ -24,15 +22,6 @@ export class RequestFailure extends Error {
     super(code);
     this.name = "RequestFailure";
   }
-}
-
-/**
- * The code of a failure: the session host's protocol code, or an image's own code when preparing
- * an image failed; anything else means the session host could not be reached.
- */
-export function failureCode(failure: unknown): string {
-  if (failure instanceof RequestFailure) return failure.code;
-  return failure instanceof ImageFailure ? failure.code : "session_host_unavailable";
 }
 
 /**

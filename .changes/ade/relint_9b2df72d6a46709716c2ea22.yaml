@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9b2df72d6a46709716c2ea22"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The session host's call test now requires a draining core's late word to take nothing after the newer core ended; the session host's behavior is unchanged (Orin, #1842)"
