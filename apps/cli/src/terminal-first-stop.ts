@@ -22,14 +22,15 @@ import type { CliIo } from "./types.js";
 /** Whether a served hook already delivered its answer (ADR-0636), and a `Stop`'s whole block. */
 export interface ServedAnswer {
   answered: boolean;
-  /** The `Stop`'s block once its turn judgment is in; a served answer waits for it. */
+  /** The `Stop`'s block once its turn judgment decided its hold; a served answer waits for it. */
   finalBlock?: Promise<string | null>;
 }
 
 /**
  * A turn's first `Stop`: its checks, its judgment against the owner rules (ADR-0738), which runs
- * beside the checks and records within the time the handler has left, and its records. The
- * answer waits for the judgment; a served hook hands that waiting answer on and ends (ADR-0799).
+ * beside the checks and records within the time the handler has left, and its records. An
+ * in-process answer waits for the judgment; a served one waits only while an earlier turn may be
+ * held (ADR-0845), and the hook hands that waiting answer on and ends (ADR-0799).
  */
 export async function answerFirstStop({
   io,
@@ -61,9 +62,18 @@ export async function answerFirstStop({
   served: ServedAnswer;
 }): Promise<number> {
   const openAsk = services.openTurnJudgmentAsk;
+  // A served answer goes out once the judgment knows it holds no earlier turn, not when the
+  // turn's own judgment ends: its provider calls took most of a served Stop (ADR-0845).
+  let holdsNothing: (() => void) | undefined;
+  const nothingHeld =
+    io.answer === undefined
+      ? undefined
+      : new Promise<null>((resolve) => {
+          holdsNothing = () => resolve(null);
+        });
   // A served process drains its reads before the next hook, even when this hook fails before
   // them, and serves the next hook while its provider calls run (ADR-0799).
-  const judgment =
+  const judged =
     openAsk === undefined
       ? Promise.resolve(null)
       : parkedTurnJudgment(openAsk, (parked) =>
@@ -80,8 +90,10 @@ export async function answerFirstStop({
               startedAt,
             },
             { ...defaultTurnJudgmentStopPorts, openAsk: parked },
+            holdsNothing,
           ),
         );
+  const judgment = nothingHeld === undefined ? judged : Promise.race([nothingHeld, judged]);
   // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
   const claims = await timing.measure("stop_reconciliation", () =>
     reconcileStop(input, provider, io.cwd, startedAt, false),

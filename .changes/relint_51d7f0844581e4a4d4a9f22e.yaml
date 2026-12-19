@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_51d7f0844581e4a4d4a9f22e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A served Stop answers once its turn judgment knows no earlier turn is left to hold, instead of waiting 15 to 30 seconds for the turn's own model calls; a violation they confirm is held at the session's next Stop."

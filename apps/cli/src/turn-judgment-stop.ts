@@ -187,19 +187,26 @@ export async function noteUnrecorded(
 export async function turnJudgmentAtStop(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
+  holdsNothing?: () => void,
 ): Promise<string | null> {
   try {
-    return await judgeWholeTurn(input, ports, true);
+    return await judgeWholeTurn(input, ports, true, holdsNothing);
   } catch {
     return null;
   }
 }
 
-/** `hold`: the reason is returned and the held entries are marked; otherwise both are not. */
+/**
+ * `hold`: the reason is returned and the held entries are marked; otherwise both are not.
+ * `holdsNothing`, given by a `Stop` whose answer is served: called as soon as no earlier turn's
+ * violation is left to hold, so the answer goes out then; the turn's own judgment goes on without
+ * a hold, and the session's next `Stop` holds what it finds (ADR-0845, ADR-0753).
+ */
 export async function judgeWholeTurn(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   hold: boolean,
+  holdsNothing?: () => void,
 ): Promise<string | null> {
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   const now = ports.now();
@@ -236,6 +243,15 @@ export async function judgeWholeTurn(
   // nothing, so it takes none. Which candidates a hold may name is known once their rules are read
   // (ADR-0770).
   const candidates = hold ? unheldCandidates(held.entries, turn, now) : [];
+  let holds = hold;
+  // Whether an earlier turn is left to hold is known before the rules are read when no candidate
+  // exists, and once they are read otherwise (ADR-0845).
+  const answerWhenNothingHeld = (earlierToHold: number) => {
+    if (!holds || earlierToHold > 0 || holdsNothing === undefined) return;
+    holds = false;
+    holdsNothing();
+  };
+  answerWhenNothingHeld(candidates.length);
   // Read once: its actions and writes select narrower rules, and the judgment reads its words.
   const reading = ports.reading(input.provider);
   const read =
@@ -267,6 +283,7 @@ export async function judgeWholeTurn(
   addPromiseRequirement(rules.byId, work);
   const countedOnly = languageRules(rules.byId);
   const unheld = unheldTurns(candidates, countedOnly);
+  answerWhenNothingHeld(unheld.length);
   const job = {
     entry,
     range: turn.transcript,
@@ -281,6 +298,6 @@ export async function judgeWholeTurn(
     unheld,
     ruleText: rules.byId,
     countedOnly,
-    hold,
+    hold: holds,
   });
 }
