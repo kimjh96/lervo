@@ -121,17 +121,15 @@ export function chooseLearnedSubject(input: {
 }
 
 /**
- * The paths that say what a lesson Lervo named from paths is on: its files and globs, and the
- * directories its subject holds. A change larger than an entry's paths keeps each file's directory
- * (lessonPaths), and a lesson whose files share no directory is named from the first, so a directory
- * outside the subject says only where the lesson is delivered. Read as its files, apps/cli/src/ made
- * a lesson on a conversation view meet every later lesson on the CLI (pli_34cf6939).
+ * The paths that say what a lesson Lervo named from paths is on: its files and globs. A directory,
+ * written with its `/`, is met only by the lesson's subject below. A change larger than an entry's
+ * paths keeps each file's directory (lessonPaths), and a given directory names the subject itself,
+ * so a directory never says which files a lesson is on. Read as files, `apps/cli/src/` kept from a
+ * 40-file commit made a lesson on a conversation view meet every later lesson on the CLI, inside
+ * its subject or outside it (pli_34cf6939).
  */
 function filesOf(stored: StoredAgentMemory): string[] {
-  const subject = `${stored.entry.subject}/`;
-  return stored.entry.scope.paths.filter(
-    (path) => !path.endsWith("/") || path === subject || path.startsWith(subject),
-  );
+  return stored.entry.scope.paths.filter((path) => !path.endsWith("/"));
 }
 
 function listed(paths: readonly string[]): string {
