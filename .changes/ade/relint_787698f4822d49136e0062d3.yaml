@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_787698f4822d49136e0062d3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A capture of the ADE window keeps a frame only when the shell reads, from the webview itself, that the page keeps its state in memory apart from your own window"

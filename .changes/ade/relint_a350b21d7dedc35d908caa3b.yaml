@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a350b21d7dedc35d908caa3b"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "On macOS, the first click on an inactive Lervo window now acts on what it lands on instead of only bringing the window forward."

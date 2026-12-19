@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type { AttachedFile, Files } from "../../ports/files";
+import { ImageFailure } from "../../ports/images";
+
+/** The shell's refusal of an image past its bound; any other refusal means it could not be read. */
+const TOO_LARGE = "image_too_large";
 
 /**
  * Files through the shell: it reads copied files' paths from the system clipboard, describes
@@ -11,7 +15,13 @@ export function shellFiles(): Files {
   return {
     pasted: () => invoke<AttachedFile[]>("pasted_files"),
     describe: (paths) => invoke<AttachedFile[]>("describe_files", { paths }),
-    readImage: async (path) => new Blob([await invoke<ArrayBuffer>("read_image_file", { path })]),
+    readImage: (path) =>
+      invoke<ArrayBuffer>("read_image_file", { path }).then(
+        (bytes) => new Blob([bytes]),
+        (refusal: unknown) => {
+          throw new ImageFailure(refusal === TOO_LARGE ? "image_too_large" : "image_unreadable");
+        },
+      ),
     reveal(path) {
       invoke("reveal_file", { path }).catch(() => undefined);
     },

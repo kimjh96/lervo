@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b137c8a08691c6969da21293"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A core the app no longer asks for the turns hears turns.unwatch, stops looking at the records, and logs no work_call_given for calls the app drops; it still judges turn ends."

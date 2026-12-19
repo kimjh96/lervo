@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a5e27c7479e7b0138ddfb37c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query reads the verification and execution evidence window apart from its repository scan, so a moving window no longer prepares the whole corpus again, and it reads the window's member span from both ends of its index."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_86f974db38a7c8e5b4450a95"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge cycle that waits for the base branch now keeps what its owner-turn work did, so the host log shows the agent memory read there too"

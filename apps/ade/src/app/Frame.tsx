@@ -12,6 +12,7 @@ import {
   AgentSheets,
   preloadAgentProfile,
   preloadAgentSheets,
+  preloadHireMenu,
   WorkingMarks,
   managesAgents,
   useAgentStore,
@@ -22,7 +23,14 @@ import {
   ProjectSwitcher,
   useCurrentProject,
 } from "../features/projects";
-import { StartScreen, type Surface, useFirstRun, useSurface } from "../features/start";
+import {
+  preloadFirstRunWelcome,
+  preloadKeptChangesNotice,
+  StartScreen,
+  type Surface,
+  useFirstRun,
+  useSurface,
+} from "../features/start";
 import { preloadWorkspaceHeader, WorkspaceHeader } from "../features/workspace-header";
 import {
   useClosesFinishedSubConversations,
@@ -152,15 +160,18 @@ export function Frame() {
   const folded = useFirstRun().folded;
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
-  // The workspace's chunks, its conversation and header, and the sheets load once the start screen
-  // has painted.
+  // The workspace's chunks, its conversation and header, the sheets, the hire menu, and the start
+  // screen's welcome and kept-changes notice load once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
       preloadConversation();
       preloadWorkspaceHeader();
       preloadAgentProfile();
       preloadAgentSheets();
+      preloadHireMenu();
       preloadProjectSheet();
+      preloadFirstRunWelcome();
+      preloadKeptChangesNotice();
     }, 0);
     return () => clearTimeout(timer);
   }, []);

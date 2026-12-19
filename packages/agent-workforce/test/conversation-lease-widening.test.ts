@@ -8,6 +8,7 @@ import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  changeAgentStatus,
   claimAssignment,
   conversationChangedPathHolders,
   conversationLeaseCovers,
@@ -367,6 +368,59 @@ describe("widening a conversation lease", () => {
     expect(result).toMatchObject({
       status: "refused",
       refusals: [{ code: "outside_responsibility", path: "src/lib/x.ts" }],
+    });
+  });
+
+  it("refuses a suspended lead as suspended, apart from a stale revision, until it is resumed (pli_d1aae995)", async () => {
+    const root = await repository();
+    const { lead, assignment } = await conversation(root);
+    const suspended = await changeAgentStatus({
+      repositoryRoot: root,
+      agentId: lead.agentId,
+      expectedRevision: lead.revision,
+      status: "suspended",
+    });
+    await expect(widen(root, lead, assignment, [])).rejects.toMatchObject({
+      code: "agent_suspended",
+    });
+    const created = await createAssignment({
+      repositoryRoot: root,
+      taskType: "implementation",
+      roleId: "developer",
+      acceptanceCriteria: ["The change passes."],
+      verificationSuiteIds: ["project.quick"],
+      expectedPaths: ["src/b.ts"],
+      now: NOW,
+    });
+    await expect(
+      claimAssignment({
+        repositoryRoot: root,
+        assignmentId: created.assignmentId,
+        agentId: lead.agentId,
+        sessionId: LEAD_SESSION,
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "agent_suspended" });
+    await changeAgentStatus({
+      repositoryRoot: root,
+      agentId: lead.agentId,
+      expectedRevision: suspended.revision,
+      status: "active",
+    });
+    expect(await widen(root, lead, assignment, [])).toMatchObject({ status: "widened" });
+  });
+
+  it("refuses a retired lead as a stale lifecycle, since no resume lifts it (Bora, #1849)", async () => {
+    const root = await repository();
+    const { lead, assignment } = await conversation(root);
+    await changeAgentStatus({
+      repositoryRoot: root,
+      agentId: lead.agentId,
+      expectedRevision: lead.revision,
+      status: "retired",
+    });
+    await expect(widen(root, lead, assignment, [])).rejects.toMatchObject({
+      code: "agent_state_conflict",
     });
   });
 

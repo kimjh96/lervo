@@ -27,6 +27,7 @@ const notices = {
   tooMany: { id: "conversation.images.tooMany" },
   image_unreadable: { id: "conversation.images.unreadable" },
   image_too_large: { id: "conversation.images.tooLarge" },
+  image_drawing_unavailable: { id: "conversation.images.drawingUnavailable" },
   tooManyFiles: { id: "conversation.files.tooMany" },
 } as const satisfies Record<AttachmentNotice, MessageDescriptor>;
 

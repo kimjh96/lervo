@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { firstRunOf } from "../src/features/start/view/first-run";
+import { firstRunOf, startView } from "../src/features/start/view/first-run";
 
 const core = ["project.rename", "workspace.list"];
 const state = (
@@ -39,5 +39,12 @@ describe("the first run", () => {
       folded: false,
     });
     expect(firstRunOf(state(false, false, 0, null))).toMatchObject({ known: false });
+  });
+
+  it("shows the welcome only once its code loaded, and nothing before the lists say", () => {
+    expect(startView({ known: false, active: false }, true)).toBe("unknown");
+    expect(startView({ known: true, active: false }, false)).toBe("start");
+    expect(startView({ known: true, active: true }, false)).toBe("unknown");
+    expect(startView({ known: true, active: true }, true)).toBe("first-run");
   });
 });

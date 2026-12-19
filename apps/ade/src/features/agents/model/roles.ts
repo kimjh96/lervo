@@ -1,6 +1,6 @@
 import type { HireableRole } from "@lervo/session-host-contract";
 
-import { type ApplicationCommands, RequestFailure } from "../../../ports";
+import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
 import { changeAgent } from "./controller";
 import { refreshProjectAgents } from "./listing";
 import { useAgentStore } from "./store";
@@ -37,13 +37,18 @@ export function sheetUnavailable(code: string): void {
   useAgentStore.setState({ sheet: null, failure: code });
 }
 
+/** Names why the hire menu could not load on the agents' failure line, under the plus. */
+export function hireMenuUnavailable(code: string): void {
+  useAgentStore.setState({ failure: code });
+}
+
 export function closeAgentSheet(): void {
   if (useAgentStore.getState().sheet !== null) useAgentStore.setState({ sheet: null });
 }
 
-/** The core's code for a refused change, else the session host's own code. */
+/** The core's code for a refused change, else the failure's own code. */
 export function changeFailureCode(failure: unknown): string {
-  if (!(failure instanceof RequestFailure)) return "session_host_unavailable";
+  if (!(failure instanceof RequestFailure)) return failureCode(failure);
   const core = failure.parameters.coreCode;
   return typeof core === "string" ? core : failure.code;
 }

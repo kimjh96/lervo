@@ -262,8 +262,8 @@ export class WorkRoom {
       return [];
     }
     timer.settled();
-    const { calls, repositories } = await this.deliveries.due(held);
-    this.ports.looked?.(timer.ended(repositories, held.size, calls.length));
+    const { calls, ...read } = await this.deliveries.due(held);
+    this.ports.looked?.(timer.ended({ ...read, held: held.size, given: calls.length }));
     return calls;
   }
 

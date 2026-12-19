@@ -271,7 +271,7 @@ describe("onDefaultBranch (ADR-0737)", () => {
 });
 
 describe("the default branch's answers kept while its tips stay (pli_48ffcee4)", () => {
-  it("asks Git again when a tip moved or for what it did not hold, and keeps no answer Git could not give", async () => {
+  it("asks Git again only when a tip moved, or for an answer Git could not give", async () => {
     const work = await commitIn(own, "a\nb\nc\nd\n");
     const unread = "f".repeat(40);
     const kept = new DefaultBranchAnswers();
@@ -279,8 +279,9 @@ describe("the default branch's answers kept while its tips stay (pli_48ffcee4)",
     expect(await onDefaultBranch(root, [work, unread], kept)).toEqual(notHeld);
     asked.length = 0;
     expect(await onDefaultBranch(root, [work, unread], kept)).toEqual(notHeld);
-    // One read of the tips; `refs/remotes/origin/main` is not there. `not held` is asked again.
-    expect(asked).toEqual(["for-each-ref", "merge-base", "merge-base"]);
+    // One read of the tips; `refs/remotes/origin/main` is not there. `not held` stands while the
+    // tip stays (pli_48ffcee4); the commit Git could not read is asked again.
+    expect(asked).toEqual(["for-each-ref", "merge-base"]);
     const merge = await land();
     asked.length = 0;
     const held = { held: new Set([work, merge]), unknown: new Set() };
@@ -399,10 +400,12 @@ describe("the default branch's answers kept while its tips stay (pli_48ffcee4)",
     const commits = Array.from({ length: DEFAULT_BRANCH_ANSWERS_KEPT + 1 }, (_, index) =>
       index.toString(16).padStart(40, "0"),
     );
-    for (const commit of commits) at.keep("refs/heads/main", commit, true);
+    for (const [index, commit] of commits.entries())
+      at.keep("refs/heads/main", commit, index % 2 === 0);
     expect(at.known("refs/heads/main", commits[0]!)).toBeUndefined();
-    expect(at.known("refs/heads/main", commits[1]!)).toBe(true);
-    at.keep("refs/heads/main", "e".repeat(40), false);
+    expect(at.known("refs/heads/main", commits[1]!)).toBe(false);
+    expect(at.known("refs/heads/main", commits[2]!)).toBe(true);
+    at.keep("refs/heads/main", "e".repeat(40), null);
     expect(at.known("refs/heads/main", "e".repeat(40))).toBeUndefined();
   });
 });

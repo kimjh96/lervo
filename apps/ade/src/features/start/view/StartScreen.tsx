@@ -32,13 +32,12 @@ import { chooseProvider, useProviderStore } from "../../providers";
 import { useWorkspaceStore } from "../../workspaces";
 import { canStart, type StartDraft, startWork } from "../model/start";
 import { useStartStore } from "../model/store";
-import { FirstRunWelcome } from "./FirstRunWelcome";
-import { useFirstRun } from "./first-run";
-import { KeptChangesNotice } from "./KeptChangesNotice";
+import { startView, useFirstRun } from "./first-run";
+import { FirstRunWelcome, useFirstRunWelcome } from "./LazyFirstRunWelcome";
+import { KeptChangesNotice } from "./LazyKeptChangesNotice";
 import { StartAlert } from "./StartAlert";
 import styles from "./StartScreen.module.css";
 
-/** The text of each start failure the interface explains; other codes show with their code. */
 /** Work not started yet keeps no images in a session host; the tray shows its own. */
 const readNothing = () => Promise.reject(new Error("image_not_found"));
 
@@ -50,14 +49,15 @@ const readNothing = () => Promise.reject(new Error("image_not_found"));
 export function StartScreen() {
   const firstRun = useFirstRun();
   // Until the core's lists, or kept lists with a project, arrive, whether this is the first run is
-  // unknown, so nothing shows rather than a screen that the lists would then replace and move.
-  const { known } = firstRun;
+  // unknown, so nothing shows rather than a screen that the lists would then replace and move. The
+  // welcome's own chunk waits the same way.
+  const view = startView(firstRun, useFirstRunWelcome(firstRun.active));
   // Adding the first project changes the view to the usual start screen (ADE motion, "Changing
   // views").
   return (
-    <ViewPresence view={!known ? "unknown" : firstRun.active ? "first-run" : "start"}>
+    <ViewPresence view={view}>
       {/* motion: Changing views */}
-      {!known ? null : firstRun.active ? (
+      {view === "unknown" ? null : view === "first-run" ? (
         <FirstRunWelcome />
       ) : (
         <ConversationImagesProvider read={readNothing}>

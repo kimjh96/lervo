@@ -5,6 +5,7 @@ import { ChunkFailure } from "../../../chunks";
 import { attachmentNoticeValues, usePartFailure } from "../../conversation";
 import type { StartFailure } from "../model/store";
 
+/** The text of each start failure the interface explains; other codes show with their code. */
 const errorMessages: Readonly<Record<string, MessageDescriptor>> = {
   application_unavailable: { id: "start.error.application_unavailable" },
   conversation_mode_unsupported: { id: "start.error.conversation_mode_unsupported" },

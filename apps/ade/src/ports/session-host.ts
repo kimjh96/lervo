@@ -24,11 +24,6 @@ export class RequestFailure extends Error {
   }
 }
 
-/** The protocol code of a failure; anything else means the session host could not be reached. */
-export function failureCode(failure: unknown): string {
-  return failure instanceof RequestFailure ? failure.code : "session_host_unavailable";
-}
-
 /**
  * What the models need from the session host: requests with answers, messages without one,
  * terminal input, and the streams of host messages, terminal frames, and connection states. Each

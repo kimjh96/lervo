@@ -180,9 +180,25 @@ async function rewriteRecords(
   });
 }
 
-/** Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. */
+/**
+ * Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. A record that continues a
+ * session (ADR-0821) takes that session's place: the continued session never starts again, so its
+ * records leave, and no later choice of the agent's session can name it.
+ */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
-  await rewriteRecords(path, (records) => [...records, record]);
+  await rewriteRecords(path, (records) => [
+    ...records.filter((kept) => !continuedBy(record, kept)),
+    record,
+  ]);
+}
+
+/** Whether `kept` is a record of the session `record` continues, in the same workspace. */
+function continuedBy(record: HostedLaunchRecord, kept: HostedLaunchRecord): boolean {
+  return (
+    record.continues !== undefined &&
+    kept.sessionId === record.continues &&
+    kept.workspaceId === record.workspaceId
+  );
 }
 
 /** Marks the records of a removed workspace retired, at `at`, so they leave first. */

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_43e23dca36f1ba7ccbd751a4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A session that continues another after its transcript reached the bound now takes that session's place in the launch records, so a later turn never starts the old session again under its removed ID."
