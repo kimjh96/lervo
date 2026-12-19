@@ -404,12 +404,15 @@ it("frees the lane when a handed client leaves before committing, running nothin
 it.each([
   {
     left: "records it did not drain",
-    answer: { drain: async () => false },
+    answer: { drain: async (): Promise<boolean> => false },
     report: { phase: "records", work: ["claim_record", "prompt_memory"] },
   },
   {
     left: "work after the drain that did not end, which has no name",
-    answer: { drain: async () => true, afterDrain: async () => false },
+    answer: {
+      drain: async (): Promise<boolean> => true,
+      afterDrain: async (): Promise<boolean> => false,
+    },
     report: { phase: "after_drain", work: null },
   },
 ])(

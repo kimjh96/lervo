@@ -195,7 +195,10 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     environment: process.env,
     lanes,
     onOutcome: (outcome, request) => {
-      stats.outcome(outcome, request === undefined ? undefined : { ...request, lane: TERMINAL_CONTEXT_SERVER_LANE });
+      stats.outcome(
+        outcome,
+        request === undefined ? undefined : { ...request, lane: TERMINAL_CONTEXT_SERVER_LANE },
+      );
       if (outcome !== "served") times.untimed();
     },
     onTimed: timed,

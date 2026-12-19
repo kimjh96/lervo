@@ -63,11 +63,15 @@ it("tallies what held each slot at a busy decline, unknown kept apart, with the 
   } as const;
   const declinedAt = Date.parse("2026-12-19T03:00:00.000Z");
   stats.busyDecline("tool", [server, silent, { lane: 3, state: "loading" }], declinedAt);
-  stats.busyDecline("prompt", [
-    { ...server, holding: { ...server.holding, phase: "hook", work: ["claim_record", "hook"] } },
-    { lane: 2, state: "free" },
-    { lane: 3, state: "failure_wait" },
-  ], declinedAt + 1000);
+  stats.busyDecline(
+    "prompt",
+    [
+      { ...server, holding: { ...server.holding, phase: "hook", work: ["claim_record", "hook"] } },
+      { lane: 2, state: "free" },
+      { lane: 3, state: "failure_wait" },
+    ],
+    declinedAt + 1000,
+  );
   await vi.waitFor(async () => {
     const written = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
     expect(written.busyDeclines).toMatchObject({
