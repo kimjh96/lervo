@@ -35,7 +35,8 @@ export type OwnerRuleTurnAttentionItem =
   | OwnerRuleRepeatedAttentionItemV1
   | TurnJudgmentsUnreadableAttentionItemV1;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const BASE = {
   schemaVersion: 1,
   state: "observed",
@@ -188,6 +189,11 @@ export function ruleComplianceUncheckedItems(
   const oldestAt = [...unchecked, ...unjudged, ...recent, ...corrections]
     .map((item) => item.at)
     .sort()[0]!;
+  const oldestUncheckedAt = unchecked.map((entry) => entry.at).sort()[0] ?? null;
+  const waited =
+    oldestUncheckedAt === null
+      ? ""
+      : ` The oldest unchecked turn ended ${Math.floor((now.getTime() - Date.parse(oldestUncheckedAt)) / HOUR_MS)} h ago.`;
   const named = corrections.slice(0, MAXIMUM_NAMED_CORRECTIONS);
   const correctionText =
     corrections.length === 0
@@ -212,7 +218,8 @@ export function ruleComplianceUncheckedItems(
       correctionsUnchecked: corrections.length,
       corrections: named,
       oldestAt,
-      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded. None counts as kept: each session's next Stop and the knowledge resident's next cycles judge the unchecked ones, while turns run too.${correctionText} See \`lervo knowledge rules violations\`.`,
+      oldestUncheckedAt,
+      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded.${waited} None counts as kept: each session's next Stop and the knowledge resident's next cycles judge the unchecked ones, while turns run too.${correctionText} See \`lervo knowledge rules violations\`.`,
     },
   ];
 }

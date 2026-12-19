@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_689f80b95a83db5c3586e065"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The knowledge resident settles a turn whose transcript cannot be read as transcript_unreadable and goes on to judge the turns after it, instead of stopping its turn judgment on that one turn; rule_compliance_unchecked names when the oldest unchecked turn ended."

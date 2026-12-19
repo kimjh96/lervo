@@ -140,8 +140,11 @@ describe("turn judgment attention (ADR-0738)", () => {
         correctionsUnchecked: 0,
         corrections: [],
         oldestAt: hoursAgo(20),
+        // The oldest turn still unchecked, not the oldest of every kind (ADR-0852).
+        oldestUncheckedAt: hoursAgo(2),
       }),
     ]);
+    expect(items[0]!.instruction).toContain("The oldest unchecked turn ended 2 h ago.");
     expect(ruleComplianceUncheckedItems([entry({})], [], now)).toEqual([]);
   });
 
@@ -162,7 +165,12 @@ describe("turn judgment attention (ADR-0738)", () => {
       now,
     );
     expect(items).toEqual([
-      expect.objectContaining({ unchecked: 0, unjudged: 2, oldestAt: hoursAgo(30) }),
+      expect.objectContaining({
+        unchecked: 0,
+        unjudged: 2,
+        oldestAt: hoursAgo(30),
+        oldestUncheckedAt: null,
+      }),
     ]);
   });
 });

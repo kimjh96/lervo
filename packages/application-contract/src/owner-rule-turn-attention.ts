@@ -82,6 +82,12 @@ export interface RuleComplianceUncheckedAttentionItemV1 extends OperatingAttenti
   /** The newest of them, at most 16, each with its reason. */
   corrections: UncheckedCorrectionV1[];
   oldestAt: string;
+  /**
+   * When the oldest turn still `unchecked` ended, or null when none is: the turn the knowledge
+   * resident has waited longest to judge. A resident that stopped judging shows here before the
+   * turn goes `unjudged` a day after it ended (ADR-0852).
+   */
+  oldestUncheckedAt: string | null;
 }
 
 /**

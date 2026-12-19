@@ -96,7 +96,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
         : ` · ${item.correctionsUnchecked} sent back, correction not judged (${item.corrections
             .map((correction) => `${correction.agentId ?? "no agent"} ${correction.reason}`)
             .join(", ")})`
-    } · since ${item.oldestAt}`,
+    }${item.oldestUncheckedAt === null ? "" : ` · oldest unchecked ${item.oldestUncheckedAt}`} · since ${item.oldestAt}`,
   owner_rule_unenforced: ownerRuleUnenforcedSummary,
   owner_rule_denial_missed: denialEffectSummary,
   denial_effects_unaudited: denialEffectSummary,
