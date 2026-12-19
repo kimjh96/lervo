@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amended by: [ADR-0849](0849-answer-a-served-second-stop-before-its-after-hold-judgment.md)
+Amended by: [ADR-0850](0850-answer-a-served-second-stop-before-its-after-hold-judgment.md)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("Sent back once": when a served `Stop` holds its own turn), [ADR-0784](0784-give-a-served-stop-the-launchers-answer-wait-for-its-turn-judgment.md) (what a served `Stop`'s answer waits for), [ADR-0799](../../../execution/providers/hooks/0799-free-a-served-stops-slot-while-its-turn-judgment-calls.md) (the answer the server writes), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Sent back once), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md)
 Related: [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md), [ADR-0796](0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md)
 
@@ -25,7 +25,7 @@ Cause: a served `Stop`'s answer waits for its own turn's judgment (`served.final
 - **The turn's own judgment goes on without a hold.** After `holdsNothing`, the judgment runs its calls as before, parked (ADR-0799), and records its result with no `held` mark. A violation it confirms is one no hold reached, so the session's next first `Stop` holds it through ADR-0753, as it holds a violation the resident confirmed (ADR-0796).
 - **A `Stop` with an earlier turn to hold still waits.** When an earlier turn's violation is left to hold, the answer waits for the judgment, which holds that turn and its own as before.
 - **An in-process `Stop` is unchanged.** A `Stop` that answers on its own standard output passes no callback; its answer waits for the judgment and holds its own turn, as before.
-- **The second `Stop` is unchanged.** A turn a `Stop` holds is still judged after its hold by its second `Stop`. (Amended by ADR-0849: a served second `Stop` answers before that judgment, which runs on parked.)
+- **The second `Stop` is unchanged.** A turn a `Stop` holds is still judged after its hold by its second `Stop`. (Amended by ADR-0850: a served second `Stop` answers before that judgment, which runs on parked.)
 
 ## Rejected alternatives
 
