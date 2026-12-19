@@ -1,9 +1,12 @@
 // One `.lervo/` source for a project whose `.lervo/` is not in the repository (pli_9e6e6b8f, review
 // of #1902): its main checkout and each conversation worktree that carries a copy of it.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { isSqliteLockContention } from "@lervo/sqlite-connection";
+
+import { withPrivateFileLock } from "./private-file-lock.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 const GIT_TIMEOUT_MS = 10_000;
@@ -18,6 +21,14 @@ const CHECK_BATCH = 200;
 export const CHECKOUT_LERVO_RECORD = ".lervo/state/checkout-lervo.json";
 /** Where the main checkout keeps the bytes a worktree replaced or removed, one per path. */
 export const CHECKOUT_LERVO_PREVIOUS = ".lervo/state/checkout-lervo/previous";
+/**
+ * The one sync at a time of a main checkout's `.lervo/`, beside the kept bytes. Each sync reads
+ * both sides, compares them with its record and writes; two that overlap, from two worktrees or
+ * two commands in one, would each act on what the other is replacing (review of #1902).
+ */
+export const CHECKOUT_LERVO_SYNC_LOCK = ".lervo/state/checkout-lervo/sync";
+/** How long a sync waits for another sync of the same main checkout before it fails. */
+const SYNC_LOCK_WAIT_MS = 5_000;
 /** The worktree's own `.gitignore` ignores its whole `.lervo/`; it is never shared. */
 export const CHECKOUT_LERVO_IGNORE = ".lervo/.gitignore";
 /** The worktree's own files: its ignore file and this record. */
@@ -173,14 +184,34 @@ async function digestsOf(
   return digests;
 }
 
-async function place(from: string, to: string): Promise<void> {
-  await mkdir(dirname(to), { recursive: true });
-  await copyFile(from, to);
+/** Where a write is staged in each checkout, under `.lervo/state/`, which neither side shares. */
+const CHECKOUT_LERVO_STAGING = ".lervo/state/checkout-lervo/staging";
+
+/**
+ * Writes `from`'s bytes at `to` in the checkout at `root` whole: staged in that checkout's state and
+ * renamed into place, so a reader sees the earlier bytes or these, never a part, and a write cut
+ * short leaves nothing a sync would share.
+ */
+async function place(root: string, from: string, to: string): Promise<void> {
+  const staging = resolve(root, CHECKOUT_LERVO_STAGING);
+  await Promise.all([mkdir(dirname(to), { recursive: true }), mkdir(staging, { recursive: true })]);
+  const temporary = resolve(staging, `${process.pid}.${randomUUID()}`);
+  try {
+    await copyFile(from, temporary);
+    await rename(temporary, to);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }
 
-/** Keeps the main checkout's bytes before a worktree replaces or removes them. */
+/**
+ * Keeps the main checkout's bytes before a worktree replaces or removes them. One copy per path:
+ * a later change keeps the bytes it replaced in place of the earlier copy.
+ */
 async function keepPrevious(repositoryRoot: string, path: string): Promise<void> {
   await place(
+    repositoryRoot,
     resolve(repositoryRoot, path),
     resolve(repositoryRoot, CHECKOUT_LERVO_PREVIOUS, path.slice(".lervo/".length)),
   );
@@ -215,12 +246,53 @@ export async function writeCheckoutLervoRecord(
  * held: the side that did not change takes the other's bytes or removal, the main checkout's
  * earlier bytes kept under `CHECKOUT_LERVO_PREVIOUS`; a file both sides changed is a conflict, and
  * neither side is written until one matches the other. A worktree with no record gets an empty
- * one, so its first sync copies the main checkout's files in.
+ * one, so its first sync copies the main checkout's files in. One sync of a main checkout runs at a
+ * time; one that waits for another longer than `SYNC_LOCK_WAIT_MS` fails and says so.
  */
 export async function syncCheckoutLervo(
   repositoryRoot: string,
   workspacePath: string,
   now: () => Date = () => new Date(),
+): Promise<CheckoutLervoSync> {
+  try {
+    return await withPrivateFileLock(
+      resolve(repositoryRoot, CHECKOUT_LERVO_SYNC_LOCK),
+      () => syncCheckoutLervoHeld(repositoryRoot, workspacePath, now),
+      { waitMs: SYNC_LOCK_WAIT_MS },
+    );
+  } catch (error) {
+    if (!isSqliteLockContention(error)) throw error;
+    const message = `Another sync of ${repositoryRoot}/.lervo/ held it for ${SYNC_LOCK_WAIT_MS / 1000}s.`;
+    await recordFailure(workspacePath, repositoryRoot, now, message);
+    throw new Error(message, { cause: error });
+  }
+}
+
+/** Keeps a sync's failure in the worktree's record until a command reports it. */
+async function recordFailure(
+  workspacePath: string,
+  repositoryRoot: string,
+  now: () => Date,
+  message: string,
+): Promise<void> {
+  const record = (await readCheckoutLervoRecord(workspacePath).catch(() => null)) ?? {
+    schemaVersion: 1,
+    repositoryRoot,
+    files: {},
+    conflicts: [],
+    failure: null,
+  };
+  await writeCheckoutLervoRecord(workspacePath, {
+    ...record,
+    failure: { at: now().toISOString(), message },
+  }).catch(() => undefined);
+}
+
+/** `syncCheckoutLervo` while it holds the main checkout's sync lock. */
+async function syncCheckoutLervoHeld(
+  repositoryRoot: string,
+  workspacePath: string,
+  now: () => Date,
 ): Promise<CheckoutLervoSync> {
   const record: CheckoutLervoRecord = (await readCheckoutLervoRecord(workspacePath)) ?? {
     schemaVersion: 1,
@@ -255,13 +327,13 @@ export async function syncCheckoutLervo(
       if (ours === theirs) agreed = theirs;
       else if (ours === base) {
         if (theirs === null) await rm(inCheckout);
-        else await place(inRepository, inCheckout);
+        else await place(workspacePath, inRepository, inCheckout);
         sync.toCheckout.push(path);
         agreed = theirs;
       } else if (theirs === base) {
         if (theirs !== null) await keepPrevious(repositoryRoot, path);
         if (ours === null) await rm(inRepository);
-        else await place(inCheckout, inRepository);
+        else await place(repositoryRoot, inCheckout, inRepository);
         sync.toRepository.push(path);
         agreed = ours;
       } else {
@@ -280,10 +352,7 @@ export async function syncCheckoutLervo(
     return sync;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await writeCheckoutLervoRecord(workspacePath, {
-      ...record,
-      failure: { at: now().toISOString(), message },
-    }).catch(() => undefined);
+    await recordFailure(workspacePath, repositoryRoot, now, message);
     throw error;
   }
 }
