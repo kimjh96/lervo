@@ -24,23 +24,25 @@ import { retireCapacityBlockedRefDrafts } from "./canonical-capacity-recovery.js
 import { convergenceSourceObservation } from "./source-observation.js";
 import { approvedCanonicalAdvance } from "./canonical-isolation.js";
 
-export async function integrateCanonicalBaseline(
+/**
+ * The stage result of an integrated batch: the cursor and held sources from
+ * `approvedCanonicalAdvance`, and coverage for the sources it decided (ADR-0855).
+ */
+function canonicalIntegrationResult(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
-  assertLease: () => void,
-): Promise<KnowledgeConvergenceStageResult> {
-  const root = context.storage.paths.repositoryRoot;
-  const batch = state.stageData.canonicalBatch as CanonicalBatch | null;
-  const expectedSources = convergenceAssessmentSources(state);
+  batch: CanonicalBatch | null,
+  sourceCount: number,
+) {
   const advance =
     batch === null
       ? {
           held: new Set<string>(),
           nextStage: "normalization_generation" as const,
-          stageData: { canonicalOffset: expectedSources.length },
+          stageData: { canonicalOffset: sourceCount },
         }
       : approvedCanonicalAdvance(state, batch);
-  const finish = (proof: unknown, additional: Record<string, unknown> = {}) =>
+  return (proof: unknown, additional: Record<string, unknown> = {}) =>
     completeConvergenceStage({
       sources: convergenceSourceObservation(context),
       artifacts: context.storage.artifacts,
@@ -72,6 +74,17 @@ export async function integrateCanonicalBaseline(
       })),
       proof,
     });
+}
+
+export async function integrateCanonicalBaseline(
+  context: ConvergenceRuntimeContext,
+  state: KnowledgeConvergenceInput,
+  assertLease: () => void,
+): Promise<KnowledgeConvergenceStageResult> {
+  const root = context.storage.paths.repositoryRoot;
+  const batch = state.stageData.canonicalBatch as CanonicalBatch | null;
+  const expectedSources = convergenceAssessmentSources(state);
+  const finish = canonicalIntegrationResult(context, state, batch, expectedSources.length);
   if (batch === null) return finish({ status: "empty_scope" });
   const approval = state.stageData.canonicalApproval as {
     assessmentHash?: string;

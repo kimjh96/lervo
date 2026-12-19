@@ -3,13 +3,13 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0479](../0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md) (where the cursor goes after an approved batch), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (what a `needs_review` source does to its batch), [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (how canonical upkeep is measured)
-Related: [ADR-0847](0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md), [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_01e2c1161686186ed2ec5410
+Related: [ADR-0847](0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md), [baseline evidence](../../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_01e2c1161686186ed2ec5410
 
 ## Context
 
 ADR-0561 lets a source whose generator marked it `needs_review` regenerate once like any rejection, then park as Lervo debt. The code applied that rule to the whole batch: when any source in a batch was `needs_review`, `reviewCanonicalBaseline` rejected the batch even when the independent reviewer approved it (`packages/repository-knowledge-runtime/src/canonical-review.ts:123-127` before this change). Every other source in the batch then paid for one more assessment and review, then halving, then parking (ADR-0479).
 
-The [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md) records that since 2026-12-05, `canonical_review` finished 35 times: 6 approved and 29 rejected. 15 of the 29 rejected batches carry a `needs_review` disposition. The reviewer prompt also told the reviewer to reject "unresolved needs_review", so the reviewer and the code both rejected for the same source.
+The [baseline evidence](../../../../evidence/quality/owner-discipline-baseline-2026-12-18.md) records that since 2026-12-05, `canonical_review` finished 35 times: 6 approved and 29 rejected. 15 of the 29 rejected batches carry a `needs_review` disposition. The reviewer prompt also told the reviewer to reject "unresolved needs_review", so the reviewer and the code both rejected for the same source.
 
 Normalization waits for the canonical pass over all sources, so normalization debt (1,284 on 2026-12-19) cannot fall while that pass is stuck. ADR-0852 measured canonical upkeep by that debt alone, which says nothing about whether the canonical pass is moving.
 
