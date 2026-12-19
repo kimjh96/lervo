@@ -31,6 +31,8 @@ The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 
 
 Queries that return sources are `context.selected` with origin `agent_query` ([ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md)); queries that return nothing or run out of budget leave no record. `loaded` was `not_run` in 933 of 933 turns, and `referenced` was 0 in 942 of 942. Turn governance (ADR-0552) counts every canonical document that names an edited path, so it fired on 51 of the 55 recorded turns on 2026-12-18; the other 4 had no governing document.
 
+**Find.** A query returned the edited canonical document in 6 of 9 turns, and 26 of the 63 governing documents a blind reviewer named for 24 turns, all among the 60 on `main` at query time ([Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md)). The phrase branch, weighted 3, adds raw term counts, so 4 documents over 100 KB sit in 91 to 103 of 128 results; without it, 49 of the 60 rank in the top 20, against 34. Preference counts the named paths a document governs, up to `apps/` and `packages/`, so their conventions take the first five places. A named document never prefers itself, and none of the 37 misses names a path its turn edited.
+
 ### Canonical upkeep
 
 **Cause.** While agents work, a new commit opens a successor obligation about every half hour, and the successor starts again at assessment. It drops every stage its predecessor finished, so no obligation reaches normalization, which has never run.
@@ -88,6 +90,12 @@ A carried stage is kept only while every input it names is unchanged. Otherwise 
 - **The longest stop is counted over seven days.** It is recorded as shown when any prepared turn during the stop carried a convergence line about it, read from the event stream. A stop that ended unshown becomes one attention item that names its window, and is then marked reported.
 - **The memory canon check is split.** It sends the rules in parts within the cap. A lesson is consistent only when every part says so, and contradicted when any part does. A check deferred on a later part keeps how many parts answered and the split they answered, so the next cycle asks only the rest; a different split starts over. A part's answer may name only that part's rules.
 
+### 8. A query prefers the canon nearest its target
+
+- A canonical document a query names governs itself.
+- For each named path, preference takes only the nearest level that a document names.
+- The phrase branch uses the other branches' inverse document frequency and length normalization. The Find evidence's labelled turns become a test fixture; a ranking change that lowers their governing share fails.
+
 ## Implementation order
 
 Smallest first where it restores a check that already exists:
@@ -124,6 +132,7 @@ Measured on this Mac over the first full UTC day after a release that carries st
 - **Rules.** Every turn of the day has a verdict, or is `unchecked` with a reason, by the end of the next day. The resident's oldest unjudged turn is under 24 hours old, and the resident judged turns that day.
 - **Agent instructions.** Breaks per agent per day, and the share of them denied at a tool call inside the turn that wrote them.
 - **Knowledge use.** Every query run of the day has an outcome. Each turn shows `selected`, `loaded` (or `unknown`), `referenced`, and `missed` or `no_query`. The day's turns with an edit and a missed governing source are counted.
+- **Find.** On the fixture and the day's turns, the share whose governing canon was returned, with denominators.
 - **Canonical upkeep.** At least one obligation passes `canonical_review`, normalization stage events appear, and normalization debt is lower at the end of the day than at its start. Missing back links and unlinked documents are at most 98 and 140 and do not rise. Memory canon checks settle at least one lesson as consistent.
 - **Tests.**
   - A resident drain with an unreadable first target judges the second.
