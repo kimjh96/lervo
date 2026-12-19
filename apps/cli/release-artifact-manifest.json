@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.102.13",
+    "version": "0.102.14",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -1349,13 +1349,13 @@
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 14056422,
-        "sha256": "sha256:8183029364839d9515d3bf912a9c93db5e83dd270885bd7f494c4902c91e26a0"
+        "size": 14057569,
+        "sha256": "sha256:a940a5d03b98f8a366f0aa86fb98a423fb5716e9435ede68a0fc5fe2ab5e2d81"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 48131,
-        "sha256": "sha256:64454ed7dd89bd50d0f992594bbf46e1c82ef073497cdb64a4685bcc1ac5865d"
+        "sha256": "sha256:fb1122671f65d288dfe3888cd896a9a326b97c757389e64763db79fb1a7cae7b"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -1364,12 +1364,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 8260354,
-        "sha256": "sha256:eb2c8d86765fa7159b3c53b4c2771d1e56482bf22faf3d41f827340635d286dd"
+        "size": 8260845,
+        "sha256": "sha256:20368b4eb4cf9a1d4850519668b23314d7dbbb91be5a56a604bf6c55234dc986"
       }
     ],
     "fileCount": 245,
-    "contentDigest": "sha256:168b3be43be9aef9e085d83b246365c66a372363f6032f11d036884aaddef152"
+    "contentDigest": "sha256:de42622687bf15c3c91677c79b6d60939368424d40dc89c96a9233daae9a4787"
   },
   "dependencies": {
     "portable": [
@@ -1482,5 +1482,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:8b145fcd68dfa72f5d50a554b404fb23a84a8e6499b54d463b241b1f2a04474c"
+  "artifactDigest": "sha256:b3a36b5b121289baeeb77d691cdca408bb1e2ecd8235faf3bd414893225343ef"
 }
