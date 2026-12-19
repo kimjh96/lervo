@@ -64,7 +64,7 @@ The turn judge reads the agent's own instructions in force as subjects beside th
 
 ### 4. The line check of ADR-0744 runs on every agent
 
-The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the same as the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. Shown words are never held at `Stop` (ADR-0770), whatever they break. A denied call is not a hold. It sends the break back inside the turn that wrote it.
+The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the same as the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. Shown words are never held at `Stop` (ADR-0770). A denied call is not a hold; it sends the break back in the same turn.
 
 This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one small-model call per batch of lines. It is measured as tokens per turn and gated like any other performance regression.
 
@@ -72,7 +72,7 @@ This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one sma
 
 - Every `lervo knowledge query` run records `knowledge.query.answered`: the session and turn when known, a digest of the purpose (never its text), the outcome (`answered`, `no_sources`, `context_budget_exceeded`, or a failure code), the number of sources, and the duration. The `agent_query` selections of ADR-0541 stay as they are and remain `selected`.
 - The provider adapter reports the files a turn read through the provider's own read tool, in order with its edits, from the transcript it already reads at `Stop`. A selected source read that way is `loaded`, with origin `agent_read`. A read through a shell command is not parsed. A turn whose reads cannot be observed shows `loaded: unknown`, never `not_run` or 0. `referenced` keeps ADR-0541's meaning.
-- Turn governance counts as governing only the canonical sources that the turn's own queries or prepared context selected and that name a path the turn edited. A governing source not loaded before the turn's first edit of that path is `missed`, or `unknown` when a call whose reads are unobserved, such as a shell command, came before that edit. A turn that edited canonical paths with no query is `no_query`, and is counted apart.
+- Turn governance counts only canonical sources that the turn's queries or prepared context selected and that name a path the turn edited. One not loaded before the turn's first edit of that path is `missed`, or `unknown` after a call with unobserved reads, such as a shell command. A turn that edited canonical paths with no query is `no_query`, and is counted apart.
 
 ### 6. A successor keeps every finished stage whose inputs did not change
 
