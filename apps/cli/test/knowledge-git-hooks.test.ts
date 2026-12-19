@@ -184,6 +184,29 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     }
   });
 
+  it("shows what a gate that let the commit run said, such as the documents it makes suspect", async () => {
+    // ADR-0716: the gate prints the documents a commit makes suspect on its stderr and exits 0.
+    const notice = "Lervo: README.md:3 may be stale (links apps/cli/src/x.ts, changed).";
+    const { commit, marker } = await committing(`echo '${notice}' >&2; exit 0`);
+    const result = await commit();
+    expect(result.committed).toBe(true);
+    expect(result.stderr).toContain(notice);
+    expect(await marker()).toBeNull();
+  });
+
+  it("shows what a failing gate said, and drops what a gate the watchdog stopped had written", async () => {
+    const failed = await committing("echo 'Lervo could not read the store.' >&2; exit 2");
+    const failure = await failed.commit();
+    expect(failure.committed).toBe(true);
+    expect(failure.stderr).toContain("Lervo could not read the store.");
+    // A gate stopped mid-check wrote no answer; it shows only as the marker line.
+    const stopped = await committing("echo 'Lervo: half of a notice' >&2; sleep 6");
+    const cut = await stopped.commit();
+    expect(cut.committed).toBe(true);
+    expect(cut.stderr).not.toContain("half of a notice");
+    expect(await stopped.marker()).toMatch(/^commit git_hook /u);
+  }, 30_000);
+
   it("refuses the commit when the gate holds it, with the gate's reason", async () => {
     const { commit, marker } = await committing("echo 'Held: owner rules changed' >&2; exit 3");
     const result = await commit();

@@ -67,9 +67,11 @@ const PUSHED_MARKER = `lervo_pushed() {
 /**
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
  * action; any other failure, a missing `lervo`, or the timeout lets it run and appends a line to the
- * failed-open marker, which the next Lervo call in the checkout records. The hook prints nothing
- * about the watchdog: a gate that finished in time stops and reaps it, and a gate it stopped shows
- * only as that marker line, never as the shell's job report. Whenever the gate lets the
+ * failed-open marker, which the next Lervo call in the checkout records. Whatever a gate that ended
+ * on its own wrote reaches Git's stderr, whether it held the action, let it run with notices, or
+ * failed. The hook prints nothing about the watchdog: a gate that finished in time stops and reaps
+ * it, and a gate it stopped shows only as that marker line, never as the shell's job report or the
+ * part of its output it wrote before it was stopped. Whenever the gate lets the
  * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
  * `.lervo/hooks/<hook>` runs next with Git's arguments and input, and its status decides. One that
  * is there but cannot run refuses the action with the reason. A `pre-push` keeps Git's input in a
@@ -80,7 +82,7 @@ export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
   const push = hook === "pre-push";
   return `#!/bin/sh
-${KNOWLEDGE_GIT_HOOK_MARKER} v4 (${hook}). Lervo replaces this file on upgrade.
+${KNOWLEDGE_GIT_HOOK_MARKER} v5 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
 # Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.
@@ -124,13 +126,15 @@ status=$?
 # gate's status: a gate the watchdog stopped shows only as the failed-open marker line below.
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
+# A gate that ended on its own said all it had to say, such as the documents a commit makes suspect
+# (ADR-0716), so Git's output shows it. A status above 128 is a gate a signal stopped mid-check:
+# what it wrote so far is no answer, and it shows only as the marker line.
+[ "$status" -gt 128 ] || cat "$output" >&2
+rm -f "$output"
 if [ "$status" -eq ${HELD_STATUS} ]; then
-  cat "$output" >&2
-  rm -f "$output"
   [ -z "$input" ] || rm -f "$input"
   exit 1
 fi
-rm -f "$output"
 [ "$status" -eq 0 ] || lervo_failed_open
 repository_hook "$@"
 `;
