@@ -1,8 +1,10 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   elementScroll,
+  measureElement,
   observeElementOffset,
   useVirtualizer,
+  type VirtualItem,
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import {
@@ -116,6 +118,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     getScrollElement: () => scroller.current,
     estimateSize: (index) => (index < below ? 0 : ESTIMATED_ROW_PX),
     getItemKey,
+    measureElement: measuredExactly,
     overscan: OVERSCAN_ROWS,
     paddingStart: input.endRoom,
     paddingEnd: input.startRoom,
@@ -126,10 +129,44 @@ export function useConversationList<W extends ShownWindow>(input: {
     scrollToFn: (offset, { adjustments = 0, behavior }, instance) =>
       elementScroll(-(offset + adjustments), behavior === undefined ? {} : { behavior }, instance),
   });
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = movesWithRowsBelow;
 
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);
   return { shown, behind, virtualizer, live, placed, follow };
+}
+
+/**
+ * A row's height as the layout has it, to the fraction of a pixel. The rows stand in the layout,
+ * and the rows not mounted stand as the padding the virtualizer sums, so a measure rounded to whole
+ * pixels, as the virtualizer's own measure is, leaves its fraction in the padding: each row that
+ * mounts below the reader then moves them by it (a tool line is 26.203125 px tall in WebKit).
+ */
+function measuredExactly(
+  element: Element,
+  entry: ResizeObserverEntry | undefined,
+  instance: Virtualizer<HTMLDivElement, Element>,
+): number {
+  const box = entry?.borderBoxSize[0];
+  return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
+}
+
+/**
+ * Whether a row's change of size moves the scroll with it: every row whose edge nearest the end
+ * stands below the view's bottom edge, measured for the first time or again, in either direction.
+ * In this reversed list a row grows away from the end, so a row below the view, or one that spans
+ * its bottom edge, moves every row the reader sees by its change unless the scroll moves with it.
+ * The virtualizer's own rule is made for a list that grows toward its end: it moves the scroll for
+ * a row it measures again only when the row stands wholly before the view, since a spanning row
+ * there grows below the reader's line, and not while the scroll runs back toward the row, which in
+ * this list is the reader scrolling down to the live end.
+ */
+function movesWithRowsBelow(
+  item: VirtualItem,
+  _delta: number,
+  instance: Virtualizer<HTMLDivElement, Element>,
+): boolean {
+  return item.start < (instance.scrollOffset ?? 0);
 }
 
 /**

@@ -75,6 +75,17 @@ const dragUp = (page) =>
     { by: DRAG_PX, waits: WAITS * 4 },
   );
 
+/** Whether a closed line stands wholly in view, one `openAsPageLands` can open. */
+const closedLineInView = (page) =>
+  page.evaluate(() => {
+    const log = document.querySelector('[role="log"]');
+    const view = log.getBoundingClientRect();
+    return [...log.querySelectorAll('[aria-expanded="false"]')].some((line) => {
+      const box = line.getBoundingClientRect();
+      return box.top >= view.top && box.bottom <= view.bottom;
+    });
+  });
+
 /**
  * Opens the closed line nearest the view's middle and lands the later page that waits: while the
  * line's space moves (`moving`), or in the frame its space settled, after the line let go of its
@@ -239,6 +250,12 @@ const openWhileLanding = async (page, when) => {
     if (await page.evaluate(() => globalThis.__layout.earlierLaterAsked())) break;
   }
   assert.ok(steps < STEPS, "no later page was asked for while the reader scrolled down");
+  // The list asks for the page a viewport and a half before the window's end, where the working
+  // agent's replies stand, and a reply holds no line to open: the reader turns back up while the
+  // page waits until a closed line stands wholly in view (pli_750bd8c7).
+  for (; steps < STEPS && !(await closedLineInView(page)); steps += 1)
+    note(steps, await turn(page, STEP_PX), found);
+  assert.ok(steps < STEPS, "no closed line came into view while the later page waited");
   const opened = await openAsPageLands(page, when);
   assert.ok(
     opened?.landed === true && opened.moved && opened.expanded === "true",

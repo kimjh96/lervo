@@ -89,7 +89,12 @@ const nearTheEnd = async (page) => {
   return { ...found, steps };
 };
 
-/** Where a reader resting at the window's start stands: the first row whose top is in the view. */
+/**
+ * Where a reader resting at the window's start stands: the first row whose top is in the view. The
+ * page keeps that row's element: a row's index counts from the newest row, so each item that lands
+ * at the live end renumbers it, and an index read later finds the row below it (71 px lower on a
+ * loaded CI runner, where the row itself never moved; pli_750bd8c7).
+ */
 const restingAtStart = (page) =>
   page.evaluate(() => {
     const log = document.querySelector('[role="log"]');
@@ -97,6 +102,7 @@ const restingAtStart = (page) =>
     const row = [...log.querySelectorAll("[data-index]")].find(
       (shown) => shown.getBoundingClientRect().top >= view.top,
     );
+    globalThis.__resting = row ?? null;
     return {
       index: row?.getAttribute("data-index") ?? null,
       top: row === undefined ? null : row.getBoundingClientRect().top - view.top,
@@ -224,10 +230,10 @@ export const earlierChecks = {
         "no earlier read waited to fail",
       );
       await page.waitForTimeout(REST_READ_MS);
-      const shown = await page.evaluate((index) => {
+      const shown = await page.evaluate(() => {
         const log = document.querySelector('[role="log"]');
         const view = log.getBoundingClientRect();
-        const row = log.querySelector(`[data-index="${index}"]`);
+        const row = globalThis.__resting?.isConnected === true ? globalThis.__resting : null;
         const line = log.querySelector('[role="alert"]');
         const box = line?.getBoundingClientRect();
         const hit =
@@ -243,7 +249,7 @@ export const earlierChecks = {
           viewHeight: view.height,
           hit: hit !== null && line.contains(hit),
         };
-      }, resting.index);
+      });
       const { line } = shown;
       assert.ok(
         line !== null &&
