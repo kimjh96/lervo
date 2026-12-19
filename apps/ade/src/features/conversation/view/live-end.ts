@@ -13,7 +13,12 @@ export function distanceFromEnd(scrollTop: number): number {
   return Math.max(0, -scrollTop);
 }
 
+/** Whether a view standing `distance` above its end stands at its end and follows it. */
+export function followsEnd(distance: number): boolean {
+  return distance <= END_PX;
+}
+
 /** Whether a scroller laid out from its end (`column-reverse`) stands at its end. */
 export function standsAtEnd(element: Pick<HTMLElement, "scrollTop">): boolean {
-  return distanceFromEnd(element.scrollTop) <= END_PX;
+  return followsEnd(distanceFromEnd(element.scrollTop));
 }
