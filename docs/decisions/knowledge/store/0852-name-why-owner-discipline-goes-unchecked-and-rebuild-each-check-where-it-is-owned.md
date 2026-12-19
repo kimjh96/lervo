@@ -63,13 +63,11 @@ The `rule_compliance_unchecked` attention item gains the age of the oldest turn 
 
 ### 3. Agent instructions are judged with the owner rules
 
-The turn judge reads the agent's own instructions in force as subjects beside the owner rules. Each is marked as an agent instruction and as the agent's, and its verdicts are recorded and counted apart from owner rules. The day report gains a count per agent of turns that broke one. Instructions with no words to judge, such as a role's scope of work, are `not_judgeable`, as rules are now.
-
-The context on each prompt carries the agent's instructions about voice and language, beside the owner-rule titles, in at most two lines.
+The turn judge reads the agent's own instructions in force as subjects beside the owner rules, on one path: the same call, verdict record, send-back, and counts. A subject carries only its source, an owner rule or this agent's instruction, so the day report can count per agent. No kind of instruction has a path, context line, trigger, or hold of its own. Instructions with no words to judge, such as a role's scope of work, are `not_judgeable`, as rules are now.
 
 ### 4. The line check of ADR-0744 runs on every agent
 
-The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the `turn_words` owner rules and the agent's judgeable instructions. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. A language break is still never a hold at `Stop` (ADR-0770). A denied call is not a hold. It sends the break back inside the turn that wrote it.
+The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the same as the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. Shown words are never held at `Stop` (ADR-0770), whatever they break. A denied call is not a hold. It sends the break back inside the turn that wrote it.
 
 This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one small-model call per batch of lines. It is measured as tokens per turn and gated like any other performance regression.
 
@@ -83,7 +81,7 @@ This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one sma
 
 Discovery's `carriedStageData` (ADR-0847) also carries each stage the predecessor finished, with the inputs that stage read:
 
-- **Assessment.** The finished assessment and its workset, with each source's path and content hash, and the context, layout, and delegation it was assessed under. The successor goes on at `canonical_review`.
+- **Assessment.** The finished assessment and its workset, with each source's path and content hash, and the context, layout, and delegation it was assessed under. The successor's assessment settles with it and makes no call only when its workset is exactly that input.
 - **Review approval.** The batch's `canonicalApproval`, bound to its assessment, source, and draft hashes, policy, and delegation. The successor's review settles with it and makes no call, so an approved batch is not reviewed again.
 - **Integrated batches.** Nothing new: the disposition ledger already settles their sources in the successor's baseline while their bytes are unchanged.
 
@@ -109,7 +107,7 @@ Each step ships with its tests and its release intent, and is measured as below.
 ## Rejected alternatives
 
 - **Lengthen the `Stop` budget so the judge finishes.** The hook's cost is gated at 200 ms added to each tool call. The resident exists for turns the `Stop` cannot finish, and it is what broke.
-- **Hold a turn for a language break.** ADR-0770 removed that because a hold cannot take back a shown line. A denied call sends the break back within the turn, and nothing is written twice.
+- **Hold a turn for a break in shown words.** ADR-0770 removed that because a hold cannot take back a shown line. A denied call sends the break back within the turn, and nothing is written twice.
 - **Give convergence a larger foreground share.** The owner's Mac comes first. A successor that keeps its progress makes the existing share enough.
 - **Skip a missing transcript by its path or session.** That is a per-case list. An unreadable target becomes an outcome by its reason, whatever the file.
 - **Parse shell commands for reads.** That is a cage that grows with every command. Unobserved reads are `unknown`.
