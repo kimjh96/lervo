@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
-import { CI_RUN_REASONS, ROLE_CHECK_REASONS, type CommitCheckRun } from "@lervo/roles";
+import { ROLE_CHECK_REASONS } from "@lervo/roles";
 import type { RoleEvaluationCheck } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
@@ -50,20 +50,12 @@ const check = (
   evidenceRequired: true,
 });
 
-const ROLE_CHECKS = [check("core.ci-tests", "tests"), check("core.installed-run", "installed_app")];
+const ROLE_CHECKS = [check("core.tests", "tests"), check("core.installed-run", "installed_app")];
 
-function ports(overrides: Partial<WorkRoleCheckPorts> = {}): WorkRoleCheckPorts & {
-  read: string[];
-} {
-  const read: string[] = [];
+function ports(overrides: Partial<WorkRoleCheckPorts> = {}): WorkRoleCheckPorts {
   return {
-    read,
     roleOf: async (agentId) => (agentId === NOEL.agentId ? "core-engineer" : null),
     checksOf: async () => ROLE_CHECKS,
-    checkRuns: async (commit): Promise<CommitCheckRun[]> => {
-      read.push(commit);
-      return [{ name: "Tests", status: "completed", conclusion: "success", url: "https://ci/1" }];
-    },
     ...overrides,
   };
 }
@@ -99,39 +91,16 @@ describe("roleCheckSubject (ADR-0846)", () => {
 });
 
 describe("judgeWorkRoleChecks (ADR-0846)", () => {
-  it("reads the commit's CI for a tests check and leaves installed_app unknown as unread", async () => {
-    const fake = ports();
-    const report = await judgeWorkRoleChecks({ agentId: NOEL.agentId, commit: WORK_COMMIT }, fake);
-    expect(fake.read).toEqual([WORK_COMMIT]);
+  it("reads no evidence yet: each check of the worker's role is unknown as unread", async () => {
+    const report = await judgeWorkRoleChecks(
+      { agentId: NOEL.agentId, commit: WORK_COMMIT },
+      ports(),
+    );
     expect(report).toMatchObject({ roleId: "core-engineer", unread: null, commit: WORK_COMMIT });
     expect(report.checks.map(({ checkId, status, reason }) => [checkId, status, reason])).toEqual([
-      ["core.ci-tests", "passed", CI_RUN_REASONS.passed],
+      ["core.tests", "unknown", ROLE_CHECK_REASONS.unread],
       ["core.installed-run", "unknown", ROLE_CHECK_REASONS.unread],
     ]);
-  });
-
-  it("does not know a tests check of work with no commit, and asks CI nothing", async () => {
-    const fake = ports();
-    const report = await judgeWorkRoleChecks({ agentId: NOEL.agentId, commit: null }, fake);
-    expect(fake.read).toEqual([]);
-    expect(report.checks[0]).toMatchObject({
-      status: "unknown",
-      reason: ROLE_CHECK_REASONS.noCommit,
-    });
-  });
-
-  it("says CI that cannot be read is unknown with how it failed", async () => {
-    const fake = ports({
-      checkRuns: async () => {
-        throw new Error("gh timed out");
-      },
-    });
-    const report = await judgeWorkRoleChecks({ agentId: NOEL.agentId, commit: WORK_COMMIT }, fake);
-    expect(report.checks[0]).toMatchObject({
-      status: "unknown",
-      reason: ROLE_CHECK_REASONS.unreadable,
-      detail: "gh timed out",
-    });
   });
 
   it("names an agent the project does not know, and a role that does not read, apart", async () => {
@@ -157,20 +126,42 @@ describe("judgeWorkRoleChecks (ADR-0846)", () => {
 });
 
 describe("workRoleChecksText (ADR-0846)", () => {
-  it("counts each status and lists what a failed check failed on", async () => {
-    const fake = ports({
-      checkRuns: async () => [
-        { name: "Lint", status: "completed", conclusion: "success", url: "https://ci/1" },
-        { name: "Tests", status: "completed", conclusion: "failure", url: "https://ci/2" },
-      ],
-    });
-    const report = await judgeWorkRoleChecks({ agentId: NOEL.agentId, commit: WORK_COMMIT }, fake);
+  it("counts each status and names why each check is unknown", async () => {
+    const report = await judgeWorkRoleChecks(
+      { agentId: NOEL.agentId, commit: WORK_COMMIT },
+      ports(),
+    );
     expect(workRoleChecksText(report)).toBe(
       [
-        `Role checks of core-engineer for agt_noel at ${WORK_COMMIT.slice(0, 12)}: 0 passed, 1 failed, 1 unknown.`,
-        "  failed core.ci-tests (tests): ci_failed",
-        "    Tests: failure https://ci/2",
+        `Role checks of core-engineer for agt_noel at ${WORK_COMMIT.slice(0, 12)}: 0 passed, 0 failed, 2 unknown.`,
+        "  unknown core.tests (tests): role_check_unread",
         "  unknown core.installed-run (installed_app): role_check_unread",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("lists what a failed check failed on", () => {
+    expect(
+      workRoleChecksText({
+        agentId: NOEL.agentId,
+        commit: WORK_COMMIT,
+        roleId: "core-engineer",
+        unread: null,
+        checks: [
+          {
+            ...check("core.tests", "tests"),
+            status: "failed",
+            reason: "tests_failed",
+            evidence: [{ ref: "run:2", said: "Tests: failed" }],
+          },
+        ],
+      }),
+    ).toBe(
+      [
+        `Role checks of core-engineer for agt_noel at ${WORK_COMMIT.slice(0, 12)}: 0 passed, 1 failed, 0 unknown.`,
+        "  failed core.tests (tests): tests_failed",
+        "    Tests: failed run:2",
         "",
       ].join("\n"),
     );

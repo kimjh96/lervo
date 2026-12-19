@@ -56,8 +56,7 @@ The rules trust the commit they are given, so the commands check it first.
 
 A `done` that wrote a change judges the checks of the worker's role ([ADR-0846](../../../decisions/coordination/work-records/0846-judge-the-worker-roles-checks-on-work-done.md)): for a result, the record's worker on the result's commit; for a verdict, the reviewed work's worker on the commit the verdict names, else the reviewed result's commit. Each check is `passed`, `failed`, or `unknown`, with a reason code and the evidence it was judged on.
 
-- **`tests`** reads the CI check runs of the commit through `gh`, within 5 seconds. Work with no commit is `role_check_no_commit`, and CI that cannot be read is `role_check_unreadable`.
-- **Every other category**, `installed_app` among them, has no reader yet and is `role_check_unread`.
+- **No category has a reader yet**, so `tests`, `installed_app`, and every other check is `role_check_unread`. Nothing here asks a forge ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)).
 - **An agent the project does not know** is `role_check_agent_unknown`, and a role that does not read is `role_check_role_unreadable`.
 
 The judgment follows the change as text and is `roleChecks` in the JSON answer, absent when nothing was judged. It is not written to the record, and a failed or unknown check does not refuse the move.

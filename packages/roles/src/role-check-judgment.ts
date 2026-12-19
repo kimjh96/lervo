@@ -19,8 +19,6 @@ export const ROLE_CHECK_REASONS = {
   unreadable: "role_check_unreadable",
   /** The reader claimed passed or failed and named no evidence. */
   withoutEvidence: "role_check_without_evidence",
-  /** The work names no commit to judge. */
-  noCommit: "role_check_no_commit",
 } as const;
 
 /** What one reader found for one check. */

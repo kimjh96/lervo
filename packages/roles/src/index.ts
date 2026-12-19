@@ -10,7 +10,6 @@ export * from "./profiles.js";
 export * from "./publication.js";
 export * from "./repository.js";
 export * from "./repository-role-rendering.js";
-export * from "./role-check-ci-runs.js";
 export * from "./role-check-judgment.js";
 export * from "./types.js";
 export * from "./role-templates.js";

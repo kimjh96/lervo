@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e76ad8c9eb5c4db67b6f178c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "work done judges the worker role's checks: tests from the commit's CI runs, installed_app and other categories unknown until read"
