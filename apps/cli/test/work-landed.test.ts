@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -10,7 +10,8 @@ import {
   DEFAULT_BRANCH_ANSWERS_KEPT,
   DefaultBranchAnswers,
 } from "../src/work-default-branch-answers.js";
-import { landedBy, onDefaultBranch } from "../src/work-landed.js";
+import { LandedJudgments } from "../src/work-landed-judgments.js";
+import { landedBy, type LandedKept, onDefaultBranch } from "../src/work-landed.js";
 
 /** What the code under test asked Git, by subcommand. */
 const asked = vi.hoisted(() => [] as string[]);
@@ -407,5 +408,83 @@ describe("the default branch's answers kept while its tips stay (pli_48ffcee4)",
     expect(at.known("refs/heads/main", commits[2]!)).toBe(true);
     at.keep("refs/heads/main", "e".repeat(40), null);
     expect(at.known("refs/heads/main", "e".repeat(40))).toBeUndefined();
+  });
+});
+
+// pli_552afa3b: on 2026-12-19 every look of ~/Lervo/lervo judged the same open results again,
+// about 0.55 s of landedBy each, though main had not moved.
+describe("landing judgments kept while main's tips and history stay (pli_552afa3b)", () => {
+  const keptJudgments = (): LandedKept => new LandedJudgments(new DefaultBranchAnswers());
+
+  it("asks Git nothing for a judged commit while main stays, and judges again once main moves", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    const child = await commitIn(own, "A\nB\nc\n");
+    const elsewhere = await commitIn(root, "elsewhere", "other.txt");
+    const merge = await land();
+    const kept = keptJudgments();
+    const fresh = await landedBy(root, [merge, result], [child, elsewhere]);
+    expect(fresh.landed.get(result)).toEqual([child]);
+    expect(await landedBy(root, [merge, result], [child, elsewhere], kept)).toEqual(fresh);
+    asked.length = 0;
+    expect(await landedBy(root, [merge, result], [child, elsewhere], kept)).toEqual(fresh);
+    // One read of main's tips, and nothing asked of the judged commits.
+    expect(asked).toEqual(["for-each-ref"]);
+    await commitIn(root, "later", "later.txt");
+    asked.length = 0;
+    expect(await landedBy(root, [merge, result], [child, elsewhere], kept)).toEqual(fresh);
+    expect(asked.filter((command) => command !== "for-each-ref")).not.toEqual([]);
+  });
+
+  it("keeps nothing a judgment made while a Git call failed, and judges as Git answers once it can", async () => {
+    const approved = await commitIn(own, "A\nb\nc\n");
+    const theirs = await commitIn(root, "a\nb\nC\n");
+    await mergeMain();
+    const merge = await land();
+    const blob = await gitIn(root, "rev-parse", `${theirs}:file.txt`);
+    const object = resolve(root, ".git", "objects", blob.slice(0, 2), blob.slice(2));
+    const bytes = await readFile(object);
+    await unlink(object);
+    const kept = keptJudgments();
+    const unreadable = await landedBy(root, [merge], [], kept);
+    expect(unreadable.misses.get(merge)).toContainEqual(
+      expect.objectContaining({ code: "merge_unreadable" }),
+    );
+    asked.length = 0;
+    expect(await landedBy(root, [merge], [], kept)).toEqual(unreadable);
+    expect(asked).toContain("show");
+    await writeFile(object, bytes);
+    const read = await landedBy(root, [merge], [], kept);
+    expect([...read.misses]).toEqual([]);
+    expect(read.landed.get(merge)).toContain(approved);
+  });
+
+  it("keeps no pair Git could not read, and asks of it again", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    await land();
+    const kept = keptJudgments();
+    const missing = "f".repeat(40);
+    expect([...(await landedBy(root, [result], [missing], kept)).landed]).toEqual([]);
+    asked.length = 0;
+    expect([...(await landedBy(root, [result], [missing], kept)).landed]).toEqual([]);
+    expect(asked).toContain("merge-base");
+  });
+
+  it("keeps at most a bounded number of judgments, dropping the oldest", async () => {
+    const bound = 3;
+    const at = (await new LandedJudgments<number, string>(new DefaultBranchAnswers(), bound).at(
+      root,
+      ["refs/heads/main"],
+    ))!;
+    const commits = Array.from({ length: bound + 1 }, (_, index) =>
+      index.toString(16).padStart(40, "0"),
+    );
+    for (const [index, commit] of commits.entries()) {
+      at.keepOne(commit, index);
+      at.keepPair(commit, "e".repeat(40), `${index}`);
+    }
+    expect(at.one(commits[0]!)).toBeUndefined();
+    expect(at.one(commits[1]!)).toBe(1);
+    expect(at.pair(commits[0]!, "e".repeat(40))).toBeUndefined();
+    expect(at.pair(commits[1]!, "e".repeat(40))).toBe("1");
   });
 });

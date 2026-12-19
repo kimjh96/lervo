@@ -27,7 +27,8 @@ import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { DefaultBranchAnswers } from "./work-default-branch-answers.js";
-import { landedBy, onDefaultBranch } from "./work-landed.js";
+import { LandedJudgments } from "./work-landed-judgments.js";
+import { landedBy, type LandedKept, onDefaultBranch } from "./work-landed.js";
 import { sessionPushes } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 import { WorkOffers } from "./work-turn-offers.js";
@@ -110,6 +111,7 @@ export function workRoomPorts(
   const offers = new WorkOffers();
   const runners = new HandedRunners();
   const mainAnswers = new DefaultBranchAnswers();
+  const landedJudgments: LandedKept = new LandedJudgments(mainAnswers);
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
     const known = reads.get(root) ?? new WorkLedgerRead();
@@ -175,7 +177,7 @@ export function workRoomPorts(
       failed: offerFailed,
     },
     changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOf, sessionId, sinceMs),
-    landed: landedBy,
+    landed: (root, commits, approved) => landedBy(root, commits, approved, landedJudgments),
     onMain: (root, commits) => onDefaultBranch(root, commits, mainAnswers),
     pushed: (sessionId) => sessionPushes(worktreeOf, sessionId),
     lastMessage: callWordsReader(sessionTranscript),

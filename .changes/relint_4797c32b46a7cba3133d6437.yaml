@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4797c32b46a7cba3133d6437"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A work look keeps its landing judgments while main's tips and history stay, so it no longer asks Git again about the same open results at every look."
