@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries)
+Amended by: [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
@@ -17,7 +18,7 @@ Each area has one cause. None of them is a missing rule, and none is fixed by a 
 
 On 2026-12-18, 303 of 672 turns ended with no verdict: 190 `timeout`, 106 `check_unfinished`, 7 `hook_ended`. The `Stop` has about 22 seconds, and judged turns took a median of 14.5 seconds (p90 20.2). [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) leaves those turns to the resident, so the timeouts are expected. The defect is that the resident stopped. The cycle returns `unavailable` when a transcript reads as null, the drain ends on that status, and no attempt is recorded, so the same target comes first again in the next cycle.
 
-The record also said that unchecked turns count as kept. No count does: the day report, the command, and the attention item keep `unchecked` apart. The closest effect is that an unchecked turn ends without a hold, as ADR-0738 requires.
+No count treats an unchecked turn as kept. One ends without a hold, as ADR-0738 requires.
 
 **Second cause.** `rule_5a3a21b0` covers `assign`, `edit`, and `review`, but its profile names only `review` and `turn_words`. A model proposes the profile from the five points, and nothing checks that every action in the rule's scope has a point.
 
@@ -25,7 +26,7 @@ The record also said that unchecked turns count as kept. No count does: the day 
 
 **Cause.** An agent's own instructions are never judged, and they never stand next to the line the agent writes.
 
-The turn judge's subjects are the owner rules and Lervo's promise records, never an agent instruction. On 2026-12-18, 0 of 672 turns had a verdict on any agent instruction, such as an agent's language, polite style, or form of address. The instructions reach a session in its launch prompt and at `SessionStart`. The context on each prompt and tool call carries owner-rule titles, never the agent's instructions. A language break is counted, never held (ADR-0770). It reaches the agent from its second break, at the next prompt. The line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls.
+The turn judge's subjects are the owner rules and Lervo's promise records, never an agent instruction. On 2026-12-18, 0 of 672 turns had a verdict on any agent instruction, such as an agent's language, polite style, or form of address. The instructions reach a session in its launch prompt and at `SessionStart`. The context on each prompt and tool call carries owner-rule titles, never the agent's instructions. A language break is counted, never held (ADR-0770). It reaches the agent from its second break, at the next prompt. The line check at the next tool call (ADR-0744) has no code. Yet 50 of 51 confirmed breaks had the rule in full at launch, none by ID only ([ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md)).
 
 ### Knowledge use
 
