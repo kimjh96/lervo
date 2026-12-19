@@ -37,12 +37,13 @@ async function serverWith(
   runLimitMs?: number | ((kind: TerminalContextKind) => number),
   lanes?: TerminalContextLanes,
   onBusyDecline?: TerminalContextBusyDeclineListener,
+  now: () => number = Date.now,
 ) {
   // Short: a Unix socket path holds about a hundred bytes.
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
-    now: Date.now,
+    now,
     socketPath,
     runtimeHash,
     environment,
@@ -569,15 +570,25 @@ it("names what held the server and each lane when it declines a hook as busy (AD
     },
     { lane: 3, state: "loading" },
   ];
+  // Asked at a decline, the lanes answer a second later, as a busy lane's wait may last.
+  let clock = 1_700_000_000_000;
   const lanes: TerminalContextLanes = {
     hand: () => false,
     busy: () => true,
     finish: () => Promise.resolve(),
-    slots: () => Promise.resolve(laneSlots),
+    slots: () => {
+      clock += 1_000;
+      return Promise.resolve(laneSlots);
+    },
   };
   const declines: Parameters<TerminalContextBusyDeclineListener>[] = [];
-  const socketPath = await serverWith(run, undefined, undefined, lanes, (...args) =>
-    declines.push(args),
+  const socketPath = await serverWith(
+    run,
+    undefined,
+    undefined,
+    lanes,
+    (...args) => declines.push(args),
+    () => clock,
   );
   const held = connect(socketPath);
   let received = "";
@@ -586,34 +597,33 @@ it("names what held the server and each lane when it declines a hook as busy (AD
   await vi.waitFor(() => expect(received).toBe("A"));
   const declineOnce = async () => {
     const stop = request({ kind: "stop", input: stopInput });
-    const before = Date.now();
+    const declinedAt = clock;
     expect(await exchange(socketPath, JSON.stringify(stop))).toBe('{"declined":"busy"}\n');
-    const answered = Date.now();
     await vi.waitFor(() => expect(declines.length).toBeGreaterThan(0));
     const noted = declines.splice(0);
-    // Dated by the server's clock at the decline, before the busy reply left.
-    for (const [, , , at] of noted) {
-      expect(at).toBeGreaterThanOrEqual(before);
-      expect(at).toBeLessThanOrEqual(answered);
-    }
-    return noted.map(([kind, server, slots]) => [kind, server, slots]);
+    // Dated by the server's clock at the decline, not when the lanes answered.
+    for (const [, , at] of noted) expect(at).toBe(declinedAt);
+    return noted.map(([kind, slots]) => [kind, slots]);
   };
-  const holding = (phase: string, work: string[]) => ({
-    kind: "prompt",
-    heldMilliseconds: expect.any(Number),
-    phase,
-    work,
-  });
+  // The server's own request comes first, as lane 1.
+  const holding = (phase: string, work: string[]) => [
+    {
+      lane: 1,
+      state: "holding",
+      holding: { kind: "prompt", heldMilliseconds: expect.any(Number), phase, work },
+    },
+    ...laneSlots,
+  ];
   // Accepted but not committed: the hook may still never run.
-  expect(await declineOnce()).toEqual([["stop", holding("commit_wait", []), laneSlots]]);
+  expect(await declineOnce()).toEqual([["stop", holding("commit_wait", [])]]);
   held.write("G");
   await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-  expect(await declineOnce()).toEqual([["stop", holding("hook", ["hook"]), laneSlots]]);
+  expect(await declineOnce()).toEqual([["stop", holding("hook", ["hook"])]]);
   // Answered, the server still holds the slot for what the records left running.
   answerNow();
   await vi.waitFor(() => expect(received.length).toBeGreaterThan(1));
   expect(await declineOnce()).toEqual([
-    ["stop", holding("records", ["claim_record", "prompt_memory"]), laneSlots],
+    ["stop", holding("records", ["claim_record", "prompt_memory"])],
   ]);
   drain(true);
   await vi.waitFor(() => expect(current.busy()).toBe(false));

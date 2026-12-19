@@ -15,9 +15,9 @@ import {
   type TerminalContextKind,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
-import type {
-  TerminalContextHolding,
-  TerminalContextLaneSlot,
+import {
+  terminalContextDeclineSlots,
+  type TerminalContextLaneSlot,
 } from "./terminal-context-holding.js";
 import {
   serveAcceptedTerminalContext,
@@ -46,13 +46,12 @@ export interface TerminalContextServer {
 
 /**
  * Notes a `busy` decline of a hook of `kind` at epoch milliseconds `at` with what held each slot
- * (ADR-0816): the server's own request, taken at the decline, and each lane's, which arrives once
- * every busy lane answered or its wait ended, up to a second later.
+ * (ADR-0816), the server's own first: its request, taken at the decline, then each lane's, which
+ * arrives once every busy lane answered or its wait ended, up to a second later.
  */
 export type TerminalContextBusyDeclineListener = (
   kind: TerminalContextKind,
-  server: TerminalContextHolding | null,
-  lanes: readonly TerminalContextLaneSlot[],
+  slots: readonly TerminalContextLaneSlot[],
   at: number,
 ) => void;
 
@@ -116,7 +115,7 @@ export function startTerminalContextServer(
     const at = input.now();
     const server = serving?.holding() ?? null;
     void (input.lanes?.slots() ?? Promise.resolve([])).then((lanes) =>
-      listener(kind, server, lanes, at),
+      listener(kind, terminalContextDeclineSlots(server, lanes), at),
     );
   }
 
