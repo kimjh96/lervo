@@ -41,6 +41,8 @@ function link(
     contextFails?: number;
     /** How often the records cannot be read as the app asks for the turns the core starts. */
     cutOffFails?: number;
+    /** How many steps of call reports the room cannot take at all. */
+    reportFails?: number;
     /** Settles when the first end may be saved. */
     firstSaved?: Promise<void>;
     /** Settles when a stop may be saved. */
@@ -68,6 +70,7 @@ function link(
   let endFails = options.endFails ?? 0;
   let contextFails = options.contextFails ?? 0;
   let cutOffFails = options.cutOffFails ?? 0;
+  let reportFails = options.reportFails ?? 0;
   let firstSaved = options.firstSaved;
   const notices: string[] = [];
   const failures: string[] = [];
@@ -134,11 +137,17 @@ function link(
       did.push(`cutOff ${running.toSorted().join(",")}`);
       return dueNow();
     },
-    reported: async (reports) =>
-      (reportSteps.push(reports.length), reports).map(({ deliveryId, outcome }) => {
+    reported: async (reports) => {
+      reportSteps.push(reports.length);
+      if (reportFails > 0) {
+        reportFails -= 1;
+        throw new Error("the registered projects cannot be read");
+      }
+      return reports.map(({ deliveryId, outcome }) => {
         did.push(`reported ${deliveryId} ${outcome}`);
         return { status: "fulfilled", value: deliveryId !== "wrk_9" } as const;
-      }),
+      });
+    },
     due: async () => {
       if (options.looking !== undefined) {
         did.push("due");
@@ -923,8 +932,8 @@ describe("messages that were not given to an agent (ADR-0700)", () => {
     ({ deliveryId, outcome: "returned", sessionId, code: "owner_stopped" }) as const;
 
   /** The owner writes A, stops before it reaches the agent, and may write B. */
-  async function stopped(writesB: boolean) {
-    const made = link();
+  async function stopped(writesB: boolean, reportFails = 0) {
+    const made = link({ reportFails });
     const watch = made.made.watch(() => undefined, NONE);
     made.made.sent("juno", undefined, true, "a", A);
     await made.made.stop("juno");
@@ -983,6 +992,28 @@ describe("messages that were not given to an agent (ADR-0700)", () => {
     expect(did.filter((each) => each.startsWith("ended"))).toEqual([
       "ended juno normal c is done done",
     ]);
+    expect(made.runs("juno")).toBe(false);
+  });
+
+  // pli_38e87ef5 (Orin): a step of calls that failed as a whole took the message reports beside it.
+  it("are passed on alone when the calls reported beside them cannot be taken", async () => {
+    const { made, watch, did, reportSteps } = await stopped(false, 1);
+    const written = (n: number) =>
+      ({ deliveryId: `wrk_${n}`, outcome: "written", sessionId: "s", code: null }) as const;
+    const [call, message, later] = await Promise.allSettled([
+      watch.reported(written(1)),
+      watch.reported(returned(A)),
+      watch.reported(written(2)),
+    ]);
+    expect(call).toEqual({
+      status: "rejected",
+      reason: new Error("the registered projects cannot be read"),
+    });
+    expect(message).toEqual({ status: "fulfilled", value: true });
+    expect(later).toEqual({ status: "fulfilled", value: true });
+    expect(reportSteps).toEqual([1, 1]);
+    expect(did).toContain(`returned pli_${"a".repeat(24)}`);
+    expect(did).toContain("reported wrk_2 written");
     expect(made.runs("juno")).toBe(false);
   });
 

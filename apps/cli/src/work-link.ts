@@ -373,7 +373,10 @@ export class WorkLink {
       }
       let end = at + 1;
       while (end < reports.length && !isMessage(reports[end]!.deliveryId)) end += 1;
-      known.push(...(await this.room.reported(reports.slice(at, end))));
+      const calls = reports.slice(at, end);
+      const passed = await settledOf(this.room.reported(calls));
+      // A step the room could not take at all fails each of its calls, and no message beside them.
+      known.push(...(passed.status === "fulfilled" ? passed.value : calls.map(() => passed)));
       at = end;
     }
     return known;
