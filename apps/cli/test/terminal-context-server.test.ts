@@ -718,7 +718,7 @@ async function timedServer(
     Pick<Parameters<typeof startTerminalContextServer>[0], "onOverrun" | "runLimitMs" | "now">
   > = {},
 ) {
-  const timed: [string, number | null][] = [];
+  const timed: [string, number | null, number?][] = [];
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
@@ -727,7 +727,12 @@ async function timedServer(
     environment,
     run,
     now: Date.now,
-    onTimed: (kind, milliseconds) => timed.push([kind, milliseconds]),
+    onTimed: (kind, milliseconds, clientMilliseconds) =>
+      timed.push(
+        clientMilliseconds === undefined
+          ? [kind, milliseconds]
+          : [kind, milliseconds, clientMilliseconds],
+      ),
     ...options,
   });
   await server.ready;
@@ -747,6 +752,18 @@ it("times a served hook from the client's start, so time before the server took 
   expect(timed[0]![0]).toBe("prompt");
   expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
   expect(timed[0]![1]).toBeLessThan(10_000);
+  // The client's part is what it spent before connecting, from its own request.
+  expect(timed[0]![2]).toBe(5);
+});
+
+it("keeps the client's part within the whole when the client's clock runs ahead", async () => {
+  const { socketPath, timed } = await timedServer(async () => answer);
+  await exchange(
+    socketPath,
+    JSON.stringify(request({ elapsed: 900, startedAt: Date.now() - 300 })),
+  );
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  expect(timed[0]![2]).toBe(timed[0]![1]);
 });
 
 it("times a hook whose run failed, since the provider waited for its answer too", async () => {
@@ -813,7 +830,7 @@ it("times a hook it gives up on at its run limit before the caller exits, and on
   // The wall clock is the test's: a timer may fire a millisecond before the wall clock shows its
   // delay, so a real clock read 399 once (pli_9755563e). The hook's run moves it 100 ms on.
   let wall = 1_000_000;
-  const atOverrun: [string, number | null][][] = [];
+  const atOverrun: [string, number | null, number?][][] = [];
   const { socketPath, timed } = await timedServer(
     () => {
       wall += 100;
@@ -823,8 +840,9 @@ it("times a hook it gives up on at its run limit before the caller exits, and on
   );
   void exchange(socketPath, JSON.stringify(request({ startedAt: wall - 300 })));
   await vi.waitFor(() => expect(atOverrun).toHaveLength(1));
-  // Timed at the overrun, after the run began: 300 ms before the server took it and 100 in the run.
-  expect(atOverrun[0]).toEqual([["prompt", 400]]);
+  // Timed at the overrun, after the run began: 300 ms before the server took it and 100 in the run,
+  // of which the client spent its request's 40 before connecting.
+  expect(atOverrun[0]).toEqual([["prompt", 400, 40]]);
   await new Promise((done) => setTimeout(done, 20));
   expect(timed).toHaveLength(1);
 });

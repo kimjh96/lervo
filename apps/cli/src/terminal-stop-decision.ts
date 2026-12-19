@@ -175,7 +175,7 @@ export async function answerReenteredStop(
   });
   // ADR-0738: what the turn wrote after its first Stop is judged and recorded, never held again,
   // so the answer is known before the judgment starts. A served one answers now and its judgment
-  // runs on parked, as a first Stop's does (ADR-0799, ADR-0849); an in-process one answers once
+  // runs on parked, as a first Stop's does (ADR-0799, ADR-0850); an in-process one answers once
   // the judgment ends, because its process ends with the answer.
   const judged = (
     openTurnJudgmentAsk === undefined

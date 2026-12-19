@@ -70,9 +70,14 @@ export interface TerminalContextRunner {
    * client's start until its first answer left, a failed run's included, or until its connection
    * closed unanswered; the records after an early answer are excluded (ADR-0636). Null when the
    * whole time is unknown: the client left before committing and ran the hook itself, it sent no
-   * start, or the clock ran back past it.
+   * start, or the clock ran back past it. With a known time, `clientMilliseconds` is the part
+   * the client spent before it connected, as its request's `elapsed` says, at most the whole.
    */
-  onTimed?: (kind: TerminalContextKind, milliseconds: number | null) => void;
+  onTimed?: (
+    kind: TerminalContextKind,
+    milliseconds: number | null,
+    clientMilliseconds?: number,
+  ) => void;
   /** Notes each request's outcome, so a canary can read whether prompts were served. */
   onOutcome?: (
     outcome: "served" | TerminalContextDecline,
@@ -152,7 +157,9 @@ export function serveAcceptedTerminalContext(
     if (timed) return;
     timed = true;
     const whole = request.startedAt === undefined ? -1 : input.now() - request.startedAt;
-    input.onTimed?.(request.kind, served && whole >= 0 ? whole : null);
+    if (!served || whole < 0) input.onTimed?.(request.kind, null);
+    // The client's part is on its own clock: one ahead of the host's never exceeds the whole.
+    else input.onTimed?.(request.kind, whole, Math.min(request.elapsed, whole));
   };
   // A lane gets the connection a moment after the server accepted it; a client that left
   // meanwhile abandoned its request, and its close will not be seen again.
