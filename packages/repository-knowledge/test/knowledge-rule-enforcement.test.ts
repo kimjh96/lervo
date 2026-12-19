@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   currentKnowledgeRuleProfile,
+  KNOWLEDGE_RULE_ACTION_POINTS,
+  KNOWLEDGE_RULE_ACTIONS,
   knowledgeRuleEnforcementLines,
   knowledgeRuleEnforcementProblem,
   knowledgeRuleJudgedAtStop,
+  knowledgeRuleUncoveredActions,
   knowledgeRuleUnenforced,
   parseKnowledgeRuleProfile,
   serializeKnowledgeRuleProfile,
@@ -130,11 +133,11 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
   });
 
   it("shows a rule no machine point checks, but not one that allows or is policy", () => {
-    expect(knowledgeRuleUnenforced(undefined)).toBe("no_profile");
-    expect(knowledgeRuleUnenforced(enforcement())).toBeNull();
-    expect(knowledgeRuleUnenforced(enforcement({ points: [{ point: "review", check: "" }] }))).toBe(
-      "review_only",
-    );
+    expect(knowledgeRuleUnenforced(undefined, [])).toBe("no_profile");
+    expect(knowledgeRuleUnenforced(enforcement(), [])).toBeNull();
+    expect(
+      knowledgeRuleUnenforced(enforcement({ points: [{ point: "review", check: "" }] }), []),
+    ).toBe("review_only");
     expect(
       knowledgeRuleUnenforced(
         enforcement({
@@ -143,13 +146,50 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
             { point: "ci", check: "pnpm ade:check" },
           ],
         }),
+        [],
       ),
     ).toBeNull();
-    expect(knowledgeRuleUnenforced(enforcement({ points: [], none: "no_mechanism" }))).toBe(
+    expect(knowledgeRuleUnenforced(enforcement({ points: [], none: "no_mechanism" }), [])).toBe(
       "no_mechanism",
     );
-    expect(knowledgeRuleUnenforced(enforcement({ points: [], none: "permission" }))).toBeNull();
-    expect(knowledgeRuleUnenforced(enforcement({ points: [], none: "policy" }))).toBeNull();
+    expect(knowledgeRuleUnenforced(enforcement({ points: [], none: "permission" }), [])).toBeNull();
+    expect(knowledgeRuleUnenforced(enforcement({ points: [], none: "policy" }), [])).toBeNull();
+  });
+
+  it("names each scope action no point acts on, and shows the rule as scope_uncovered (ADR-0852)", () => {
+    const reviewAndWords = enforcement({
+      points: [
+        { point: "review", check: "the reviewer judges whether the cause is gone" },
+        { point: "turn_words", check: "the turn that reports a fix" },
+      ],
+    });
+    // rule_5a3a21b0's profile: review acts on edit, the turn's words on assign and review.
+    expect(knowledgeRuleUncoveredActions(["assign", "edit", "review"], reviewAndWords)).toEqual([]);
+    expect(knowledgeRuleUncoveredActions(["push", "claim", "edit"], reviewAndWords)).toEqual([
+      "push",
+      "claim",
+    ]);
+    expect(knowledgeRuleUnenforced(reviewAndWords, ["push"])).toBe("scope_uncovered");
+    // A gap named in noMechanism covers the action: it is shown with its reason.
+    expect(
+      knowledgeRuleUncoveredActions(
+        ["push"],
+        enforcement({ points: [{ point: "review", check: "" }], noMechanism: ["ci"] }),
+      ),
+    ).toEqual([]);
+    // rule_3b62's profile: the gh pr review denial acts on review.
+    expect(
+      knowledgeRuleUncoveredActions(
+        ["review"],
+        enforcement({ points: [{ point: "tool_call", check: "deny github_review" }] }),
+      ),
+    ).toEqual([]);
+    expect(
+      knowledgeRuleUncoveredActions(["push"], enforcement({ points: [], none: "permission" })),
+    ).toEqual([]);
+    expect(knowledgeRuleUncoveredActions(["edit"], undefined)).toEqual(["edit"]);
+    for (const action of KNOWLEDGE_RULE_ACTIONS)
+      expect(KNOWLEDGE_RULE_ACTION_POINTS[action].length).toBeGreaterThan(0);
   });
 
   it("sends the judge a rule with turn words always, and one with a tool_call point only when delivered", () => {

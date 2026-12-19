@@ -59,12 +59,14 @@ const github: ReportedRule = {
   ruleId: "rule_github",
   title: "Reviews stay in Lervo",
   state: "active",
+  scope: { paths: [], roles: [], phases: [], actions: [] },
   enforcement: profile("deny github_review", "2026-12-08T10:00:00.000Z"),
 };
 const orca: ReportedRule = {
   ruleId: "rule_orca",
   title: "Leave ~/orca alone",
   state: "active",
+  scope: { paths: [], roles: [], phases: [], actions: [] },
   enforcement: profile("deny path ~/orca", "2026-12-08T10:00:00.000Z"),
 };
 const rules =
