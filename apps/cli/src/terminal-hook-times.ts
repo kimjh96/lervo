@@ -38,10 +38,31 @@ function bucketBounds(): readonly number[] {
 /** The bucket bounds every file names; a reader skips a file with others. */
 export const TERMINAL_HOOK_TIME_BOUNDS = bucketBounds();
 
-/** One UTC day of one server: per hook kind, the count in each bucket; and its untimed requests. */
+type KindBuckets = Readonly<Record<string, readonly number[]>>;
+
+/**
+ * One UTC day of one server: per hook kind, the count in each bucket; and its untimed requests.
+ * `client` and `server` split each answered time that came with the client's part: the client's
+ * time before it connected, and the rest until the answer left. A file from before the split, or
+ * an answer from a lane that sent no part, counts in `answered` alone.
+ */
 export interface TerminalHookTimesDay {
-  readonly answered: Readonly<Record<string, readonly number[]>>;
+  readonly answered: KindBuckets;
+  readonly client?: KindBuckets;
+  readonly server?: KindBuckets;
   readonly untimed: number;
+}
+
+type DayCounts = {
+  answered: Record<string, number[]>;
+  client: Record<string, number[]>;
+  server: Record<string, number[]>;
+  untimed: number;
+};
+
+function countIn(counts: Record<string, number[]>, kind: string, milliseconds: number): void {
+  const buckets = (counts[kind] ??= TERMINAL_HOOK_TIME_BOUNDS.map(() => 0));
+  buckets[bucketOf(milliseconds)]! += 1;
 }
 
 interface TerminalHookTimesFile {
@@ -73,8 +94,11 @@ async function removeUntouched(directory: string, now: number, own: string): Pro
 }
 
 export interface TerminalHookTimes {
-  /** Counts one served hook's answer time, from the client's start to the answer leaving. */
-  answered(kind: string, milliseconds: number): void;
+  /**
+   * Counts one served hook's answer time, from the client's start to the answer leaving, and,
+   * when known, the client's part of it before it connected.
+   */
+  answered(kind: string, milliseconds: number, clientMilliseconds?: number): void;
   /**
    * Counts one request the server took or declined but could not time: a decline, whose hook ran
    * in its own process; a client that left before any answer; or a client that sent no start.
@@ -96,7 +120,7 @@ export function terminalHookTimes(
   pid: number = process.pid,
 ): TerminalHookTimes {
   const name = `server-${pid}-${now()}.json`;
-  const days = new Map<string, { answered: Record<string, number[]>; untimed: number }>();
+  const days = new Map<string, DayCounts>();
   const ready = mkdir(directory, { recursive: true, mode: 0o700 }).then(() =>
     removeUntouched(directory, now(), name),
   );
@@ -106,7 +130,7 @@ export function terminalHookTimes(
     const day = utcDayOf(at);
     let counts = days.get(day);
     if (counts === undefined) {
-      counts = { answered: {}, untimed: 0 };
+      counts = { answered: {}, client: {}, server: {}, untimed: 0 };
       days.set(day, counts);
       const oldest = utcDayOf(at - (TERMINAL_HOOK_TIMES_DAYS - 1) * DAY_MILLISECONDS);
       for (const kept of days.keys()) if (kept < oldest) days.delete(kept);
@@ -135,10 +159,13 @@ export function terminalHookTimes(
       .catch(() => undefined);
   };
   return {
-    answered(kind, milliseconds) {
+    answered(kind, milliseconds, clientMilliseconds) {
       const counts = today();
-      const buckets = (counts.answered[kind] ??= TERMINAL_HOOK_TIME_BOUNDS.map(() => 0));
-      buckets[bucketOf(milliseconds)]! += 1;
+      countIn(counts.answered, kind, milliseconds);
+      if (clientMilliseconds !== undefined) {
+        countIn(counts.client, kind, clientMilliseconds);
+        countIn(counts.server, kind, milliseconds - clientMilliseconds);
+      }
       write();
     },
     untimed() {
@@ -162,25 +189,43 @@ export function terminalHookTimes(
 /** A day's counts summed over every server's file, and the files that could not be read. */
 export interface TerminalHookTimesRead {
   readonly files: number;
-  readonly answered: Readonly<Record<string, readonly number[]>>;
+  readonly answered: KindBuckets;
+  /** The split of the answers that came with the client's part; see `TerminalHookTimesDay`. */
+  readonly client: KindBuckets;
+  readonly server: KindBuckets;
   readonly untimed: number;
   readonly unreadable: readonly string[];
 }
 
-function isDay(value: unknown): value is TerminalHookTimesDay {
-  if (typeof value !== "object" || value === null) return false;
-  const { answered, untimed } = value as Record<string, unknown>;
+function isKindBuckets(value: unknown): value is KindBuckets {
   return (
-    Number.isInteger(untimed) &&
-    typeof answered === "object" &&
-    answered !== null &&
-    Object.values(answered).every(
+    typeof value === "object" &&
+    value !== null &&
+    Object.values(value).every(
       (buckets) =>
         Array.isArray(buckets) &&
         buckets.length === TERMINAL_HOOK_TIME_BOUNDS.length &&
         buckets.every((count) => Number.isInteger(count) && count >= 0),
     )
   );
+}
+
+function isDay(value: unknown): value is TerminalHookTimesDay {
+  if (typeof value !== "object" || value === null) return false;
+  const { answered, client, server, untimed } = value as Record<string, unknown>;
+  return (
+    Number.isInteger(untimed) &&
+    isKindBuckets(answered) &&
+    (client === undefined || isKindBuckets(client)) &&
+    (server === undefined || isKindBuckets(server))
+  );
+}
+
+function addInto(sums: Record<string, number[]>, counts: KindBuckets | undefined): void {
+  for (const [kind, buckets] of Object.entries(counts ?? {})) {
+    const sum = (sums[kind] ??= TERMINAL_HOOK_TIME_BOUNDS.map(() => 0));
+    buckets.forEach((count, index) => (sum[index]! += count));
+  }
 }
 
 function sameBounds(bounds: unknown): boolean {
@@ -201,6 +246,8 @@ export async function readTerminalHookTimes(
     throw error;
   });
   const answered: Record<string, number[]> = {};
+  const client: Record<string, number[]> = {};
+  const server: Record<string, number[]> = {};
   let untimed = 0;
   let files = 0;
   const unreadable: string[] = [];
@@ -224,10 +271,9 @@ export async function readTerminalHookTimes(
     }
     files += 1;
     untimed += counts.untimed;
-    for (const [kind, buckets] of Object.entries(counts.answered)) {
-      const sum = (answered[kind] ??= TERMINAL_HOOK_TIME_BOUNDS.map(() => 0));
-      buckets.forEach((count, index) => (sum[index]! += count));
-    }
+    addInto(answered, counts.answered);
+    addInto(client, counts.client);
+    addInto(server, counts.server);
   }
-  return { files, answered, untimed, unreadable };
+  return { files, answered, client, server, untimed, unreadable };
 }

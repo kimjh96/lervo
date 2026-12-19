@@ -15,12 +15,25 @@ export interface HookTimeRange {
   readonly atMost: number;
 }
 
+/** One part of the answers that came with the client's part, over `timed` of them. */
+export interface HookTimePart {
+  readonly timed: number;
+  readonly p50: HookTimeRange;
+  readonly p95: HookTimeRange;
+}
+
 export interface HookKindTimes {
   readonly kind: string;
   /** The answers read; only a lower bound when the report is not `complete`. */
   readonly answered: number;
   readonly p50: HookTimeRange;
   readonly p95: HookTimeRange;
+  /**
+   * The client's time before it connected and the rest until the answer left, over the answers
+   * that came with the client's part; null when none did, so the split is unknown.
+   */
+  readonly client: HookTimePart | null;
+  readonly server: HookTimePart | null;
   /**
    * Only the tool hook has a target. `not_judged` names fewer answers than the minimum;
    * `unknown` names a day with an unreadable file, whose answers may move the p95 either way.
@@ -58,6 +71,12 @@ function rangeAt(buckets: readonly number[], fraction: number): HookTimeRange {
   };
 }
 
+function partOf(buckets: readonly number[] | undefined): HookTimePart | null {
+  const timed = buckets?.reduce((sum, count) => sum + count, 0) ?? 0;
+  if (buckets === undefined || timed === 0) return null;
+  return { timed, p50: rangeAt(buckets, 0.5), p95: rangeAt(buckets, 0.95) };
+}
+
 function judged(
   complete: boolean,
   answered: number,
@@ -80,6 +99,8 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
         answered,
         p50: rangeAt(buckets, 0.5),
         p95,
+        client: partOf(read.client[kind]),
+        server: partOf(read.server[kind]),
         target:
           kind === "tool"
             ? { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: judged(complete, answered, p95) }
@@ -108,6 +129,14 @@ function targetText(target: NonNullable<HookKindTimes["target"]>): string {
   return `${head}: ${target.judgment}`;
 }
 
+function partText(times: HookKindTimes): string {
+  if (times.client === null || times.server === null)
+    return "split unknown: no answer came with the client's part";
+  const part = (name: string, timed: HookTimePart) =>
+    `${name} p50 ${range(timed.p50)}, p95 ${range(timed.p95)}`;
+  return `of ${times.client.timed} answers with the client's part: ${part("client before connecting", times.client)}; ${part("server and connection", times.server)}`;
+}
+
 /** The report as lines: what was timed, what was not, and what could not be read. */
 export function formatHookTimesReport(report: HookTimesReport): string {
   const lines = [`Whole hook times on ${report.day} (UTC), timed by the context server`];
@@ -116,10 +145,12 @@ export function formatHookTimesReport(report: HookTimesReport): string {
   if (report.files === 0 && !report.complete)
     lines.push("  No readable server file held this day: every time is unknown.");
   const answered = report.complete ? "" : "at least ";
-  for (const times of report.kinds)
+  for (const times of report.kinds) {
     lines.push(
       `  ${times.kind}: ${answered}${times.answered} answered; p50 ${range(times.p50)}; p95 ${range(times.p95)}; ${times.target === null ? "no target" : targetText(times.target)}`,
     );
+    lines.push(`    ${partText(times)}`);
+  }
   if (report.files > 0 && !report.kinds.some((times) => times.kind === "tool"))
     lines.push("  tool: none answered; its p95 is unknown.");
   const untimed =

@@ -43,9 +43,15 @@ function buckets(...answers: readonly [milliseconds: number, count: number][]): 
   return counts;
 }
 
-const read = (answered: Record<string, number[]>, untimed = 0) => ({
+const read = (
+  answered: Record<string, number[]>,
+  untimed = 0,
+  split: { client?: Record<string, number[]>; server?: Record<string, number[]> } = {},
+) => ({
   files: 1,
   answered,
+  client: split.client ?? {},
+  server: split.server ?? {},
   untimed,
   unreadable: [],
 });
@@ -84,6 +90,8 @@ describe("a server's hook times", () => {
     expect(first).toEqual({
       files: 1,
       answered: { tool: buckets([120, 2]), prompt: buckets([900, 1]) },
+      client: {},
+      server: {},
       untimed: 1,
       unreadable: [],
     });
@@ -103,6 +111,8 @@ describe("a server's hook times", () => {
     expect(await readTerminalHookTimes(times, "2026-12-17")).toEqual({
       files: 2,
       answered: { tool: buckets([50, 2]) },
+      client: {},
+      server: {},
       untimed: 1,
       unreadable: [],
     });
@@ -188,6 +198,42 @@ describe("a server's hook times", () => {
     expect(await readTerminalHookTimes(times, "2026-12-17")).toEqual({
       files: 0,
       answered: {},
+      client: {},
+      server: {},
+      untimed: 0,
+      unreadable: [],
+    });
+  });
+
+  it("splits an answer that came with the client's part into the client's time and the rest", async () => {
+    const times = await directory();
+    const writer = terminalHookTimes(times, () => NOON, 11);
+    writer.answered("tool", 180, 150);
+    writer.answered("tool", 120);
+    await writer.flush();
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+      answered: { tool: buckets([180, 1], [120, 1]) },
+      client: { tool: buckets([150, 1]) },
+      server: { tool: buckets([30, 1]) },
+    });
+  });
+
+  it("reads a file from before the split as whole times alone", async () => {
+    const times = await directory();
+    await mkdir(times, { recursive: true });
+    await writeFile(
+      resolve(times, "server-1-1.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        bounds: TERMINAL_HOOK_TIME_BOUNDS,
+        days: { "2026-12-17": { answered: { tool: buckets([90, 3]) }, untimed: 0 } },
+      }),
+    );
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toEqual({
+      files: 1,
+      answered: { tool: buckets([90, 3]) },
+      client: {},
+      server: {},
       untimed: 0,
       unreadable: [],
     });
@@ -203,9 +249,31 @@ describe("a day's report", () => {
         answered: 100,
         p50: { over: 90, atMost: 100 },
         p95: { over: 90, atMost: 100 },
+        client: null,
+        server: null,
         target: { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: "met" },
       },
     ]);
+  });
+
+  it("shows the client's part and the rest over the answers that came with it, else says the split is unknown", () => {
+    const split = hookTimesReport(
+      "2026-12-17",
+      read({ tool: buckets([180, 40]) }, 0, {
+        client: { tool: buckets([150, 30]) },
+        server: { tool: buckets([30, 30]) },
+      }),
+    );
+    expect(split.kinds[0]).toMatchObject({
+      client: { timed: 30, p95: { over: 140, atMost: 150 } },
+      server: { timed: 30, p95: { over: 20, atMost: 30 } },
+    });
+    expect(formatHookTimesReport(split)).toContain(
+      "    of 30 answers with the client's part: client before connecting p50 140 to 150 ms, p95 140 to 150 ms; server and connection p50 20 to 30 ms, p95 20 to 30 ms",
+    );
+    expect(
+      formatHookTimesReport(hookTimesReport("2026-12-17", read({ tool: buckets([180, 40]) }))),
+    ).toContain("    split unknown: no answer came with the client's part");
   });
 
   it("misses the tool target when the 95th answer is over it, and meets it at the target", () => {
@@ -277,6 +345,8 @@ describe("a day's report", () => {
     const report = hookTimesReport("2026-12-17", {
       files: 0,
       answered: {},
+      client: {},
+      server: {},
       untimed: 0,
       unreadable: ["server-6-6.json"],
     });

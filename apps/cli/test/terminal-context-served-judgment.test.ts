@@ -157,7 +157,7 @@ it("frees a first Stop's slot while its judgment calls the provider, and answers
 
 it("answers a Stop after a block in the same turn before its judgment reads or calls", async () => {
   // On 2026-12-19 installed 0.102.10 ended 11 of its 14 stops over 15 s at a Stop after a block,
-  // waiting about 22 s for a judgment that never holds the turn again (ADR-0851).
+  // waiting about 22 s for a judgment that never holds the turn again (ADR-0850).
   reentered = true;
   const answer = await within(runServedTerminalHook(stopRequest));
   if (answer === "pending") throw new Error("the hook waited for its judgment");
