@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fb57849d537f2228aeffb195"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Plan no reverse header line naming an ADR that is still proposed."

@@ -1,34 +1,30 @@
-// Where terminal hooks deliver knowledge (ADR-0687, delivery): the session start, a tool call the
-// pre-tool hook sends, and a prompt of a session whose pre-tool hook never ran. Each answers within
-// its budget and fails open: a hook that cannot deliver says nothing and never blocks the session.
+// The pre-tool hook's knowledge (ADR-0687, delivery): the rules a tool call brings, a deny whose
+// reason carries them, or nothing. It answers within its budget and fails open: a hook that cannot
+// deliver says nothing and never blocks the session. A session start's and a prompt's knowledge are
+// in `terminal-turn-start-knowledge.ts`.
 import { homedir } from "node:os";
 
+import { HOOK_NO_ANSWER, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import {
-  HOOK_NO_ANSWER,
-  type KnowledgeDeliveryReading,
-  type KnowledgeSessionStartSource,
-} from "@lervo/adapter-contract";
-import {
-  EMPTY_KNOWLEDGE_DELIVERY_SESSION,
-  installedRuleParts,
   KNOWLEDGE_ACTION_CHARACTERS,
-  KNOWLEDGE_SESSION_START_CHARACTERS,
-  providerHookSettingsFiles,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 
-import type { ParsedPreToolUseInput, ParsedSessionStartInput } from "./terminal-hook-contract.js";
+import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
-import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import {
   deliverTerminalKnowledge,
   type TerminalKnowledgeCall,
 } from "./terminal-knowledge-delivery.js";
-import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
-import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
+import {
+  LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
+  type KnowledgeGateAction,
+} from "./knowledge-action-gate.js";
+import { providerCheckId } from "./knowledge-late-check.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
-import { countUncheckedWrites, startPromptTurn } from "./terminal-turn-rules-record.js";
+import { countUncheckedWrites } from "./terminal-turn-rules-record.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
@@ -42,34 +38,9 @@ import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool, type WorkChangeLines } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heavy-check-hook.js";
-import { settingsText } from "./hosted-terminal-hooks.js";
-import {
-  answerLimit,
-  contextResets,
-  knowledgeObservable,
-  knowledgeReading,
-  repositoryWideAnswerCharacters,
-} from "./terminal-knowledge-reading.js";
+import { knowledgeReading, repositoryWideAnswerCharacters } from "./terminal-knowledge-reading.js";
 
 import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
-
-/**
- * Whether part handlers carry the rules that apply to every action at this start, from the
- * settings files the provider merges into the session. A resume keeps what the session held, and
- * a provider without a reading has no part handlers.
- */
-async function partHandlersCarry(
-  provider: TerminalIntegrationProvider,
-  executionRoot: string,
-  source: KnowledgeSessionStartSource,
-): Promise<boolean> {
-  if (knowledgeReading(provider) === null || source === "resume") return false;
-  const files = providerHookSettingsFiles(provider, executionRoot);
-  const settings = (await Promise.all(files.map(settingsText))).filter(
-    (text): text is string => text !== null,
-  );
-  return installedRuleParts(provider, settings, source) > 0;
-}
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
@@ -158,7 +129,11 @@ async function knowledgeHookAnswer(
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
   const deadline = performance.now() + budgetMs;
-  const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async () => {
+  const occasion = input.toolUseId ?? now.toISOString();
+  const checkId = (action: KnowledgeGateAction) =>
+    providerCheckId(input.providerSessionId, occasion, action);
+  let uncheckedCause: "deadline" | "check_failed" = "check_failed";
+  const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async (abandoned) => {
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
     // ADR-0693: the session's agent from its launch record; a served hook's environment is the
     // context server's. Records that do not read deliver no agent's rules or memory, and say so;
@@ -188,7 +163,7 @@ async function knowledgeHookAnswer(
       wholeCharacterLimit:
         reading.contextCharacterLimit - ((await ending)?.length ?? 0) - "\n\n".length,
       answerCharacterLimit: reading.contextCharacterLimit,
-      occasion: input.toolUseId ?? now.toISOString(),
+      occasion,
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
       // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
       memoryMeter: memorySelectionMeter(),
@@ -204,17 +179,23 @@ async function knowledgeHookAnswer(
       enforcement: {
         agent: lookup,
         versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-        answering: () => answering,
+        // The deadline aborts `abandoned` before the hook goes on, so no check made after it is
+        // taken for the answer.
+        answering: () => answering && !abandoned.aborted,
+        checkId,
         call: { namedPaths, home },
       },
       environment,
     });
-  }).catch(() => null);
+  }).catch((error: unknown) => {
+    if (terminalHookFailureReason(error) === "hook_deadline_exceeded") uncheckedCause = "deadline";
+    return null;
+  });
   answering = false;
   // The call runs unchecked: each consequential action in it is recorded as `failed_open`, and
   // each write is counted in the turn's rule check (pli_c15a8772).
   if (answer === null) {
-    await recordUncheckedActions(workingDirectory, calls, now);
+    await recordUncheckedActions(workingDirectory, calls, now, uncheckedCause, checkId);
     await countUncheckedWrites({
       workingDirectory,
       provider,
@@ -289,111 +270,4 @@ function workChangeWithin(
     await lines?.withheld();
     return null;
   }).catch(() => null);
-}
-
-/**
- * A session start's knowledge: the version and the rules that apply to every action that no part
- * handler of this start carries (ADR-0719), with the count of rules later reads and actions bring.
- * A source after which the model no longer holds earlier deliveries empties the session's
- * delivered set first; a provider without a reading declares no source, so every start empties it.
- */
-export async function sessionStartKnowledge(input: {
-  evidenceRoot: string;
-  executionRoot: string;
-  provider: TerminalIntegrationProvider;
-  session: ParsedSessionStartInput;
-  agentId: string | null;
-  conversationId?: string | null;
-  deadline: number;
-  now: Date;
-}): Promise<string | null> {
-  let answering = true;
-  const { deadline } = input;
-  const answer = await withinTerminalDeadline(deadline, "session_start_knowledge", async () => {
-    const carry = await partHandlersCarry(
-      input.provider,
-      input.executionRoot,
-      input.session.source,
-    ).catch(() => false);
-    return deliverTerminalKnowledge({
-      evidenceRoot: input.evidenceRoot,
-      executionRoot: input.executionRoot,
-      provider: input.provider,
-      providerSessionId: input.session.providerSessionId,
-      calls: [{ kind: "session_start" }],
-      characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
-      partHandlersCarry: carry,
-      answerCharacterLimit: answerLimit(input.provider),
-      occasion: `session_start:${input.now.toISOString()}`,
-      agentId: input.agentId,
-      conversationId: input.conversationId ?? null,
-      deadlineMs: deadline,
-      now: input.now,
-      // Only a provider whose reading can settle an observation queues one.
-      ...(input.session.transcriptPath === undefined || !knowledgeObservable(input.provider)
-        ? {}
-        : { transcriptPath: input.session.transcriptPath }),
-      session: (current) =>
-        contextResets(input.provider, input.session.source)
-          ? { ...current, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
-          : current,
-      answering: () => answering,
-    });
-  }).catch(() => null);
-  answering = false;
-  return answer === null || answer.decision === "none" ? null : answer.text;
-}
-
-/**
- * A prompt's knowledge, only for a session whose pre-tool hook has not run: no tool call will bring
- * its rules, so the prompt does, once each. A provider that cannot say when its context was
- * compacted starts each of its prompts from an empty delivered set.
- */
-export async function promptKnowledge(input: {
-  evidenceRoot: string;
-  executionRoot: string;
-  provider: TerminalIntegrationProvider;
-  providerSessionId: string;
-  agentId: string | null;
-  transcriptPath?: string;
-  deadline: number;
-  now: Date;
-}): Promise<string | null> {
-  let answering = true;
-  const answer = await withinTerminalDeadline(input.deadline, "prompt_knowledge", async () => {
-    const current = await readTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
-    );
-    if (current.preToolHookObservedAt !== null) {
-      const reset = contextResets(input.provider, "prompt");
-      await startPromptTurn({ ...input, current, reset });
-      return null;
-    }
-    return deliverTerminalKnowledge({
-      evidenceRoot: input.evidenceRoot,
-      executionRoot: input.executionRoot,
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      calls: [{ kind: "prompt" }],
-      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(answerLimit(input.provider)),
-      answerCharacterLimit: answerLimit(input.provider),
-      occasion: `prompt:${input.now.toISOString()}`,
-      agentId: input.agentId,
-      deadlineMs: input.deadline,
-      now: input.now,
-      ...(input.transcriptPath === undefined || !knowledgeObservable(input.provider)
-        ? {}
-        : { transcriptPath: input.transcriptPath }),
-      session: (stored) =>
-        contextResets(input.provider, "prompt")
-          ? { ...stored, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
-          : stored,
-      answering: () => answering,
-    });
-  }).catch(() => null);
-  answering = false;
-  return answer === null || answer.decision === "none" ? null : answer.text;
 }

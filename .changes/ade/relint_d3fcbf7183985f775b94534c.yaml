@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d3fcbf7183985f775b94534c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation shows a quiet line when an agent runs lervo work installed, as it does for the other work commands."

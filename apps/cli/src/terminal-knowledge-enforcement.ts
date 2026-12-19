@@ -14,6 +14,7 @@ import {
   recordUnidentifiedCheck,
   sessionGateDigest,
   tellKnowledgeChange,
+  type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
 import {
@@ -22,6 +23,8 @@ import {
   leaveFailedOpenMarker,
   replayFailedOpenMarker,
 } from "./knowledge-failed-open-marker.js";
+import type { KnowledgeActionCheckFailureCause } from "@lervo/repository-knowledge-runtime";
+
 import type { SessionAgentLookup } from "./session-agent.js";
 import { recordFailedOpenCheck } from "./knowledge-gate-check.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
@@ -89,7 +92,9 @@ export async function enforceBeforeToolCall(input: {
   executionRoot: string;
   characterLimit: number;
   versionVerification: KnowledgeVersionVerification;
+  /** False once the hook stopped waiting; a check made after that is recorded as late. */
   answering: () => boolean;
+  checkId: (action: KnowledgeGateAction) => string;
   now: Date;
 }): Promise<KnowledgeEnforcement> {
   const replayFailure = await replayFailedOpenMarker(
@@ -105,18 +110,20 @@ export async function enforceBeforeToolCall(input: {
   for (const trigger of input.triggers) {
     if (trigger.kind !== "action" || !knowledgeGateAction(trigger.action)) continue;
     // Records that do not read leave the session unknown: the action runs unchecked, recorded as
-    // such, never as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`).
+    // such, never as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`). Past
+    // the hook's wait it is recorded all the same, under the hook's check ID, so the check counts
+    // as finished late rather than as one that never finished (ADR-0855).
     if (input.agent.status === "unreadable") {
-      if (input.answering())
-        recordUnidentifiedCheck(
-          input.storage,
-          {
-            executionRoot: input.executionRoot,
-            action: trigger.action,
-            enforcementPoint: "provider_hook",
-          },
-          input.now,
-        );
+      recordUnidentifiedCheck(
+        input.storage,
+        {
+          executionRoot: input.executionRoot,
+          action: trigger.action,
+          enforcementPoint: "provider_hook",
+          checkId: input.checkId(trigger.action),
+        },
+        input.now,
+      );
       continue;
     }
     const gated = await gateKnowledgeAction({
@@ -128,20 +135,21 @@ export async function enforceBeforeToolCall(input: {
       executionRoot: input.executionRoot,
       characterLimit: input.characterLimit,
     });
-    if (input.answering())
-      recordKnowledgeGateCheck(
-        input.storage,
-        {
-          decision: gated.decision,
-          actor,
-          providerSessionId: input.providerSessionId,
-          executionRoot: input.executionRoot,
-          action: trigger.action,
-          enforcementPoint: "provider_hook",
-          versionVerification: input.versionVerification,
-        },
-        input.now,
-      );
+    // ADR-0855: a check the hook stopped waiting for still records what it decided, as late.
+    recordKnowledgeGateCheck(
+      input.storage,
+      {
+        decision: gated.decision,
+        actor,
+        providerSessionId: input.providerSessionId,
+        executionRoot: input.executionRoot,
+        action: trigger.action,
+        enforcementPoint: "provider_hook",
+        versionVerification: input.versionVerification,
+        late: input.answering() ? null : { checkId: input.checkId(trigger.action) },
+      },
+      input.now,
+    );
     session = gated.session;
     if (gated.reason !== null)
       return {
@@ -223,22 +231,28 @@ const UNCHECKED_RECORD_MS = 1_000;
 
 /**
  * Records each consequential action of a call the pre-tool hook let run without finishing its
- * check, as `failed_open` at `provider_hook` (owner rule `rule_71ba2fb394f82b0827829cd2`). A store
- * that cannot be written, or a record that does not finish in time, leaves the checkout's marker.
- * `gh pr merge` has no other gate, nor has a commit where Lervo installed no Git hook.
+ * check, as `failed_open` at `provider_hook` with why and the check's ID (owner rule
+ * `rule_71ba2fb394f82b0827829cd2`, ADR-0855). A store that cannot be written, or a record that does
+ * not finish in time, leaves the checkout's marker. `gh pr merge` has no other gate, nor has a
+ * commit where Lervo installed no Git hook.
  */
 export async function recordUncheckedActions(
   workingDirectory: string,
   calls: readonly TerminalKnowledgeCall[],
   now: Date,
+  cause: Exclude<KnowledgeActionCheckFailureCause, "lervo_missing" | "gate_failed">,
+  checkId: (action: KnowledgeGateAction) => string,
 ): Promise<void> {
   for (const call of calls) {
     if (call.kind !== "action" || !knowledgeGateAction(call.action)) continue;
     const action = call.action;
+    const failure = { cause, checkId: checkId(action) };
     await withinTerminalDeadline(performance.now() + UNCHECKED_RECORD_MS, "unchecked_record", () =>
-      recordFailedOpenCheck(workingDirectory, action, "provider_hook", now),
+      recordFailedOpenCheck(workingDirectory, action, "provider_hook", now, failure),
     ).catch(() =>
-      leaveFailedOpenMarker(workingDirectory, action, "provider_hook", now).catch(() => undefined),
+      leaveFailedOpenMarker(workingDirectory, action, "provider_hook", now, failure).catch(
+        () => undefined,
+      ),
     );
   }
 }

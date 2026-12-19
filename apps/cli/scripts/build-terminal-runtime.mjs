@@ -116,7 +116,7 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     (await stat(resolve(outputDirectory, "terminal-hook-launcher.mjs"))).size >
     TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES
   )
-    throw new Error("The terminal launcher exceeds 16 KiB.");
+    throw new Error(`The terminal launcher exceeds ${TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES} bytes.`);
   const terminalHookBytes = (await stat(resolve(outputDirectory, "terminal-hook.js"))).size;
   if (terminalHookBytes > TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES)
     throw new Error(

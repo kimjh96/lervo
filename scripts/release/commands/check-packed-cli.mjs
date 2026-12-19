@@ -1,5 +1,8 @@
 import { verifyCliNativeArtifact } from "../../distribution/lib/cli-native-artifact.mjs";
-import { readRuntimeModuleArtifact } from "../../../packages/runtime-security/dist/index.js";
+import {
+  readRuntimeModuleArtifact,
+  terminalHookLauncherMaximumBytes,
+} from "../../../packages/runtime-security/dist/index.js";
 import {
   cliGraphPackageFiles,
   cliReleaseFilesForSchema,
@@ -113,7 +116,7 @@ async function verifyInstalledPackage(consumerRoot, expectedManifest) {
   assert.equal(entry.startsWith("#!/usr/bin/env node\n"), true);
   const launcher = await readFile(resolve(packageRoot, "dist/terminal-hook-launcher.mjs"), "utf8");
   assert.equal(launcher.startsWith("#!/usr/bin/env node\n"), true);
-  assert.ok(Buffer.byteLength(launcher) <= 16 * 1024);
+  assert.ok(Buffer.byteLength(launcher) <= terminalHookLauncherMaximumBytes);
   assert.equal(launcher.includes(manifest.version), false);
   const terminalHook = await readFile(resolve(packageRoot, "dist/terminal-hook.js"), "utf8");
   assert.equal(terminalHook.startsWith("#!/usr/bin/env node\n"), true);

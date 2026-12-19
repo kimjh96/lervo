@@ -1,6 +1,7 @@
 // Which event schema the knowledge store writes at, and whether a repository's writer lets it
 // write yet. A store never holds an event a reader of the repository cannot read.
 import {
+  actionCheckCauseEventSchemaVersion,
   memoryDeliveryMeasureEventSchemaVersion,
   turnRulesCheckedEventSchemaVersion,
 } from "@lervo/event-contract";
@@ -36,6 +37,12 @@ export const LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION = turnRulesCheckedEventSchemaV
  * at 24 once a repository's writer selects 24; below it the delivery is written without them.
  */
 export const MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION = memoryDeliveryMeasureEventSchemaVersion;
+/**
+ * Why a `failed_open` action check let its action run, the check's token, and what a check that
+ * missed its deadline decided afterwards (ADR-0855) are schema 29's only addition. A check that
+ * carries them is written at 29 once a repository's writer selects 29; below it, without them.
+ */
+export const ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION = actionCheckCauseEventSchemaVersion;
 
 export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
@@ -81,6 +88,11 @@ export function launchDeliveryWritable(storage: KnowledgeStoreStorage): boolean 
 /** Whether this repository's writer records a delivery's memory measures (schema 24) yet. */
 export function memoryDeliveryMeasureWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION;
+}
+
+/** Whether this repository's writer records a failed-open check's cause and token (schema 29). */
+export function actionCheckCauseWritable(storage: KnowledgeStoreStorage): boolean {
+  return (storage.writableEventSchemaVersion ?? 1) >= ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION;
 }
 
 /** The schema the store's events are written at: 21 once the writer selects it, else 20. */

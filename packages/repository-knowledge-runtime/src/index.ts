@@ -92,7 +92,12 @@ export {
 } from "./instruction-candidate-withdrawal.js";
 export { recordKnowledgeRuleViolation } from "./knowledge-rule-violations.js";
 export { acknowledgeKnowledge } from "./knowledge-acknowledgement.js";
-export { recordKnowledgeActionCheck, type KnowledgeActionCheck } from "./knowledge-action-check.js";
+export {
+  recordKnowledgeActionCheck,
+  type KnowledgeActionCheck,
+  type KnowledgeActionCheckFailure,
+  type KnowledgeActionCheckFailureCause,
+} from "./knowledge-action-check.js";
 export {
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   knowledgeOwnerWriteRoute,
@@ -242,6 +247,7 @@ export {
   type TurnJudgmentUncheckedReason,
   type TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
+export { turnAwaitsResident } from "./owner-rule-turn-rejudge-target.js";
 export {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
@@ -590,6 +596,7 @@ export {
 } from "./repository-watch-state.js";
 export { watchFiles } from "./resident-file-watch.js";
 export {
+  ensurePrivateDirectory,
   readPrivateJsonFile,
   writePrivateJsonFile,
   writePrivateTextFile,

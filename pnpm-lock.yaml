@@ -1116,6 +1116,9 @@ importers:
       '@lervo/project-storage':
         specifier: workspace:*
         version: link:../project-storage
+      '@lervo/runtime-security':
+        specifier: workspace:*
+        version: link:../runtime-security
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas

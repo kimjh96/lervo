@@ -13,7 +13,7 @@ import {
   type DeliverableKnowledgeRules,
 } from "@lervo/repository-knowledge-runtime";
 
-import type { KnowledgeVersionVerification } from "./knowledge-action-gate.js";
+import type { KnowledgeGateAction, KnowledgeVersionVerification } from "./knowledge-action-gate.js";
 import type { SessionAgentLookup } from "./session-agent.js";
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
 import {
@@ -66,10 +66,13 @@ export interface TerminalKnowledgeEnforcementInput {
   agent: SessionAgentLookup;
   versionVerification: KnowledgeVersionVerification;
   /**
-   * Whether the hook still answers with this delivery; once its deadline passed, a check it makes
-   * is not recorded, since the action ran unchecked and is recorded as `failed_open` instead.
+   * Whether the hook still answers with this delivery. Once its deadline passed, the action ran
+   * unchecked and the hook records it as `failed_open`; a check that finishes after that is
+   * recorded as its late outcome under the same check ID (ADR-0855).
    */
   answering: () => boolean;
+  /** The check ID that ties a late check to the hook's record of the action it let run. */
+  checkId: (action: KnowledgeGateAction) => string;
   /** What the hook read of the call for an owner rule's `tool_call` denial (ADR-0743). */
   call?: TerminalRuleCallInput;
 }
@@ -332,6 +335,7 @@ async function enforceAndTell(
     characterLimit: input.characterLimit,
     versionVerification: enforcement.versionVerification,
     answering: enforcement.answering,
+    checkId: enforcement.checkId,
     now: input.now,
   });
   const told = enforced.held ?? enforced.change;

@@ -32,16 +32,16 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:685d957985293be14e4276f4005db75f5e6cb97076eb1c0209a35f4f834bbabd",
+      "contentHash": "sha256:bbe2c85045479defaa98bf96fcc9f021ddce5d66151cd873a94d4c59756716be",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
-      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its waiting steps counted by kind, its look coalescing, the watch, and whether the process still gives calls out (cleared by turns.unwatch, set again by turns.watch) share the one order, so splitting them would split that invariant.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its steps counted by kind, the looks and reports it passes on together, the watch, and whether the process still gives calls out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
     },
     {
       "path": "apps/cli/src/work-room.ts",
-      "contentHash": "sha256:572067beec9dcfcd58a6ab0710a16e26ef73b8bc46aee132c3e760d9162ba5e4",
+      "contentHash": "sha256:eb22bf3dc9272668b56708dda00643a427476569d4276430b1d8f6adb725414f",
       "responsibility": "Ordering a conversation's arrivals into work ledger moves",
-      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, look timing, waits, words, and record reads are in their own modules.",
+      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, host reports read together, look timing, waits, words, and record reads are in their own modules.",
       "disposition": "cohesive"
     },
     {
@@ -235,23 +235,23 @@
     },
     {
       "path": "packages/schemas/src/event-writer-coordinate.ts",
-      "contentHash": "sha256:2602e21176edf814bb944f95c09ffbf7a4c807a6afcdb0321d99d23f23df3c41",
+      "contentHash": "sha256:0c8236e8c33a8b0f184084b67e1e36de77d48ad5dc6e7da9af0cb16e494304de",
       "responsibility": "Event writer coordinate and activation evidence schemas",
       "rationale": "The module declares the persisted writer coordinate and the activation evidence it carries. The coordinate is one branch per selectable event schema version, each a frozen contract that a store already written at that version must keep validating, so a new version adds one branch rather than changing a shared one. Activation planning, reader inventory, persistence, and validation run elsewhere.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:be7b4bcda2d02873eb6ab246a675d991b40da2aa87358dfc344ffbb0a783eca4",
+      "contentHash": "sha256:70ff7b89243a952bef2dd46c56a50b4cf8c69fceba229cf1dc1fb6c149350e22",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:a294071931ad8df1481508c04133589217a5c271c1291d108525e49b6751ba6c",
+      "contentHash": "sha256:3f5b6f5fb2355b4eb6db8ba4583739464f3aeb8d5186ab99581b7f6679ae1530",
       "responsibility": "Knowledge store event payload schemas",
-      "rationale": "A declarative catalog: each knowledge store event's payload schema (ADR-0687, ADR-0693), including the schema 21 `knowledge_path` item kind and `canonicalization` proposal kind,, the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
+      "rationale": "A declarative catalog: each knowledge store event payload schema (ADR-0687, ADR-0693), with the field invariants a payload declares, such as schema 29 action-check causes (ADR-0855), the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"
     },
     {

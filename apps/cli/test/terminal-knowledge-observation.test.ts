@@ -12,7 +12,7 @@ import {
 import { readKnowledgeObserverFailures } from "../src/knowledge-observer-failures.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { withKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.js";
-import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
+import { promptKnowledge } from "../src/terminal-turn-start-knowledge.js";
 import {
   knowledgeDeliveryStateDirectory,
   readTerminalKnowledgeSession,

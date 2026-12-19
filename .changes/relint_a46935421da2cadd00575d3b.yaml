@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a46935421da2cadd00575d3b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A served Stop that follows a block in the same turn answers at once instead of waiting about 22 seconds for its after-hold judgment, which never holds the turn again; the judgment runs on parked."

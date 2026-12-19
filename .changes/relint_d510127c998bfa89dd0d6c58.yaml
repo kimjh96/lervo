@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d510127c998bfa89dd0d6c58"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Add lervo work installed --check, which runs the installed CLI and records the run for one installed_app check of a work item, and judge each such check on work done only from the runs recorded for it."

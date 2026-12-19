@@ -1,6 +1,6 @@
 export const readableEventSchemaVersions = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  28,
+  28, 29,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -83,3 +83,8 @@ export const convergenceStopShownEventSchemaVersion = 27 as const;
  * provider's own read tool, or that its reads were unknown (ADR-0852).
  */
 export const knowledgeUseObservedEventSchemaVersion = 28 as const;
+/**
+ * The writer version whose `failed_open` action checks name their cause, carry the check's token,
+ * and record a check that finished after its deadline with its late outcome (ADR-0855).
+ */
+export const actionCheckCauseEventSchemaVersion = 29 as const;

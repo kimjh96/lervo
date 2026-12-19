@@ -7,7 +7,7 @@ import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { runKnowledgeAck, runKnowledgeRules } from "../src/knowledge-store-command.js";
-import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
+import { promptKnowledge } from "../src/terminal-turn-start-knowledge.js";
 import {
   deliveries,
   io,
