@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -56,6 +56,12 @@ async function editedInPlace(
   await writeFile(recordPath(store, recordId), `${JSON.stringify({ label })}\n`);
 }
 
+/** Rewrites "first" as "fixed" in the record's own bytes, so its inode and size stay the same. */
+async function fixedInPlace(store: RepositoryCoordinationRecords, recordId: string) {
+  const path = recordPath(store, recordId);
+  await writeFile(path, (await readFile(path, "utf8")).replace('"first"', '"fixed"'));
+}
+
 /** How many times the record's bytes were read since the test began. */
 const bytesRead = (store: RepositoryCoordinationRecords, recordId: string) =>
   vi.mocked(readFile).mock.calls.filter(([path]) => path === recordPath(store, recordId)).length;
@@ -88,6 +94,44 @@ describe("coordination record listings (pli_e25a5a25)", () => {
     expect(await labels(store)).toEqual(["first"]);
     await editedInPlace(store, WORKSPACE, "edited in place");
     expect(await labels(store)).toEqual(["edited in place"]);
+  });
+
+  it("reads a record edited in place at the same size again, as a read of it does", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    const original = await stat(recordPath(store, WORKSPACE), { bigint: true });
+    await fixedInPlace(store, WORKSPACE);
+    // Same inode and same size: only the file's change times tell the listing it changed.
+    const edited = await stat(recordPath(store, WORKSPACE), { bigint: true });
+    expect([edited.ino, edited.size]).toEqual([original.ino, original.size]);
+    expect((await store.read("workspaces", WORKSPACE))?.value).toEqual({ label: "fixed" });
+    expect(await labels(store)).toEqual(["fixed"]);
+  });
+
+  it("reads a record edited in place at the same size with its mtime put back", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    const path = recordPath(store, WORKSPACE);
+    const original = await stat(path, { bigint: true });
+    const reference = `${path}.reference`;
+    await execute("touch", ["-r", path, reference]);
+    await fixedInPlace(store, WORKSPACE);
+    // Puts the modification time back to the nanosecond, so only the status change time moved.
+    await execute("touch", ["-r", reference, path]);
+    await rm(reference);
+    const edited = await stat(path, { bigint: true });
+    expect([edited.ino, edited.size, edited.mtimeNs]).toEqual([
+      original.ino,
+      original.size,
+      original.mtimeNs,
+    ]);
+    expect(edited.ctimeNs).not.toBe(original.ctimeNs);
+    expect((await store.read("workspaces", WORKSPACE))?.value).toEqual({ label: "fixed" });
+    expect(await labels(store)).toEqual(["fixed"]);
   });
 
   it("refuses a kept record whose mode became unsafe, as a read of it does", async () => {
@@ -137,6 +181,12 @@ describe("coordination record listings (pli_e25a5a25)", () => {
   it("keeps no bytes of a record file that changed within the settling time", async () => {
     const store = await records();
     await written(store, WORKSPACE, "first");
+    // One second after the file changed, which is inside the settling time whatever the clock's
+    // millisecond truncation; the real clock can read earlier than the file's change time.
+    const info = await stat(recordPath(store, WORKSPACE), { bigint: true });
+    const changedAtNs = info.mtimeNs > info.ctimeNs ? info.mtimeNs : info.ctimeNs;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Number(changedAtNs / 1_000_000n) + 1_000);
     expect(await labels(store)).toEqual(["first"]);
     expect(await labels(store)).toEqual(["first"]);
     expect(bytesRead(store, WORKSPACE)).toBe(2);
