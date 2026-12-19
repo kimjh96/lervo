@@ -261,7 +261,7 @@ describe("the conversation window", () => {
     expect(window.hasLater).toBe(false);
   });
 
-  it("holds the bound through every earlier page read while away, and reads back down", () => {
+  it("keeps every earlier page read while away, and keeps the bound again at the live end", () => {
     const newest = 3 * MAX_WINDOW_ITEMS;
     let window = applyPage(
       emptyWindow,
@@ -282,27 +282,16 @@ describe("the conversation window", () => {
         "before",
         first.itemId,
       );
-      const from = Math.max(0, to - PAGE_ITEMS);
-      const kept = Math.min(newest - from, MAX_WINDOW_ITEMS);
-      // The earlier items it read stay; the newest past the bound wait in later pages.
-      expect(window.items).toEqual(range(from, from + kept));
-      expect(window.hasLater).toBe(from + kept < newest);
+      // The list lays out from its end, so the window drops none of the rows below the reader.
+      expect(window.items).toEqual(range(Math.max(0, to - PAGE_ITEMS), newest));
+      expect(window.hasLater).toBe(false);
       expect(window.readBack).toBe(true);
     }
-    // Reading down again, each later page drops the oldest past the bound.
-    while (window.hasLater) {
-      const last = window.items.at(-1) as ConversationItem;
-      const from = last.createdAtMs + 1;
-      const to = Math.min(from + PAGE_ITEMS, newest);
-      window = applyPage(
-        window,
-        { items: range(from, to), hasEarlier: true, hasLater: to < newest },
-        "after",
-        last.itemId,
-      );
-      expect(window.items).toEqual(range(to - MAX_WINDOW_ITEMS, to));
-    }
-    expect(applyReaderAtLiveEnd(window, true).readBack).toBe(false);
+    // At the live end the rows dropped at the list's start are out of sight, so the bound holds.
+    window = applyReaderAtLiveEnd(window, true);
+    expect(window.readBack).toBe(false);
+    expect(window.items).toEqual(range(newest - MAX_WINDOW_ITEMS, newest));
+    expect(window.hasEarlier).toBe(true);
   });
 
   it("takes an earlier page whole from the live end, where the reader has nothing below", () => {

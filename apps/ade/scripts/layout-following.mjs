@@ -118,8 +118,8 @@ const growAboveMiddle = (page) =>
         const box = row.getBoundingClientRect();
         return box.bottom > view.top && box.top < view.bottom;
       });
-      // The row at the middle is the one the reader reads: the list holds it and every row below
-      // it while they read back (`holdsRow`), so a reply above it grows, and one across it waits.
+      // The row at the middle is the one the reader reads: the layout keeps it while a row above
+      // it grows, and the virtualizer's adjustment keeps it while a row below it is measured.
       const read = rows.find((row) => {
         const box = row.getBoundingClientRect();
         return box.top <= middle && box.bottom > middle;
@@ -254,8 +254,7 @@ export const followingChecks = {
   // the row at its middle, where the reader reads: kept at the view's top, a row that grew between
   // the top and the middle moved every row the reader read below it, by the growth (real window,
   // page keys, 2026-12-15; Bora on #1687 at ad30bab38). The row nearest the middle by its top could
-  // stand below it, and the reply grown above that row then crossed the middle, which the list
-  // holds for the reader: it grew 0 px (CI at fce821ea1).
+  // stand below it, and the reply grown above that row then crossed the middle (CI at fce821ea1).
   "a row that grows above the reader's middle row leaves that row where it stands": async (
     page,
   ) => {
