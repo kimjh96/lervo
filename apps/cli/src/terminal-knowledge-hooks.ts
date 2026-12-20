@@ -1,29 +1,19 @@
 // Where the pre-tool hook delivers knowledge for one tool call (ADR-0687, delivery); a session start
 // and a prompt deliver theirs in terminal-session-knowledge.ts. It answers within its budget and
-// fails open: a hook that cannot deliver says nothing and never blocks the session.
+// fails open: a hook that cannot deliver says nothing and never blocks the session. The part its
+// deadline bounds, and the record of a call that runs unchecked, is
+// terminal-knowledge-checked-answer.ts.
 import { homedir } from "node:os";
 
 import { HOOK_NO_ANSWER, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
-import {
-  KNOWLEDGE_ACTION_CHARACTERS,
-  type TerminalIntegrationProvider,
-} from "@lervo/repository-knowledge";
+import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
-import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
-import {
-  deliverTerminalKnowledge,
-  type TerminalKnowledgeCall,
-} from "./terminal-knowledge-delivery.js";
-import {
-  LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-  type KnowledgeGateAction,
-} from "./knowledge-action-gate.js";
-import { providerCheckId } from "./knowledge-late-check.js";
-import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
-import { countUncheckedWrites } from "./terminal-turn-rules-record.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
+import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
@@ -32,16 +22,13 @@ import {
   repositoryHooksOptedIn,
   skipsPushHooks,
 } from "./push-verify-skipped.js";
-import { memorySessionLookup } from "./memory-session-agent.js";
-import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool, type WorkChangeLines } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heavy-check-hook.js";
-import { knowledgeReading, repositoryWideAnswerCharacters } from "./terminal-knowledge-reading.js";
+import { knowledgeReading } from "./terminal-knowledge-reading.js";
 
 import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { startRuleLineCheck } from "./rule-line-check.js";
-import { sendBackWithinHook } from "./rule-send-back-delivery.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 
 /** How long a knowledge hook may take before it answers with nothing. */
@@ -119,38 +106,6 @@ function readToolCall(
   return { calls: read.calls, classified: read.classified, namedPaths: read.facts.namedPaths };
 }
 
-/**
- * A call that runs unchecked: each consequential action in it is recorded as `failed_open`, and
- * each write is counted in the turn's rule check (pli_c15a8772).
- */
-async function recordUncheckedCall({
-  workingDirectory,
-  provider,
-  input,
-  calls,
-  now,
-  uncheckedCause,
-  checkId,
-}: {
-  workingDirectory: string;
-  provider: TerminalIntegrationProvider;
-  input: Pick<ParsedPreToolUseInput, "providerSessionId">;
-  calls: readonly TerminalKnowledgeCall[];
-  now: Date;
-  /** Why the call runs unchecked: its hook ran out of time, or its check failed. */
-  uncheckedCause: "deadline" | "check_failed";
-  checkId: (action: KnowledgeGateAction) => string;
-}): Promise<void> {
-  await recordUncheckedActions(workingDirectory, calls, now, uncheckedCause, checkId);
-  await countUncheckedWrites({
-    workingDirectory,
-    provider,
-    providerSessionId: input.providerSessionId,
-    calls,
-    now,
-  });
-}
-
 async function knowledgeHookAnswer(
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
@@ -185,106 +140,17 @@ async function knowledgeHookAnswer(
         now,
       }),
     );
-  let answering = true;
-  // ADR-0854: what judgments of the session's words sent back since its last call, read beside the
-  // roots and the session's agent. A subagent's call is not the session agent's to be told.
-  const { transcriptPath } = input;
-  const sendBack =
-    transcriptPath === undefined || input.subagentId !== undefined
-      ? Promise.resolve(null)
-      : resolveTerminalRoots(workingDirectory).then(
-          ({ evidenceRoot }) =>
-            sendBackWithinHook(
-              {
-                evidenceRoot,
-                provider,
-                providerSessionId: input.providerSessionId,
-                transcriptPath,
-                now,
-              },
-              () => answering,
-            ),
-          () => null,
-        );
-  let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
-  const deadline = performance.now() + budgetMs;
-  const occasion = input.toolUseId ?? now.toISOString();
-  const checkId = (action: KnowledgeGateAction) =>
-    providerCheckId(input.providerSessionId, occasion, action);
-  let uncheckedCause: "deadline" | "check_failed" = "check_failed";
-  const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async (abandoned) => {
-    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
-    // ADR-0693: the session's agent from its launch record; a served hook's environment is the
-    // context server's. Records that do not read deliver no agent's rules or memory, and say so;
-    // the gate then holds nothing and records each action of the call as unchecked.
-    const lookup = await memorySessionLookup({
-      root: evidenceRoot,
-      provider,
-      providerSessionId: input.providerSessionId,
-      occasion: "delivery",
-      occurredAt: now.toISOString(),
-      environment,
-    });
-    session = { evidenceRoot, agent: lookup.status === "agent" ? lookup.agent : null };
-    // A call denied for the words before it delivers and records nothing: its rules, its gate
-    // checks, and its writes come with the same call when the agent makes it next.
-    const sentBack = await sendBack;
-    if (sentBack !== null) return { decision: "deny" as const, text: sentBack };
-    return deliverTerminalKnowledge({
-      evidenceRoot,
-      executionRoot,
-      provider,
-      providerSessionId: input.providerSessionId,
-      calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
-      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-      // ADR-0728: the endings' room comes out of the answer first, so they are never what a
-      // provider's limit cuts.
-      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
-        reading.contextCharacterLimit - ((await ending)?.length ?? 0),
-      ),
-      // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
-      wholeCharacterLimit:
-        reading.contextCharacterLimit - ((await ending)?.length ?? 0) - "\n\n".length,
-      answerCharacterLimit: reading.contextCharacterLimit,
-      occasion,
-      agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
-      // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
-      memoryMeter: memorySelectionMeter(),
-      deadlineMs: deadline,
-      now,
-      ...(input.transcriptPath === undefined || reading.modelContexts === undefined
-        ? {}
-        : { transcriptPath: input.transcriptPath }),
-      session: (current) =>
-        current.preToolHookObservedAt === null
-          ? { ...current, preToolHookObservedAt: now.toISOString() }
-          : current,
-      enforcement: {
-        agent: lookup,
-        versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-        // The deadline aborts `abandoned` before the hook goes on, so no check made after it is
-        // taken for the answer.
-        answering: () => answering && !abandoned.aborted,
-        checkId,
-        call: { namedPaths, home },
-      },
-      environment,
-    });
-  }).catch((error: unknown) => {
-    if (terminalHookFailureReason(error) === "hook_deadline_exceeded") uncheckedCause = "deadline";
-    return null;
+  const { answer, session } = await checkedKnowledgeAnswer({
+    input,
+    provider,
+    workingDirectory,
+    environment,
+    now,
+    budgetMs,
+    reading,
+    ending,
+    call: { calls, namedPaths, home },
   });
-  answering = false;
-  if (answer === null)
-    await recordUncheckedCall({
-      workingDirectory,
-      provider,
-      input,
-      calls,
-      now,
-      uncheckedCause,
-      checkId,
-    });
   if (answer?.decision === "deny") return deny(answer.text);
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
