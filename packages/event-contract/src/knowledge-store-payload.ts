@@ -98,6 +98,9 @@ export const knowledgeStorePayloadAllowlists = {
     "currentRuleSetDigest",
     "outcome",
     "versionVerification",
+    "failedOpenCause",
+    "lateOutcome",
+    "checkId",
     "occurredAt",
   ],
   "knowledge.proposal.recorded": [

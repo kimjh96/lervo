@@ -34,7 +34,9 @@ export async function assertClaimAcknowledged(
     io.stderr(
       `Lervo could not check this session's acknowledged owner rules (${error instanceof Error ? error.message : String(error)}); the claim proceeds and the unchecked claim is recorded.\n`,
     );
-    await recordFailedOpenCheck(repositoryRoot, "claim", "lervo_cli", now);
+    await recordFailedOpenCheck(repositoryRoot, "claim", "lervo_cli", now, {
+      cause: "check_failed",
+    });
     return;
   }
   if (checked.replayFailure !== null)

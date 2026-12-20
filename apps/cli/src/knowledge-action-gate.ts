@@ -227,10 +227,26 @@ export function recordKnowledgeGateCheck(
     action: KnowledgeGateAction;
     enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
     versionVerification: KnowledgeVersionVerification;
+    /**
+     * Set when the hook stopped waiting before this check decided (ADR-0855): the action already
+     * ran, so the check is `failed_open` for its deadline, with what it decided as its late outcome.
+     */
+    late: { checkId: string } | null;
   },
   now: Date,
 ): boolean {
   if (!knowledgeStoreWritable(storage)) return false;
+  const decided =
+    check.late === null
+      ? { outcome: check.decision.outcome }
+      : {
+          outcome: "failed_open" as const,
+          failure: {
+            cause: "deadline" as const,
+            checkId: check.late.checkId,
+            lateOutcome: check.decision.outcome,
+          },
+        };
   recordKnowledgeActionCheck(
     storage,
     {
@@ -243,7 +259,7 @@ export function recordKnowledgeGateCheck(
       enforcementPoint: check.enforcementPoint,
       acknowledgedRuleSetDigest: check.decision.acknowledgedRuleSetDigest,
       currentRuleSetDigest: check.decision.currentRuleSetDigest,
-      outcome: check.decision.outcome,
+      ...decided,
       versionVerification: check.versionVerification,
     },
     now,
@@ -263,6 +279,8 @@ export function recordUnidentifiedCheck(
     executionRoot: string;
     action: KnowledgeGateAction;
     enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
+    /** The check's ID, so its record counts as one action with the hook's (ADR-0855). */
+    checkId: string | null;
   },
   now: Date,
 ): boolean {
@@ -278,6 +296,10 @@ export function recordUnidentifiedCheck(
       currentRuleSetDigest: null,
       outcome: "failed_open",
       versionVerification: "unverified",
+      failure: {
+        cause: "session_unreadable",
+        ...(check.checkId === null ? {} : { checkId: check.checkId }),
+      },
     },
     now,
   );

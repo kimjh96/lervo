@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_26c9198747e7cf8716fa7744"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo's Git hooks show what a gate that answered printed, such as the documents a commit makes suspect or a gate's crash, and drop only a gate the hook gave up on at its deadline."

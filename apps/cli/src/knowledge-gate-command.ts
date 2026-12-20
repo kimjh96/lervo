@@ -3,7 +3,13 @@
 // with the pending change on stderr. Any failure lets the action run: the check is recorded as
 // `failed_open` where it can be, and otherwise a marker is left for the next Lervo call. A commit
 // it lets run also prints the documents the commit makes suspect (ADR-0716), never holding it.
-import { resolve } from "node:path";
+// With `--claim`, the gate publishes its decision in the claim link as soon as it decides, so the
+// hook acts on it at its two-second deadline whatever the gate still records; the hook that
+// stopped waiting first owns the result instead, and the gate then finishes and records what it
+// decided as a late outcome, holding nothing (ADR-0855). The hook shows only what the gate wrote
+// before it acted, so a notice printed after the deadline, such as the documents a commit makes
+// suspect, reaches Git only when it is in time; the store keeps those documents' suspicion set.
+import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
@@ -11,6 +17,12 @@ import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
 import { failedOpenReplayNotice } from "./knowledge-failed-open-marker.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
 import { GATE_SECONDS } from "./knowledge-git-hooks.js";
+import {
+  checkClaimAt,
+  removeStaleCheckClaims,
+  type CheckClaim,
+  type CheckDecision,
+} from "./knowledge-late-check.js";
 import { heldOwnerRuleDeletion } from "./knowledge-rule-deletion-gate.js";
 import type { CliIo } from "./types.js";
 
@@ -18,7 +30,7 @@ import type { CliIo } from "./types.js";
 export const GATE_HELD_EXIT = 3;
 
 export const knowledgeGateUsage =
-  "  lervo knowledge gate --action <commit|push> [--root <path>]  (run by Lervo's Git hooks)";
+  "  lervo knowledge gate --action <commit|push> [--claim <path>] [--root <path>]  (run by Lervo's Git hooks)";
 
 const ACTIONS = new Set<KnowledgeGateAction>(["commit", "push"]);
 
@@ -46,7 +58,11 @@ export async function runKnowledgeGate(
       args,
       strict: true,
       allowPositionals: false,
-      options: { action: { type: "string" }, root: { type: "string" } },
+      options: {
+        action: { type: "string" },
+        claim: { type: "string" },
+        root: { type: "string" },
+      },
     });
   } catch (error) {
     io.stderr(`${(error as Error).message}\n${knowledgeGateUsage}\n`);
@@ -57,14 +73,28 @@ export async function runKnowledgeGate(
     io.stderr(`--action is commit or push.\n${knowledgeGateUsage}\n`);
     return 1;
   }
+  const claimPath =
+    parsed.values.claim === undefined ? undefined : resolve(io.cwd, parsed.values.claim);
+  // A held reason is written before the claim names `held`, so the hook that reads it can show it.
+  const claim =
+    claimPath === undefined
+      ? undefined
+      : checkClaimAt(claimPath, (reason) => io.stderr(`${reason}\n`));
+  if (claim === null) {
+    io.stderr(`--claim names a file whose name is a check ID.\n${knowledgeGateUsage}\n`);
+    return 1;
+  }
   const workingDirectory = resolve(io.cwd, parsed.values.root ?? ".");
+  if (claimPath !== undefined)
+    await removeStaleCheckClaims(dirname(claimPath), now).catch((error: unknown) =>
+      io.stderr(
+        `Lervo could not remove old check claims (knowledge_check_claims_unremoved, ${(error as Error).name}); the next gate tries again.\n`,
+      ),
+    );
   try {
     if (action === "commit") {
       const deletion = await heldOwnerRuleDeletion(workingDirectory, environment);
-      if (deletion !== null) {
-        io.stderr(`${deletion}\n`);
-        return GATE_HELD_EXIT;
-      }
+      if (deletion !== null) return await holdOrRecordLate(deletion, claim);
     }
     const checked = await checkKnowledgeAction({
       workingDirectory,
@@ -72,15 +102,32 @@ export async function runKnowledgeGate(
       enforcementPoint: "git_hook",
       environment,
       now,
+      ...(claim === undefined ? {} : { claim }),
     });
     if (checked.replayFailure !== null)
       io.stderr(`${failedOpenReplayNotice(checked.replayFailure.error)}\n`);
+    if (checked.outcome === "late") return 0;
     if (checked.outcome === "held") {
-      io.stderr(`${checked.reason}\n`);
+      if (claim === undefined) io.stderr(`${checked.reason}\n`);
       return GATE_HELD_EXIT;
     }
-  } catch {
-    await recordFailedOpenCheck(workingDirectory, action, "git_hook", now);
+  } catch (error) {
+    // A decision the hook may already have acted on stands; only its record is missing.
+    const published = claim?.published() ?? null;
+    if (published !== null) {
+      io.stderr(
+        `Lervo could not record the check it decided (knowledge_gate_unrecorded, ${(error as Error).name}).\n`,
+      );
+      if (published === "held") return GATE_HELD_EXIT;
+    } else {
+      // Whoever owns the result, the check finished without deciding; under the hook's check ID
+      // a reader counts it as failed, not as never finished.
+      await owner(claim);
+      await recordFailedOpenCheck(workingDirectory, action, "git_hook", now, {
+        cause: "check_failed",
+        ...(claim === undefined ? {} : { checkId: claim.id }),
+      });
+    }
   }
   // ADR-0716: every commit the gate lets run is checked for the documents it makes suspect.
   if (action === "commit") {
@@ -88,4 +135,32 @@ export async function runKnowledgeGate(
     if (notice !== null) io.stderr(`${notice}\n`);
   }
   return 0;
+
+  /** Holds a commit that deletes an owner rule, or, past the hook's wait, records that it ran. */
+  async function holdOrRecordLate(deletion: string, held: CheckClaim | undefined): Promise<number> {
+    if (held === undefined) {
+      io.stderr(`${deletion}\n`);
+      return GATE_HELD_EXIT;
+    }
+    if ((await owner(held, { outcome: "held", reason: deletion })) === "gate")
+      return GATE_HELD_EXIT;
+    await recordFailedOpenCheck(workingDirectory, "commit", "git_hook", now, {
+      cause: "deadline",
+      checkId: held.id,
+      lateOutcome: "held",
+    });
+    return 0;
+  }
+}
+
+/**
+ * Who owns a check's result; a gate without a claim always does. A claim that cannot settle is the
+ * gate's, so its result is still recorded. A check that failed lets its action run: `allowed`.
+ */
+async function owner(
+  claim: CheckClaim | undefined,
+  decision: CheckDecision = { outcome: "allowed" },
+): Promise<"gate" | "hook"> {
+  if (claim === undefined) return "gate";
+  return claim.settle(decision).catch(() => "gate" as const);
 }
