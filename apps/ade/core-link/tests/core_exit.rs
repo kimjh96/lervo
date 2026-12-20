@@ -262,8 +262,10 @@ async fn counts_the_turns_that_hold_a_swapped_process_and_not_their_requests() {
         pinned: 0,
         waiting: 0,
     };
-    // A turn runs on the first process when the installed CLI changes: one turn holds it.
+    // A turn streams a message on the first process when the installed CLI changes: one turn
+    // holds it.
     decoder.send("hi").await;
+    decoder.output(b"stream\n").await;
     upgrade();
     assert!(!resident.core.follow_install().await);
     assert_eq!(swaps(), [swapped(2, 1)]);

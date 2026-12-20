@@ -72,6 +72,9 @@ pub(crate) const TRANSCRIPT_RESUME: &str = "transcript.resume";
 pub(crate) const MESSAGE_READ: &str = "message.read";
 /// `decoder.open`'s `stopInput`: the bytes that stop a turn, with the opening's answer.
 pub(crate) const DECODER_STOP_INPUT: &str = "decoder.stop_input";
+/// `decoder.open`'s `inTurn`: the decoder opens inside a running turn, as one that moved off a
+/// replaced process at a line boundary does, so the new process stops the turn and judges its end.
+pub(crate) const DECODER_IN_TURN: &str = "decoder.in_turn";
 /// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
 /// session that runs. No other core hears the argument.
 pub(crate) const ROOM_RUNNING: &str = "room.running";

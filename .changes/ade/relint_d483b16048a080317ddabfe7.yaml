@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d483b16048a080317ddabfe7"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "After a CLI upgrade, a session inside a turn leaves the replaced core at its next line boundary, so the new core saves the turn's end and the old one exits."
