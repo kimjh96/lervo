@@ -36,11 +36,20 @@ async function claudeTranscript(): Promise<string> {
   return path;
 }
 
+/** Claude Code's lines for a tool call of the assistant message `id` and the result it showed. */
 const called = (id: string, name: string, input: Record<string, unknown>) =>
-  `${JSON.stringify({
-    type: "assistant",
-    message: { id, content: [{ type: "tool_use", name, input }] },
-  })}\n`;
+  [
+    {
+      type: "assistant",
+      message: { id, content: [{ type: "tool_use", id: `tu_${id}`, name, input }] },
+    },
+    {
+      type: "user",
+      message: { content: [{ type: "tool_result", tool_use_id: `tu_${id}`, content: "1\tshown" }] },
+    },
+  ]
+    .map((line) => `${JSON.stringify(line)}\n`)
+    .join("");
 
 async function query(root: string, sentence: string) {
   const err: string[] = [];
