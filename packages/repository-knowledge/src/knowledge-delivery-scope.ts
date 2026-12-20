@@ -81,7 +81,9 @@ function actorMatches(rule: KnowledgeRuleProfile, actor: KnowledgeDeliveryActor)
  *
  * - A session start selects every rule with no narrower scope, whatever its weight (ADR-0719).
  * - A prompt without tool hooks selects every rule its role and phase allow: no tool call will.
- * - A read or write selects the rules for its paths, and rules for editing without paths.
+ * - A read selects the rules for its paths that name no action: a rule that names actions governs
+ *   those acts, and the write or action it governs brings it, denied until it is delivered.
+ * - A write selects the rules for its paths, and rules for editing without paths.
  * - An action selects the rules that name it, with or without paths, since the hook does not
  *   read what a commit stages.
  * - A rule with no narrower scope applies to every action.
@@ -99,7 +101,7 @@ export function knowledgeScopeMatch(
     if (actions.includes(trigger.action)) return 1 + paths.length;
     return actions.length === 0 && paths.length === 0 ? 0 : null;
   }
-  if (actions.length > 0 && !actions.includes("edit")) return null;
+  if (actions.length > 0 && (trigger.kind === "read" || !actions.includes("edit"))) return null;
   if (paths.length === 0) return actions.length > 0 ? 1 : 0;
   let best: number | null = null;
   for (const glob of paths)
