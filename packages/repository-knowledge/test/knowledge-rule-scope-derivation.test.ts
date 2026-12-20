@@ -238,9 +238,13 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     expect(actions).toBeDefined();
     expect(knowledgeRuleScopeInstruction).toContain(actions);
     // Both sessions read where a rule narrowed to edit arrives, as delivery brings it, so neither
-    // takes edit for the other acts (review of #1290).
+    // takes edit for the other acts (review of #1290), and a read never brings it (ADR-0856).
     expect(actions).toContain(
-      "edit reaches the agent at each prompt, read, and write, but never at the session's start or at commit, push, merge, claim, pull_request, review, release, or assign",
+      "edit reaches the agent at each write, but never at a read, at the session's start, or at commit, push, merge, claim, pull_request, review, release, or assign",
+    );
+    // A decision about an act is handed over at assign, so a rule about it governs assign too.
+    expect(actions).toContain(
+      "A rule that governs whether, when, or how often an act happens also governs assign",
     );
   });
 
@@ -381,6 +385,27 @@ describe("when a rule's scope is derived, and what it keeps", () => {
       due(unscoped({ reachScheme: 2, outcome: "unsure", reasonIds: ["low_confidence"] })),
     ).toBe("retry_on_inputs");
     expect(withStoredKnowledgeRuleProfile(ade, placed).everyReply).toBe(true);
+  });
+
+  it("derives a scope that names actions under their old meaning at once, and nothing else (ADR-0856)", () => {
+    const due = (profile: StoredKnowledgeRuleProfile) =>
+      knowledgeRuleScopeDue(ade, profile, tracked);
+    const acting = (derivation: Partial<StoredKnowledgeRuleProfile["scopeDerivation"]>) =>
+      ({
+        ...derived("derived"),
+        scope: { paths: [], roles: [], phases: [], actions: ["release"] },
+        documents: [],
+        scopeDerivation: { ...derived("derived").scopeDerivation, reachScheme: 2, ...derivation },
+      }) as StoredKnowledgeRuleProfile;
+    // Before ADR-0856 a release rule never covered the assign where a release is decided.
+    expect(due(acting({}))).toBe("action_scheme");
+    expect(due(acting({ actionScheme: 2 }))).toBeNull();
+    // A path scope, an unsure decision, and a taken-back one keep their decision.
+    expect(due(derived("derived"))).toBeNull();
+    expect(due(acting({ outcome: "unsure", reasonIds: ["low_confidence"] }))).toBe(
+      "retry_on_inputs",
+    );
+    expect(due(acting({ outcome: "withdrawn", reasonIds: ["restored"] }))).toBeNull();
   });
 
   it("finds a derived scope whose files are gone (Bora's review of #1060, B1)", () => {
