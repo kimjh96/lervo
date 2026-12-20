@@ -1,5 +1,6 @@
 //! The shell's link to the session host: it connects, starting the session host through
-//! `host_program` when none answers, runs the handshake, and relays frames between the socket and
+//! `host_program` when none answers or replacing one that started without the login `PATH`, runs
+//! the handshake, and relays frames between the socket and
 //! the interface (ADR-0613, "The session host owns processes, and the UI only presents").
 //!
 //! Control messages reach the interface as JSON after the protocol codec validated them, so the
@@ -103,12 +104,18 @@ fn peer_process(stream: &Stream) -> Option<i32> {
 /// The connected socket, after starting the session host when nothing answers.
 async fn connect(program: &HostProgram, layout: &Layout) -> Result<Stream, TransportError> {
     if let Ok(stream) = socket::connect(&layout.socket).await {
-        return Ok(stream);
+        let process = peer_process(&stream);
+        if !program
+            .replace_without_login_path(process, &layout.without_login_path)
+            .await
+        {
+            return Ok(stream);
+        }
     }
     // One that is ending removed its socket and still holds its lock, so the session host started
     // meanwhile would find the lock held and exit, and nothing would answer.
     wait_while_ending(&layout.lock, LONGEST_ENDING).await;
-    program.start().await?;
+    program.start(&layout.without_login_path).await?;
     for _ in 0..CONNECT_ATTEMPTS {
         tokio::time::sleep(CONNECT_INTERVAL).await;
         if layout.token.exists()

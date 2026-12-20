@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4110bc528431f0d747bd98a3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A session host started without the login shell's PATH, as after a slow boot, is replaced once the shell answers, and a slow shell is asked again instead of leaving Lervo unable to find lervo."
