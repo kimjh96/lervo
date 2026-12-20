@@ -57,7 +57,7 @@ An agent that forgets the command loses nothing that works today. The core's own
 
 ### 3. Lervo runs the program apart from the session
 
-- **A runner, marked as Lervo's.** The command starts a small Lervo runner in its own process group. The runner carries `LERVO_BACKGROUND=1`. So the session host never ends it or what it starts when the provider ends (ADR-0703, decision 5).
+- **A runner, marked as Lervo's.** The command starts a small Lervo runner in its own process group. The runner carries `LERVO_BACKGROUND=1`. So the session host never ends it or what it starts when the provider ends (ADR-0703, decision 5). It runs before the CLI loads (pli_0a33418a).
 - **The order.** The command checks the record first, so no program starts for work that is not the caller's. It then starts the runner and waits up to 10 seconds for it to say that the program started. Only then does it write the wait's start. When the runner cannot start, nothing is written, and the command fails with `work_wait_not_started`. When the start cannot be written, or the record changed meanwhile, the command stops the runner, which ends its program as below, and fails with `work_wait_unsaved` or the record's refusal. A program that ends before its wait is written leaves `exit.json`, which the core reads once the wait is written (decision 4).
 - **What the runner keeps.** The runner's files live under the repository's Lervo state, in a directory for the wait (record ID and start time):
   - `runner.json`: the runner's process identity (host key, boot key, process number) and its start time, so a later process of the same number is never taken for it;

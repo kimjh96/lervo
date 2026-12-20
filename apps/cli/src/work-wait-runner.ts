@@ -3,12 +3,12 @@
 // background mark, so the session host never ends it or what it starts. When the program ends, it
 // writes how, and then the wait's end, which calls the worker. The core writes that end from the
 // exit file when the runner could not.
+//
+// It lives for the whole wait, up to a day, once per wait, so the CLI's entry runs it before it
+// loads the CLI, and it imports Node and these files only (pli_0a33418a: the whole CLI took 66 MB
+// per wait). It writes the end through a short `lervo work wait-end`, which opens the store.
 import { spawn, type ChildProcess } from "node:child_process";
 import { open } from "node:fs/promises";
-
-import { localProcessIdentity, openProjectStorage } from "@lervo/project-storage";
-import { handedWaitEnded } from "@lervo/repository-knowledge";
-import { moveWork } from "@lervo/repository-knowledge-runtime";
 
 import { hostProcessStartedAt } from "./check-slot-host.js";
 import {
@@ -20,7 +20,7 @@ import {
   writeJson,
   type HandedRunExit,
   type HandedRunRequest,
-} from "./work-wait-files.js";
+} from "./work-wait-run-files.js";
 
 /** How long a program ended at its deadline gets before it is killed. */
 export const RUN_KILL_GRACE_MS = 10_000;
@@ -99,7 +99,7 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
   }
   // Its start time tells it from a later process of the same number, before anyone signals it.
   await writeJson(runnerPath(directory), {
-    identity: localProcessIdentity(),
+    identity: { ...request.host, pid: process.pid },
     started: hostProcessStartedAt(process.pid),
     startedAt: ports.now().toISOString(),
   });
@@ -158,29 +158,25 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
   return 0;
 }
 
-/** The wait's end in the repository's records: met, or timed out at the deadline. */
-export async function writeHandedRunEnd(
-  request: HandedRunRequest,
-  exit: HandedRunExit,
-  now: Date,
-): Promise<void> {
-  const storage = await openProjectStorage(request.root);
-  try {
-    const move = moveWork(
-      storage,
-      (ledger) =>
-        handedWaitEnded(ledger, {
-          itemId: request.itemId,
-          since: request.since,
-          ended: exit.timedOut ? "timeout" : "met",
-          exit: { exitCode: exit.exitCode, signal: exit.signal },
-        }),
-      { now: now.toISOString(), executedBy: null },
+/**
+ * Writes the wait's end through `lervo work wait-end`, the CLI that started this runner, which opens
+ * the store for that one write and ends. It throws when that CLI is unknown or does not end with 0,
+ * so the runner tries again and then leaves the end to the core.
+ */
+function endThroughCli(directory: string, cwd: string): Promise<void> {
+  const entry = process.env.LERVO_CLI_ENTRY;
+  if (entry === undefined) return Promise.reject(new Error("work_wait_entry_unknown"));
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [entry, "work", "wait-end", directory], {
+      cwd,
+      stdio: "ignore",
+      env: process.env,
+    });
+    child.once("error", reject);
+    child.once("exit", (code) =>
+      code === 0 ? resolve() : reject(new Error(`work_wait_end_failed ${code ?? "signal"}`)),
     );
-    if (!move.ok) throw new Error(move.code);
-  } finally {
-    await storage.close();
-  }
+  });
 }
 
 /** `lervo work wait-runner <directory>`: the runner's own process, started by `lervo work wait`. */
@@ -190,6 +186,6 @@ export async function runWaitRunnerProcess(directory: string): Promise<number> {
     tell: (line) => {
       process.stdout.write(`${line}\n`);
     },
-    end: (request, exit) => writeHandedRunEnd(request, exit, new Date()),
+    end: (request) => endThroughCli(directory, request.root),
   });
 }

@@ -8,6 +8,8 @@ The versioned requirements below are supported by ADR-0503, ADR-0215 and ADR-050
 
 `apps/cli/package.json` registers two `bin` commands, `lervo` and `lervo-node`. The terminal hook has its own bundle. The two commands import the same internal `dist/repository-runtime.js` implementation module.
 
+`dist/bin.js` imports that module only after it checks its arguments: `lervo work wait-runner <directory>`, the detached runner a run wait starts, runs from `dist/bin.js` alone and never loads the runtime, so each runner holds about 16 MiB instead of 108 ([waits](../../specifications/knowledge/work-records/waits.md), pli_0a33418a). The build fails when `dist/bin.js` exceeds `CLI_ENTRY_MAXIMUM_BYTES` in `apps/cli/scripts/wait-runner-budget.mjs`, so an import that pulls the runtime into the entry is refused at build time.
+
 | Source entrypoint                   | CLI package output           |
 | ----------------------------------- | ---------------------------- |
 | `apps/cli/src/bin.ts`               | `dist/bin.js`                |

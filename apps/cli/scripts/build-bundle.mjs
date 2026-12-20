@@ -6,13 +6,14 @@ import {
   mergeRepositoryRuntimeMetadata,
 } from "../../../scripts/distribution/lib/repository-runtime-bundle.mjs";
 import { verifySchemaValidatorArtifact } from "../../../scripts/shared/schema-validator-artifact.mjs";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { build } from "esbuild";
 
 import { nodeSqliteBundlePlugin } from "../../../scripts/distribution/lib/node-sqlite-bundle.mjs";
 import { normalizeGeneratedTextFile } from "../../../scripts/quality/lib/generated-text.mjs";
+import { CLI_ENTRY_MAXIMUM_BYTES } from "./wait-runner-budget.mjs";
 
 const cliRoot = resolve(import.meta.dirname, "..");
 const repositoryRoot = resolve(cliRoot, "../..");
@@ -84,6 +85,13 @@ await Promise.all(
   ),
 );
 await chmod(resolve(outputDirectory, "node-runtime.js"), 0o755);
+
+// A wait's runner runs in the entry for up to a day per wait (pli_0a33418a), so the entry stays thin.
+const entryBytes = (await stat(resolve(outputDirectory, "bin.js"))).size;
+if (entryBytes > CLI_ENTRY_MAXIMUM_BYTES)
+  throw new Error(
+    `dist/bin.js is ${entryBytes} bytes, above its ${CLI_ENTRY_MAXIMUM_BYTES}-byte bound.`,
+  );
 
 await writeFile(
   resolve(outputDirectory, "bin.metafile.json"),

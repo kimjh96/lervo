@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 
-import type { ProjectStorage } from "@lervo/project-storage";
+import { localProcessIdentity, type ProjectStorage } from "@lervo/project-storage";
 import {
   handWait,
   MAXIMUM_HANDED_WAIT_HOURS,
@@ -177,6 +177,7 @@ export async function handOverWait(input: WaitInput): Promise<HandedWait> {
     program: input.program,
     cwd: input.cwd,
     root: input.root,
+    host: runnerHost(),
   };
   await writeJson(requestPath(directory), request);
   const started = await (input.startRunner ?? startRunner)(directory, input.cwd);
@@ -241,7 +242,16 @@ export function handRecordWait(
 
 export const isWaitRefused = (error: unknown): error is WaitRefused => error instanceof WaitRefused;
 
-/** The runner, started from this CLI's own entry with Lervo's background mark. */
+/** This process's host, boot, and process namespace, which its runner shares. */
+function runnerHost(): HandedRunRequest["host"] {
+  const { host, boot, pidNamespace } = localProcessIdentity();
+  return { host, boot, pidNamespace };
+}
+
+/**
+ * The runner, started from this CLI's own entry with Lervo's background mark. The entry runs it
+ * before it loads the CLI, so a wait does not hold the whole CLI for up to a day (pli_0a33418a).
+ */
 export const startRunner: StartRunner = async (directory, cwd) => {
   const entry = process.env.LERVO_CLI_ENTRY ?? process.argv[1];
   if (entry === undefined) return { ok: false, code: "work_wait_entry_unknown" };
@@ -249,7 +259,7 @@ export const startRunner: StartRunner = async (directory, cwd) => {
     cwd,
     detached: true,
     stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, ...BACKGROUND_MARK },
+    env: { ...process.env, LERVO_CLI_ENTRY: entry, ...BACKGROUND_MARK },
   });
   const line = await new Promise<string>((resolve) => {
     let said = "";

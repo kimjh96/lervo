@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3ec6a0c05d10e041e6e5e16f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A run wait's runner no longer loads the whole CLI: the entry runs it before the CLI loads, and it writes the wait's end through a short lervo work wait-end, so 30 waits at once take 480 MiB instead of 3,235 MiB."
