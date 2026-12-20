@@ -9,7 +9,7 @@ This records the evidence behind the rule delivery cause in [ADR-0852](../../dec
 
 Sources:
 
-- Turn judgments: `/Users/jonghyeok/Lervo/lervo/.lervo/state/knowledge/turn-judgments.json`, copied at 2026-12-19T11:15Z. It holds 965 turns in the window: 538 `judged`, 307 `unchecked`, and 120 `unjudged`.
+- Turn judgments: `/Users/jonghyeok/Lervo/lervo/.lervo/state/knowledge/turn-judgments.json`, copied at 2026-12-19T11:15Z. It holds 965 turns in the window: 538 `judged`, 307 `unchecked`, and 120 `unjudged`. A copy taken 2026-12-20T11:35Z names all 427 unfinished turns `unjudged`, with the same reasons: 264 `timeout`, 153 `check_unfinished`, and 10 `hook_ended`.
 - Deliveries: `knowledge.delivery.recorded` events in the project knowledge store `~/Library/Application Support/Lervo/knowledge/prj_ab094111596346d7/events.sqlite`, copied at the same time.
 - Gate outcomes: `knowledge.action.checked` events in the same store.
 - Transcripts: the byte range each judgment names in `~/.claude/projects/*/<session>.jsonl`. The hook answers appear there as `hook_additional_context` attachments.
@@ -76,12 +76,12 @@ Read from the 47 transcripts that still exist. The other 4 transcript files are 
 
 | Action | `allowed` | `failed_open` |
 | ------ | --------- | ------------- |
-| commit | 762       | 132           |
-| push   | 562       | 82            |
+| commit | 760       | 132           |
+| push   | 561       | 82            |
 | merge  | 158       | 6             |
-| All    | 1,482     | 220           |
+| All    | 1,479     | 220           |
 
-- 220 of 1,702 action-check records (12.9%) are `failed_open`: no check finished, so whether the action's rules had arrived whole is not known (`apps/cli/src/knowledge-action-gate.ts:279`). These are records, not actions: the pre-tool hook and the Git hook each check one commit or push. Grouped into actions, no check finished for 65 of 1,137 (5.7%). Why each missed was not recorded, so the cause is `unknown`.
+- 220 of 1,699 action-check records (12.9%) are `failed_open`: no check finished, so whether the action's rules had arrived whole is not known (`apps/cli/src/knowledge-action-gate.ts:279`). These are records, not actions: the pre-tool hook and the Git hook each check one commit or push. To count actions, records are taken in time order, and a record joins the latest action with the same checkout digest and action kind when it comes within 30 seconds of that action's last record and the action has no record from its enforcement point yet. An action is checked when any of its records is `allowed`. No check finished for 64 of 1,137 actions (5.6%). With 10 seconds, it is 75 of 1,163 (6.4%); with 120 seconds, 63 of 1,135 (5.6%). Why each missed was not recorded, so the cause is `unknown`.
 - How many file writes ran without their rules for the same reason is `unknown` in this store.
 
 ## Unknown
