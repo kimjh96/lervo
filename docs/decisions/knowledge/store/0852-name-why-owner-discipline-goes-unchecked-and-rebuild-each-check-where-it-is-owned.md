@@ -18,7 +18,7 @@ Each area has one cause. None of them is a missing rule, and none is fixed by a 
 
 On 2026-12-18, 303 of 672 turns ended with no verdict, which [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) leaves to the resident. No count treats an unchecked turn as kept; each keeps `unchecked` apart.
 
-**Second cause.** `rule_5a3a21b0` covers `assign`, `edit`, and `review`, but its profile names only `review` and `turn_words`. Nothing checks that every action in a rule's scope has a point.
+**Second cause.** `rule_5a3a21b0`'s scope is `assign`, `edit`, and `review`; its points are `review` and `turn_words`. No check ties each scope action to a point.
 
 ### Agent instructions
 
@@ -52,7 +52,7 @@ The `rule_compliance_unchecked` attention item gains the age of the oldest turn 
 
 ### 2. A profile covers its rule's scope
 
-`knowledge-rule-enforcement` accepts a profile only when each scope action has a point that acts on it, or a named `no_mechanism` with its reason. The map from scope action to the points that can act on it lives there once, from ADR-0743's table. A refused profile is proposed again with the uncovered action named. `rule_5a3a21b0` then gets a point for `edit`, which is `review`, or a recorded `no_mechanism`.
+`knowledge-rule-enforcement` accepts a profile only when a point, or one in `noMechanism`, acts on each scope action; `none` covers all. Its one map of action to points comes from ADR-0743's table ([delivery](../../../specifications/knowledge/knowledge-store/delivery.md#each-owner-rules-points)). An uncovered Lervo profile is derived again; an owner's is listed as `scope_uncovered`. So `rule_5a3a21b0`'s `review` point covers `edit`.
 
 ### 3. Agent instructions are judged with the owner rules
 
