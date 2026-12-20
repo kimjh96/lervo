@@ -28,11 +28,9 @@ import { describe, expect, it } from "vitest";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "../src/knowledge-action-gate.js";
 import { assertClaimAcknowledged, KnowledgeClaimHeldError } from "../src/knowledge-claim-gate.js";
-import {
-  failedOpenReplayNotice,
-  leaveFailedOpenMarker,
-} from "../src/knowledge-failed-open-marker.js";
+import { leaveFailedOpenMarker } from "../src/knowledge-failed-open-marker.js";
 import { checkKnowledgeAction } from "../src/knowledge-gate-check.js";
+import { gateMarkerReplayNotice } from "../src/knowledge-gate-marker-replay.js";
 import { GATE_HELD_EXIT, runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { providerCheckId } from "../src/knowledge-late-check.js";
 import { runKnowledgeAck } from "../src/knowledge-store-command.js";
@@ -74,6 +72,12 @@ async function changePathRule(root: string): Promise<void> {
 const checks = (root: string) => storeEvents(root, "knowledge.action.checked");
 /** A check the hook stopped waiting for. */
 const GAVE_UP = { cause: "deadline" } as const;
+/**
+ * What a gate or the pre-tool hook says when the Git directory's `lervo` directory is at mode 000:
+ * neither marker in it replays, and each failure is told (pli_6972bab6).
+ */
+const markersUnreadable =
+  "Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call. Lervo could not record the checks earlier gates kept (knowledge_kept_checks_replay_failed, Error:EACCES); their marker stays for a later call.";
 
 /** The hosted launch record that names the session's agent, as the ADE writes it. */
 async function launched(
@@ -479,7 +483,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
       GAVE_UP,
     );
     const directory = resolve(root, ".git/lervo");
-    const replayFailed = failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }));
+    const replayFailed = markersUnreadable;
     const gate = io(root);
     const claim: string[] = [];
     await chmod(directory, 0o000);
@@ -671,13 +675,17 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     ]);
   });
 
+  // At 500 the directory lists and its files stat, so only the claim's rename fails; at 000 and 600
+  // nothing in it stats, so the kept checks' marker cannot be replayed either.
+  const failedOpenUnreadable =
+    "Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call.";
   it.each([
-    ["000", 0o000],
-    ["500", 0o500],
-    ["600", 0o600],
-  ])(
+    ["000", 0o000, ["failed_open", "kept_checks"], markersUnreadable],
+    ["500", 0o500, ["failed_open"], failedOpenUnreadable],
+    ["600", 0o600, ["failed_open", "kept_checks"], markersUnreadable],
+  ] as const)(
     "still holds a held commit when its marker directory is at mode %s, says so, and replays the marker once it reads (pli_9d2785db)",
-    async (_named, mode) => {
+    async (_named, mode, unreplayed, notice) => {
       const root = await repository();
       await launched();
       await sessionBeforeChange(root);
@@ -704,13 +712,16 @@ describe("the failed-open marker (Orin's condition 4)", () => {
         await chmod(directory, 0o700);
       }
       expect(held.outcome).toBe("held");
-      expect(held.replayFailure).toMatchObject({ error: { code: "EACCES" } });
+      expect(held.replayFailure).toEqual({
+        failures: unreplayed.map((marker) => ({
+          marker,
+          error: expect.objectContaining({ code: "EACCES" }),
+        })),
+      });
       expect((await checks(root)).map((check) => check.outcome)).toEqual(["held"]);
       expect(await readdir(directory)).toEqual(["failed-open"]);
       // The notice names the failure's kind, never its message, which holds the checkout's path.
-      expect(failedOpenReplayNotice(held.replayFailure!.error)).toBe(
-        "Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call.",
-      );
+      expect(gateMarkerReplayNotice(held.replayFailure!)).toBe(notice);
 
       expect((await replay(root)).replayFailure).toBeNull();
       expect(await readdir(directory)).toEqual([]);
@@ -750,9 +761,7 @@ describe("the failed-open marker (Orin's condition 4)", () => {
       await chmod(directory, 0o700);
     }
     expect(status).toBe(GATE_HELD_EXIT);
-    expect(gate.stderr[0]).toBe(
-      `${failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }))}\n`,
-    );
+    expect(gate.stderr[0]).toBe(`${markersUnreadable}\n`);
     expect(gate.stderr[1]).toContain("The push did not run.");
   });
 
@@ -773,9 +782,7 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     } finally {
       await chmod(directory, 0o700);
     }
-    expect(stderr).toEqual([
-      `${failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }))}\n`,
-    ]);
+    expect(stderr).toEqual([`${markersUnreadable}\n`]);
     expect((await checks(root)).map((check) => check.outcome)).toEqual(["allowed"]);
   });
 
@@ -802,7 +809,7 @@ describe("the failed-open marker (Orin's condition 4)", () => {
       await chmod(directory, 0o700);
     }
   };
-  const replayFailed = failedOpenReplayNotice(Object.assign(new Error("x"), { code: "EACCES" }));
+  const replayFailed = markersUnreadable;
 
   it("tells a pre-tool hook's session once that the replay failed, and again after one runs (pli_376ccf8b)", async () => {
     const root = await repository();
@@ -856,6 +863,28 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     const grep = () => tool(root, "Grep", { path: resolve(root, "docs") });
     expect((await unreadable(root, grep)).hookSpecificOutput!.additionalContext).toBe(replayFailed);
     expect(await unreadable(root, grep)).toEqual({});
+  });
+
+  it("tells kept checks a held commit's replay set aside at the next answer, once a session (pli_6972bab6)", async () => {
+    const root = await repository();
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    await mkdir(resolve(root, ".git/lervo"), { recursive: true });
+    await writeFile(resolve(root, ".git/lervo/unrecorded-checks"), "{ not json\n");
+    const held = (await tool(root, "Bash", { command: "git commit -m 'feat: x'" }))
+      .hookSpecificOutput!;
+    expect(held.permissionDecision).toBe("deny");
+    // The held reason is the whole answer, so the replay that set the line aside could not tell it.
+    expect(held.permissionDecisionReason).not.toContain("knowledge_kept_checks_unreadable");
+    expect(await readFile(resolve(root, ".git/lervo/unrecorded-checks-unreadable"), "utf8")).toBe(
+      "{ not json\n",
+    );
+    const grep = () => tool(root, "Grep", { path: resolve(root, "docs") });
+    expect((await grep()).hookSpecificOutput!.additionalContext).toContain(
+      "(knowledge_kept_checks_unreadable)",
+    );
+    expect(await grep()).toEqual({});
   });
 });
 

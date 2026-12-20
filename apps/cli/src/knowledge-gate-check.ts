@@ -23,7 +23,7 @@ import {
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
 import { leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
-import { replayGateMarkers } from "./knowledge-gate-marker-replay.js";
+import { replayGateMarkers, type GateMarkerReplayFailure } from "./knowledge-gate-marker-replay.js";
 import type { CheckClaim, CheckDecision } from "./knowledge-late-check.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
@@ -59,7 +59,7 @@ export interface KnowledgeGateCheck {
    * stay for a later call, and this action is checked all the same: a replay of past actions never
    * decides the current one (pli_9d2785db).
    */
-  replayFailure: { error: unknown } | null;
+  replayFailure: GateMarkerReplayFailure | null;
 }
 
 export async function checkKnowledgeAction(input: {

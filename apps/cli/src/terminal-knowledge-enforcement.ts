@@ -16,8 +16,13 @@ import {
   type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
-import { failedOpenReplayKind, leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
-import { gateMarkerReplayNotice, replayGateMarkers } from "./knowledge-gate-marker-replay.js";
+import { leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import {
+  gateMarkerReplayKind,
+  gateMarkerReplayNotice,
+  replayGateMarkers,
+  type GateMarkerReplayFailure,
+} from "./knowledge-gate-marker-replay.js";
 import type { KnowledgeActionCheckFailureCause } from "@lervo/repository-knowledge-runtime";
 
 import type { SessionAgentLookup } from "./session-agent.js";
@@ -44,7 +49,7 @@ export interface KnowledgeEnforcement {
    * Why the failed-open replay could not finish, or null when it ran. It never decides the call:
    * the call is checked all the same, and the session is told once (pli_376ccf8b).
    */
-  replayFailure: { error: unknown } | null;
+  replayFailure: GateMarkerReplayFailure | null;
   session: TerminalKnowledgeSession;
 }
 
@@ -180,13 +185,13 @@ export async function enforceBeforeToolCall(input: {
  */
 export function tellReplayFailure(
   session: TerminalKnowledgeSession,
-  replayFailure: { error: unknown } | null,
+  replayFailure: GateMarkerReplayFailure | null,
 ): { notice: string; session: TerminalKnowledgeSession } | null {
   if (replayFailure === null) return null;
-  const kind = failedOpenReplayKind(replayFailure.error);
+  const kind = gateMarkerReplayKind(replayFailure);
   if (session.replayFailureTold === kind) return null;
   return {
-    notice: gateMarkerReplayNotice(replayFailure.error),
+    notice: gateMarkerReplayNotice(replayFailure),
     session: { ...session, replayFailureTold: kind },
   };
 }

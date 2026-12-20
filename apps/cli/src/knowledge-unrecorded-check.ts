@@ -59,20 +59,30 @@ export function keptCheckNotice(error: unknown): string {
  * Kept checks that could not be recorded: lines that do not read as a check and its time, lines
  * the store refuses, or a marker past its size bound. They are set aside in
  * `lervo/unrecorded-checks-unreadable`, which no replay reads, so one such line never stops the
- * checks after it; the replay rejects with this error once the others are recorded.
+ * checks after it. Every replay rejects with this error, once the others are recorded, while that
+ * file is there: what is told is the set-aside state, not the replay that made it, so a call that
+ * could not tell it (a held action, another marker's failure) leaves it for the next (pli_6972bab6).
  */
-export class UnreadableKeptChecksError extends Error {
+class UnreadableKeptChecksError extends Error {
   override readonly name = "UnreadableKeptChecksError";
   constructor(readonly path: string) {
     super("Lervo set aside kept checks it could not record.");
   }
 }
 
+/** What a gate or the pre-tool hook says when the kept checks could not all be recorded. */
+export function keptChecksReplayNotice(error: unknown): string {
+  return error instanceof UnreadableKeptChecksError
+    ? "Lervo could not record checks earlier gates kept (knowledge_kept_checks_unreadable); they are set aside in lervo/unrecorded-checks-unreadable under the checkout's Git directory. Remove that file once its checks are looked at."
+    : `Lervo could not record the checks earlier gates kept (knowledge_kept_checks_replay_failed, ${failedOpenReplayKind(error)}); their marker stays for a later call.`;
+}
+
 /**
  * Records each check the markers keep, then removes them. Each is recorded with the identity its
  * first attempt had, so a check the store did take before it threw, or a replay stopped before the
  * removal, is recorded once. A store that fails keeps the marker for a later call; a check that
- * cannot be recorded is set aside (`UnreadableKeptChecksError`). Returns how many were recorded.
+ * cannot be recorded is set aside, and while any is, the replay rejects with
+ * `UnreadableKeptChecksError`. Returns how many were recorded.
  */
 export async function replayUnrecordedChecks(
   storage: KnowledgeStoreStorage,
@@ -83,7 +93,6 @@ export async function replayUnrecordedChecks(
   if (marker === null) return 0;
   const aside = `${marker}-unreadable`;
   let recorded = 0;
-  let setAside = false;
   for (const path of await claimMarkerFiles(dirname(marker), MARKER)) {
     const stats = await lstat(path).catch(markerGone);
     if (stats === null || !stats.isFile()) continue;
@@ -96,13 +105,10 @@ export async function replayUnrecordedChecks(
         if (kept !== null && recordedUnlessRefused(storage, kept)) recorded += 1;
         else unreadable.push(`${line}\n`);
       }
-    if (unreadable.length > 0) {
-      await appendFile(aside, unreadable.join(""), { mode: 0o600 });
-      setAside = true;
-    }
+    if (unreadable.length > 0) await appendFile(aside, unreadable.join(""), { mode: 0o600 });
     await rm(path, { force: true });
   }
-  if (setAside) throw new UnreadableKeptChecksError(aside);
+  if ((await lstat(aside).catch(markerGone)) !== null) throw new UnreadableKeptChecksError(aside);
   return recorded;
 }
 

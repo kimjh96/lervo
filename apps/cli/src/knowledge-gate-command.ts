@@ -106,7 +106,7 @@ export async function runKnowledgeGate(
       ...(claim === undefined ? {} : { claim }),
     });
     if (checked.replayFailure !== null)
-      io.stderr(`${gateMarkerReplayNotice(checked.replayFailure.error)}\n`);
+      io.stderr(`${gateMarkerReplayNotice(checked.replayFailure)}\n`);
     if (checked.kept !== null) io.stderr(`${keptCheckNotice(checked.kept.error)}\n`);
     if (checked.outcome === "late") return 0;
     if (checked.outcome === "held") {
