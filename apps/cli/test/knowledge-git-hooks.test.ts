@@ -170,16 +170,17 @@ describe("Lervo's pre-commit hook under a real commit", () => {
 
   /**
    * A stand-in gate that waits `seconds`, then takes its claim with `decision` as Lervo's gate
-   * does, keeps what the claim said in `settled` at the checkout's root, and goes on recording for
-   * `after` seconds before it exits with the decision's status.
+   * does, keeps what the claim said in `settled` at the checkout's root, prints `notice` if given,
+   * and goes on recording for `after` seconds before it exits with the decision's status.
    */
-  const claimingGate = (seconds: number, decision: "allowed" | "held", after = 0) =>
+  const claimingGate = (seconds: number, decision: "allowed" | "held", after = 0, notice = "") =>
     [
       'while [ "$#" -gt 0 ]; do [ "$1" = --claim ] && claim=$2; shift; done',
       `sleep ${seconds}`,
       "top=$(git rev-parse --show-toplevel)",
       decision === "held" ? "echo 'Held: owner rules changed' >&2" : ":",
       `if ln -s ${decision} "$claim" 2>/dev/null; then echo gate >"$top/settled"; else rm -f "$claim"; echo hook >"$top/settled"; fi`,
+      notice === "" ? ":" : `echo '${notice}' >&2`,
       `sleep ${after}`,
       `exit ${decision === "held" ? 3 : 0}`,
     ].join("\n");
@@ -226,6 +227,35 @@ describe("Lervo's pre-commit hook under a real commit", () => {
       expect(await marker()).toMatch(new RegExp(`^commit git_hook ${TIME} ${line}\n$`, "u"));
     }
   }, 30_000);
+
+  it("shows what a gate that answered said: notices after an allowed claim, a failure, a crash", async () => {
+    // ADR-0716: the gate takes its claim, then prints the documents a commit makes suspect.
+    const notice = "Lervo: README.md:3 may be stale (links apps/cli/src/x.ts, changed).";
+    const allowed = await committing(claimingGate(0, "allowed", 0, notice));
+    const result = await allowed.commit();
+    expect(result.committed).toBe(true);
+    expect(result.stderr).toContain(notice);
+    expect(await allowed.marker()).toBeNull();
+    // A gate that fails, aborts, or is killed on its own took no claim, yet it answered; a Node
+    // abort (134) and the out-of-memory killer (137) end above 128 like a stop, and still show.
+    for (const body of ["exit 2", "kill -ABRT $$", "kill -KILL $$"]) {
+      const failed = await committing(`echo 'Lervo crashed: ${body}' >&2; ${body}`);
+      const failure = await failed.commit();
+      expect(failure.committed, body).toBe(true);
+      expect(failure.stderr, body).toContain(`Lervo crashed: ${body}`);
+      expect(await failed.marker(), body).toMatch(/ gate_failed lervo-gate\.\S+\n$/u);
+    }
+  });
+
+  it("drops what a gate it gave up on had written, which shows only as the marker line", async () => {
+    const { commit, marker } = await committing(
+      `echo 'Lervo: half of a notice' >&2\n${claimingGate(3, "allowed")}`,
+    );
+    const result = await commit();
+    expect(result.committed).toBe(true);
+    expect(result.stderr).not.toContain("half of a notice");
+    expect(await marker()).toMatch(/ deadline lervo-gate\.\S+\n$/u);
+  }, 15_000);
 
   it("removes the claim of a gate that decided in time and writes no marker", async () => {
     const { root, commit, marker, claims } = await committing(claimingGate(0, "allowed"));
