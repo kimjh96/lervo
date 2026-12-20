@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a5b15bf85bf1b5f8e6f944c0"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message that waited when the owner pressed Stop is no longer written to the agent once the owner's next words lift the stop; it fails and its text comes back, as the stop promises."

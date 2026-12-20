@@ -42,8 +42,8 @@ it("keeps every per-name generated function body exactly equal to the full canon
     return result;
   }
   const full = functions(compiled.generatedSources.full);
-  expect(full.size).toBe(232);
-  expect(Object.keys(compiled.generatedSources.byName)).toHaveLength(232);
+  expect(full.size).toBe(233);
+  expect(Object.keys(compiled.generatedSources.byName)).toHaveLength(233);
   for (const [schema, source] of Object.entries(compiled.generatedSources.byName))
     for (const [name, body] of functions(source))
       expect(body, `${schema} ${name}`).toBe(full.get(name));
@@ -148,6 +148,6 @@ it("runs the actual bundled validation facade with exact errors, per-name loadin
       { encoding: "utf8" },
     ),
   );
-  expect(result.schemas).toBe(232);
+  expect(result.schemas).toBe(233);
   expect(result.cases).toBeGreaterThan(2000);
 }, 30000);

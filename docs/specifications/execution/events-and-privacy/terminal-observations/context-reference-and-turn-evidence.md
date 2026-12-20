@@ -83,6 +83,26 @@ These counts say what Lervo prepared, never that the provider received or follow
 
 Since [ADR-0687 delivery](../../../knowledge/knowledge-store/delivery.md) a prompt carries only part of a turn's rules, so this object no longer counts a turn's rules; the knowledge store's `knowledge.delivery.recorded` and `knowledge.delivery.observed` events do ([ADE sessions](../../product-surfaces/ade-sessions.md)). Those events record a delivery the hook made and, separately, its observed reach.
 
+### Query runs and the turn's own reads (schema 28)
+
+[ADR-0852](../../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) section 5 records every `lervo knowledge query` run, whatever it came to, as `knowledge.query.answered` in the project event store. Before it, a query that returned nothing, ran out of its budget, or failed was recorded nowhere. The payload has eight required fields:
+
+- `providerSessionDigest`, `providerTurnDigest`, and `contextEventId`: the open turn the query resolved before retrieval, under the same binding as its `agent_query` selections. All three are null for a run outside a turn, which is recorded with actor `user`; a run inside a turn is recorded with actor `agent` and its provider.
+- `purposeDigest`: the SHA-256 of the query sentence. The sentence itself is never stored.
+- `outcome`: `answered` with one or more sources, `no_sources`, `context_budget_exceeded`, or `failed`.
+- `failureCode`: the failure's own code for `failed`, lower-case and at most 96 characters, and null otherwise. A code that is not already in that form is lower-cased, its other characters become `_`, and `code_` is put first when it does not start with a letter, so distinct failures keep distinct codes.
+- `sourceCount`: the number of returned sources, at least 1 for `answered` and 0 for every other outcome.
+- `durationMs`: from accepted arguments to the outcome.
+
+A run whose arguments were refused is a usage error and is not recorded. A run that cannot be recorded leaves the query's output and exit status unchanged and prints `Lervo could not record this query run (<code>).` to stderr, so the miss is not silent. A store whose writer selects a version below 28 records no run.
+
+From the same schema, `terminal.turn.observed` gains an optional `loaded` object: which selected sources the turn read itself. The provider's adapter reads the turn's tool calls from the stretch of its transcript that the turn's skill and memory capture read, from its own prompt's start to the `Stop`'s end. The adapter pairs each call with the result its transcript records. A call with no recorded result, or one a hook, the user, or a permission rule refused, read and wrote nothing. A call counts as a read only when the adapter declares that its result shows the text of the files it names (`textShown`), such as a Claude Code `Read` whose result is not marked as an error. A `Read` of a file too large to show returns an error and shows no text. A search that shows names, a count, or matching lines, such as `Grep` or `Glob`, only references its files. A shell command is never parsed for reads, so a file printed with `cat` is not one. A selected source whose path in the turn's checkout is among those reads is `loaded` with origin `agent_read`:
+
+- `{ origin: "agent_read", status: "observed", documentIds, readCount }`: the path-derived IDs of the selected sources read, at most 256, and the number of distinct paths whose text the file tools showed. A turn that read nothing is observed with an empty list and 0.
+- `{ origin: "agent_read", status: "unknown", reason }`: the reads could not be observed. `no_turn_reading` names a provider whose adapter reads no turn entries, `turn_start_unknown` a turn whose own prompt or start in the transcript is not proven, `transcript_unreadable` a stretch that could not be read, and `transcript_truncated` a stretch longer than one read of 1 MiB, whose earliest calls were not read. Unknown is never 0.
+
+`loaded` holds no path, so the payload keeps excluding absolute paths. A source read only after the turn wrote it still counts here: when it was read is the governance check's question. `selected` and `referenced` keep their meaning, and `loadingStatus` on the prepared context keeps describing the hook's own loading. Schemas 1 through 27 reject `loaded` on `terminal.turn.observed` and reject `knowledge.query.answered`. A store at 28 writes every observed turn at 28 with `loaded`; below it, the turn is written as before.
+
 `terminal.turn.declared` retains an opaque declaration and context ID, exact repository revision, task mode, canonicalization and knowledge dispositions, deliberation disposition, optional completed-deliberation ID, and time.
 
 These terminal events exclude prompts, retrieval-query text, bodies, final responses, transcripts, summaries, raw coordinates, configuration, secrets, and absolute paths. Agent declarations do not prove internal reasoning.
