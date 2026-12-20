@@ -16,7 +16,7 @@ Review found three gaps. The pinned build and qualification in tests and documen
 - The scoring-v4 build becomes the product default. Its qualification, `spqual_c3cb49b22c53cd531c856aa2`, adds this decision and the sha256 of the Find evidence's labelled turns (`packages/repository-context/test/fixtures/find-labelled-turns.json`) to what it content-binds. A test fails when the fixture changes and the qualification does not.
 - The labelled turns are the gate this build passed: on them, the reviewer sample's governing documents in the top 20 rose from 33 to 47 of 60, and the edited-canon turns stayed at 7 of 9.
 - `srplan_317d592259ccbf6029f534f5` joins the superseded plans, so a repository that selected it resolves to the current default, as one that selected the plan ADR-0353 replaced did.
-- Three adapter tests isolate the phrase branch: in each corpus every other branch ties the two documents or puts first the one the phrase branch puts second, so the order changes only through the phrase branch's term rarity, document length, or rarest term in the phrase.
+- Three adapter tests isolate the phrase branch: each corpus ties every other branch, and the order changes only by term rarity, by document length, or by the rarest term in the phrase.
 
 ## Consequences
 

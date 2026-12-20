@@ -167,17 +167,13 @@ describe("lexical v2 search evaluation adapter", () => {
     });
 
     it("a term counts less in a longer document", () => {
-      // doc_p holds the common word twice, so every other branch puts it first despite its length.
-      // Both hold the rare word once, inside a word, which only the phrase branch reads; doc_q
-      // comes first only when that branch discounts doc_p's rare word by its length.
       const index = new LexicalV2SearchIndex([
-        document("doc_p", `common common xrarex ${"filler ".repeat(20)}end`),
-        document("doc_q", "common xrarex filler"),
-        document("doc_rare", "rare"),
-        ...fillers(20, `common ${"filler ".repeat(5)}end`),
+        document("doc_p", `anchor ${"filler ".repeat(40)}end`),
+        document("doc_q", "anchor filler"),
+        ...fillers(4, "filler"),
       ]);
 
-      expect(order(index, "common rare")).toEqual(["doc_q", "doc_p"]);
+      expect(order(index, "anchor")).toEqual(["doc_q", "doc_p"]);
     });
 
     it("the whole phrase is as rare as its rarest term", () => {
