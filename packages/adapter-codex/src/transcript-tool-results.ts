@@ -19,6 +19,13 @@ import type { KnowledgeTurnToolResult } from "@lervo/adapter-contract";
  */
 const BLOCKED = ["Command blocked by PreToolUse hook: ", "Tool call blocked by PreToolUse hook: "];
 
+/** Whether a completed item's status marks its result as an error; another status marks none. */
+const ITEM_ERROR: Readonly<Record<string, boolean>> = {
+  completed: false,
+  failed: true,
+  declined: true,
+};
+
 type Fields = Record<string, unknown>;
 
 interface Call {
@@ -117,6 +124,7 @@ function itemResult(payload: Fields, answered: string | null): KnowledgeTurnTool
   const item = fields(payload.item);
   const timing = {
     ran: item.status !== "declined",
+    error: ITEM_ERROR[String(item.status)] ?? null,
     calledAt: isoTime(payload.started_at_ms),
     answeredAt: isoTime(payload.completed_at_ms) ?? answered,
   };
@@ -189,6 +197,8 @@ export function codexTurnToolResults(
       ...call,
       output,
       ran: !BLOCKED.some((start) => output.startsWith(start)),
+      // A direct call's output carries no error mark: a command's exit code is in its text.
+      error: null,
       answeredAt: at,
     });
   }

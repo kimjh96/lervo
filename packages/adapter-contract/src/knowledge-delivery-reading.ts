@@ -89,6 +89,11 @@ export interface KnowledgeTurnToolResult {
    * A call that ran and failed still ran.
    */
   readonly ran: boolean;
+  /**
+   * Whether the provider marked the result as an error, such as a file too large to read or a
+   * refused call, or null when the provider marks no error on this kind of result.
+   */
+  readonly error: boolean | null;
   /** When the call was recorded as made and as answered, as ISO times, or null when not recorded. */
   readonly calledAt: string | null;
   readonly answeredAt: string | null;
@@ -120,11 +125,11 @@ export interface KnowledgeDeliveryReading {
   /** One tool call of a turn as the turn judgment reads it (ADR-0808). */
   turnCall(toolName: string, input: unknown): KnowledgeTurnCall;
   /**
-   * Whether the call's result shows the text of the files its read names. A result that shows only
-   * their names, a count, or matching lines does not: those files are referenced, not loaded
-   * (ADR-0852, section 5).
+   * Whether the call's recorded result shows the text of the files its read names. A refused call,
+   * an error result, and a result that shows only their names, a count, or matching lines do not:
+   * those files are referenced, not loaded (ADR-0852, section 5).
    */
-  textShown(toolName: string, input: unknown): boolean;
+  textShown(call: KnowledgeTurnToolResult): boolean;
   /**
    * Every absolute path one tool call reaches by its structured fields: the directory it runs in,
    * and the paths a file tool's path fields, a search's pattern, or a patch's file headers name,
