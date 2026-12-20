@@ -3,6 +3,7 @@ import {
   interruptsTurns,
   reportsReceipts,
   reportsUsage,
+  resumesTurns,
   sendsImages,
   type HostedDecodedEvent,
   type HostedSentImage,
@@ -273,7 +274,10 @@ export class CoreLinkServer {
         this.openedOnce(request, known);
         return;
       }
-      this.decoders.open(decoderId, this.handlers.createDecoder(request.provider as string));
+      const decoder = this.handlers.createDecoder(request.provider as string);
+      // The session host moved the decoder off a replaced core inside a turn (pli_394cf43f).
+      if (request.inTurn === true && resumesTurns(decoder)) decoder.resumeTurn();
+      this.decoders.open(decoderId, decoder);
       const known = typeof request.sessionId === "string" ? this.name(decoderId, request) : null;
       this.decoders.setReads(decoderId, reads);
       this.openedOnce(request, known);
