@@ -272,12 +272,15 @@ export async function startWorkspace(
   let stage: WorkspaceStartStage = "workstream";
   try {
     const warming = ports.warmRepositorySnapshot?.(placement.workspacePath).catch(() => undefined);
-    const workstreamId = await ports.startWorkstream({
-      root: placement.workspacePath,
-      title,
-      objective: objectiveFor(request.instruction),
-    });
-    await warming;
+    // The warm-up writes the repository's snapshot cache, so it settles before any rollback and
+    // before a failed start answers; nothing of the start keeps writing after the start returns.
+    const workstreamId = await ports
+      .startWorkstream({
+        root: placement.workspacePath,
+        title,
+        objective: objectiveFor(request.instruction),
+      })
+      .finally(() => warming);
     stage = "launch";
     const prompt = await ports.sessionPrompt?.(placement.workspacePath);
     const { terminal, launch } = await prepareHookedLaunch(
