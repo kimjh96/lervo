@@ -68,6 +68,8 @@ pub(crate) enum Command {
         images: Vec<SentImage>,
         /// The number the interface gave it, if it gave one.
         message_id: Option<String>,
+        /// What it kept when it arrived, so a stop after it holds for it (`Turns::stopped_since`).
+        arrived: u64,
         reply: Reply,
     },
     /// The owner pressed Stop: what waits goes back. The provider was asked to stop already,

@@ -12,6 +12,7 @@ import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import { createTerminalStageObservation } from "./terminal-stage-observation.js";
 import { inProcessHookDelivery } from "./terminal-hook-delivery.js";
 import { prefetchTerminalPromptContext } from "./terminal-compact-context.js";
+import { syncCheckoutLervoAfterTurn } from "./checkout-lervo-command.js";
 import { settleTerminalTurns } from "./terminal-turn-settlement-worker.js";
 import { observeTerminalKnowledgeDeliveries } from "./terminal-knowledge-observation.js";
 import { serveTerminalContext, serveTerminalContextLaneProcess } from "./terminal-context-serve.js";
@@ -27,6 +28,10 @@ if (
   // Detached after Stop, it only warms caches: the next prompt computes a missing snapshot itself
   // and reports its own failure there, so a failure here loses no record and costs that prompt time.
   await prefetchTerminalPromptContext(process.cwd()).catch(() => undefined);
+  // pli_9e6e6b8f: what the turn wrote into a worktree's copy of an uncommitted .lervo/ reaches the
+  // main checkout now, not at the agent's next command; a failure stays in the copy's record, and
+  // the next command reports it.
+  await syncCheckoutLervoAfterTurn(process.cwd()).catch(() => undefined);
 } else if (process.argv[2] === "observe-knowledge") {
   // ADR-0687: records which delivered rules the transcript shows reached the model; a failure
   // leaves them pending, injection stays unknown, and the observer keeps it for the attention

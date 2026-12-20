@@ -58,3 +58,22 @@ export function governingDocumentsFor(index: GoverningIndex, path: string): stri
   }
   return [...found].sort((left, right) => left - right).map((entry) => index.documents[entry]!);
 }
+
+/**
+ * ADR-0852 §8: only the nearest level above `path` that a document names, the path itself first.
+ * A convention that names `apps/` governs every file below it, so it would outweigh the document
+ * that names the file; it counts only when nothing nearer is named. A level is a key with or
+ * without its trailing slash.
+ */
+export function nearestGoverningDocumentsFor(index: GoverningIndex, path: string): string[] {
+  const segments = path.split("/");
+  for (let length = segments.length; length >= 1; length -= 1) {
+    const prefix = segments.slice(0, length).join("/");
+    const found = new Set<number>([
+      ...(index.entries[prefix] ?? []),
+      ...(index.entries[`${prefix}/`] ?? []),
+    ]);
+    if (found.size > 0) return [...found].sort((l, r) => l - r).map((e) => index.documents[e]!);
+  }
+  return [];
+}

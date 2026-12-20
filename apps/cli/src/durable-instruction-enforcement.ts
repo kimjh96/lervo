@@ -2,7 +2,7 @@
 // at intake"), as it places its scope (ADR-0732): derived in the command before the candidate is
 // stored, and published with the rule's text in one version, so a new rule never starts as
 // `no_profile`. The owner is told the profile after the fact, with how to change it.
-import type { DurableInstructionPlan } from "@lervo/repository-knowledge";
+import type { DurableInstructionPlan, KnowledgeRuleAction } from "@lervo/repository-knowledge";
 import { knowledgeRuleEnforcementLines } from "@lervo/repository-knowledge";
 import {
   placeKnowledgeRuleEnforcementAtWrite,
@@ -24,6 +24,8 @@ export async function placeIntakeRuleEnforcement(input: {
   ask: AskKnowledgeRuleScope | undefined;
   /** Whether this command applies the rule: a profile it cannot store with it is not derived. */
   applies: boolean;
+  /** The scope actions intake derived for the rule, which the profile must cover (ADR-0852). */
+  actions?: readonly KnowledgeRuleAction[];
 }): Promise<KnowledgeRuleEnforcementPlacement | null> {
   const operation = input.plan.operations[0];
   if (
@@ -41,6 +43,7 @@ export async function placeIntakeRuleEnforcement(input: {
     text: operation.content,
     ask: input.ask(input.provider),
     now: input.now,
+    ...(input.actions === undefined ? {} : { actions: input.actions }),
   });
 }
 

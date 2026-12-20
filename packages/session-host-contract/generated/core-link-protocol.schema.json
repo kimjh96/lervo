@@ -2348,6 +2348,9 @@
         },
         "stopInput": {
           "type": "boolean"
+        },
+        "inTurn": {
+          "type": "boolean"
         }
       }
     },

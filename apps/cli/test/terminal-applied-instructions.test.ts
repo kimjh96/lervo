@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { appliedInstructionsOf } from "../src/terminal-turn-observation.js";
+import { appliedInstructionsOf } from "../src/terminal-prepared-payload.js";
 
 const report = (
   status: "complete" | "incomplete" | "unavailable",

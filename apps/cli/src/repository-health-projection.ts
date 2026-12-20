@@ -14,13 +14,13 @@ import type {
   ConvergenceContinuityState,
 } from "@lervo/repository-knowledge-runtime";
 import { recordedConvergenceStops, type HealthEventHistory } from "./repository-health-events.js";
+import { longestRecentStop } from "./repository-health-longest-stop.js";
 import {
   projectHealthFreshness,
   type HealthFreshnessCycleSource,
 } from "./repository-health-freshness.js";
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
 import { unknownHealthMeasure } from "./repository-health-measure.js";
-import type { HealthAppearanceState } from "./repository-health-appearance.js";
 import type { LinkWebSummary } from "./link-web-projection.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
 
@@ -49,8 +49,6 @@ export interface HealthProjectionSources {
   attention: OperatingAttentionReportV1;
   layout: RepositoryLayoutMigrationPlan | null;
   history: HealthEventHistory | null;
-  /** ADR-0548 first prepared appearance of each stop in an owner turn. */
-  appearance?: HealthAppearanceState | null;
   /** ADR-0551 link web over current Markdown, rebuilt when tracked Markdown changes. */
   linkWeb?: Pick<
     LinkWebSummary,
@@ -197,60 +195,32 @@ function convergence(
   return measure;
 }
 
-const APPEARANCE = ".lervo/state/repository-health-appearance.json";
-
 /**
- * ADR-0548: a stop's first prepared appearance in an owner turn. A stop that began before recording
- * is unknown; a recorded stop never shown so far is unreported for its whole duration.
+ * ADR-0852 decision 7: the longest stop of the last seven days, and whether a prepared turn carried
+ * a convergence stop line while it lasted, both read from the event stream.
  */
-function stopReporting(
-  input: HealthProjectionSources,
-  stop: { since: string },
-  durationMilliseconds: number,
-): { reportedAt: string | null; unreportedMilliseconds: number } | null {
-  const appearance = input.appearance ?? null;
-  const since = Date.parse(stop.since);
-  if (
-    appearance === null ||
-    since < Date.parse(appearance.recordingSince) ||
-    (appearance.prunedThrough != null && since <= Date.parse(appearance.prunedThrough))
-  )
-    return null;
-  const shown = appearance.stops.find((item) => item.since === stop.since);
-  if (shown === undefined)
-    return { reportedAt: null, unreportedMilliseconds: durationMilliseconds };
-  return {
-    reportedAt: shown.firstPreparedAt,
-    unreportedMilliseconds: Math.max(0, Date.parse(shown.firstPreparedAt) - Date.parse(stop.since)),
-  };
-}
-
 function longestStop(
   input: HealthProjectionSources,
 ): RepositoryHealthProjectionV1["measures"]["longestStop"] {
   if (input.history === null || !input.history.complete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
-  const stops = recordedConvergenceStops(input.history, input.now);
-  const duration = (s: (typeof stops)[number]) =>
-    Math.max(0, Date.parse(s.until ?? input.now.toISOString()) - Date.parse(s.since));
-  const longest = stops.sort((a, b) => duration(b) - duration(a))[0];
-  if (longest === undefined && convergence(input).status !== "within_target")
+  const longest = longestRecentStop(input.history, input.now);
+  if (longest === null && convergence(input).status !== "within_target")
     return unknownHealthMeasure("stop_start_unrecorded", [EVENTS, MAINTENANCE]);
-  const reporting = longest === undefined ? null : stopReporting(input, longest, duration(longest));
   const result = observed(
     {
-      since: longest?.since ?? null,
-      ageMilliseconds: longest === undefined ? 0 : duration(longest),
-      reportedAt: reporting?.reportedAt ?? null,
-      unreportedMilliseconds: reporting?.unreportedMilliseconds ?? null,
+      since: longest?.stop.since ?? null,
+      ageMilliseconds: longest?.durationMilliseconds ?? 0,
+      reportedAt: longest?.reporting?.reportedAt ?? null,
+      unreportedMilliseconds: longest?.reporting?.unreportedMilliseconds ?? null,
     },
     input.now.toISOString(),
     20 * 60_000,
-    reporting === null ? [EVENTS] : [EVENTS, APPEARANCE],
-    longest !== undefined,
+    [EVENTS],
+    longest !== null,
     input.now,
   );
-  if (longest !== undefined && reporting === null) {
+  if (longest !== null && longest.reporting === null) {
     result.coverage = "partial";
     result.reason = "attention_appearance_unrecorded";
   }

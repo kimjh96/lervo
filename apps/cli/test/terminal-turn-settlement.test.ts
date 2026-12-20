@@ -121,6 +121,20 @@ describe("the owner rules a prompt's context counts", () => {
     expect(uncounted?.schemaVersion).toBe(1);
     expect(uncounted?.payload).not.toHaveProperty("appliedInstructions");
   }, 60_000);
+
+  it("writes a schema-27 envelope that names a stop only when its line was carried (ADR-0852)", async () => {
+    const root = await repository(27);
+    await prompt(root, "turn-1");
+    const [prepared] = await events(root, ["terminal.context.prepared"]);
+    expect(prepared?.schemaVersion).toBe(27);
+    // This repository has no convergence stop, so no line was carried.
+    expect(prepared?.payload).not.toHaveProperty("convergenceStopShown");
+    const older = await repository(26);
+    await prompt(older, "turn-1");
+    const [before] = await events(older, ["terminal.context.prepared"]);
+    expect(before?.schemaVersion).toBe(15);
+    expect(before?.payload).not.toHaveProperty("convergenceStopShown");
+  }, 60_000);
 });
 
 describe("turns that end without a Stop hook", () => {

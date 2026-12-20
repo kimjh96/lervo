@@ -313,54 +313,76 @@ describe("health projection from recorded sources", () => {
     expect(stopped).toHaveLength(1);
   });
 
-  it("reports a recorded stop's first owner-turn appearance and a never-shown stop", () => {
+  it("reads from prepared turns whether a stop of the last seven days was shown (ADR-0852)", () => {
     const input = sources();
-    input.history!.events = [
-      event("repository.knowledge.stage.recorded", 1, "2026-10-18T04:46:00Z", {
+    const stop = (seq: number, at: string, state = "attention_required") =>
+      event("repository.knowledge.stage.recorded", seq, at, {
         obligationId: "one",
-        state: "attention_required",
-        failureCode: "document_directory_file_capacity_exceeded",
-      }),
-    ];
-    input.maintenance!.status.state = "attention_required";
-    input.maintenance!.status.reason = "document_directory_file_capacity_exceeded";
-    const age = healthNow.getTime() - Date.parse("2026-10-18T04:46:00Z");
-
-    input.appearance = {
-      schemaVersion: 1,
-      recordingSince: "2026-10-01T00:00:00Z",
-      stops: [
-        {
-          since: "2026-10-18T04:46:00Z",
-          reason: "document_directory_file_capacity_exceeded",
-          firstPreparedAt: "2026-10-18T05:46:00Z",
-        },
-      ],
+        state,
+        failureCode: "knowledge_verification_failed",
+      });
+    const turn = (seq: number, at: string, schemaVersion: number, shown: boolean) =>
+      ({
+        ...event("terminal.context.prepared", seq, at, {
+          ...(shown ? { convergenceStopShown: { since: null, reason: "x" } } : {}),
+        }),
+        schemaVersion,
+      }) as EventEnvelope;
+    // A longer stop that ended more than seven days ago is not counted.
+    const old = [stop(1, "2026-10-01T00:00:00Z"), stop(2, "2026-10-20T00:00:00Z", "current")];
+    const recent = [stop(3, "2026-10-28T00:00:00Z"), stop(4, "2026-10-29T00:00:00Z", "current")];
+    input.maintenance!.status.state = "current";
+    const longest = (events: EventEnvelope[]) => {
+      input.history!.events = [...old, ...recent, ...events];
+      return projectRepositoryHealth(input).measures.longestStop;
     };
-    expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
-      coverage: "complete",
-      reason: null,
-      value: { reportedAt: "2026-10-18T05:46:00Z", unreportedMilliseconds: 3_600_000 },
-    });
 
-    input.appearance = { ...input.appearance, stops: [] };
-    expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
+    // Shown from the first turn during the stop that carried a stop line.
+    expect(
+      longest([
+        turn(5, "2026-10-27T23:00:00Z", 26, false),
+        turn(6, "2026-10-28T00:30:00Z", 27, false),
+        turn(7, "2026-10-28T01:30:00Z", 27, true),
+        turn(8, "2026-10-28T02:30:00Z", 26, false),
+      ]),
+    ).toMatchObject({
+      status: "gap",
       coverage: "complete",
-      value: { reportedAt: null, unreportedMilliseconds: age },
+      value: {
+        since: "2026-10-28T00:00:00Z",
+        ageMilliseconds: 86_400_000,
+        reportedAt: "2026-10-28T01:30:00Z",
+        unreportedMilliseconds: 5_400_000,
+      },
     });
-
-    // A stop at or before the pruned bound may have been shown, so it stays unknown.
-    input.appearance = { ...input.appearance, prunedThrough: "2026-10-18T04:46:00Z" };
-    expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
+    // No turn during it carried one: never shown, for the whole stop.
+    expect(longest([turn(6, "2026-10-28T00:30:00Z", 27, false)])).toMatchObject({
+      coverage: "complete",
+      value: { reportedAt: null, unreportedMilliseconds: 86_400_000 },
+    });
+    // A turn below schema 27 before any shown one could not say, so reporting is unknown.
+    expect(
+      longest([
+        turn(6, "2026-10-28T00:30:00Z", 26, false),
+        turn(7, "2026-10-28T01:30:00Z", 27, true),
+      ]),
+    ).toMatchObject({
       coverage: "partial",
       reason: "attention_appearance_unrecorded",
+      value: { reportedAt: null, unreportedMilliseconds: null },
     });
-    input.appearance = { ...input.appearance, prunedThrough: null };
-    // A stop that began before recording may have appeared earlier, so it stays unknown.
-    input.appearance = { ...input.appearance, recordingSince: "2026-10-19T00:00:00Z" };
-    expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
-      coverage: "partial",
-      reason: "attention_appearance_unrecorded",
+    // A line carried after the stop ended never shows it: it was shown to no one while it lasted.
+    expect(longest([turn(6, "2026-10-29T00:30:00Z", 27, true)])).toMatchObject({
+      coverage: "complete",
+      value: { reportedAt: null, unreportedMilliseconds: 86_400_000 },
+    });
+    // Over an incomplete history a longer stop may lie in the missing events, so it is unknown.
+    input.history!.complete = false;
+    expect(longest([turn(7, "2026-10-28T01:30:00Z", 27, true)])).toMatchObject({
+      status: "unknown",
+      coverage: "unknown",
+      reason: "event_history_unavailable_or_bounded",
+      value: null,
     });
   });
 

@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleEnforcementLines,
+  knowledgeRuleUncoveredActions,
   knowledgeRuleUnenforced,
 } from "@lervo/repository-knowledge";
 import {
@@ -73,13 +74,18 @@ export function formatRuleEnforcement(reported: ReportedRules): string {
   const lines: string[] = [];
   for (const rule of reported.rules.filter(reportedRuleInForce)) {
     const enforcement = rule.enforcement ?? null;
-    const unenforced = knowledgeRuleUnenforced(enforcement);
+    const unenforced = knowledgeRuleUnenforced(enforcement, rule.scope.actions);
     lines.push(
       `${rule.ruleId}  ${rule.title}${unenforced === null ? "" : `  [owner_rule_unenforced: ${unenforced}]`}`,
     );
     if (enforcement === null)
       lines.push("  not decided for its current text; the turn judge reads it at every Stop");
-    else for (const line of knowledgeRuleEnforcementLines(enforcement)) lines.push(`  ${line}`);
+    else {
+      for (const line of knowledgeRuleEnforcementLines(enforcement)) lines.push(`  ${line}`);
+      const uncovered = knowledgeRuleUncoveredActions(rule.scope.actions, enforcement);
+      if (uncovered.length > 0)
+        lines.push(`  no point acts on its scope's ${uncovered.join(", ")}`);
+    }
   }
   if (lines.length === 0) lines.push("No owner rule is in force.");
   if (reported.unreadable.length > 0)

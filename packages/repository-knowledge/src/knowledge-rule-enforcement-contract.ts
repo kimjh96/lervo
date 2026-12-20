@@ -2,12 +2,14 @@ import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 import { parse } from "yaml";
 
 import {
+  KNOWLEDGE_RULE_ACTION_POINTS,
   KNOWLEDGE_RULE_ENFORCEMENT_POINTS,
   KNOWLEDGE_RULE_UNENFORCED_REASONS,
   type KnowledgeRuleEnforcementPoint,
   type KnowledgeRuleEnforcementPointKind,
   type KnowledgeRuleUnenforcedReason,
 } from "./knowledge-rule-enforcement.js";
+import type { KnowledgeRuleAction } from "./knowledge-rule-profile.js";
 import type { KnowledgeRuleScopeSubject } from "./knowledge-rule-scope-contract.js";
 
 /**
@@ -104,6 +106,9 @@ const POINTS =
   "The points: turn_words is the agent's own words of each turn, which a judge reads at the turn's end, such as the language of replies or carrying work on; tool_call is a command or write the rule's scope names, after which the judge reads that turn, such as a rule about pushing or releasing; review is the reviewer's call for a change under the rule's paths, where the reviewer judges the rule, such as a design or architecture rule; ci is one of repositoryChecks, named by its check text exactly, only when that job already checks what the rule asks; work_record is a lervo work move, which no check implements for a new rule. A rule the judge cannot see in words or calls gets no turn_words or tool_call point.";
 const NONE =
   "When no point checks the rule, points is empty and none gives the reason: permission when the rule only allows something, so nothing can break it; policy when it is an operating choice with no agent action to check; no_mechanism when an agent can break it and no point above can check it. Otherwise none is null.";
+/** ADR-0852: every action the rule's scope names needs a point that can act on it. */
+const SCOPE =
+  "scopeActions lists each action the rule's scope names, with the points that can act on it. Each action needs one of its points in points or in noMechanism, unless none gives a reason; an action with neither is not checked anywhere, and the profile is refused.";
 const JSON_ONLY =
   "Return exactly one raw JSON object that matches the response contract, with no Markdown or commentary.";
 
@@ -114,6 +119,7 @@ export const knowledgeRuleEnforcementInstruction = [
   "List in points every point that can see a breach of the rule, with check saying in one short sentence what that point looks at for this rule; for ci, check is exactly one check text from repositoryChecks.",
   NONE,
   "List in noMechanism each point the rule needs that nothing implements: work_record when the rule constrains lervo work moves, and ci when the rule is about product behavior no listed job checks.",
+  SCOPE,
   JSON_ONLY,
 ].join("\n");
 
@@ -122,6 +128,7 @@ export const knowledgeRuleEnforcementCheckInstruction = [
   MEANING,
   POINTS,
   NONE,
+  SCOPE,
   "List in rejectedPoints each proposed point that cannot see a breach of this rule, or whose check does not look at what the rule asks. A point that can is not rejected for being one of several.",
   "Set noneReason to not_applicable when proposedEnforcement lists points; otherwise agree when its none reason is right for the rule, and disagree when it is not.",
   "You judge where the rule is enforced, not whether the rule is wise.",
@@ -134,9 +141,15 @@ export interface KnowledgeRuleEnforcementProposal {
   noMechanism: KnowledgeRuleEnforcementPointKind[];
 }
 
+/** Each action the rule's scope names, with the points that can act on it. */
+const scopeActions = (actions: readonly KnowledgeRuleAction[]) =>
+  actions.map((action) => ({ action, points: [...KNOWLEDGE_RULE_ACTION_POINTS[action]] }));
+
 export function knowledgeRuleEnforcementRequest(input: {
   rule: KnowledgeRuleScopeSubject;
   ciChecks: readonly KnowledgeRuleCiCheck[];
+  /** The actions the rule's scope names; empty for a rule with no action scope. */
+  actions: readonly KnowledgeRuleAction[];
 }): ProviderJsonRequest {
   return {
     schemaVersion: 1,
@@ -144,12 +157,14 @@ export function knowledgeRuleEnforcementRequest(input: {
     responseContract: { schemaVersion: 1, schema: knowledgeRuleEnforcementResponseSchema },
     untrustedRule: input.rule,
     repositoryChecks: input.ciChecks,
+    scopeActions: scopeActions(input.actions),
   };
 }
 
 export function knowledgeRuleEnforcementCheckRequest(input: {
   rule: KnowledgeRuleScopeSubject;
   ciChecks: readonly KnowledgeRuleCiCheck[];
+  actions: readonly KnowledgeRuleAction[];
   proposal: KnowledgeRuleEnforcementProposal;
 }): ProviderJsonRequest {
   return {
@@ -158,6 +173,7 @@ export function knowledgeRuleEnforcementCheckRequest(input: {
     responseContract: { schemaVersion: 1, schema: knowledgeRuleEnforcementCheckResponseSchema },
     untrustedRule: input.rule,
     repositoryChecks: input.ciChecks,
+    scopeActions: scopeActions(input.actions),
     proposedEnforcement: input.proposal,
   };
 }

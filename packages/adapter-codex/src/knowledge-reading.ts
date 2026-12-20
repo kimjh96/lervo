@@ -135,6 +135,8 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   contextResetSources: "each_prompt",
   toolCalls: codexKnowledgeToolCalls,
   turnCall: codexTurnCall,
+  // Codex reads files only through shell commands, whose output Lervo does not read.
+  textShown: () => false,
   namedPaths: codexNamedPaths,
   turnToolResults: codexTurnToolResults,
   contextAnswer: (context) => answer({ additionalContext: context }),

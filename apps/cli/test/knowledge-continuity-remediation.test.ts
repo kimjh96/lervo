@@ -35,6 +35,17 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     expect(held).toContain("lervo repository node status");
   });
 
+  it("tells a hold for a newer event schema apart from an outdated writer", () => {
+    const newer = continuityRemediation({
+      code: "event_schema_newer",
+      severity: "attention",
+      detail: "event_writer_schema_newer",
+    });
+    expect(newer).toContain("newer than the release running its knowledge resident reads");
+    expect(newer).toContain("event_writer_schema_newer");
+    expect(newer).not.toContain("older than schema 4");
+  });
+
   it("names the missing or conflicting delegation-bound definition and its remedy (ADR-0477)", () => {
     expect(
       continuityRemediation({

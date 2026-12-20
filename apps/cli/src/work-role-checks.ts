@@ -3,7 +3,8 @@
 // nothing could be read for is `unknown`, with why. The judgment changes no record: it is said with
 // the move, and the role sources it was read from say it again on the next read. Nothing here asks
 // GitHub (ADR-0700): `installed_app` is read from the installed runs recorded for the work
-// (ADR-0851); every other category has no reader yet, so its checks are `unknown` as unread.
+// (ADR-0851) and `tests` from the test runs recorded for it (ADR-0859); every other category has
+// no reader yet, so its checks are `unknown` as unread.
 import { readAgentRoleId } from "@lervo/agent-workforce";
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
 import {
@@ -16,14 +17,19 @@ import type { RoleEvaluationCheck } from "@lervo/schemas";
 
 import { installedAppReader, type InstalledRunReaderPorts } from "./work-installed-reader.js";
 import { readInstalledRuns } from "./work-installed-runs.js";
+import { testsReader, type TestRunReaderPorts } from "./work-tests-reader.js";
+import { readTestRuns } from "./work-test-runs.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
-/** The categories Lervo reads evidence for on the work's commit (ADR-0846, ADR-0851). */
+/** The categories Lervo reads evidence for on the work's commit (ADR-0846, ADR-0851, ADR-0859). */
 function workRoleCheckReaders(
   subject: WorkRoleCheckSubject,
   ports: WorkRoleCheckPorts,
 ): RoleCheckReaders {
-  return { installed_app: installedAppReader(subject, ports) };
+  return {
+    installed_app: installedAppReader(subject, ports),
+    tests: testsReader(subject, ports),
+  };
 }
 
 /** Why no check of the worker's role was judged. */
@@ -51,7 +57,7 @@ export interface WorkRoleChecks extends WorkRoleCheckSubject {
 }
 
 /** What the judgment reads, replaceable in tests. */
-export interface WorkRoleCheckPorts extends InstalledRunReaderPorts {
+export interface WorkRoleCheckPorts extends InstalledRunReaderPorts, TestRunReaderPorts {
   /** The agent's role, or null when the project's agents name no such agent. */
   roleOf(agentId: string): Promise<string | null>;
   checksOf(roleId: string): Promise<readonly RoleEvaluationCheck[]>;
@@ -115,9 +121,10 @@ export async function judgeWorkRoleChecks(
 }
 
 /**
- * The ports of the repository at `root`: its agents, its role sources, the installed runs recorded
- * for its work, and its Git, where `merge-base --is-ancestor` exiting 1 means the revision does not
- * hold the commit and any other failure leaves the check unreadable.
+ * The ports of the repository at `root`: its agents, its role sources, the installed and test runs
+ * recorded for its work, and its Git, where `merge-base --is-ancestor` exiting 1 means the revision
+ * does not hold the commit, and any other failure, or a commit `rev-parse` cannot name, leaves the
+ * check unreadable.
  */
 export function workRoleCheckPorts(root: string): WorkRoleCheckPorts {
   const resolveRole = createRoleContractResolver(root);
@@ -125,6 +132,11 @@ export function workRoleCheckPorts(root: string): WorkRoleCheckPorts {
     roleOf: (agentId) => readAgentRoleId(root, agentId, { readOnly: true }),
     checksOf: async (roleId) => (await resolveRole(roleId)).definition.evaluation.checks,
     installedRuns: (itemId) => readInstalledRuns(root, itemId),
+    testRuns: (itemId) => readTestRuns(root, itemId),
+    fullCommit: async (commit) =>
+      (
+        await runGit(root, ["rev-parse", "--verify", "--end-of-options", `${commit}^{commit}`])
+      ).trim(),
     holds: (commit, revision) =>
       runGit(root, ["merge-base", "--is-ancestor", commit, revision]).then(
         () => true,

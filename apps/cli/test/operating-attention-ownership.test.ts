@@ -409,7 +409,13 @@ describe("attention authority at consequential effects", () => {
       state: "observed",
       itemId: "owner_rule_unenforced",
       rules: [
-        { ruleId: "rule_a", title: "A product rule", reason: "review_only", noMechanism: ["ci"] },
+        {
+          ruleId: "rule_a",
+          title: "A product rule",
+          reason: "review_only",
+          noMechanism: ["ci"],
+          uncoveredActions: [],
+        },
       ],
       unreadableStore: null,
     },
@@ -643,6 +649,23 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       lastSeenAt: healthNow.toISOString(),
     },
+    knowledge_stop_unshown: {
+      ...base,
+      kind: "knowledge_stop_unshown",
+      state: "informational",
+      itemId: "knowledge_stop_unshown:2026-10-28T00:00:00.000Z",
+      since: "2026-10-28T00:00:00.000Z",
+      until: "2026-10-29T00:00:00.000Z",
+      durationMilliseconds: 86_400_000,
+    },
+    knowledge_stop_unshown_unreadable: {
+      ...base,
+      kind: "knowledge_stop_unshown_unreadable",
+      state: "observed",
+      itemId: "knowledge_stop_unshown_unreadable",
+      path: ".lervo/state/knowledge/unshown-stops.json",
+      reason: "lock",
+    },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
 
   it.each(Object.values(items))("describes a $kind item in the report", (item) => {
@@ -741,6 +764,8 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_convergence_owner", "knowledge resident", false],
     ["knowledge_publication", "knowledge resident", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],
+    ["knowledge_stop_unshown", "knowledge resident", false],
+    ["knowledge_stop_unshown_unreadable", "knowledge resident", false],
     // ADR-0695: the sweep reports after the fact; a kept conversation is a notice, not a request.
     ["conversations_cleaned", "conversation cleanup", false],
     ["conversations_unrecoverable", "conversation cleanup", false],
