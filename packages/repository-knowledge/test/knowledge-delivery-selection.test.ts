@@ -95,14 +95,28 @@ describe("delivery scope", () => {
     expect(knowledgeGlobMatch("apps/cli", "apps/cli-two/a.ts")).toBeNull();
   });
 
-  it("brings a rule narrowed to edit at prompts, reads, and writes, never at the start or other actions (review of #1290)", () => {
+  it("brings a rule narrowed to edit at prompts and writes, never at reads, the start, or other actions", () => {
     // The scope derivation's instructions say this of `edit`; a rule that also governs another act
-    // lists that act too.
+    // lists that act too. A read, or a call Lervo does not classify, is not an edit (ADR-0856).
     const edit = rule("e1", "scope:\n  actions: [edit]");
     expect(knowledgeScopeMatch(edit, { kind: "session_start" }, anyone)).toBeNull();
     expect(knowledgeScopeMatch(edit, { kind: "prompt" }, anyone)).toBe(1);
-    expect(knowledgeScopeMatch(edit, { kind: "read", paths: ["apps/x.ts"] }, anyone)).toBe(1);
+    expect(knowledgeScopeMatch(edit, { kind: "read", paths: ["apps/x.ts"] }, anyone)).toBeNull();
+    expect(knowledgeScopeMatch(edit, { kind: "read", paths: [] }, anyone)).toBeNull();
     expect(knowledgeScopeMatch(edit, { kind: "write", paths: ["apps/x.ts"] }, anyone)).toBe(1);
+    // A rule naming both paths and edit governs edits there; a read of its path does not bring it.
+    const editHere = rule("e2", "scope:\n  paths: [apps/**]\n  actions: [edit]");
+    expect(
+      knowledgeScopeMatch(editHere, { kind: "read", paths: ["apps/x.ts"] }, anyone),
+    ).toBeNull();
+    expect(knowledgeScopeMatch(editHere, { kind: "write", paths: ["apps/x.ts"] }, anyone)).toBe(
+      knowledgeGlobMatch("apps/**", "apps/x.ts")! + 1,
+    );
+    // A path rule that names no action governs every act there, a read included.
+    const here = rule("p1", "scope:\n  paths: [apps/**]");
+    expect(
+      knowledgeScopeMatch(here, { kind: "read", paths: ["apps/x.ts"] }, anyone),
+    ).not.toBeNull();
     for (const action of [
       "commit",
       "push",

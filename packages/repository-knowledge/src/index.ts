@@ -337,6 +337,7 @@ export * from "./knowledge-rule-move-denials.js";
 export * from "./knowledge-rule-enforcement-change.js";
 export * from "./knowledge-rule-enforcement-contract.js";
 export * from "./knowledge-rule-profile-item.js";
+export * from "./knowledge-rule-scope-due.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";

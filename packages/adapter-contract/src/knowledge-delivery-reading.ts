@@ -120,6 +120,12 @@ export interface KnowledgeDeliveryReading {
   /** One tool call of a turn as the turn judgment reads it (ADR-0808). */
   turnCall(toolName: string, input: unknown): KnowledgeTurnCall;
   /**
+   * Whether the call's result shows the text of the files its read names. A result that shows only
+   * their names, a count, or matching lines does not: those files are referenced, not loaded
+   * (ADR-0852, section 5).
+   */
+  textShown(toolName: string, input: unknown): boolean;
+  /**
    * Every absolute path one tool call reaches by its structured fields: the directory it runs in,
    * and the paths a file tool's path fields, a search's pattern, or a patch's file headers name,
    * with `~` read as `home`. A shell command's text is never read for paths (ADR-0808). A rule

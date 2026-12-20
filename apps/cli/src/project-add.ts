@@ -190,6 +190,32 @@ export function cloneFolderName(url: string): string {
   return name;
 }
 
+/** A repository link as Git compares it: without trailing slashes or `.git`. */
+function sameRepositoryLink(url: string): string {
+  return url
+    .trim()
+    .replace(/[/\\]+$/u, "")
+    .replace(/\.git$/u, "");
+}
+
+/**
+ * Whether the folder at `path` is a checkout one of whose remotes is `url`, so a clone into it
+ * would clone the same repository again. A folder Git cannot read is not.
+ */
+async function clonesLink(path: string, url: string): Promise<boolean> {
+  try {
+    const remotes = await runGit(path, ["config", "--get-regexp", "^remote\\..*\\.url$"], {
+      timeout: GIT_TIMEOUT_MS,
+    });
+    const wanted = sameRepositoryLink(url);
+    return remotes
+      .split("\n")
+      .some((line) => sameRepositoryLink(line.slice(line.indexOf(" ") + 1)) === wanted);
+  } catch {
+    return false;
+  }
+}
+
 async function insideGitWorkTree(path: string): Promise<boolean> {
   try {
     return (
@@ -277,8 +303,14 @@ export async function addProject(
   await outsideWorkTree(source.into);
   if (source.kind === "clone") {
     const destination = join(source.into, cloneFolderName(source.url));
-    if (await exists(destination))
+    if (await exists(destination)) {
+      if (await clonesLink(destination, source.url))
+        throw new ProjectAddError(
+          "project_already_cloned",
+          `${destination} is already a clone of this repository. Add that folder instead.`,
+        );
       throw new ProjectAddError("project_folder_exists", `${destination} already exists.`);
+    }
     try {
       await runGit(source.into, ["clone", "--quiet", "--", source.url, destination], {
         timeout: options.cloneTimeoutMs ?? CLONE_TIMEOUT_MS,

@@ -10,6 +10,7 @@ import {
   refreshRelationWeb,
   repositoryScanPriority,
   repositoryTrackedFiles,
+  type DocumentLinkWeb,
 } from "@lervo/repository-knowledge";
 
 import { readPrivateStateJson, writePrivateStateJson } from "./private-state-file.js";
@@ -43,11 +44,17 @@ function needsInboundLink(path: string, canonical: boolean): boolean {
   return canonical && path.includes("/") && !/(^|\/)(README|index)\.mdx?$/iu.test(path);
 }
 
-/**
- * ADR-0551: rebuilds the link web only when tracked Markdown changed, off the prompt path.
- * Untracked but not ignored Markdown counts, so a new document is linked before it is committed.
- */
-export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSummary> {
+/** The repository's current Markdown, the files that resolve links, and the layout taxonomy. */
+export interface LinkWebInput {
+  files: readonly string[];
+  documents: readonly { path: string; content: string }[];
+  taxonomy: Awaited<ReturnType<typeof loadDecisionTaxonomy>>;
+  /** Content and every link target path decide the web, so both bind reuse. */
+  inputDigest: string;
+}
+
+/** Reads the link web's input without writing anything. */
+export async function readLinkWebInput(root: string): Promise<LinkWebInput> {
   const files = await repositoryTrackedFiles(root);
   // Lervo-generated outputs under .lervo are projections, not repository knowledge.
   const markdown = files
@@ -71,7 +78,6 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
       content: await readFile(resolve(root, entry.path), "utf8"),
     })),
   );
-  // Content and every link target path decide the result, so both bind reuse.
   const digest = createHash("sha256");
   for (const document of documents)
     digest.update(
@@ -81,7 +87,37 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
   // The layout taxonomy decides canonical and archive scopes, so it binds reuse too.
   const taxonomy = await loadDecisionTaxonomy(root);
   digest.update(`\0${JSON.stringify(taxonomy)}`);
-  const inputDigest = `sha256:${digest.digest("hex")}`;
+  return { files, documents, taxonomy, inputDigest: `sha256:${digest.digest("hex")}` };
+}
+
+/** ADR-0551: the deterministic link web over the input; the one place it is built. */
+export function linkWebOf(input: LinkWebInput): DocumentLinkWeb {
+  const trackedPaths = new Set<string>();
+  for (const path of input.files) {
+    trackedPaths.add(path);
+    const segments = path.split("/");
+    for (let index = 1; index < segments.length; index += 1)
+      trackedPaths.add(segments.slice(0, index).join("/"));
+  }
+  return buildDocumentLinkWeb({
+    documents: input.documents,
+    trackedPaths,
+    canonical: (path) =>
+      needsInboundLink(
+        path,
+        repositoryScanPriority(path, input.taxonomy) === "canonical_documents",
+      ),
+    archiveScopes: archiveScopes(input.taxonomy),
+  });
+}
+
+/**
+ * ADR-0551: rebuilds the link web only when tracked Markdown changed, off the prompt path.
+ * Untracked but not ignored Markdown counts, so a new document is linked before it is committed.
+ */
+export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSummary> {
+  const input = await readLinkWebInput(root);
+  const { inputDigest } = input;
   const previous = await readLinkWeb(root);
   if (previous?.inputDigest === inputDigest && (await governingIndexPresent(root))) {
     // Unchanged input is re-observed, so an idle repository's measure does not expire.
@@ -91,26 +127,13 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
     return reobserved;
   }
 
-  const trackedPaths = new Set<string>();
-  for (const path of files) {
-    trackedPaths.add(path);
-    const segments = path.split("/");
-    for (let index = 1; index < segments.length; index += 1)
-      trackedPaths.add(segments.slice(0, index).join("/"));
-  }
   // ADR-0552, roadmap item 8: the governing index the Stop check reads is a view of the relation
   // web, refreshed here from the same documents. A web that cannot be refreshed keeps the last
   // index, so the next changed input tries again.
   const relation = await refreshRelationWeb(root, { commands: "stored", now });
   if (relation.status === "current")
     await writeGoverningIndex(root, governingIndexFromRelationWeb(relation.web));
-  const web = buildDocumentLinkWeb({
-    documents,
-    trackedPaths,
-    canonical: (path) =>
-      needsInboundLink(path, repositoryScanPriority(path, taxonomy) === "canonical_documents"),
-    archiveScopes: archiveScopes(taxonomy),
-  });
+  const web = linkWebOf(input);
   const summary: LinkWebSummary = {
     schemaVersion: 1,
     observedAt: now.toISOString(),

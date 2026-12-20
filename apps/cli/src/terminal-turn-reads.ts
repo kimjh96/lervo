@@ -1,7 +1,8 @@
 // What a closing turn read and wrote through the provider's own file tools, in order, from its
-// stretch of the provider's transcript (ADR-0852, section 5). Only a call the adapter declares as
-// touching just the files its path fields name counts as a read: a shell command is never parsed
-// for reads, so a file it printed is not one. Any other call is an `unobserved` step, since it may
+// stretch of the provider's transcript (ADR-0852, section 5). Only a call whose result the adapter
+// declares shows the text of the files it reads counts as a read: a search that shows names, a
+// count, or matching lines does not, and a shell command is never parsed for reads, so a file it
+// printed is not one. A call that is not only a file tool is an `unobserved` step, since it may
 // have read anything. The whole stretch is read, in bounded chunks: the adapter reads a tool call
 // from its own line, so chunks of whole lines give the calls the whole stretch does. A turn whose
 // stretch cannot be read whole is `unknown` with why, never an empty or partial list.
@@ -17,8 +18,8 @@ import {
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 
 /**
- * One call of the turn: the absolute paths a file tool read or wrote, or a call that is not only a
- * file tool, such as a shell command, whose reads are not observed.
+ * One call of the turn: the absolute paths whose text a file tool showed, or that it wrote, or a
+ * call that is not only a file tool, such as a shell command, whose reads are not observed.
  */
 export type TurnFileStep =
   | { readonly kind: "read" | "write"; readonly paths: readonly string[] }
@@ -54,8 +55,9 @@ export async function turnFileSteps(input: {
         if (entry.kind !== "tool") continue;
         const filesOnly = reading.turnCall(entry.toolName, entry.input).filesOnly;
         if (!filesOnly) steps.push({ kind: "unobserved" });
+        const textShown = reading.textShown(entry.toolName, entry.input);
         for (const call of reading.toolCalls(entry.toolName, entry.input, input.workingDirectory))
-          if (call.kind === "write" || (call.kind === "read" && filesOnly))
+          if (call.kind === "write" || (call.kind === "read" && textShown))
             steps.push({ kind: call.kind, paths: call.paths });
       }
     },
@@ -83,8 +85,8 @@ export type TerminalTurnLoaded =
 const LOADED_DOCUMENTS = 256;
 
 /**
- * The selected sources whose bytes in `checkout` the turn read through a file tool, with how many
- * distinct paths that tool read in all. A source read only after the turn wrote it still counts:
+ * The selected sources whose text in `checkout` the turn read through a file tool, with how many
+ * distinct paths such tools read in all. A source read only after the turn wrote it still counts:
  * when it was read is the governance check's question, not this one's.
  */
 export function turnLoaded(

@@ -372,6 +372,19 @@ describe("health projection from recorded sources", () => {
       reason: "attention_appearance_unrecorded",
       value: { reportedAt: null, unreportedMilliseconds: null },
     });
+    // A line carried after the stop ended never shows it: it was shown to no one while it lasted.
+    expect(longest([turn(6, "2026-10-29T00:30:00Z", 27, true)])).toMatchObject({
+      coverage: "complete",
+      value: { reportedAt: null, unreportedMilliseconds: 86_400_000 },
+    });
+    // Over an incomplete history a longer stop may lie in the missing events, so it is unknown.
+    input.history!.complete = false;
+    expect(longest([turn(7, "2026-10-28T01:30:00Z", 27, true)])).toMatchObject({
+      status: "unknown",
+      coverage: "unknown",
+      reason: "event_history_unavailable_or_bounded",
+      value: null,
+    });
   });
 
   it("counts only the seven-day window and never calls bounded partial history zero", () => {
