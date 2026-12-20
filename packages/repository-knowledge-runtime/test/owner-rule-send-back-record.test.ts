@@ -179,6 +179,11 @@ describe("the send-back record (ADR-0854)", () => {
     expect(sendBackCarries(told!, later60, where)).toBe(false);
     expect(sendBackCarries(told!, broke(EVIDENCE, "b", 45), where)).toBe(false);
     expect(sendBackCarries(told!, broke(LANGUAGE, "b", 45), { path: "/other.jsonl" })).toBe(false);
+    // A place without a transcript names no byte of a known file, so it carries nothing even when
+    // the break's place is also without one.
+    expect(
+      sendBackCarries({ ...told!, path: null }, broke(LANGUAGE, "a", 40), { path: null }),
+    ).toBe(false);
   });
 
   it("settles a delivered send-back kept by later judged words that do not break its rule", () => {
