@@ -288,6 +288,9 @@ describe("the checkout a test run reads, by Git (ADR-0859)", () => {
     git(root, "add", "pkg/check.mjs");
     git(root, "commit", "-q", "-m", "check");
     const head = git(root, "rev-parse", "HEAD");
+    // A configuration that makes `git diff` relative to the subdirectory leaves the top's changes
+    // out unless the read says otherwise (Bora on #1926).
+    git(root, "config", "diff.relative", "true");
     const { checkout } = testedWorkPorts(join(root, "pkg"), process.env);
     await expect(checkout()).resolves.toEqual({ commit: head, changed: [] });
     await writeFile(join(root, "helper.mjs"), "export {};\n");
