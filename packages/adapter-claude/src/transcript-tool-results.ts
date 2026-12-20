@@ -3,7 +3,8 @@
 // `tool_result` block of a later `user` line that names that `id` as `tool_use_id`. A subagent's
 // lines (`isSidechain`) are not the agent's. A call a `PreToolUse` hook refused is recorded as an
 // error result whose text starts with `PreToolUse:<tool> hook error:`; a call the user or a
-// permission rule refused is recorded with Claude Code's refusal text. Neither ran.
+// permission rule refused is recorded with Claude Code's refusal text. Neither ran. Claude Code marks
+// every error result, a refusal or a call that ran and failed, with `is_error`.
 import type { KnowledgeTurnToolResult } from "@lervo/adapter-contract";
 
 interface TranscriptLine {
@@ -96,7 +97,13 @@ export function claudeTurnToolResults(
         calls.delete(id as string);
         const output = resultText(block.content);
         const refused = block.is_error === true && NOT_RUN.some((start) => start.test(output));
-        results.push({ ...call, output, ran: !refused, answeredAt: at });
+        results.push({
+          ...call,
+          output,
+          ran: !refused,
+          error: block.is_error === true,
+          answeredAt: at,
+        });
       }
     }
   }
