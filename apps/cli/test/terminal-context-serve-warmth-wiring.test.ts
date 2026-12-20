@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 
 import type { TerminalContextRequest } from "../src/terminal-context-request.js";
 import type { startTerminalContextServer } from "../src/terminal-context-server.js";
@@ -10,11 +10,13 @@ import type { startTerminalContextServer } from "../src/terminal-context-server.
 type ServerOptions = Parameters<typeof startTerminalContextServer>[0];
 
 // Orin (#1928): the serve process must hand its server a run that feeds the server's warmth, or the
-// server keeps warming a checkout no hook asked for. The server and its warmth stand in here: the
-// server keeps the options it was given and stops the process; the warmth keeps what it was told.
+// server keeps warming a checkout no hook asked for, and it must start that warmth, or nothing warms
+// at all (pli_173fbe89). The server and its warmth stand in here: the server keeps the options it
+// was given and stops the process; the warmth keeps what it was told.
 const given: { server?: ServerOptions } = {};
 const served = vi.fn();
 const beforeRequest = vi.fn(async () => true);
+const start = vi.fn(async () => undefined);
 class Started extends Error {}
 
 vi.mock("../src/terminal-context-server.js", async (importOriginal) => ({
@@ -34,7 +36,7 @@ vi.mock("../src/terminal-context-stats.js", async (importOriginal) => ({
 }));
 vi.mock("../src/terminal-context-warmth.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  terminalContextWarmth: vi.fn(() => ({ beforeRequest, served })),
+  terminalContextWarmth: vi.fn(() => ({ beforeRequest, served, start, stop: vi.fn() })),
 }));
 vi.mock("../src/terminal-context-served-hook.js", () => ({
   runServedTerminalHook: vi.fn(async () => ({ stdout: "{}\n", stderr: "", exitCode: 0 })),
@@ -42,6 +44,9 @@ vi.mock("../src/terminal-context-served-hook.js", () => ({
 
 const { serveTerminalContext } = await import("../src/terminal-context-serve.js");
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
+const { startTerminalContextServer: startServer } =
+  await import("../src/terminal-context-server.js");
+const { terminalContextWarmth } = await import("../src/terminal-context-warmth.js");
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -81,4 +86,37 @@ it("hands its server a run that waits on the server's warmth and tells it each c
   expect(beforeRequest).toHaveBeenCalledTimes(1);
   expect(served.mock.calls).toEqual([["/stopped"]]);
   expect(runServedTerminalHook).toHaveBeenCalledTimes(1);
+});
+
+it("starts its warmth once the server listens, and lets it see the server busy only then", async () => {
+  let listen = () => undefined as void;
+  const ready = new Promise<void>((resolve) => {
+    listen = resolve;
+  });
+  const server = { ready, busy: vi.fn(() => true), releaseSocket: vi.fn(), finish: vi.fn() };
+  delete given.server;
+  vi.mocked(startServer).mockImplementationOnce((options: ServerOptions) => {
+    given.server = options;
+    return server as unknown as ReturnType<typeof startServer>;
+  });
+  // The process would tell its supervisor and wait for a signal; neither reaches the test runner.
+  const send = process.send;
+  process.send = vi.fn(() => true);
+  onTestFinished(() => {
+    if (send === undefined) delete process.send;
+    else process.send = send;
+  });
+  vi.spyOn(process, "on").mockImplementation(() => process);
+  vi.spyOn(process, "once").mockImplementation(() => process);
+
+  void serveTerminalContext(await entry());
+  await vi.waitFor(() => expect(given.server).toBeDefined());
+  const [warmthInput] = vi.mocked(terminalContextWarmth).mock.lastCall!;
+  expect(start).not.toHaveBeenCalled();
+  expect(warmthInput.busy()).toBe(false);
+
+  listen();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+  expect(warmthInput.busy()).toBe(true);
+  expect(server.busy).toHaveBeenCalled();
 });
