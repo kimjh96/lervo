@@ -30,7 +30,7 @@ import {
   originGitHubRepository,
   agentMemoryCanonUnchecked,
   readAgentMemory,
-  readDeliverableKnowledgeRules,
+  readKnowledgeRuleSetDigest,
   readKnowledgeStore,
   readPlanLedgerWithin,
   recordKnowledgeDelivery,
@@ -102,14 +102,15 @@ export async function readSessionMemory(input: {
       await project?.close();
     }
   }
-  // An entry the check against canon has not settled is delivered marked so (ADR-0693).
-  const rules = await readDeliverableKnowledgeRules(input.storage, input.evidenceRoot).catch(
+  // An entry the check against canon has not settled is delivered marked so (ADR-0693). The check
+  // compares the rule set's digest alone, which reads no rule bodies (pli_34cf6939).
+  const ruleSetDigest = await readKnowledgeRuleSetDigest(input.storage, input.evidenceRoot).catch(
     () => null,
   );
   const unchecked =
-    rules === null
+    ruleSetDigest === null
       ? null
-      : await agentMemoryCanonUnchecked(input.evidenceRoot, entries, rules.ruleSetDigest);
+      : await agentMemoryCanonUnchecked(input.evidenceRoot, entries, ruleSetDigest);
   const marked: DeliverableAgentMemory[] = entries.map((stored) => {
     const checkable = stored.entry.kind === "decision" || stored.entry.kind === "feedback";
     const why = !checkable
