@@ -86,6 +86,38 @@ describe("the turn's file steps at Stop", () => {
     });
   });
 
+  it("never counts a search that shows names, a count, or matching lines as loaded (ADR-0852, section 5)", async () => {
+    // Orin's cases from the review of #1903 at c2d83e99e, and a search that shows matching lines.
+    const checkout = "/work/repo";
+    const unread = "/work/repo/docs/unread.md";
+    const { start, end } = await transcript(
+      "",
+      [
+        called("msg_1", "Grep", {
+          pattern: "never-present",
+          path: unread,
+          output_mode: "files_with_matches",
+        }),
+        called("msg_2", "Grep", { pattern: "x", path: unread, output_mode: "count" }),
+        called("msg_3", "Glob", { pattern: "*.md", path: unread }),
+        called("msg_4", "Grep", { pattern: "x", path: unread, output_mode: "content" }),
+      ].join(""),
+    );
+    const steps = await turnFileSteps({
+      provider: "claude",
+      start,
+      end,
+      workingDirectory: checkout,
+    });
+    expect(steps).toEqual({ status: "observed", steps: [] });
+    expect(turnLoaded(steps, selected, checkout)).toEqual({
+      origin: "agent_read",
+      status: "observed",
+      documentIds: [],
+      readCount: 0,
+    });
+  });
+
   it("observes a turn that read nothing as zero reads, not as unknown", async () => {
     const { start, end } = await transcript("", called("msg_1", "Bash", { command: "ls" }));
     const steps = await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" });
