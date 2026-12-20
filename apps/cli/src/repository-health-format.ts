@@ -82,6 +82,22 @@ export function carriedConvergenceStop(
   return { since: value.since, reason: value.reason };
 }
 
+type FindValue = NonNullable<RepositoryHealthProjectionV1["measures"]["find"]["value"]>;
+
+/**
+ * The governance check's gap (ADR-0852, section 5): each count with its own denominator, and its
+ * unknowns apart. A projection written before the check names no canon-named turns and shows none.
+ */
+function governanceGap(v: FindValue): string {
+  if (v.namedTurnCount === undefined || v.namedTurnCount === 0) return "";
+  const unknown = (count: number | undefined) => (count ? `, ${count} unknown` : "");
+  const query = `; ${v.noQueryTurnCount ?? 0}/${v.namedTurnCount} turns changed canon-named paths without a query${unknown(v.queryUnknownTurnCount)}`;
+  const selected = (v.governedTurnCount ?? 0) + (v.missedUnknownTurnCount ?? 0);
+  return selected === 0
+    ? query
+    : `${query}; ${v.missedTurnCount ?? 0}/${v.governedTurnCount ?? 0} turns missed the canon they selected${unknown(v.missedUnknownTurnCount)}`;
+}
+
 /**
  * Rendering is pure. A healthy repository costs no bytes. Each gap is one line naming the actor
  * that handles it; nothing is owner work (ADR-0561): held changes collapse into one Lervo debt
@@ -174,10 +190,7 @@ export function formatRepositoryHealth(
       v.replay == null
         ? ""
         : `; replay of ${v.replay.caseCount} past changes: recall ${percent(v.replay.recall)}, precision ${percent(v.replay.precision)}`;
-    const missed =
-      v.governedTurnCount === undefined || v.governedTurnCount === 0
-        ? ""
-        : `; ${v.missedTurnCount}/${v.governedTurnCount} changing turns missed governing canon`;
+    const missed = governanceGap(v);
     const named =
       v.codePathCount === undefined || v.codePathCount === 0
         ? ""

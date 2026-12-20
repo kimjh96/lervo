@@ -15,6 +15,8 @@ import {
 const repository = resolve(import.meta.dirname, "../../..");
 const { build } = createRequire(resolve(repository, "packages/schemas/package.json"))("esbuild");
 const roots = [];
+/** The schemas the catalog names; a schema added or removed changes it on purpose. */
+const SCHEMA_COUNT = 233;
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -42,8 +44,8 @@ it("keeps every per-name generated function body exactly equal to the full canon
     return result;
   }
   const full = functions(compiled.generatedSources.full);
-  expect(full.size).toBe(233);
-  expect(Object.keys(compiled.generatedSources.byName)).toHaveLength(233);
+  expect(full.size).toBe(SCHEMA_COUNT);
+  expect(Object.keys(compiled.generatedSources.byName)).toHaveLength(SCHEMA_COUNT);
   for (const [schema, source] of Object.entries(compiled.generatedSources.byName))
     for (const [name, body] of functions(source))
       expect(body, `${schema} ${name}`).toBe(full.get(name));
@@ -148,6 +150,6 @@ it("runs the actual bundled validation facade with exact errors, per-name loadin
       { encoding: "utf8" },
     ),
   );
-  expect(result.schemas).toBe(233);
+  expect(result.schemas).toBe(SCHEMA_COUNT);
   expect(result.cases).toBeGreaterThan(2000);
 }, 30000);
