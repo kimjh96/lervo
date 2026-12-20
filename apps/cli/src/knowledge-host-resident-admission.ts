@@ -38,9 +38,8 @@ export function residentStartFailureCode(error: unknown): string | null {
 }
 
 /**
- * Returns the host's admission: `admit` gives an admitted storage, or null after recording a hold
- * in `held`; `fail` reports a start that failed after admission began and, unless the resident is
- * already serving, holds the checkout under the failure's code so status never lists it as served.
+ * Returns the host's admission: `serve` opens the checkout and starts its resident, or records in
+ * `held` why it cannot, so status never lists a checkout as served before its resident started.
  */
 export function hostResidentAdmission(input: {
   held: Map<string, HeldResident>;
@@ -49,8 +48,7 @@ export function hostResidentAdmission(input: {
   now: () => Date;
   onFailure: (root: string, error: unknown) => void;
 }): {
-  admit: (root: string) => Promise<ProjectStorage | null>;
-  fail: (root: string, error: unknown, serving: boolean) => Promise<void>;
+  serve: (root: string, start: (storage: ProjectStorage) => void) => Promise<void>;
 } {
   const { held, workerId, activate, now } = input;
   const hold = async (root: string, reason: KnowledgeResidentHoldReason, detail: string | null) => {
@@ -139,14 +137,30 @@ export function hostResidentAdmission(input: {
     return null;
   };
 
-  return {
-    admit,
-    fail: async (root, error, serving) => {
+  /**
+   * Admits the checkout and starts its resident with `start`. The opened storage is this call's
+   * until `start` returns: a start that throws closes it and holds the checkout under the
+   * failure's code, keeping the hold's attempts so its retry backs off; the hold ends only once
+   * the resident has started (pli_d68897e2).
+   */
+  const serve = async (root: string, start: (storage: ProjectStorage) => void) => {
+    let storage: ProjectStorage | null = null;
+    try {
+      storage = await admit(root);
+      if (storage === null) return;
+      start(storage);
+    } catch (error) {
       input.onFailure(root, error);
-      if (serving) return;
+      await storage?.close().catch((closeError: unknown) => input.onFailure(root, closeError));
       await hold(root, "resident_start_failed", residentStartFailureCode(error)).catch(
         (holdError: unknown) => input.onFailure(root, holdError),
       );
-    },
+      return;
+    }
+    const ended = held.get(root);
+    held.delete(root);
+    await ended?.stop().catch((error: unknown) => input.onFailure(root, error));
   };
+
+  return { serve };
 }
