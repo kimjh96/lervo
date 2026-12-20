@@ -56,6 +56,19 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
     ]);
   });
 
+  it("reads `sed` editing in place, by any spelling of the option, as a possible write", () => {
+    for (const option of ["-i", "-ni", "-I", "--in-place", "--in-place=.bak", "--in-pl"]) {
+      const calls = shellStatementCalls(`sed ${option} s/a/b/ docs/a.md`, cwd);
+      expect(calls, option).toEqual([
+        { kind: "write", paths: expect.arrayContaining(["/repo/docs/a.md"]), possible: true },
+      ]);
+    }
+    // Another long option, and a script alone, leave it a read of its files.
+    expect(shellStatementCalls("sed --quiet -n 1,5p docs/a.md", cwd)).toEqual([
+      { kind: "read", paths: ["/repo/docs/a.md"] },
+    ]);
+  });
+
   it("reads a here-document body the shell passes as written", () => {
     const quoted = 'python3 - <<\'EOF\'\nopen("docs/b.md", "w")\nEOF';
     expect(possible(quoted)[0]).toMatchObject({

@@ -31,11 +31,22 @@ function absolute(path: string, directory: string): string | null {
   return isAbsolute(path) ? resolve(path) : resolve(directory, path);
 }
 
+/**
+ * Whether a `sed` word asks it to edit its files in place: a short option cluster holding `i`
+ * (GNU) or `I` (BSD), or `--in-place` with or without its suffix, or a prefix of it, which GNU
+ * `getopt_long` accepts as the whole option.
+ */
+function sedEditsInPlace(word: string): boolean {
+  if (/^-[a-zA-Z]*[iI]/u.test(word)) return true;
+  const long = /^--([^=]+)/u.exec(word)?.[1];
+  return long !== undefined && "in-place".startsWith(long);
+}
+
 /** Whether `command` is one Lervo reads as a plain read, and the paths it names when it is. */
 function readPaths(words: readonly string[], directory: string): string[] | null {
   const [command, ...rest] = words;
   if (command === undefined) return null;
-  if (command === "sed" && rest.some((word) => /^-[a-zA-Z]*i/u.test(word))) return null;
+  if (command === "sed" && rest.some(sedEditsInPlace)) return null;
   const operands = rest.filter((word) => word !== "" && !word.startsWith("-"));
   const paths = READS_OPERANDS.has(command)
     ? operands

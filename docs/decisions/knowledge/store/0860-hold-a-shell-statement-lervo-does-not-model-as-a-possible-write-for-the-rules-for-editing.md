@@ -75,11 +75,13 @@ Any figure the window cannot give is reported as unknown.
 - Names over-include: `pnpm` in `pnpm test` resolves to a path in the checkout. Only rules for editing are selected, so an over-included name costs at most a more specific rule for editing.
 - 1,176 of the 1,320 files written in the window were not named by any word of their call: formatters, generators, and builds write files their command never names. The rules for editing with no paths still reach those calls; the rules for editing particular paths do not.
 - For Codex, a redirection on a statement the adapter classifies as a read (`cat a > b`) is not seen as a write.
+- A plain read whose program writes through its own expression stays a read: `find -delete`, `find -exec rm`, `awk '{print > "f"}'`, and `sed 'w f'`. Reading those expressions would mean parsing each program's language, the cage this decision rejects. In the window, 1 of 25,414 shell calls wrote this way, outside the repository. The second stage sees what such a call wrote. `sed` editing in place is no plain read, by any spelling: `-i`, BSD `-I`, `--in-place`, with a suffix, or as a prefix GNU accepts.
 - Second stage, a separate record: attribute the files a turn wrote at `Stop` from the checkout's state, so the turn judgment counts what was written, not what a command named.
 
 ## Verification
 
-- `packages/adapter-contract/test/shell-statement-calls.test.ts`: statements become one possible write with their names; a `cd`, a classified action, and a read stay as before; an unexpanded word names nothing.
+- `packages/adapter-contract/test/shell-statement-calls.test.ts`: statements become one possible write with their names; a `cd`, a classified action, and a read stay as before; an unexpanded word names nothing; `sed` editing in place by each spelling is a possible write, and `sed --quiet -n` a read.
+- `apps/cli/test/terminal-knowledge-enforcement-state.test.ts`: a write's paths enter `writtenPaths` and a possible write's never do.
 - `packages/adapter-claude/test/knowledge-reading.test.ts` and `packages/adapter-codex/test/knowledge-reading.test.ts`: each adapter returns the possible write for its shell tool.
 - `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: a possible write selects the rules for editing with and without paths and is denied until the session holds them; it does not select a path rule with no action; a rule for every action comes as context and leaves no denied scope.
 - `apps/cli/test/terminal-knowledge-delivery.test.ts`: `python3 -c "open('apps/a.ts', 'w')"` is denied with the rule for editing and not the path rule, then runs.
