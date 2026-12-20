@@ -92,6 +92,11 @@ export default defineConfig({
       ),
       "@lervo/search-local": fromRoot("./packages/search-local/src/index.ts"),
       "@lervo/schemas": fromRoot("./packages/schemas/src/index.ts"),
+      // The schemas source imports this through its package `imports` map, whose default is the
+      // built file; tests read the source, so a run without a build (the lint job's) resolves too.
+      "#coordinate-data-validation": fromRoot(
+        "./packages/schemas/src/coordinate-data-validation.ts",
+      ),
       "@lervo/skills": fromRoot("./packages/skills/src/index.ts"),
       "@lervo/storage-contract": fromRoot("./packages/storage-contract/src/index.ts"),
       "@lervo/sync": fromRoot("./packages/sync/src/index.ts"),
