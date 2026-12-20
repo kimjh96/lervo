@@ -886,6 +886,44 @@ describe("the failed-open marker (Orin's condition 4)", () => {
     );
     expect(await grep()).toEqual({});
   });
+
+  it("tells a kept checks failure after a told failed-open one with the same kind of error (pli_3c7623a7)", async () => {
+    const root = await repository();
+    const directory = resolve(root, ".git/lervo");
+    /** Sets every marker file, under whatever name a claim gave it, to the mode. */
+    const markerFiles = async (mode: number) => {
+      for (const name of await readdir(directory)) await chmod(resolve(directory, name), mode);
+    };
+    const read = () => tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    await leaveFailedOpenMarker(
+      root,
+      "push",
+      "git_hook",
+      new Date("2026-12-01T08:00:00.000Z"),
+      GAVE_UP,
+    );
+    await markerFiles(0o000);
+    let first;
+    try {
+      first = (await read()).hookSpecificOutput!.additionalContext!;
+    } finally {
+      await markerFiles(0o600);
+    }
+    expect(first.endsWith(`\n\n${failedOpenUnreadable}`)).toBe(true);
+    await writeFile(resolve(directory, "unrecorded-checks"), "{ not json\n");
+    await chmod(resolve(directory, "unrecorded-checks"), 0o000);
+    let second;
+    try {
+      second = await read();
+    } finally {
+      await markerFiles(0o600);
+    }
+    // Only the kept checks failed now, with the error the told failed-open failure had.
+    expect(await checks(root)).toMatchObject([{ action: "push", outcome: "failed_open" }]);
+    expect(second.hookSpecificOutput!.additionalContext).toBe(
+      "Lervo could not record the checks earlier gates kept (knowledge_kept_checks_replay_failed, Error:EACCES); their marker stays for a later call.",
+    );
+  });
 });
 
 describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3)", () => {
