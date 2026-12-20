@@ -135,7 +135,7 @@ export function startHostKnowledgeResidents(input: {
     residents.set(root, { storage, stop });
   };
 
-  const admit = hostResidentAdmission({
+  const admission = hostResidentAdmission({
     held,
     workerId,
     activate,
@@ -176,15 +176,7 @@ export function startHostKnowledgeResidents(input: {
     for (const [root, provider] of candidates.wanted) {
       if (stopped || residents.has(root)) continue;
       scanProgress.repositoryRoot = root;
-      try {
-        const storage = await admit(root);
-        if (storage === null) continue;
-        await held.get(root)?.stop();
-        held.delete(root);
-        startResident(root, storage, provider);
-      } catch (error) {
-        input.onFailure(root, error);
-      }
+      await admission.serve(root, (storage) => startResident(root, storage, provider));
     }
     observed = [
       ...[...candidates.wanted.keys()].map((root): HostResidentRepository => {
