@@ -325,6 +325,9 @@ export async function applyTerminalIntegrationPlan(input: {
   });
 }
 
-export type { TerminalRuntimeAsset } from "./terminal-integration-contract.js";
+export type {
+  TerminalRuntimeAsset,
+  TerminalRuntimeMember,
+} from "./terminal-integration-contract.js";
 export { loadTerminalHookNativeAssets } from "./terminal-runtime-assets.js";
 export { verifyTerminalHookRuntimeArtifact } from "./terminal-runtime-integrity.js";

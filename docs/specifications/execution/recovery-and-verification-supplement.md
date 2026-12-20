@@ -88,13 +88,13 @@ The internal shared CLI/Node distribution carries each schema's validator as its
 
 ### Owned coordinate parsing
 
-`parseEventWriterCoordinateJson` owns JSON parsing and returns a schema-valid coordinate or null; malformed JSON retains its original syntax error. Only the internal shared CLI/Node build replaces this parser's private validation import with generated coordinate branches, matching the importer exactly. Ordinary package, Hub and terminal paths retain the full map. The terminal's unchanged 8 MiB limit excludes the additional branch representation there.
+`parseEventWriterCoordinateJson` owns JSON parsing and returns a schema-valid coordinate or null; malformed JSON retains its original syntax error. Only the internal shared CLI/Node build replaces this parser's private validation import with generated coordinate branches, matching the importer exactly. Ordinary package and Hub paths retain the full map. The terminal hook runtime loads each validator from its member beside it on first use and checks the member's hash, which its banner binds; the runtime store keeps those members with the runtime and verifies them with it ([ADR-0857](../../decisions/execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md)). The terminal runtime's 8 MiB bound excludes the members and the additional branch representation. That bound and the launcher's 16 KiB bound are defined once, in `@lervo/runtime-security` (`terminal-hook-artifact-contract.ts`); the runtime store, the CLI build and the release manifest read them there, so a shipped archive cannot be refused for a size the store accepts.
 
 The branch compiler accepts only schema metadata plus a root `oneOf` containing six object branches requiring distinct integer `selectedEventSchemaVersion` constants 1–6. Missing or overlapping discriminators, unsupported shapes or extra root constraints stop generation. The `coordinateData` manifest descriptor binds exact versions, digest and size. This permits validation of one complete applicable branch without constructing unrelated branch errors.
 
 Arbitrary-object `validateSchema` and `readEventWriterCoordinate` retain full validation and error contracts. Only the private file reader uses owned parsing after bounded, no-follow, stable reads. Syntax/schema distinctions, expected-project checks, reader capability evidence, activation identity and cloning remain intact. The post-schema continuation stays private. Valid bytes alone grant neither authority nor a receipt.
 
-Compiler, keyword adapter, generator and artifact-verification changes require reviewed release intent because they can change distributed behavior. Terminal minification preserves the 8 MiB bound; function names are not a separate contract. CLI, Hub and Node bundle formatting remains unchanged.
+Compiler, keyword adapter, generator and artifact-verification changes require reviewed release intent because they can change distributed behavior. Terminal minification keeps the runtime within that bound; function names are not a separate contract. CLI, Hub and Node bundle formatting remains unchanged.
 
 ### Failures and evidence limits
 

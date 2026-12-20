@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -54,5 +54,22 @@ describe("the conversation of a session (ADR-0700)", () => {
     await launch(`agt_${"a".repeat(24)}`);
     await writeFile(resolve(state, "repositories.json"), "{ not json", { mode: 0o600 });
     await expect(readWorkContext(session)).rejects.toThrow();
+  });
+
+  it("is none for a session another one continues, from a pair Lervo 0.102.9 left", async () => {
+    const rotated = "0f8a2c1e-9b7d-4e3f-8a6b-0000000000bb";
+    await launch(`agt_${"a".repeat(24)}`);
+    const path = hostedLaunchRecordsPath();
+    const { records } = JSON.parse(await readFile(path, "utf8")) as { records: object[] };
+    // Lervo 0.102.9 and earlier appended the rotated record and kept the one it continues (ADR-0821).
+    const continuing = { ...records[0], sessionId: rotated, continues: session };
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, records: [...records, continuing] }), {
+      mode: 0o600,
+    });
+    // A session the records name reads the list of repositories, and here that list fails.
+    await writeFile(resolve(state, "repositories.json"), "{ not json", { mode: 0o600 });
+
+    expect(await readWorkContext(session)).toBeNull();
+    await expect(readWorkContext(rotated)).rejects.toThrow();
   });
 });

@@ -1,4 +1,5 @@
 import { buildTerminalRuntime } from "./build-terminal-runtime.mjs";
+import { buildRepositoryRuntimeValidators } from "../../../scripts/distribution/lib/repository-runtime-validation.mjs";
 import {
   buildRepositoryRuntime,
   repositoryRuntimeEntrypointPlugin,
@@ -20,8 +21,13 @@ const outputDirectory = resolve(cliRoot, "dist");
 await verifySchemaValidatorArtifact(repositoryRoot);
 await mkdir(outputDirectory, { recursive: true });
 
+// The terminal runtime and the shared runtime load the same validator members (ADR-0857).
+const validators = await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory);
 const terminal = await buildTerminalRuntime({ repositoryRoot, cliRoot, outputDirectory });
-const runtimeDefines = { __LERVO_TERMINAL_RUNTIME_HASH__: JSON.stringify(terminal.contentHash) };
+const runtimeDefines = {
+  __LERVO_TERMINAL_RUNTIME_HASH__: JSON.stringify(terminal.contentHash),
+  __LERVO_TERMINAL_RUNTIME_MEMBERS__: JSON.stringify(terminal.members),
+};
 
 const runtime = await buildRepositoryRuntime(
   build,
@@ -29,7 +35,7 @@ const runtime = await buildRepositoryRuntime(
   outputDirectory,
   true,
   normalizeGeneratedTextFile,
-  runtimeDefines,
+  { defines: runtimeDefines, validators },
 );
 
 const result = await build({

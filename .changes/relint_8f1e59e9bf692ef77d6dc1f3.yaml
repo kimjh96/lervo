@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8f1e59e9bf692ef77d6dc1f3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The terminal hook loads only the schema validators it uses from hashed members beside it, so hooks start faster and use less memory, and its size bound is 8 MiB again."

@@ -133,7 +133,13 @@ export async function openWorkspace(
   await writeSessionPrompt();
   const written =
     terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);
-  const { terminalHooks: _previousTerminal, continues: _continues, ...kept } = previous;
+  // What continues a session, or what it continues, is that session's own and never copied.
+  const {
+    terminalHooks: _previousTerminal,
+    continues: _continues,
+    continuedBy: _continuedBy,
+    ...kept
+  } = previous;
   const record: HostedLaunchRecord = {
     ...kept,
     ...(written === undefined ? {} : { terminalHooks: written }),

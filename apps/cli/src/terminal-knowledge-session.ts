@@ -29,7 +29,7 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    */
   changeToldDigest?: string;
   /**
-   * The kind of failed-open replay failure this session was last told at a tool call, so a replay
+   * The kind of gate-marker replay failure this session was last told at a tool call, so a replay
    * that keeps failing the same way is told once; a replay that runs forgets it (pli_376ccf8b).
    */
   replayFailureTold?: string;

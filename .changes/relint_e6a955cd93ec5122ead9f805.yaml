@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e6a955cd93ec5122ead9f805"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A join, the conversation list, and naming a session's agent no longer pick a session that a rotated session already continues when an older Lervo left both launch records."

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { readlinkSync } from "node:fs";
+import { mkdir, mkdtemp, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -127,6 +128,29 @@ describe("ADR-0716 commit gate in the CLI", () => {
       1,
     );
     expect(again.err()).toContain("has no open freshness suspicion");
+  });
+
+  it("names its decision before it prints the documents, which the suspicion set keeps either way", async () => {
+    // The hook acts on a named decision at its deadline, so a notice printed after that is not
+    // shown at the commit; the documents stay suspect in the store for `suspects` to list.
+    const root = await stagedCodeChange();
+    const claim = resolve(root, ".git/lervo/checks/lervo-gate.abcdefghij");
+    await mkdir(dirname(claim), { recursive: true });
+    const run = io(root);
+    const named: string[] = [];
+    const stderr = run.io.stderr;
+    run.io.stderr = (message: string) => {
+      if (message.includes("which this commit changes")) named.push(readlinkSync(claim));
+      return stderr(message);
+    };
+    expect(
+      await runKnowledgeGate(["--action", "commit", "--claim", claim], run.io, environment),
+    ).toBe(0);
+    expect(named).toEqual(["allowed"]);
+    expect(await readlink(claim)).toBe("allowed");
+    const listed = io(root);
+    expect(await runKnowledgeFreshness(["suspects"], listed.io)).toBe(0);
+    expect(listed.out()).toContain("docs/architecture/system.md  open (commit_gate)");
   });
 
   it("checks a commit at the provider hook only where Lervo's pre-commit hook does not run", async () => {
