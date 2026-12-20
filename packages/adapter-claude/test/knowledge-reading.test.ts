@@ -116,6 +116,17 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     expect(claudeKnowledge.contextResetSources).not.toContain("resume");
     expect(claudeKnowledge.contextResetSources).toContain("compact");
   });
+
+  it("shows a file's text only through Read, never through a search (ADR-0852, section 5)", () => {
+    expect(claudeKnowledge.textShown("Read", { file_path: "/work/repo/a.md" })).toBe(true);
+    for (const outputMode of ["files_with_matches", "count", "content"]) {
+      expect(claudeKnowledge.textShown("Grep", { pattern: "x", output_mode: outputMode })).toBe(
+        false,
+      );
+    }
+    expect(claudeKnowledge.textShown("Glob", { pattern: "**/*.md" })).toBe(false);
+    expect(claudeKnowledge.textShown("Bash", { command: "cat a.md" })).toBe(false);
+  });
 });
 
 describe("Claude Code model contexts (ADR-0687)", () => {
