@@ -2,9 +2,11 @@
 // stretch of the provider's transcript (ADR-0852, section 5). Each call is judged with its recorded
 // result: a call with no result or a refused one read and wrote nothing, and only a result the
 // adapter declares shows the text of the files it reads counts as a read. An error result, a search
-// that shows names, a count, or matching lines, and a shell command's output do not. A call that
-// ran and is not only a file tool is an `unobserved` step, since it may have read anything. A turn
-// whose stretch cannot be read is `unknown` with why, never an empty list.
+// that shows names, a count, or matching lines, and a shell command's output do not. A write counts
+// only when the provider marked its result as no error: one marked an error wrote nothing, and one
+// whose result carries no mark is not proven, so the turn's edit of that path is taken as later. A
+// call that ran and is not only a file tool is an `unobserved` step, since it may have read
+// anything. A turn whose stretch cannot be read is `unknown` with why, never an empty list.
 import { resolve } from "node:path";
 
 import type { TerminalTurnLoadedUnknownReason } from "@lervo/schemas";
@@ -49,8 +51,9 @@ export async function turnFileSteps(input: {
     if (!reading.turnCall(result.toolName, result.input).filesOnly)
       steps.push({ kind: "unobserved" });
     const textShown = reading.textShown(result);
+    const written = result.error === false;
     for (const call of reading.toolCalls(result.toolName, result.input, input.workingDirectory))
-      if (call.kind === "write" || (call.kind === "read" && textShown))
+      if ((call.kind === "write" && written) || (call.kind === "read" && textShown))
         steps.push({ kind: call.kind, paths: call.paths });
   }
   return { status: "observed", steps };
