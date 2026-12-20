@@ -28,6 +28,8 @@ import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command
 import { heldTarget } from "./work-held-target.js";
 import { installedCheckOf, installedItemOf } from "./work-installed-item.js";
 import { installedWorkPorts, runInstalledWork } from "./work-installed-command.js";
+import { runTestedWork, testedWorkPorts } from "./work-tested-command.js";
+import { runCheckOf, runItemOf, type WorkRunAction } from "./work-run-subject.js";
 import { refusalFailure } from "./work-done-landed.js";
 import { learnedLine } from "./work-learned-command.js";
 import { answerOfReturn, answersOf, keepAnswerWords } from "./work-answer-words.js";
@@ -98,9 +100,10 @@ export async function runWorkCommand(
         );
         return 0;
       }
-      if (program.length > 0 && action !== "wait" && action !== "installed")
+      if (program.length > 0 && action !== "wait" && action !== "installed" && action !== "tested")
         throw new WorkUsageError(`${action} takes no program after --.`);
       if (action === "installed") return await answerInstalled(context, program, io, environment);
+      if (action === "tested") return await answerTested(context, program, io, environment);
       if (action === "wait") {
         const answer = await answerWait(
           {
@@ -208,6 +211,34 @@ async function answerInstalled(
     program,
   };
   const { run, text } = await runInstalledWork(input, installedWorkPorts(io.cwd, environment));
+  io.stdout(text);
+  return run.exitCode ?? 1;
+}
+
+const TESTED_ACTION: WorkRunAction = {
+  action: "tested",
+  category: "tests",
+  program: "the program",
+};
+
+/** ADR-0859: runs the program on the caller's checkout for the work, and exits as the run did. */
+async function answerTested(
+  context: Context,
+  program: readonly string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv,
+): Promise<number> {
+  const work = runItemOf(TESTED_ACTION, context, readWorkLedger(context.storage), program);
+  const root = context.repositoryRoot;
+  const checkId = context.values.check!;
+  const input = {
+    root,
+    agentId: context.caller.agent.agentId,
+    itemId: work.itemId,
+    checkId: await runCheckOf(TESTED_ACTION, work, checkId, workRoleCheckPorts(root)),
+    program,
+  };
+  const { run, text } = await runTestedWork(input, testedWorkPorts(io.cwd, environment));
   io.stdout(text);
   return run.exitCode ?? 1;
 }

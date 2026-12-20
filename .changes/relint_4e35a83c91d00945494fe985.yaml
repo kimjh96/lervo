@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4e35a83c91d00945494fe985"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tool hooks reuse the bytes of a coordination record whose file is unchanged, instead of reading every workspace record on each call, and still check every record file."

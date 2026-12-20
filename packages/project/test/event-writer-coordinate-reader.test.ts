@@ -1,6 +1,7 @@
 import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { readableEventSchemaVersions } from "@lervo/event-contract";
 import { afterEach, expect, it } from "vitest";
 import * as project from "../src/index.js";
 import { readEventWriterCoordinateFile } from "../src/event-writer-coordinate-reader.js";
@@ -76,4 +77,41 @@ it("retains bounded regular-file guards before parsing", async () => {
     code: "event_writer_coordinate_invalid",
     message: "The event writer coordinate must be a bounded regular file.",
   });
+});
+
+it("names a coordinate a newer Lervo selected apart from a damaged one (pli_5ab7aaeb)", async () => {
+  const { path } = await fixture();
+  const newest = Math.max(...readableEventSchemaVersions);
+  const selecting = (projectId: string, selected: unknown) => ({
+    schemaVersion: 99,
+    projectId,
+    selectedEventSchemaVersion: selected,
+    activationEvidence: { readers: [] },
+  });
+  const newer = selecting("prj_coordinate", newest + 1);
+  const message = `The repository selects event schema ${String(newest + 1)}, and this Lervo reads up to ${String(newest)}.`;
+  await writeFile(path, JSON.stringify(newer));
+  await expect(readEventWriterCoordinateFile(path, "prj_coordinate")).rejects.toMatchObject({
+    code: "event_writer_schema_newer",
+    message,
+  });
+  expect(() => project.readEventWriterCoordinate(newer, "prj_coordinate")).toThrow(
+    expect.objectContaining({ code: "event_writer_schema_newer", message }),
+  );
+  expect(() => project.readEventWriterCoordinate(newer)).toThrow(
+    expect.objectContaining({ code: "event_writer_schema_newer" }),
+  );
+  for (const unread of [
+    selecting("prj_another01", newest + 1),
+    selecting("prj_coordinate", newest),
+    selecting("prj_coordinate", newest + 0.5),
+    selecting("prj_coordinate", String(newest + 1)),
+    [newest + 1],
+  ]) {
+    await writeFile(path, JSON.stringify(unread));
+    await expect(readEventWriterCoordinateFile(path, "prj_coordinate")).rejects.toMatchObject({
+      code: "event_writer_coordinate_invalid",
+      message: "The event writer coordinate does not satisfy its versioned contract.",
+    });
+  }
 });

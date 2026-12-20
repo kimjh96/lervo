@@ -27,14 +27,28 @@ pub enum CoreReport {
         /// The process the decoder is routed on.
         generation: u64,
     },
+    /// A stream decoder opened again on another process inside a turn: it left a replaced
+    /// process at a line boundary, or its process ended. What only the last process knew of the
+    /// turn is lost, such as tool calls waiting for their results.
+    DecoderMoved {
+        session_id: String,
+        /// The process the decoder left.
+        from: u64,
+        /// The process it opened on.
+        to: u64,
+        /// Whether that process heard that the turn runs, so it stops the turn and judges its end.
+        carried: bool,
+    },
     /// A process from a newly installed `lervo` answered and became current, and the one it
-    /// replaced drains: it ends once the turns that hold it and the requests that pin it or wait on it end.
+    /// replaced drains: it ends once no decoder holds it inside a line, a streaming message, or a
+    /// waiting question, and the requests that pin it or wait on it end.
     CoreSwapped {
         /// The process that became current.
         generation: u64,
         /// The process it replaced.
         replaced: u64,
-        /// Stream decoders in a turn on the replaced process, each keeping it until its turn ends.
+        /// Stream decoders that hold the replaced process inside a turn, each keeping it until
+        /// it reaches a line boundary outside a streaming message and a waiting question.
         held: u64,
         /// Stream decoder requests that keep the replaced process, from before each is sent
         /// until its answer is read. One already sent also counts in `waiting`.

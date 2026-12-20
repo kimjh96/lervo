@@ -68,35 +68,42 @@ const profile = (
   ...extra,
 });
 
+const NO_SCOPE: ReportedRule["scope"] = { paths: [], roles: [], phases: [], actions: [] };
+
 const rules: ReportedRule[] = [
   {
     ruleId: "rule_language",
     title: "Conversation language",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "turn_words", check: "the turn judge at Stop" }]),
   },
   {
     ruleId: "rule_product",
     title: "A product rule",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "review", check: "" }], { noMechanism: ["ci"] }),
   },
   {
     ruleId: "rule_watch",
     title: "Watching checks is allowed",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([], { none: "permission" }),
   },
   {
     ruleId: "rule_reviews",
     title: "Reviews stay in the Lervo record",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "tool_call", check: "deny path ~/orca" }]),
   },
   {
     ruleId: "rule_codex",
     title: "Codex only reviews",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([
       { point: "tool_call", check: "" },
       { point: "work_record", check: "deny codex_implementation" },
@@ -106,26 +113,29 @@ const rules: ReportedRule[] = [
     ruleId: "rule_moves",
     title: "A move check that names no denial",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "work_record", check: "assign checks the receiver" }]),
   },
   {
     ruleId: "rule_told",
     title: "Told at the call",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "tool_call", check: "before gh pr create" }]),
   },
   {
     ruleId: "rule_ci",
     title: "Pull request titles follow the convention",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([
       { point: "ci", check: ".github/workflows/commit-convention.yml#commitlint (title)" },
       { point: "ci", check: "a check that names no job" },
     ]),
   },
-  { ruleId: "rule_new", title: "A rule with no profile", state: "active" },
-  { ruleId: "rule_gone", title: "Superseded", state: "superseded" },
-  { ruleId: "rule_retired", title: "Retired", state: "retired" },
+  { ruleId: "rule_new", title: "A rule with no profile", state: "active", scope: NO_SCOPE },
+  { ruleId: "rule_gone", title: "Superseded", state: "superseded", scope: NO_SCOPE },
+  { ruleId: "rule_retired", title: "Retired", state: "retired", scope: NO_SCOPE },
 ];
 
 const refused = (
@@ -320,6 +330,31 @@ describe("the daily owner rule report (ADR-0743)", () => {
       title: null,
       turnJudge: { kept: 1 },
     });
+  });
+
+  it("shows a rule whose profile leaves a scope action with no point as scope_uncovered (ADR-0852)", () => {
+    const words = profile([{ point: "turn_words", check: "the turn that reports a fix" }]);
+    const row = (actions: ReportedRule["scope"]["actions"]) =>
+      ownerRuleDayReport({
+        day: "2026-12-06",
+        entries: [],
+        rules: [
+          {
+            ruleId: "rule_edit",
+            title: "Fix where the invariant lives",
+            state: "active",
+            scope: { ...NO_SCOPE, actions },
+            enforcement: words,
+          },
+        ],
+        unreadable: [],
+        pointResults: "unreadable",
+        now,
+      }).rules.find((entry) => entry.ruleId === "rule_edit")?.unenforced;
+    // The same profile is shown as checked for the actions its point sees, and as
+    // scope_uncovered once the scope names an action it does not (review of #1931).
+    expect(row(["assign"])).toBeNull();
+    expect(row(["assign", "edit"])).toBe("scope_uncovered");
   });
 
   it("never shows a count of results it could not read", () => {

@@ -44,6 +44,7 @@ describe("claudeTurnToolResults", () => {
       workingDirectory: "/work/repo",
       output: url,
       ran: true,
+      error: false,
       calledAt: "2026-12-08T10:00:00.000Z",
       answeredAt: "2026-12-08T10:00:05.000Z",
     });
@@ -62,7 +63,7 @@ describe("claudeTurnToolResults", () => {
         { is_error: true },
       ),
     ]);
-    expect(joined).toMatchObject({ output: `Exit code 1\n${url}`, ran: true });
+    expect(joined).toMatchObject({ output: `Exit code 1\n${url}`, ran: true, error: true });
   });
 
   it("reads Claude Code's refusals as calls that never ran, only when the result is an error", () => {
@@ -76,12 +77,12 @@ describe("claudeTurnToolResults", () => {
         call("t1", "Bash", { command: "x" }),
         result("t1", text, { is_error: true }),
       ]);
-      expect(refused!.ran, text).toBe(false);
+      expect(refused, text).toMatchObject({ ran: false, error: true });
       const [printed] = claudeTurnToolResults([
         call("t1", "Bash", { command: "x" }),
         result("t1", text),
       ]);
-      expect(printed!.ran, text).toBe(true);
+      expect(printed, text).toMatchObject({ ran: true, error: false });
     }
   });
 
@@ -111,6 +112,7 @@ describe("claudeTurnToolResults", () => {
       workingDirectory: null,
       output: "",
       ran: true,
+      error: false,
       calledAt: null,
       answeredAt: null,
     });

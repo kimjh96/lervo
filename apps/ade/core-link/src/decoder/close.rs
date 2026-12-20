@@ -40,6 +40,7 @@ impl LinkDecoder {
                 .await;
         }
         (self.in_turn, self.mid_line, self.held) = (false, false, None);
+        (self.streaming, self.asking) = (false, false);
         Some(self.decoder_id.clone())
     }
 }

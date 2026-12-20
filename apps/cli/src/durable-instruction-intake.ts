@@ -287,9 +287,11 @@ export async function intakeDurableInstruction(input: {
       now: input.now,
       ask: input.services.askKnowledgeRuleScope,
     });
-    // ADR-0743: where the rule is enforced, derived the same way and stored in the same version.
+    // ADR-0743: where the rule is enforced, derived the same way and stored in the same version,
+    // covering each action of the scope just derived (ADR-0852).
     enforcement = await placeIntakeRuleEnforcement({
       applies: appliesHere,
+      ...(placement?.status === "placed" ? { actions: placement.write.scope.actions } : {}),
       repositoryRoot: input.repositoryRoot,
       provider: input.provider,
       plan,

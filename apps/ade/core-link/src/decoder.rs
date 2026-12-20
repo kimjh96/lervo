@@ -34,12 +34,15 @@ use crate::{
 };
 
 /// One native session's decoder in the resident process. It opens there on first use and again
-/// after the resident process restarted; a restart loses only a partial line. Inside a turn it
-/// stays on the process it opened on, even after a CLI upgrade made another one current; between
-/// turns it opens again on the current one. A partial line outside a turn holds no process: an
-/// idle terminal ends its output at the prompt, without a newline, and so would keep a replaced
-/// process running for as long as it stays idle (pli_dba1a245). Moving loses that line, which the
-/// decoder reports, as after a restart.
+/// after the resident process restarted; a restart loses only a partial line. After a CLI upgrade
+/// made another process current, it opens again on the current one at its next line boundary,
+/// inside a turn too, so a replaced process decodes no turn's end and writes no record with old
+/// code (2026-12-20, pli_394cf43f). It stays on its process only for the rest of a line, of a
+/// streaming message, or of a waiting question inside a turn, which only that process can decode.
+/// A partial line outside a turn holds no process: an idle terminal ends its output at the
+/// prompt, without a newline, and so would keep a replaced process running for as long as it
+/// stays idle (pli_dba1a245). Moving loses that line, which the decoder reports, as after a
+/// restart.
 pub struct LinkDecoder {
     core: CoreLink,
     decoder_id: String,
@@ -62,7 +65,11 @@ pub struct LinkDecoder {
     ended_on: Option<u64>,
     /// The last output ended inside a line, which the resident process holds until the rest.
     mid_line: bool,
-    /// The resident process this decoder keeps running inside a turn, if any.
+    /// A message's text streams in, which only the process that started it continues.
+    streaming: bool,
+    /// A question waits for the owner's answer, which only the process that decoded it encodes.
+    asking: bool,
+    /// The resident process this decoder keeps running while it holds it, if any.
     held: Option<Pin>,
     /// What the core answered the provider with on its own, such as allowing a tool, waiting to
     /// be written.
@@ -117,6 +124,8 @@ impl LinkDecoder {
             in_turn: false,
             ended_on: None,
             mid_line: false,
+            streaming: false,
+            asking: false,
             held: None,
             replies: Vec::new(),
             stop_input: None,
@@ -225,13 +234,14 @@ impl LinkDecoder {
         // Between turns the decoder holds no partial state, so one opened before its process
         // advertised `decoder.session` opens again, named, and this turn's usage is recorded.
         // Likewise a decoder opened before its process advertised `decoder.deliveries` opens
-        // again, routed, so the conversation's mentions start reaching other agents. The process
-        // running now is asked first when the record does not describe it, unless it already
-        // failed an asking.
+        // again, routed, so the conversation's mentions start reaching other agents. Inside a turn
+        // it waits: opening again on the same process would drop the turn's state there. The
+        // process running now is asked first when the record does not describe it, unless it
+        // already failed an asking.
         if request["kind"] == "decoder.send" {
             self.read_before_send().await;
         }
-        if self.open && !(self.named && self.routed) && !self.holding() {
+        if self.open && !(self.named && self.routed) && !self.in_turn {
             let _ = self.core.learn_current(DECODE_DEADLINE, Ask::Once).await;
             let renamed = !self.named && self.core.advertiser_of(DECODER_SESSION).is_some();
             let rerouted = !self.routed && self.core.advertiser_of(DECODER_DELIVERIES).is_some();
@@ -310,8 +320,8 @@ impl StreamDecoder for LinkDecoder {
 
     /// Asks the resident process this decoder is open on for the bytes that stop the turn, when
     /// that process advertised `decoder.interrupt`. A decoder never opened has run no turn, so
-    /// there is nothing to stop. During a turn this decoder holds its process, which knows it
-    /// even when a newer one became current.
+    /// there is nothing to stop. A decoder that holds a replaced process asks it; any other asks
+    /// the current one, which it opens on inside the turn.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
         self.stop_turn().await
     }

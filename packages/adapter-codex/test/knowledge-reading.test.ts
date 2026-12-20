@@ -80,6 +80,23 @@ describe("Codex knowledge reading (ADR-0687)", () => {
     expect(codexKnowledge.contextResetSources).toBe("each_prompt");
     expect(codexKnowledge.modelContexts).toBeUndefined();
   });
+
+  it("shows no file's text through a tool whose output Lervo reads (ADR-0852, section 5)", () => {
+    const answered = (toolName: string, input: unknown) => ({
+      toolName,
+      input,
+      workingDirectory: cwd,
+      output: "# a",
+      ran: true,
+      error: false,
+      calledAt: null,
+      answeredAt: null,
+    });
+    expect(codexKnowledge.textShown(answered("shell", { command: ["cat", "a.md"] }))).toBe(false);
+    expect(codexKnowledge.textShown(answered("apply_patch", { input: "*** Begin Patch" }))).toBe(
+      false,
+    );
+  });
 });
 
 describe("where a Codex tool call reaches (ADR-0743)", () => {
