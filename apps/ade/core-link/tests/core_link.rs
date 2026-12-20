@@ -4,6 +4,8 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
     ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, FailureCode, ListChange, Running,
@@ -714,28 +716,50 @@ async fn exited(trace: &std::path::Path, count: usize) -> Vec<String> {
     ended()
 }
 
-/// Checks that no decoder lost its state: no process was asked about a decoder it never opened,
-/// and every request inside a turn went to the process the turn started on.
-fn assert_turns_stayed(trace: &std::path::Path) {
+/// Checks that each decoder's requests went where it stood: no process was asked about a
+/// decoder it never opened, and none about a decoder that had opened on a newer process since, so
+/// a replaced process decoded nothing more of it.
+fn assert_requests_followed_opens(trace: &std::path::Path) {
     let lines = trace_lines(trace);
     assert!(
         lines.iter().all(|(_, kind, _)| kind != "not_found"),
         "{lines:?}"
     );
-    let mut turns = std::collections::HashMap::new();
+    let mut opened = std::collections::HashMap::new();
     for (pid, kind, decoder) in &lines {
         match kind.as_str() {
-            "decoder.send" => {
-                turns.insert(decoder.clone(), pid.clone());
+            "decoder.open" => {
+                opened.insert(decoder.clone(), pid.clone());
             }
-            "decoder.output" | "decoder.interrupt" | "decoder.answer" => {
-                if let Some(started) = turns.get(decoder) {
-                    assert_eq!(started, pid, "{decoder} left its turn's process: {lines:?}");
-                }
+            "decoder.send" | "decoder.output" | "decoder.interrupt" | "decoder.answer" => {
+                assert_eq!(
+                    opened.get(decoder),
+                    Some(pid),
+                    "{decoder} was asked of a process it left: {lines:?}"
+                );
             }
             _ => {}
         }
     }
+}
+
+/// The pids of the processes `decoder` opened on, in order.
+fn opens_of(trace: &std::path::Path, decoder: &str) -> Vec<String> {
+    trace_lines(trace)
+        .into_iter()
+        .filter(|(_, kind, named)| kind == "decoder.open" && named == decoder)
+        .map(|(pid, _, _)| pid)
+        .collect()
+}
+
+/// The output each process received, as `(pid, Base64 data)`, in order.
+fn outputs(starts: &std::path::Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(starts.with_extension("outputs"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(pid, data)| (pid.to_owned(), data.to_owned()))
+        .collect()
 }
 
 /// The pid of the process `decoder` first opened on.
@@ -748,8 +772,12 @@ fn opened_on(trace: &std::path::Path, decoder: &str) -> String {
 }
 
 #[tokio::test]
-async fn swaps_at_once_and_lets_the_old_process_finish_the_turn_and_line_it_holds() {
-    let (core, program, starts, trace) = traced("drain");
+async fn swaps_at_once_and_moves_a_turn_off_the_old_process_at_its_next_line_boundary() {
+    // pli_394cf43f: on 2026-12-20 a replaced 0.102.14 process kept every decoder inside a turn,
+    // decoded each turn's end, and failed 26 work-record writes, because 0.103.0 had already
+    // written records of a schema it cannot read. A replaced process now writes nothing more.
+    let (core, program, starts, trace) = traced_as("move", "moving");
+    let _ = std::fs::remove_file(starts.with_extension("outputs"));
     let launch = core
         .command("workspace.start", arguments("go"))
         .await
@@ -761,29 +789,99 @@ async fn swaps_at_once_and_lets_the_old_process_finish_the_turn_and_line_it_hold
     held.output(b"par").await;
     upgrade(&program);
     assert!(!core.follow_install().await, "the installed CLI started");
-    assert_eq!(started(&starts), 2, "a held turn does not delay the swap");
-    // New work reaches the new process while the old one still holds a turn and a line.
+    assert_eq!(started(&starts), 2, "a held line does not delay the swap");
+    let old = opened_on(&trace, "dec_1");
+    // New work reaches the new process while the old one still holds a line.
     let mut fresh = core.decoder(&launch);
     fresh.send("hi").await;
-    // Stopping the held turn reaches the process that runs it, not the current one.
+    assert_ne!(old, opened_on(&trace, "dec_2"));
+    // Stopping the turn mid-line reaches the process that holds the line.
     held.interrupt().await.unwrap();
-    held.output(b"tial\n").await;
-    held.output(b"finish\n").await;
-    let ended = exited(&trace, 1).await;
-    assert_eq!(
-        ended,
-        [opened_on(&trace, "dec_1")],
-        "the old process ended once settled"
+    // The line's rest goes to the old process; the turn's end in the same output, to the new one.
+    let decoded = held.output(b"tial\nfinish\n").await;
+    assert!(
+        decoded.contains(&Decoded::Status(SessionEvent::TurnFinished)),
+        "{decoded:?}"
     );
-    assert_ne!(opened_on(&trace, "dec_1"), opened_on(&trace, "dec_2"));
-    // Between turns the held decoder moves to the current process.
-    held.send("again").await;
-    let opens = trace_lines(&trace)
+    assert!(
+        decoded.contains(&Decoded::Reset { lost: false }),
+        "the move loses no line: {decoded:?}"
+    );
+    assert_eq!(
+        exited(&trace, 1).await,
+        std::slice::from_ref(&old),
+        "the old process ended"
+    );
+    let new = std::fs::read_to_string(&starts)
+        .unwrap()
+        .lines()
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    assert_eq!(opens_of(&trace, "dec_1"), [old.clone(), new.clone()]);
+    // The new process heard that the turn runs, so it stops the turn and judges its end.
+    assert!(
+        trace_lines(&trace).contains(&(new.clone(), "in_turn".to_owned(), "dec_1".to_owned())),
+        "{:?}",
+        trace_lines(&trace)
+    );
+    // The old process decoded only the line it held, and never the turn's end.
+    let finish = STANDARD.encode(b"finish\n");
+    assert_eq!(
+        outputs(&starts),
+        [
+            (old.clone(), STANDARD.encode(b"par")),
+            (old, STANDARD.encode(b"tial\n")),
+            (new, finish),
+        ]
+    );
+    assert_requests_followed_opens(&trace);
+}
+
+#[tokio::test]
+async fn moves_a_turn_whose_output_ends_at_a_line_off_a_replaced_process_and_lets_it_end() {
+    // The decoder at a line boundary inside a turn holds nothing: the swap lets the old process
+    // end at once, and the turn's next output opens on the current one, which stops the turn.
+    let (core, program, starts, trace) = traced_as("move-boundary", "moving");
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut running = core.decoder(&launch);
+    running.send("hi").await;
+    running.output(b"text\n").await;
+    let old = opened_on(&trace, "dec_1");
+    upgrade(&program);
+    assert!(!core.follow_install().await, "the installed CLI started");
+    assert_eq!(
+        exited(&trace, 1).await,
+        std::slice::from_ref(&old),
+        "no turn holds it"
+    );
+    // A stop asked before any more output opens the decoder on the current process.
+    let (stop, _) = running.interrupt().await.unwrap();
+    assert!(!stop.is_empty(), "the current process stops the turn");
+    let new = std::fs::read_to_string(&starts)
+        .unwrap()
+        .lines()
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    assert_eq!(opens_of(&trace, "dec_1"), [old, new.clone()]);
+    let interrupts: Vec<_> = trace_lines(&trace)
         .into_iter()
-        .filter(|(_, kind, decoder)| kind == "decoder.open" && decoder == "dec_1")
-        .count();
-    assert_eq!(opens, 2);
-    assert_turns_stayed(&trace);
+        .filter(|(_, kind, _)| kind == "decoder.interrupt")
+        .map(|(pid, _, _)| pid)
+        .collect();
+    assert_eq!(interrupts, [new]);
+    let decoded = running.output(b"finish\n").await;
+    assert!(
+        decoded.contains(&Decoded::Status(SessionEvent::TurnFinished)),
+        "{decoded:?}"
+    );
+    assert_requests_followed_opens(&trace);
 }
 
 /// The processes that were told a session's turn ended, by pid, within `wait`.
@@ -857,6 +955,8 @@ async fn tells_the_process_that_replaced_another_of_a_turn_that_ended_on_the_old
     );
     runs.store(true, std::sync::atomic::Ordering::SeqCst);
     held.send("again").await;
+    // A message whose text streams holds the old process, so the turn ends there.
+    held.output(b"stream\n").await;
     upgrade(&program);
     assert!(!core.follow_install().await, "the installed CLI started");
     watching(&mut calls, 1).await;
@@ -923,9 +1023,10 @@ async fn tells_the_process_it_replaced_that_its_turns_are_no_longer_heard() {
         .unwrap()
         .launch
         .unwrap();
-    // A held turn keeps the old process running after the swap.
+    // A turn inside a streaming message keeps the old process running after the swap.
     let mut held = core.decoder(&launch);
     held.send("hi").await;
+    held.output(b"stream\n").await;
     upgrade(&program);
     assert!(!core.follow_install().await, "the installed CLI started");
     watching(&mut calls, 1).await;
@@ -1003,7 +1104,7 @@ async fn completes_each_swap_while_turns_overlap_without_pause() {
         std::mem::swap(&mut running, &mut next);
     }
     running.output(b"finish\n").await;
-    assert_turns_stayed(&trace);
+    assert_requests_followed_opens(&trace);
 }
 
 #[tokio::test]
@@ -1035,7 +1136,7 @@ async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
     decoder.output(b"tail\n").await;
     decoder.output(b"finish\n").await;
     exited(&trace, 1).await;
-    assert_turns_stayed(&trace);
+    assert_requests_followed_opens(&trace);
 }
 
 #[tokio::test]
@@ -1268,7 +1369,7 @@ async fn keeps_a_decoders_process_when_a_base_command_answers_during_the_swap() 
     decoder.output(b"tail\n").await;
     decoder.output(b"finish\n").await;
     assert_eq!(exited(&trace, 1).await, [opened_on(&trace, "dec_1")]);
-    assert_turns_stayed(&trace);
+    assert_requests_followed_opens(&trace);
 }
 
 /// The requests of `kind` a stand-in collected, in order.

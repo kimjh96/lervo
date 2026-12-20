@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b97ebc5ca15e8f3482415ef8"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Knowledge query ranks the phrase branch by term rarity and document length, prefers each named path's nearest governing document, and prefers a named canonical document itself."

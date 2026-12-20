@@ -1,11 +1,17 @@
 // One `.lervo/` source for a project whose `.lervo/` is not in the repository (pli_9e6e6b8f, review
 // of #1902): its main checkout and each conversation worktree that carries a copy of it.
-import { createHash, randomUUID } from "node:crypto";
-import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { isLervoCheckoutLocal } from "@lervo/project";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
+import {
+  CHECKOUT_LERVO_PREVIOUS,
+  digestOf,
+  place,
+  replaceInRepository,
+} from "./checkout-lervo-writes.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
@@ -17,10 +23,10 @@ const GIT_OPTIONS = {
 /** Paths per `git check-ignore` call, well under any platform's argument limit. */
 const CHECK_BATCH = 200;
 
+export { CHECKOUT_LERVO_PREVIOUS };
+
 /** The copy's record, in the worktree's own `.lervo/state/`, which its `.gitignore` hides. */
 export const CHECKOUT_LERVO_RECORD = ".lervo/state/checkout-lervo.json";
-/** Where the main checkout keeps the bytes a worktree replaced or removed, one per path. */
-export const CHECKOUT_LERVO_PREVIOUS = ".lervo/state/checkout-lervo/previous";
 /**
  * The one sync at a time of a main checkout's `.lervo/`, beside the kept bytes. Each sync reads
  * both sides, compares them with its record and writes; two that overlap, from two worktrees or
@@ -56,30 +62,23 @@ export interface CheckoutLervoSync {
   earlierFailure: CheckoutLervoRecord["failure"];
 }
 
-async function digestOf(path: string): Promise<string | null> {
-  const entry = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
-    throw error;
-  });
-  if (entry === null) return null;
-  if (!entry.isFile()) throw new Error(`${path} is not a regular file, so Lervo cannot share it.`);
-  return createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex");
-}
-
 function lines(output: string): string[] {
   return output.split("\0").filter((path) => path !== "");
 }
 
-/** The main checkout's files under `.lervo/` that Git neither tracks nor ignores. */
+/**
+ * The main checkout's files under `.lervo/` that Git neither tracks nor ignores, without its own
+ * events, content, and state, which a main checkout with no `.lervo/.gitignore` does not ignore.
+ */
 export async function repositoryLervoSources(repositoryRoot: string): Promise<string[]> {
   const listed = await runGit(
     repositoryRoot,
     ["ls-files", "-z", "--others", "--exclude-standard", "--", ".lervo"],
     { ...GIT_OPTIONS, raw: true },
   );
-  return lines(listed).filter((path) => path !== CHECKOUT_LERVO_IGNORE);
+  return lines(listed).filter(
+    (path) => path !== CHECKOUT_LERVO_IGNORE && !isLervoCheckoutLocal(path),
+  );
 }
 
 /** The paths among `paths` the main checkout's ignore rules ignore; they need not exist. */
@@ -103,8 +102,9 @@ async function ignoredByRepository(repositoryRoot: string, paths: string[]): Pro
 
 /**
  * The worktree's files under `.lervo/` that the main checkout may share: not tracked by the
- * worktree's branch and not in a directory the main checkout ignores whole, such as `.lervo/state/`,
- * which is not read. `withoutIgnored` drops the rest of what the main checkout ignores.
+ * worktree's branch, not one checkout's own (`isLervoCheckoutLocal`), and not in a directory the
+ * main checkout ignores whole; neither directory is read. `withoutIgnored` drops the rest of what
+ * the main checkout ignores.
  */
 async function checkoutLervoCandidates(
   repositoryRoot: string,
@@ -140,8 +140,13 @@ async function checkoutLervoCandidates(
     for (const entry of entries) {
       const path = `${directory}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!ignored.has(`${path}/`)) await walk(path);
-      } else if (!ignored.has(path) && !tracked.has(path) && !CHECKOUT_OWN.has(path))
+        if (!ignored.has(`${path}/`) && !isLervoCheckoutLocal(`${path}/`)) await walk(path);
+      } else if (
+        !ignored.has(path) &&
+        !tracked.has(path) &&
+        !CHECKOUT_OWN.has(path) &&
+        !isLervoCheckoutLocal(path)
+      )
         found.push(path);
     }
   };
@@ -182,39 +187,6 @@ async function digestsOf(
       )),
     );
   return digests;
-}
-
-/** Where a write is staged in each checkout, under `.lervo/state/`, which neither side shares. */
-const CHECKOUT_LERVO_STAGING = ".lervo/state/checkout-lervo/staging";
-
-/**
- * Writes `from`'s bytes at `to` in the checkout at `root` whole: staged in that checkout's state and
- * renamed into place, so a reader sees the earlier bytes or these, never a part, and a write cut
- * short leaves nothing a sync would share.
- */
-async function place(root: string, from: string, to: string): Promise<void> {
-  const staging = resolve(root, CHECKOUT_LERVO_STAGING);
-  await Promise.all([mkdir(dirname(to), { recursive: true }), mkdir(staging, { recursive: true })]);
-  const temporary = resolve(staging, `${process.pid}.${randomUUID()}`);
-  try {
-    await copyFile(from, temporary);
-    await rename(temporary, to);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
-}
-
-/**
- * Keeps the main checkout's bytes before a worktree replaces or removes them. One copy per path:
- * a later change keeps the bytes it replaced in place of the earlier copy.
- */
-async function keepPrevious(repositoryRoot: string, path: string): Promise<void> {
-  await place(
-    repositoryRoot,
-    resolve(repositoryRoot, path),
-    resolve(repositoryRoot, CHECKOUT_LERVO_PREVIOUS, path.slice(".lervo/".length)),
-  );
 }
 
 export async function readCheckoutLervoRecord(
@@ -306,7 +278,10 @@ async function syncCheckoutLervoHeld(
       repositoryLervoSources(repositoryRoot),
       checkoutLervoCandidates(repositoryRoot, workspacePath),
     ]);
-    const known = new Set([...main, ...Object.keys(record.files)]);
+    // `main` leaves out a checkout's own paths, but a record an earlier sync wrote may name one;
+    // it is not shared again.
+    const recorded = Object.keys(record.files).filter((path) => !isLervoCheckoutLocal(path));
+    const known = new Set([...main, ...recorded]);
     const local = await withoutIgnored(repositoryRoot, found, known);
     const sync: CheckoutLervoSync = {
       repositoryRoot,
@@ -330,10 +305,10 @@ async function syncCheckoutLervoHeld(
         else await place(workspacePath, inRepository, inCheckout);
         sync.toCheckout.push(path);
         agreed = theirs;
-      } else if (theirs === base) {
-        if (theirs !== null) await keepPrevious(repositoryRoot, path);
-        if (ours === null) await rm(inRepository);
-        else await place(repositoryRoot, inCheckout, inRepository);
+      } else if (
+        theirs === base &&
+        (await replaceInRepository(repositoryRoot, workspacePath, path, theirs, ours))
+      ) {
         sync.toRepository.push(path);
         agreed = ours;
       } else {

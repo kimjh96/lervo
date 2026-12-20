@@ -12,7 +12,11 @@ import {
 } from "./decision-taxonomy.js";
 import { planDocumentStorage } from "./document-init-plan.js";
 import { contentHash, readEntry } from "./filesystem.js";
-import { lervoRelativePaths, previousBrandRelativePaths } from "./layout.js";
+import {
+  lervoCheckoutLocalEntries,
+  lervoRelativePaths,
+  previousBrandRelativePaths,
+} from "./layout.js";
 import {
   documentRoleCandidatePaths,
   seedRepositoryDocumentRoles,
@@ -316,7 +320,7 @@ export async function createInitPlan(options: CreateInitPlanOptions): Promise<In
     await planManagedFile({
       root,
       path: lervoRelativePaths.gitignore,
-      desiredContent: "data/\nstate/\nknowledge/convergence-delegation.json\n",
+      desiredContent: lervoCheckoutLocalEntries.map((entry) => `${entry}\n`).join(""),
     }),
   );
 

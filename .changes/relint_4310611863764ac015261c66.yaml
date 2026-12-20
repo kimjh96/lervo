@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4310611863764ac015261c66"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rules that name actions now arrive only at the acts they govern: a read or an unclassified call no longer brings the rules for editing, and a rule about whether or when an act happens also reaches the hand-over that decides it."

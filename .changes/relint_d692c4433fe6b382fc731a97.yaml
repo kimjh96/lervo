@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d692c4433fe6b382fc731a97"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The knowledge resident settles a turn whose transcript cannot be read and judges the turns after it; a failed read, unlike a missing file, is transcript_read_failed and read again in a later cycle. The attention item names the oldest turn the resident still has to judge."

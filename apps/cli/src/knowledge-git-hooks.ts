@@ -67,9 +67,13 @@ const PUSHED_MARKER = `lervo_pushed() {
 /**
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
  * action; any other failure, a missing `lervo`, or the timeout lets it run and appends a line to the
- * failed-open marker, which the next Lervo call in the checkout records. The hook prints nothing
- * about the watchdog: a gate that finished in time stops and reaps it, and a gate it stopped shows
- * only as that marker line, never as the shell's job report. Whenever the gate lets the
+ * failed-open marker, which the next Lervo call in the checkout records. Whatever a gate that ended
+ * on its own wrote reaches Git's stderr, whether it held the action, let it run with notices, or
+ * failed. The hook prints nothing about the watchdog: a gate that finished in time stops and reaps
+ * it, and a gate it stopped shows only as that marker line, never as the shell's job report or the
+ * part of its output it wrote before it was stopped. The watchdog's file alone says the gate reached
+ * the deadline, so a gate that answers only as the watchdog fires is also dropped, holds nothing,
+ * and is marked. Whenever the gate lets the
  * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
  * `.lervo/hooks/<hook>` runs next with Git's arguments and input, and its status decides. One that
  * is there but cannot run refuses the action with the reason. A `pre-push` keeps Git's input in a
@@ -80,7 +84,7 @@ export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
   const push = hook === "pre-push";
   return `#!/bin/sh
-${KNOWLEDGE_GIT_HOOK_MARKER} v4 (${hook}). Lervo replaces this file on upgrade.
+${KNOWLEDGE_GIT_HOOK_MARKER} v5 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
 # Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.
@@ -114,23 +118,37 @@ ${push ? PUSHED_MARKER : ""}repository_hook() {
 command -v lervo >/dev/null 2>&1 || { lervo_failed_open; repository_hook "$@"; }
 # The gate writes to a file, not to Git's output, so nothing it leaves running keeps Git waiting.
 output=$(mktemp "\${TMPDIR:-/tmp}/lervo-gate.XXXXXX") || { lervo_failed_open; repository_hook "$@"; }
+stopped="$output.stopped"
 lervo knowledge gate --action "$action" </dev/null >"$output" 2>&1 &
 gate=$!
-( sleep ${GATE_SECONDS}; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+# The watchdog leaves \`$stopped\` before it stops the gate, so the hook knows who ended the gate
+# from the watchdog itself, never from the gate's status: a gate that aborts or is killed on its
+# own also ends above 128.
+( sleep ${GATE_SECONDS}; : >"$stopped"; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
 watchdog=$!
 wait "$gate" 2>/dev/null
 status=$?
 # Both waits discard the shell's own job report, such as \`Terminated: 15\`, while \`$?\` keeps the
 # gate's status: a gate the watchdog stopped shows only as the failed-open marker line below.
+# Once the watchdog is reaped it can no longer leave \`$stopped\`, so the check below is final.
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
+# \`$stopped\` alone decides a gate that reached the deadline: its output is dropped, it holds
+# nothing, and the marker records it, even when it ended on its own as the watchdog fired, so no
+# answer is ever dropped without the marker line.
+if [ -e "$stopped" ]; then
+  rm -f "$output" "$stopped"
+  lervo_failed_open
+  repository_hook "$@"
+fi
+# A gate that ended on its own said all it had to say, such as the documents a commit makes suspect
+# (ADR-0716) or the crash of a gate that aborted, so Git's output shows it.
+cat "$output" >&2
+rm -f "$output"
 if [ "$status" -eq ${HELD_STATUS} ]; then
-  cat "$output" >&2
-  rm -f "$output"
   [ -z "$input" ] || rm -f "$input"
   exit 1
 fi
-rm -f "$output"
 [ "$status" -eq 0 ] || lervo_failed_open
 repository_hook "$@"
 `;

@@ -169,6 +169,8 @@ function ports(
     checksOf: async () => [INSTALLED_CHECK],
     installedRuns: async () => ({ runs, skipped }),
     holds,
+    testRuns: async () => ({ runs: [], skipped: 0 }),
+    fullCommit: async (commit) => commit,
   };
 }
 

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_15286d6104f9335830809dbb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Back-link repair runs as its own knowledge worker step whenever no convergence stage is in flight, rebuilding the relation web itself, instead of only inside a freshness cycle while convergence is parked."

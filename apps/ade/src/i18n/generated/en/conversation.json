@@ -3466,6 +3466,12 @@
       "value": "Gave work back"
     }
   ],
+  "lervo.command.work.tested": [
+    {
+      "type": 0,
+      "value": "Ran tests for its work"
+    }
+  ],
   "lervo.command.work.wait": [
     {
       "type": 0,
