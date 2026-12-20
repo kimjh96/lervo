@@ -25,14 +25,33 @@ export interface HeldResident {
   stop: () => Promise<void>;
 }
 
-/** Returns the host's admission: an admitted storage, or null after recording a hold in `held`. */
+/**
+ * Pure: the closed code a failed start names, lower-cased as the host status records codes (an
+ * `EACCES` becomes `eacces`), or null when the error carries none, which the status shows as
+ * unknown.
+ */
+export function residentStartFailureCode(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[A-Za-z][A-Za-z0-9_]{0,127}$/u.test(code)
+    ? code.toLowerCase()
+    : null;
+}
+
+/**
+ * Returns the host's admission: `admit` gives an admitted storage, or null after recording a hold
+ * in `held`; `fail` reports a start that failed after admission began and, unless the resident is
+ * already serving, holds the checkout under the failure's code so status never lists it as served.
+ */
 export function hostResidentAdmission(input: {
   held: Map<string, HeldResident>;
   workerId: string;
   activate: (root: string) => Promise<LocalEventWriterActivation>;
   now: () => Date;
   onFailure: (root: string, error: unknown) => void;
-}): (root: string) => Promise<ProjectStorage | null> {
+}): {
+  admit: (root: string) => Promise<ProjectStorage | null>;
+  fail: (root: string, error: unknown, serving: boolean) => Promise<void>;
+} {
   const { held, workerId, activate, now } = input;
   const hold = async (root: string, reason: KnowledgeResidentHoldReason, detail: string | null) => {
     const current = held.get(root);
@@ -66,7 +85,9 @@ export function hostResidentAdmission(input: {
   /**
    * Opens the checkout for a resident, or names why this release holds it. A history a newer Lervo
    * moved on cannot be opened here and no activation by this release clears it, so it is held
-   * until its coordinate changes or the host restarts on that release (pli_5ab7aaeb).
+   * until its coordinate changes or the host restarts on that release (pli_5ab7aaeb). Any other
+   * failed open is held under its own code, so the host status never lists it as served; the
+   * whole error still reaches the failure log (pli_a54803de).
    */
   const openAdmitted = async (root: string): Promise<Opening> => {
     let storage: ProjectStorage;
@@ -75,7 +96,12 @@ export function hostResidentAdmission(input: {
     } catch (error) {
       if (error instanceof EventWriterActivationError && error.code === "event_writer_schema_newer")
         return { kind: "held", reason: "event_schema_newer", detail: error.code };
-      throw error;
+      input.onFailure(root, error);
+      return {
+        kind: "held",
+        reason: "resident_start_failed",
+        detail: residentStartFailureCode(error),
+      };
     }
     const reason = knowledgeResidentHoldReason(storage.writableEventSchemaVersion);
     if (reason === null) return { kind: "admitted", storage };
@@ -113,5 +139,14 @@ export function hostResidentAdmission(input: {
     return null;
   };
 
-  return admit;
+  return {
+    admit,
+    fail: async (root, error, serving) => {
+      input.onFailure(root, error);
+      if (serving) return;
+      await hold(root, "resident_start_failed", residentStartFailureCode(error)).catch(
+        (holdError: unknown) => input.onFailure(root, holdError),
+      );
+    },
+  };
 }

@@ -35,6 +35,19 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     expect(held).toContain("lervo repository node status");
   });
 
+  it("names the code of a start that failed, and unknown without one", () => {
+    const failed = continuityRemediation({
+      code: "resident_start_failed",
+      severity: "attention",
+      detail: "event_writer_coordinate_invalid",
+    });
+    expect(failed).toContain("Lervo could not start the knowledge resident for this checkout");
+    expect(failed).toContain("(event_writer_coordinate_invalid)");
+    expect(
+      continuityRemediation({ code: "resident_start_failed", severity: "attention", detail: null }),
+    ).toContain("(unknown)");
+  });
+
   it("tells a hold for a newer event schema apart from an outdated writer", () => {
     const newer = continuityRemediation({
       code: "event_schema_newer",

@@ -63,6 +63,7 @@ export type ContinuityFindingCode =
   // ADR-0470 resident admission, observed from resident health and the host resident status.
   | "event_schema_outdated"
   | "event_schema_newer"
+  | "resident_start_failed"
   | "continuity_pending"
   | "host_resident_scan_stalled"
   // ADR-0530: the owner's resident stopped convergence for a closed cause the status names.

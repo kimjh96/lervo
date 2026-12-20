@@ -315,6 +315,24 @@ describe("continuity findings", () => {
     expect(localContinuityFindings({ ...base, residentHold: "event_schema_newer" })).toEqual([
       { code: "event_schema_newer", severity: "attention", detail: null },
     ]);
+    // A checkout the host could not start for is held under the failure's code (pli_a54803de).
+    expect(
+      localContinuityFindings({
+        ...base,
+        residentRunning: false,
+        residentHost: {
+          kind: "host_held",
+          reason: "resident_start_failed",
+          detail: "event_writer_coordinate_invalid",
+        },
+      }),
+    ).toEqual([
+      {
+        code: "resident_start_failed",
+        severity: "attention",
+        detail: "event_writer_coordinate_invalid",
+      },
+    ]);
     // An earlier host release listed a hold without a reason; it held only for an outdated writer.
     expect(
       localContinuityFindings({
