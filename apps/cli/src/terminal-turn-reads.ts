@@ -5,8 +5,9 @@
 // that shows names, a count, or matching lines, and a shell command's output do not. A write counts
 // only when the provider marked its result as no error: one marked an error wrote nothing, and one
 // whose result carries no mark is not proven, so the turn's edit of that path is taken as later. A
-// call that ran and is not only a file tool is an `unobserved` step, since it may have read
-// anything. The whole stretch is read in bounded chunks of whole lines: the adapter's reader keeps
+// possible write (ADR-0860), a program the hook held for the rules for an edit, never counts: its
+// paths are words the command names, not paths it is proven to have written. A call that ran and
+// is not only a file tool is an `unobserved` step, since it may have read anything. The whole stretch is read in bounded chunks of whole lines: the adapter's reader keeps
 // a call until the chunk that records its result, so chunks give the steps the whole stretch does.
 // A turn whose stretch cannot be read whole is `unknown` with why, never an empty or partial list.
 import { resolve } from "node:path";
@@ -61,7 +62,10 @@ export async function turnFileSteps(input: {
         const textShown = reading.textShown(result);
         const written = result.error === false;
         for (const call of reading.toolCalls(result.toolName, result.input, input.workingDirectory))
-          if ((call.kind === "write" && written) || (call.kind === "read" && textShown))
+          if (
+            (call.kind === "write" && written && call.possible !== true) ||
+            (call.kind === "read" && textShown)
+          )
             steps.push({ kind: call.kind, paths: call.paths });
       }
     },

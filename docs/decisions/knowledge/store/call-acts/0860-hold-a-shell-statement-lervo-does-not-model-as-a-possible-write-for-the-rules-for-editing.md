@@ -82,6 +82,7 @@ Any figure the window cannot give is reported as unknown.
 
 - `packages/adapter-contract/test/shell-statement-calls.test.ts`: statements become one possible write with their names; a `cd`, a classified action, and a read stay as before; an unexpanded word names nothing; `sed` editing in place by each spelling is a possible write, and `sed --quiet -n` a read.
 - `apps/cli/test/terminal-knowledge-enforcement-state.test.ts`: a write's paths enter `writtenPaths` and a possible write's never do.
+- `apps/cli/test/terminal-turn-reads.test.ts`: at `Stop`, a possible write that ran without error is an unobserved step, and the paths it names are not written.
 - `packages/adapter-claude/test/knowledge-reading.test.ts` and `packages/adapter-codex/test/knowledge-reading.test.ts`: each adapter returns the possible write for its shell tool.
 - `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: a possible write selects the rules for editing with and without paths and is denied until the session holds them; it does not select a path rule with no action; a rule for every action comes as context and leaves no denied scope.
 - `apps/cli/test/terminal-knowledge-delivery.test.ts`: `python3 -c "open('apps/a.ts', 'w')"` is denied with the rule for editing and not the path rule, then runs.

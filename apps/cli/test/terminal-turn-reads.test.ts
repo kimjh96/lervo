@@ -275,6 +275,18 @@ describe("the turn's file steps at Stop", () => {
     ).toEqual({ status: "observed", steps: [{ kind: "unobserved" }] });
   });
 
+  it("never counts a path a shell command names as written: it only may write it (ADR-0860)", async () => {
+    // `git log` is neither a plain read nor an action, so the pre-tool hook holds it as a possible
+    // write of `docs/a.md`; it ran without error, and still nothing proves it wrote that path.
+    const { start, end } = await transcript(
+      "",
+      called("msg_1", "Bash", { command: "git log -- docs/a.md" }, { content: "commit 1" }),
+    );
+    expect(
+      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+    ).toEqual({ status: "observed", steps: [{ kind: "unobserved" }] });
+  });
+
   it("observes a turn that read nothing as zero reads, not as unknown", async () => {
     const { start, end } = await transcript("", called("msg_1", "Bash", { command: "ls" }));
     const steps = await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" });
