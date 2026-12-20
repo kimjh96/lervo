@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_88a5cf95d00ec8f089df03c0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn's Stop check no longer counts the paths a shell command only names, such as docs/a.md in git log -- docs/a.md, as written, so no read is judged late against an edit that never happened"

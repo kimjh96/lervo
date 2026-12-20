@@ -7,6 +7,7 @@ import {
   governingIndexFromRelationWeb,
 } from "@lervo/repository-knowledge";
 
+import type { TurnFileStep } from "../src/terminal-turn-reads.js";
 import { turnGovernanceVerdict } from "../src/turn-governance-verdict.js";
 
 const checkout = "/work/repo";
@@ -39,6 +40,10 @@ const read = (...paths: string[]) => ({
 });
 const wrote = (...paths: string[]) => ({
   kind: "write" as const,
+  paths: paths.map((path) => `${checkout}/${path}`),
+});
+const mayWrite = (...paths: string[]) => ({
+  kind: "unproven_write" as const,
   paths: paths.map((path) => `${checkout}/${path}`),
 });
 const shell = { kind: "unobserved" as const };
@@ -99,6 +104,36 @@ describe("the turn's governance verdict", () => {
       verdict({ steps: { status: "observed", steps: [read(DECISION), wrote(CHANGE), shell] } })
         .missed,
     ).toEqual([SPECIFICATION]);
+  });
+
+  it("keeps a read after a point where the path may have been written unknown (pli_bb129cd6)", () => {
+    const missed = (...steps: TurnFileStep[]) =>
+      verdict({ steps: { status: "observed", steps } }).missed;
+    // `prettier --write apps/cli/src/upgrade.ts`, then the rules: the command may have made the edit
+    // before they were read.
+    expect(missed(shell, mayWrite(CHANGE), read(DECISION), read(SPECIFICATION))).toBeNull();
+    // `git log -- apps/cli/src/upgrade.ts`, then the rules, then a proven edit.
+    expect(
+      missed(shell, mayWrite(CHANGE), read(DECISION), read(SPECIFICATION), wrote(CHANGE)),
+    ).toBeNull();
+    // A file tool's write with no result mark, then the rules, with no shell call in the turn.
+    expect(missed(mayWrite(CHANGE), read(DECISION), read(SPECIFICATION))).toBeNull();
+    // Reads before that point are proven early, and a source never read is still proven missed.
+    expect(missed(read(DECISION), read(SPECIFICATION), mayWrite(CHANGE), wrote(CHANGE))).toEqual(
+      [],
+    );
+    expect(missed(read(DECISION), mayWrite(CHANGE))).toEqual([SPECIFICATION]);
+    // The first such point decides, and one for another path does not end the stretch.
+    expect(
+      missed(
+        read(DECISION),
+        mayWrite(CHANGE),
+        read(SPECIFICATION),
+        mayWrite(CHANGE),
+        wrote(CHANGE),
+      ),
+    ).toBeNull();
+    expect(missed(mayWrite(OTHER), read(DECISION), read(SPECIFICATION), wrote(CHANGE))).toEqual([]);
   });
 
   it("lists a proven miss even when another source's read is unknown", () => {

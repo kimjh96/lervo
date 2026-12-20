@@ -219,7 +219,8 @@ describe("the turn's file steps at Stop", () => {
   });
 
   it("counts a patch as written only when the provider marked its result as no error", async () => {
-    // Codex marks a patch item completed or failed; a direct call's output carries no mark.
+    // Codex marks a patch item completed or failed; a direct call's output carries no mark, so it
+    // only may have written its path.
     const patch = (path: string) => `*** Begin Patch\n*** Add File: ${path}\n+x\n*** End Patch`;
     const event = (item: Record<string, unknown>) =>
       `${JSON.stringify({
@@ -249,10 +250,17 @@ describe("the turn's file steps at Stop", () => {
     );
     expect(
       await turnFileSteps({ provider: "codex", start, end, workingDirectory: "/work/repo" }),
-    ).toEqual({ status: "observed", steps: [{ kind: "write", paths: ["/work/repo/written.ts"] }] });
+    ).toEqual({
+      status: "observed",
+      steps: [
+        { kind: "unproven_write", paths: ["/work/repo/unmarked.ts"] },
+        { kind: "write", paths: ["/work/repo/written.ts"] },
+      ],
+    });
   });
 
-  it("counts a refused shell command as no step, and one that ran and failed as unobserved", async () => {
+  it("counts a refused shell command as no step, and keeps one that ran and failed", async () => {
+    // The failed command still ran: it may have read anything, and may have written what it names.
     const { start, end } = await transcript(
       "",
       [
@@ -272,19 +280,61 @@ describe("the turn's file steps at Stop", () => {
     );
     expect(
       await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
-    ).toEqual({ status: "observed", steps: [{ kind: "unobserved" }] });
+    ).toEqual({
+      status: "observed",
+      steps: [{ kind: "unobserved" }, { kind: "unproven_write", paths: ["/work/repo/false"] }],
+    });
   });
 
   it("never counts a path a shell command names as written: it only may write it (ADR-0860)", async () => {
     // `git log` is neither a plain read nor an action, so the pre-tool hook holds it as a possible
-    // write of `docs/a.md`; it ran without error, and still nothing proves it wrote that path.
+    // write of the words it names; it ran without error, and still nothing proves it wrote them.
     const { start, end } = await transcript(
       "",
       called("msg_1", "Bash", { command: "git log -- docs/a.md" }, { content: "commit 1" }),
     );
     expect(
       await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
-    ).toEqual({ status: "observed", steps: [{ kind: "unobserved" }] });
+    ).toEqual({
+      status: "observed",
+      steps: [
+        { kind: "unobserved" },
+        {
+          kind: "unproven_write",
+          paths: ["/work/repo/git", "/work/repo/log", "/work/repo/docs/a.md"],
+        },
+      ],
+    });
+  });
+
+  it("keeps where a shell command may have written a path, even when it failed (pli_bb129cd6)", async () => {
+    // `prettier --write` may rewrite the file before the rules are read; one that exits non-zero
+    // may still have written it, so the point stays.
+    const { start, end } = await transcript(
+      "",
+      [
+        called(
+          "msg_1",
+          "Bash",
+          { command: "npx prettier --write apps/x.ts" },
+          { content: "Exit code 2", is_error: true },
+        ),
+        called("msg_2", "Read", { file_path: "/work/repo/docs/rules.md" }),
+      ].join(""),
+    );
+    expect(
+      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+    ).toEqual({
+      status: "observed",
+      steps: [
+        { kind: "unobserved" },
+        {
+          kind: "unproven_write",
+          paths: ["/work/repo/npx", "/work/repo/prettier", "/work/repo/apps/x.ts"],
+        },
+        { kind: "read", paths: ["/work/repo/docs/rules.md"] },
+      ],
+    });
   });
 
   it("observes a turn that read nothing as zero reads, not as unknown", async () => {
