@@ -309,6 +309,7 @@ async function recordStopObservation({
       changedPaths: observation.changedPaths,
       selectedPaths: observation.consultedPaths,
       at: occurredAt,
+      checkoutRoot: executionRoot,
     }).catch(() => undefined),
   );
   await timing.measure("context_outcomes", () =>

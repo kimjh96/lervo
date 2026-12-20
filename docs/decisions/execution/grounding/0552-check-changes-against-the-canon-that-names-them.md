@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0459](../orchestration/improvement/0459-measure-context-hits-and-usage-on-every-channel.md) (miss rate)
-Amended by: [ADR-0562](../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (governing is only selected canon that names an edited path)
+Amended by: [ADR-0562](../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (governing is only selected canon that names an edited path), [ADR-0862](0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md) (changed code no canon names is found and shown)
 Related: [ADR-0541](0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (turn selection), [ADR-0551](../../knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md) (link web)
 
 ## Context

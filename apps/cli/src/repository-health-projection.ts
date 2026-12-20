@@ -54,8 +54,13 @@ export interface HealthProjectionSources {
     LinkWebSummary,
     "observedAt" | "brokenCount" | "missingBacklinkCount" | "orphanCount" | "truncatedCount"
   > | null;
-  /** ADR-0552 seven-day governance check summary. */
-  governance?: { governedTurnCount: number; missedTurnCount: number } | null;
+  /** ADR-0552 seven-day governance check summary; ADR-0862 adds the named code paths. */
+  governance?: {
+    governedTurnCount: number;
+    missedTurnCount: number;
+    codePathCount?: number;
+    namedPathCount?: number;
+  } | null;
   /** ADR-0561 Node components holding Lervo debt; absent or null when no Node health is recorded. */
   nodeHealth?: HealthNodeDebt | null;
   /** ADR-0550 last replay summary over past changes. */

@@ -440,6 +440,23 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
       "3/4 changing turns missed governing canon",
     );
+    // ADR-0862: the named share shows only when a recorded turn counted code paths.
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
+      "changed code paths named by canon",
+    );
+    input.governance = {
+      governedTurnCount: 4,
+      missedTurnCount: 3,
+      codePathCount: 192,
+      namedPathCount: 41,
+    };
+    expect(projectRepositoryHealth(input).measures.find.value).toMatchObject({
+      codePathCount: 192,
+      namedPathCount: 41,
+    });
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
+      "3/4 changing turns missed governing canon; 41/192 changed code paths named by canon",
+    );
     input.history!.events.push(turn(4, 1, 1));
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
       status: "within_target",

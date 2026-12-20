@@ -66,6 +66,18 @@ export function governingDocumentsFor(index: GoverningIndex, path: string): stri
  * without its trailing slash.
  */
 export function nearestGoverningDocumentsFor(index: GoverningIndex, path: string): string[] {
+  return nearestGoverningLevelFor(index, path)?.documents ?? [];
+}
+
+/**
+ * The nearest named level above `path`, the path itself first, with the documents that name it;
+ * null when no level is named. ADR-0862 reads its `key` to tell a path its canon names from one
+ * only a directory above it names.
+ */
+export function nearestGoverningLevelFor(
+  index: GoverningIndex,
+  path: string,
+): { key: string; documents: string[] } | null {
   const segments = path.split("/");
   for (let length = segments.length; length >= 1; length -= 1) {
     const prefix = segments.slice(0, length).join("/");
@@ -73,7 +85,11 @@ export function nearestGoverningDocumentsFor(index: GoverningIndex, path: string
       ...(index.entries[prefix] ?? []),
       ...(index.entries[`${prefix}/`] ?? []),
     ]);
-    if (found.size > 0) return [...found].sort((l, r) => l - r).map((e) => index.documents[e]!);
+    if (found.size > 0)
+      return {
+        key: prefix,
+        documents: [...found].sort((l, r) => l - r).map((e) => index.documents[e]!),
+      };
   }
-  return [];
+  return null;
 }
