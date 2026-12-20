@@ -47,7 +47,7 @@ import {
 import { recordRulePoints, pendingRulePoints } from "./work-rule-point-results.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
-import { runWaitRunnerProcess } from "./work-wait-runner.js";
+import { runWaitEndProcess } from "./work-wait-end.js";
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
@@ -56,8 +56,8 @@ export async function runWorkCommand(
   environment: NodeJS.ProcessEnv = process.env,
   startRunner?: StartRunner,
 ): Promise<number> {
-  // The runner a wait starts (ADR-0730) is this CLI too, and no command an agent types.
-  if (args[0] === "wait-runner" && args.length === 2) return runWaitRunnerProcess(args[1]!);
+  // The end the runner of a wait asks for (ADR-0730), and no command an agent types.
+  if (args[0] === "wait-end" && args.length === 2) return runWaitEndProcess(args[1]!);
   const { head, program } = splitProgram(args);
   const json = head.includes("--json");
   try {

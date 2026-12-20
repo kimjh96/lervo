@@ -1,35 +1,26 @@
 // What a run wait's runner keeps on this host (ADR-0730): the request it was started with, its own
 // process identity, the program's output, and how the program ended. The records hold only IDs and
 // times; these files stay under the repository's Lervo state and are never published.
-import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { replaceFile } from "@lervo/filesystem-durability";
 import { resolveProjectPaths } from "@lervo/project";
 import { localProcessAlive, type LocalProcessIdentity } from "@lervo/project-storage";
 
 import { hostProcessStartedAt } from "./check-slot-host.js";
+import { exitPath, readJson, runnerPath, type HandedRunExit } from "./work-wait-run-files.js";
 
-/** What the runner is asked to run, written before it starts. */
-export interface HandedRunRequest {
-  readonly itemId: string;
-  readonly since: string;
-  readonly until: string;
-  /** The program and its arguments, run without a shell. */
-  readonly program: readonly string[];
-  readonly cwd: string;
-  /** The repository whose records hold the wait. */
-  readonly root: string;
-}
-
-/** How the program ended, written before the record changes. */
-export interface HandedRunExit {
-  readonly exitCode: number | null;
-  readonly signal: string | null;
-  readonly endedAt: string;
-  /** The runner ended it at the wait's deadline. */
-  readonly timedOut: boolean;
-}
+export {
+  exitPath,
+  outputPath,
+  readJson,
+  requestPath,
+  runnerPath,
+  writeJson,
+  type HandedRunExit,
+  type HandedRunRequest,
+  type RunnerHost,
+} from "./work-wait-run-files.js";
 
 /** What the core reads of a run wait that holds. */
 export interface HandedRunReading {
@@ -75,25 +66,6 @@ async function newestChange(path: string): Promise<number | null> {
       ),
     );
     return Math.max(...times);
-  } catch {
-    return null;
-  }
-}
-
-export const requestPath = (directory: string): string => join(directory, "request.json");
-export const runnerPath = (directory: string): string => join(directory, "runner.json");
-export const exitPath = (directory: string): string => join(directory, "exit.json");
-export const outputPath = (directory: string): string => join(directory, "output.log");
-
-export async function writeJson(path: string, value: unknown): Promise<void> {
-  await mkdir(join(path, ".."), { recursive: true, mode: 0o700 });
-  await replaceFile(path, `${JSON.stringify(value)}\n`);
-}
-
-/** The file's value; null when it is absent or does not read, which never counts as an end. */
-export async function readJson<T>(path: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(path, "utf8")) as T;
   } catch {
     return null;
   }
