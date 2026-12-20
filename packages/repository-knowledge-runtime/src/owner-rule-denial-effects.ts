@@ -1,6 +1,6 @@
 // The after-the-fact audit of denied effects (ADR-0761, as ADR-0808 amends it): each agent turn
 // the judgment record names is read once, after it settles, through its provider's
-// `turnToolResults`, and checked against the `deny path` checks that were in force when each call
+// `turnToolResultReader`, and checked against the `deny path` checks that were in force when each call
 // ran. The evidence is a call that ran though the call-time check, read again the same way,
 // refuses it; and an entry under a denied directory the file system shows changed while a call
 // ran that the call's own evidence ties to it. A change nothing ties to a call is kept apart as
@@ -266,8 +266,8 @@ async function auditTurn(
     sessionDigest: entry.sessionDigest,
     provider: entry.provider,
   };
-  const results = reading?.turnToolResults;
-  if (reading === undefined || results === undefined)
+  const reader = reading?.turnToolResultReader?.();
+  if (reading === undefined || reader === undefined)
     return { ...turn, coverage: "none", unread: "provider", misses: [] };
   const range = entry.transcript;
   const transcript =
@@ -283,7 +283,7 @@ async function auditTurn(
     at: miss.at ?? entry.at,
   });
   const where = { home, realPath: followedPath, changes: walks.changes };
-  for (const result of results.call(reading, transcript.lines)) {
+  for (const result of reader(transcript.lines)) {
     // Read as the pre-tool hook read it before it ran, so the check finds what it would refuse.
     const { facts } = readCallForDenials(
       reading,

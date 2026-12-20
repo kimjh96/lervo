@@ -14,7 +14,7 @@ import type {
 } from "@lervo/adapter-contract";
 import { shellStatementCalls } from "@lervo/adapter-contract/shell";
 
-import { codexTurnToolResults } from "./transcript-tool-results.js";
+import { codexTurnToolResultReader } from "./transcript-tool-results.js";
 
 /**
  * Lervo's bound on what it asks Codex to take into the model's context. Codex's own limit is a
@@ -131,7 +131,7 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   // Codex reads files only through shell commands, whose output Lervo does not read.
   textShown: () => false,
   namedPaths: codexNamedPaths,
-  turnToolResults: codexTurnToolResults,
+  turnToolResultReader: codexTurnToolResultReader,
   contextAnswer: (context) => answer({ additionalContext: context }),
   denyAnswer: (reason) =>
     answer({

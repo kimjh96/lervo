@@ -312,11 +312,55 @@ describe("the turn's file steps at Stop", () => {
     ).toEqual({ origin: "agent_read", status: "unknown", reason: "transcript_truncated" });
   });
 
-  it("names a turn longer than one read as truncated", async () => {
-    const filler = called("msg_f", "Bash", { command: `echo ${"x".repeat(2 * 1024 * 1024)}` });
+  it("reads every call of a turn longer than one chunk, from its first line", async () => {
+    // A call longer than a chunk to a tool that is not a file tool: an unobserved step that names
+    // no path, so the chunks alone decide the steps (a shell command's words may be writes).
+    const filler = called("msg_f", "WebFetch", {
+      url: "https://example.com",
+      prompt: "x".repeat(2 * 1024 * 1024),
+    });
+    const { start, end } = await transcript(
+      called("msg_0", "Read", { file_path: "/w/docs/earlier.md" }),
+      [
+        called("msg_1", "Read", { file_path: "/w/docs/release.md" }),
+        filler,
+        called("msg_2", "Write", { file_path: "/w/docs/storage.md", content: "b" }),
+      ].join(""),
+    );
+    expect(await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" })).toEqual(
+      {
+        status: "observed",
+        steps: [
+          { kind: "read", paths: ["/w/docs/release.md"] },
+          { kind: "unobserved" },
+          { kind: "write", paths: ["/w/docs/storage.md"] },
+        ],
+      },
+    );
+  });
+
+  it("pairs a call with a result the next chunk records", async () => {
+    // A result longer than a chunk ends in a later chunk than its call's line.
     const { start, end } = await transcript(
       "",
-      `${called("msg_1", "Read", { file_path: "/w/docs/release.md" })}${filler}`,
+      called(
+        "msg_1",
+        "Read",
+        { file_path: "/w/docs/release.md" },
+        { content: `1\t${"x".repeat(2 * 1024 * 1024)}` },
+      ),
+    );
+    expect(await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" })).toEqual(
+      { status: "observed", steps: [{ kind: "read", paths: ["/w/docs/release.md"] }] },
+    );
+  });
+
+  it("names a turn whose line was too long to read as truncated, not as fewer steps", async () => {
+    // Longer than the 16 MiB a line may be: the reader passes it over.
+    const long = called("msg_f", "Bash", { command: `echo ${"x".repeat(17 * 1024 * 1024)}` });
+    const { start, end } = await transcript(
+      "",
+      `${called("msg_1", "Read", { file_path: "/w/docs/release.md" })}${long}`,
     );
     expect(await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" })).toEqual(
       { status: "unknown", reason: "transcript_truncated" },

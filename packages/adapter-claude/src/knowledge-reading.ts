@@ -13,7 +13,7 @@ import { braceWords, namedPath, shellStatementCalls } from "@lervo/adapter-contr
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
-import { claudeTurnToolResults } from "./transcript-tool-results.js";
+import { claudeTurnToolResultReader } from "./transcript-tool-results.js";
 import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
 
 /**
@@ -171,7 +171,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
-  turnToolResults: claudeTurnToolResults,
+  turnToolResultReader: claudeTurnToolResultReader,
   turnPrompt: claudeTurnPrompt,
   contextAnswer: (context) =>
     `${JSON.stringify({

@@ -68,10 +68,21 @@ function resultText(content: unknown): string {
     .join("\n");
 }
 
-export function claudeTurnToolResults(
+/**
+ * A reader of one turn's stretch, given in parts of whole lines: each part returns the calls it
+ * answers. A call not yet answered is kept for a later part.
+ */
+export function claudeTurnToolResultReader(): (
   transcriptLines: readonly string[],
-): KnowledgeTurnToolResult[] {
+) => KnowledgeTurnToolResult[] {
   const calls = new Map<string, ToolUse>();
+  return (transcriptLines) => readLines(transcriptLines, calls);
+}
+
+function readLines(
+  transcriptLines: readonly string[],
+  calls: Map<string, ToolUse>,
+): KnowledgeTurnToolResult[] {
   const results: KnowledgeTurnToolResult[] = [];
   for (const line of transcriptLines) {
     const record = transcriptLine(line);

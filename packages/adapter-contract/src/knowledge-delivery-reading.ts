@@ -168,12 +168,15 @@ export interface KnowledgeDeliveryReading {
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
   /**
-   * The agent's own tool calls in `transcriptLines` that have a recorded result, in the order the
-   * calls were made, each with its result (ADR-0761). A subagent's calls are not the agent's.
-   * Absent for a provider whose transcript records no tool output Lervo can read: its denied
-   * effects are never audited, and the audit says so.
+   * A reader of one turn's stretch of the transcript, given in order as parts of whole lines. Each
+   * part returns the agent's own tool calls whose result that part records, in the order the calls
+   * were made, each with its result (ADR-0761); a call answered in a later part is kept until then.
+   * So any split of the stretch returns the same results in the same order as the whole, which lets
+   * a turn's file steps be read in bounded chunks (ADR-0852). A subagent's calls are not the
+   * agent's. Absent for a provider whose transcript records no tool output Lervo can read: its
+   * denied effects are never audited, and the audit says so.
    */
-  turnToolResults?(transcriptLines: readonly string[]): KnowledgeTurnToolResult[];
+  turnToolResultReader?(): (transcriptLines: readonly string[]) => KnowledgeTurnToolResult[];
   /**
    * The provider's ID of the prompt that `transcriptLine` records as starting a turn, or null for
    * any other line: the agent's words, a tool result, a hook's feedback, a compaction summary, or

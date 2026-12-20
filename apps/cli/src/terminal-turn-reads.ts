@@ -6,12 +6,17 @@
 // only when the provider marked its result as no error: one marked an error wrote nothing, and one
 // whose result carries no mark is not proven, so the turn's edit of that path is taken as later. A
 // call that ran and is not only a file tool is an `unobserved` step, since it may have read
-// anything. A turn whose stretch cannot be read is `unknown` with why, never an empty list.
+// anything. The whole stretch is read in bounded chunks of whole lines: the adapter's reader keeps
+// a call until the chunk that records its result, so chunks give the steps the whole stretch does.
+// A turn whose stretch cannot be read whole is `unknown` with why, never an empty or partial list.
 import { resolve } from "node:path";
 
 import type { TerminalTurnLoadedUnknownReason } from "@lervo/schemas";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
-import { readTurnTranscript, type TranscriptPosition } from "@lervo/repository-knowledge-runtime";
+import {
+  readTurnTranscriptChunks,
+  type TranscriptPosition,
+} from "@lervo/repository-knowledge-runtime";
 
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 
@@ -38,24 +43,31 @@ export async function turnFileSteps(input: {
   workingDirectory: string;
 }): Promise<TurnFileSteps> {
   const reading = knowledgeReading(input.provider);
-  if (reading?.turnToolResults === undefined)
+  const next = reading?.turnToolResultReader?.();
+  if (reading === null || next === undefined)
     return { status: "unknown", reason: "no_turn_reading" };
   if (input.start === null || input.end === null || input.start.path !== input.end.path)
     return { status: "unknown", reason: "turn_start_unknown" };
-  const read = await readTurnTranscript(input.start.path, input.start.offset, input.end.offset);
-  if (read === null) return { status: "unknown", reason: "transcript_unreadable" };
-  if (read.earlierNotRead) return { status: "unknown", reason: "transcript_truncated" };
   const steps: TurnFileStep[] = [];
-  for (const result of reading.turnToolResults(read.lines)) {
-    if (!result.ran) continue;
-    if (!reading.turnCall(result.toolName, result.input).filesOnly)
-      steps.push({ kind: "unobserved" });
-    const textShown = reading.textShown(result);
-    const written = result.error === false;
-    for (const call of reading.toolCalls(result.toolName, result.input, input.workingDirectory))
-      if ((call.kind === "write" && written) || (call.kind === "read" && textShown))
-        steps.push({ kind: call.kind, paths: call.paths });
-  }
+  const read = await readTurnTranscriptChunks(
+    input.start.path,
+    input.start.offset,
+    input.end.offset,
+    (lines) => {
+      for (const result of next(lines)) {
+        if (!result.ran) continue;
+        if (!reading.turnCall(result.toolName, result.input).filesOnly)
+          steps.push({ kind: "unobserved" });
+        const textShown = reading.textShown(result);
+        const written = result.error === false;
+        for (const call of reading.toolCalls(result.toolName, result.input, input.workingDirectory))
+          if ((call.kind === "write" && written) || (call.kind === "read" && textShown))
+            steps.push({ kind: call.kind, paths: call.paths });
+      }
+    },
+  );
+  if (read === null) return { status: "unknown", reason: "transcript_unreadable" };
+  if (!read.whole) return { status: "unknown", reason: "transcript_truncated" };
   return { status: "observed", steps };
 }
 

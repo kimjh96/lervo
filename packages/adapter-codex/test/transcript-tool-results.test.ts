@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { describeKnowledgeTurnToolResultsContract } from "../../adapter-contract/test/knowledge-turn-tool-results.contract.js";
 import { codexKnowledge } from "../src/knowledge-reading.js";
-import { codexTurnToolResults } from "../src/transcript-tool-results.js";
+import { codexTurnToolResultReader } from "../src/transcript-tool-results.js";
+
+/** One stretch read whole. */
+const codexTurnToolResults = (lines: readonly string[]) => codexTurnToolResultReader()(lines);
 
 // Lines in the shape Codex 0.163.0 and 0.174.0 rollouts record them.
 const line = (value: unknown) => JSON.stringify(value);
@@ -74,7 +77,7 @@ describeKnowledgeTurnToolResultsContract("codex", codexKnowledge, {
   refusedTool: "Bash",
 });
 
-describe("codexTurnToolResults", () => {
+describe("codexTurnToolResultReader", () => {
   it("pairs a direct call with its output by call ID, read as the hook reads it", () => {
     const results = codexTurnToolResults(recorded);
     expect(results).toHaveLength(2);
@@ -194,6 +197,21 @@ describe("codexTurnToolResults", () => {
         ran: true,
       }),
     ]);
+  });
+
+  it("reads a direct call once, whether its item comes before or after its output", () => {
+    const direct = call("c1", "exec_command", { cmd: "gh pr review 7 --approve" });
+    const completed = item({
+      type: "CommandExecution",
+      id: "c1",
+      command: "gh pr review 7 --approve",
+      status: "completed",
+    });
+    for (const lines of [
+      [direct, completed, output("c1", ran(url))],
+      [direct, output("c1", ran(url)), completed],
+    ])
+      expect(codexTurnToolResults(lines).map((result) => result.output)).toEqual([ran(url)]);
   });
 
   it("reads a call the user's hook refused as not run, and one that ran and failed as run", () => {

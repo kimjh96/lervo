@@ -207,6 +207,7 @@ export {
   type TurnJudgmentScope,
   type TurnTranscript,
 } from "./owner-rule-turn-evidence.js";
+export { readTurnTranscriptChunks } from "./turn-transcript-chunks.js";
 export {
   judgedTurnEntry,
   judgeOwnerRuleTurn,

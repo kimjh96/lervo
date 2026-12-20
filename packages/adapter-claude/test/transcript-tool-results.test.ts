@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { describeKnowledgeTurnToolResultsContract } from "../../adapter-contract/test/knowledge-turn-tool-results.contract.js";
 import { claudeKnowledge } from "../src/knowledge-reading.js";
-import { claudeTurnToolResults } from "../src/transcript-tool-results.js";
+import { claudeTurnToolResultReader } from "../src/transcript-tool-results.js";
+
+/** One stretch read whole. */
+const claudeTurnToolResults = (lines: readonly string[]) => claudeTurnToolResultReader()(lines);
 
 const line = (value: unknown) => JSON.stringify(value);
 const call = (id: string, name: string, input: unknown, extra: Record<string, unknown> = {}) =>
@@ -36,7 +39,7 @@ describeKnowledgeTurnToolResultsContract("claude", claudeKnowledge, {
   refusedTool: "Bash",
 });
 
-describe("claudeTurnToolResults", () => {
+describe("claudeTurnToolResultReader", () => {
   it("pairs each call with its result by ID, with where and when it ran", () => {
     expect(claudeTurnToolResults(recorded)[0]).toEqual({
       toolName: "Bash",
