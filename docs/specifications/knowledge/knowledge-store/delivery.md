@@ -65,7 +65,7 @@ An agent session also receives its own memory's text at its start, nearest its w
 
 The pre-tool hook delivers the rules and memories whose scope matches the action an agent is about to take, and that this session has not received yet:
 
-- when a session first reads or searches a path (`Read`, `Grep`, or a command the adapter classifies as reading it): the rules for that path, role, and phase. Claude Code edits an existing file only after reading it, so these rules are in context before the edit.
+- when a session first reads or searches a path (`Read`, `Grep`, or a command the adapter classifies as reading it): the rules for that path, role, and phase that name no action. Claude Code edits an existing file only after reading it, so these rules are in context before the edit. A rule that names actions, `edit` included, never comes at a read or at a call Lervo does not classify; the write or action it governs brings it, denied until it is delivered ([ADR-0856](../../../decisions/knowledge/store/0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md)).
 - before an action: a commit, push, merge, or claim, and the actions of [ADR-0729](../../../decisions/knowledge/store/0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md): a pull request opened or edited (`pull_request`), a review (`review`), a release started (`release`), and work handed to another agent (`assign`). The [rule lifecycle](rule-lifecycle.md#deriving-scope) lists the commands each one is. The rules for that action are delivered. Only a commit, push, merge, or claim goes through the acknowledgement gate ([Enforcement points](#enforcement-points)).
 
 For Claude and Codex, `PreToolUse` context reaches the model only with the result of the tool that triggered the hook, after that tool ran. That is why path rules ride on the first read. Where no read comes first, the hook denies the call with the rules as its reason, and the agent repeats it after reading them: a `Write` of a new file, a shell command that changes a path it never read, and an action whose rules the session has not seen.
@@ -79,7 +79,7 @@ Scope matches as follows:
 
 - A rule with no narrower scope applies to every action. The first tool call of a session brings it, including a call Lervo does not classify, such as `pnpm test`.
 - A path rule matches a read or write of a path its glob covers. A search of a directory matches a glob that covers everything inside it, never a narrower one, so a search of the whole checkout does not bring every path rule at once.
-- An action rule matches the action it names, whatever paths it also names, because the hook does not read what a commit stages.
+- An action rule matches only the actions it names, whatever paths it also names, because the hook does not read what a commit stages. A rule for `edit` matches a write, of its paths when it names any. A read or a call Lervo does not classify never matches an action rule: from 2026-12-12 to 2026-12-19 the 10 rules for editing with no paths were 50.6% of the rules carried in full at reads, 6,790 of 13,409 ([ADR-0856](../../../decisions/knowledge/store/0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md)).
 - An unknown role or phase never excludes a rule.
 - A call that does several things, such as `cat a.ts && git commit`, is delivered for each part in order, under one version line.
 
