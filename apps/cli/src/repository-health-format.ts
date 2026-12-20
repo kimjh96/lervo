@@ -191,8 +191,12 @@ export function formatRepositoryHealth(
         ? ""
         : `; replay of ${v.replay.caseCount} past changes: recall ${percent(v.replay.recall)}, precision ${percent(v.replay.precision)}`;
     const missed = governanceGap(v);
+    const named =
+      v.codePathCount === undefined || v.codePathCount === 0
+        ? ""
+        : `; ${v.namedPathCount}/${v.codePathCount} changed code paths named by canon`;
     lines.push(
-      `Lervo health: Find unproven in 7d (${terminal}${injected}; ${v.referencedCount} managed references${missed}${replay}); context preparer.`,
+      `Lervo health: Find unproven in 7d (${terminal}${injected}; ${v.referencedCount} managed references${missed}${named}${replay}); context preparer.`,
     );
   }
   const unknown = Object.entries(m)

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ff0ba7dc5c3d1ffcbe929f90"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A workspace start whose workstream stage fails now waits for its snapshot warm-up before it removes the worktree and answers, so a failed start no longer writes the repository's cache after it returns"

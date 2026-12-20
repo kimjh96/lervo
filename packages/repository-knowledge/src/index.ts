@@ -138,8 +138,11 @@ export * from "./instruction-routes.js";
 export * from "./integrity.js";
 export * from "./knowledge-currency.js";
 export {
+  knowledgeIntakeDisposition,
   LERVO_PROJECTION_PREFIXES,
+  loadKnowledgeIntakePolicy,
   repositoryPathMatchesPatterns,
+  type KnowledgeIntakePolicy,
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
@@ -411,6 +414,8 @@ export { relationWebSuccessors } from "./relation-web-supersession.js";
 export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export {
   refreshRelationWeb,
+  relationWebReadsDocument,
+  relationWebTaxonomy,
   repositoryTrackedFiles,
   type RelationWebRefresh,
 } from "./relation-web-refresh.js";
