@@ -89,6 +89,11 @@ export interface KnowledgeTurnToolResult {
    * A call that ran and failed still ran.
    */
   readonly ran: boolean;
+  /**
+   * Whether the provider marked the result as an error, such as a file too large to read or a
+   * refused call, or null when the provider marks no error on this kind of result.
+   */
+  readonly error: boolean | null;
   /** When the call was recorded as made and as answered, as ISO times, or null when not recorded. */
   readonly calledAt: string | null;
   readonly answeredAt: string | null;
@@ -120,11 +125,11 @@ export interface KnowledgeDeliveryReading {
   /** One tool call of a turn as the turn judgment reads it (ADR-0808). */
   turnCall(toolName: string, input: unknown): KnowledgeTurnCall;
   /**
-   * Whether the call's result shows the text of the files its read names. A result that shows only
-   * their names, a count, or matching lines does not: those files are referenced, not loaded
-   * (ADR-0852, section 5).
+   * Whether the call's recorded result shows the text of the files its read names. A refused call,
+   * an error result, and a result that shows only their names, a count, or matching lines do not:
+   * those files are referenced, not loaded (ADR-0852, section 5).
    */
-  textShown(toolName: string, input: unknown): boolean;
+  textShown(call: KnowledgeTurnToolResult): boolean;
   /**
    * Every absolute path one tool call reaches by its structured fields: the directory it runs in,
    * and the paths a file tool's path fields, a search's pattern, or a patch's file headers name,
@@ -142,20 +147,20 @@ export interface KnowledgeDeliveryReading {
   /**
    * The agent's own text messages and tool calls in `transcriptLines`, in order (ADR-0738). The
    * lines are one turn's stretch of the transcript, from where its prompt was recorded; a line
-   * that does not read contributes nothing. A tool entry comes from its own line alone, so the
-   * stretch given in parts of whole lines yields the same tool entries in the same order, which
-   * lets a turn's file steps be read in bounded chunks (ADR-0852); a text entry may join lines.
-   * Absent for a provider whose transcript Lervo cannot read: its turns are judged on their last
-   * message alone.
+   * that does not read contributes nothing. Absent for a provider whose transcript Lervo cannot
+   * read: its turns are judged on their last message alone.
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
   /**
-   * The agent's own tool calls in `transcriptLines` that have a recorded result, in the order the
-   * calls were made, each with its result (ADR-0761). A subagent's calls are not the agent's.
-   * Absent for a provider whose transcript records no tool output Lervo can read: its denied
-   * effects are never audited, and the audit says so.
+   * A reader of one turn's stretch of the transcript, given in order as parts of whole lines. Each
+   * part returns the agent's own tool calls whose result that part records, in the order the calls
+   * were made, each with its result (ADR-0761); a call answered in a later part is kept until then.
+   * So any split of the stretch returns the same results in the same order as the whole, which lets
+   * a turn's file steps be read in bounded chunks (ADR-0852). A subagent's calls are not the
+   * agent's. Absent for a provider whose transcript records no tool output Lervo can read: its
+   * denied effects are never audited, and the audit says so.
    */
-  turnToolResults?(transcriptLines: readonly string[]): KnowledgeTurnToolResult[];
+  turnToolResultReader?(): (transcriptLines: readonly string[]) => KnowledgeTurnToolResult[];
   /**
    * The provider's ID of the prompt that `transcriptLine` records as starting a turn, or null for
    * any other line: the agent's words, a tool result, a hook's feedback, a compaction summary, or

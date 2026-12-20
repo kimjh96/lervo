@@ -290,9 +290,9 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761, as ADR-0808 amends it)", () =
       entry("gone", { path: resolve(root, "absent.jsonl"), start: 0, end: 10 }),
       entry("long", long),
     ]);
-    // A reading with no `turnToolResults` leaves its provider's turns unread, as Gemini has no
+    // A reading with no `turnToolResultReader` leaves its provider's turns unread, as Gemini has no
     // reading at all.
-    const { turnToolResults: _, ...noResults } = codexKnowledge;
+    const { turnToolResultReader: _, ...noResults } = codexKnowledge;
     await cycle(
       root,
       rules(orca),

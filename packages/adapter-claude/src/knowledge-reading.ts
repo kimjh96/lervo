@@ -19,7 +19,7 @@ import {
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
-import { claudeTurnToolResults } from "./transcript-tool-results.js";
+import { claudeTurnToolResultReader } from "./transcript-tool-results.js";
 import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
 
 /**
@@ -208,11 +208,11 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   turnCall: claudeTurnCall,
   // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
   // or matching lines.
-  textShown: (toolName) => toolName === "Read",
+  textShown: (call) => call.toolName === "Read" && call.ran && call.error === false,
   namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
-  turnToolResults: claudeTurnToolResults,
+  turnToolResultReader: claudeTurnToolResultReader,
   turnPrompt: claudeTurnPrompt,
   contextAnswer: (context) =>
     `${JSON.stringify({

@@ -13,12 +13,32 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-/** One line of Claude Code's transcript: a tool call of the assistant message `id`. */
-const called = (id: string, name: string, input: Record<string, unknown>) =>
-  `${JSON.stringify({
-    type: "assistant",
-    message: { id, content: [{ type: "tool_use", name, input }] },
-  })}\n`;
+/**
+ * Claude Code's transcript lines for a tool call of the assistant message `id` and the result the
+ * call got, or the call alone when `result` is null.
+ */
+const called = (
+  id: string,
+  name: string,
+  input: Record<string, unknown>,
+  result: { content: string; is_error?: true } | null = { content: "1\tshown" },
+) =>
+  [
+    {
+      type: "assistant",
+      message: { id, content: [{ type: "tool_use", id: `tu_${id}`, name, input }] },
+    },
+    ...(result === null
+      ? []
+      : [
+          {
+            type: "user",
+            message: { content: [{ type: "tool_result", tool_use_id: `tu_${id}`, ...result }] },
+          },
+        ]),
+  ]
+    .map((line) => `${JSON.stringify(line)}\n`)
+    .join("");
 
 const position = (path: string, offset: number): TranscriptPosition => ({
   path,
@@ -119,6 +139,66 @@ describe("the turn's file steps at Stop", () => {
     });
   });
 
+  it("never counts a read or write that failed, was refused, or got no result (ADR-0852, section 5)", async () => {
+    // Orin's cases from the review of #1903 at 12d0f0518, and a refused edit.
+    const checkout = "/work/repo";
+    const read = { file_path: "/work/repo/docs/release.md" };
+    const { start, end } = await transcript(
+      "",
+      [
+        called("msg_1", "Read", read, {
+          content: "File content (41234 tokens) exceeds maximum allowed tokens (25000).",
+          is_error: true,
+        }),
+        called("msg_2", "Read", read, {
+          content: "Permission to use Read has been denied.",
+          is_error: true,
+        }),
+        called(
+          "msg_3",
+          "Edit",
+          { file_path: "/work/repo/docs/storage.md" },
+          {
+            content: "Permission to use Edit has been denied.",
+            is_error: true,
+          },
+        ),
+        called("msg_4", "Read", read, null),
+      ].join(""),
+    );
+    const steps = await turnFileSteps({
+      provider: "claude",
+      start,
+      end,
+      workingDirectory: checkout,
+    });
+    expect(steps).toEqual({ status: "observed", steps: [] });
+    expect(turnLoaded(steps, selected, checkout)).toMatchObject({ documentIds: [], readCount: 0 });
+  });
+
+  it("counts a refused shell command as no step, and one that ran and failed as unobserved", async () => {
+    const { start, end } = await transcript(
+      "",
+      [
+        called(
+          "msg_1",
+          "Bash",
+          { command: "cat docs/release.md" },
+          { content: "Permission to use Bash has been denied.", is_error: true },
+        ),
+        called(
+          "msg_2",
+          "Bash",
+          { command: "cat docs/storage.md; false" },
+          { content: "Exit code 1", is_error: true },
+        ),
+      ].join(""),
+    );
+    expect(
+      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+    ).toEqual({ status: "observed", steps: [{ kind: "unobserved" }] });
+  });
+
   it("observes a turn that read nothing as zero reads, not as unknown", async () => {
     const { start, end } = await transcript("", called("msg_1", "Bash", { command: "ls" }));
     const steps = await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" });
@@ -175,6 +255,22 @@ describe("the turn's file steps at Stop", () => {
           { kind: "write", paths: ["/w/docs/storage.md"] },
         ],
       },
+    );
+  });
+
+  it("pairs a call with a result the next chunk records", async () => {
+    // A result longer than a chunk ends in a later chunk than its call's line.
+    const { start, end } = await transcript(
+      "",
+      called(
+        "msg_1",
+        "Read",
+        { file_path: "/w/docs/release.md" },
+        { content: `1\t${"x".repeat(2 * 1024 * 1024)}` },
+      ),
+    );
+    expect(await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" })).toEqual(
+      { status: "observed", steps: [{ kind: "read", paths: ["/w/docs/release.md"] }] },
     );
   });
 
