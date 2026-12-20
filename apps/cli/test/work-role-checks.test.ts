@@ -1,9 +1,9 @@
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
-import { ROLE_CHECK_REASONS } from "@lervo/roles";
 import type { RoleEvaluationCheck } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
 import { INSTALLED_RUN_REASONS } from "../src/work-installed-reader.js";
+import { TEST_RUN_REASONS } from "../src/work-tests-reader.js";
 import { workRoleChecksText } from "../src/work-role-check-text.js";
 import {
   judgeWorkRoleChecks,
@@ -57,6 +57,8 @@ function ports(overrides: Partial<WorkRoleCheckPorts> = {}): WorkRoleCheckPorts 
     checksOf: async () => ROLE_CHECKS,
     installedRuns: async () => ({ runs: [], skipped: 0 }),
     holds: async () => true,
+    testRuns: async () => ({ runs: [], skipped: 0 }),
+    fullCommit: async (commit) => commit,
     ...overrides,
   };
 }
@@ -103,14 +105,14 @@ describe("roleCheckSubject (ADR-0846)", () => {
 });
 
 describe("judgeWorkRoleChecks (ADR-0846)", () => {
-  it("reads installed runs only: a tests check is unread, an installed run unrecorded", async () => {
+  it("reads recorded runs for tests and installed_app checks, each unrecorded here", async () => {
     const report = await judgeWorkRoleChecks(
       { agentId: NOEL.agentId, itemId: "pli_work", commit: WORK_COMMIT },
       ports(),
     );
     expect(report).toMatchObject({ roleId: "core-engineer", unread: null, commit: WORK_COMMIT });
     expect(report.checks.map(({ checkId, status, reason }) => [checkId, status, reason])).toEqual([
-      ["core.tests", "unknown", ROLE_CHECK_REASONS.unread],
+      ["core.tests", "unknown", TEST_RUN_REASONS.unrecorded],
       ["core.installed-run", "unknown", INSTALLED_RUN_REASONS.unrecorded],
     ]);
   });
@@ -149,7 +151,7 @@ describe("workRoleChecksText (ADR-0846)", () => {
     expect(workRoleChecksText(report)).toBe(
       [
         `Role checks of core-engineer for agt_noel at ${WORK_COMMIT.slice(0, 12)}: 0 passed, 0 failed, 2 unknown.`,
-        "  unknown core.tests (tests): role_check_unread",
+        "  unknown core.tests (tests): test_run_unrecorded",
         "  unknown core.installed-run (installed_app): installed_run_unrecorded",
         "",
       ].join("\n"),

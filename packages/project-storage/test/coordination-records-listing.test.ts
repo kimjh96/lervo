@@ -1,0 +1,205 @@
+import { execFile } from "node:child_process";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { RepositoryCoordinationRecords } from "../src/index.js";
+
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return { ...actual, readFile: vi.fn(actual.readFile) };
+});
+
+const execute = promisify(execFile);
+const temporaryRoots: string[] = [];
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.mocked(readFile).mockClear();
+  await Promise.all(
+    temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+  );
+});
+
+async function records(): Promise<RepositoryCoordinationRecords> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-coordination-listing-"));
+  temporaryRoots.push(root);
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_01234567" }));
+  await execute("git", ["-C", root, "init"]);
+  return RepositoryCoordinationRecords.open(root);
+}
+
+const WORKSPACE = "wks_listing0001";
+
+async function written(store: RepositoryCoordinationRecords, recordId: string, label: string) {
+  return store.write({
+    collection: "workspaces",
+    recordId,
+    value: { label },
+    expectedContentHash: null,
+  });
+}
+
+const recordPath = (store: RepositoryCoordinationRecords, recordId: string) =>
+  resolve(store.home.workspaces, `${recordId}.json`);
+
+/** Writes a record in place, which leaves its directory's modification time as it was. */
+async function editedInPlace(
+  store: RepositoryCoordinationRecords,
+  recordId: string,
+  label: string,
+) {
+  await writeFile(recordPath(store, recordId), `${JSON.stringify({ label })}\n`);
+}
+
+/** Rewrites "first" as "fixed" in the record's own bytes, so its inode and size stay the same. */
+async function fixedInPlace(store: RepositoryCoordinationRecords, recordId: string) {
+  const path = recordPath(store, recordId);
+  await writeFile(path, (await readFile(path, "utf8")).replace('"first"', '"fixed"'));
+}
+
+/** How many times the record's bytes were read since the test began. */
+const bytesRead = (store: RepositoryCoordinationRecords, recordId: string) =>
+  vi.mocked(readFile).mock.calls.filter(([path]) => path === recordPath(store, recordId)).length;
+
+/** Lets the clock pass the time a directory must stand unchanged before its listing is kept. */
+function settled() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 5_000);
+}
+
+const labels = async (store: RepositoryCoordinationRecords) =>
+  (await store.list<{ label: string }>("workspaces")).map((record) => record.value.label);
+
+describe("coordination record listings (pli_e25a5a25)", () => {
+  it("reads a settled record's bytes once while its file is unchanged", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    // Initializing the home again sets the directory's mode, which changes no record.
+    await chmod(store.home.workspaces, 0o700);
+    expect(await labels(store)).toEqual(["first"]);
+    expect(bytesRead(store, WORKSPACE)).toBe(1);
+  });
+
+  it("reads a record edited in place again, though its directory did not change", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    await editedInPlace(store, WORKSPACE, "edited in place");
+    expect(await labels(store)).toEqual(["edited in place"]);
+  });
+
+  it("reads a record edited in place at the same size again, as a read of it does", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    const original = await stat(recordPath(store, WORKSPACE), { bigint: true });
+    await fixedInPlace(store, WORKSPACE);
+    // Same inode and same size: only the file's change times tell the listing it changed.
+    const edited = await stat(recordPath(store, WORKSPACE), { bigint: true });
+    expect([edited.ino, edited.size]).toEqual([original.ino, original.size]);
+    expect((await store.read("workspaces", WORKSPACE))?.value).toEqual({ label: "fixed" });
+    expect(await labels(store)).toEqual(["fixed"]);
+  });
+
+  it("reads a record edited in place at the same size with its mtime put back", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    const path = recordPath(store, WORKSPACE);
+    const original = await stat(path, { bigint: true });
+    const reference = `${path}.reference`;
+    await execute("touch", ["-r", path, reference]);
+    await fixedInPlace(store, WORKSPACE);
+    // Puts the modification time back to the nanosecond, so only the status change time moved.
+    await execute("touch", ["-r", reference, path]);
+    await rm(reference);
+    const edited = await stat(path, { bigint: true });
+    expect([edited.ino, edited.size, edited.mtimeNs]).toEqual([
+      original.ino,
+      original.size,
+      original.mtimeNs,
+    ]);
+    expect(edited.ctimeNs).not.toBe(original.ctimeNs);
+    expect((await store.read("workspaces", WORKSPACE))?.value).toEqual({ label: "fixed" });
+    expect(await labels(store)).toEqual(["fixed"]);
+  });
+
+  it("refuses a kept record whose mode became unsafe, as a read of it does", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    await chmod(recordPath(store, WORKSPACE), 0o644);
+    await expect(store.read("workspaces", WORKSPACE)).rejects.toThrow(
+      "A repository coordination record is unsafe.",
+    );
+    await expect(labels(store)).rejects.toThrow("A repository coordination record is unsafe.");
+  });
+
+  it("fails on a kept record edited in place into invalid JSON, as a read of it does", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    await writeFile(recordPath(store, WORKSPACE), "{\n");
+    await expect(store.read("workspaces", WORKSPACE)).rejects.toThrow("contains invalid JSON");
+    await expect(labels(store)).rejects.toThrow("contains invalid JSON");
+  });
+
+  it("reads again once a record is written, added, or removed", async () => {
+    const store = await records();
+    const first = await written(store, WORKSPACE, "first");
+    settled();
+    expect(await labels(store)).toEqual(["first"]);
+    const second = await store.write({
+      collection: "workspaces",
+      recordId: WORKSPACE,
+      value: { label: "second" },
+      expectedContentHash: first.contentHash,
+    });
+    expect(await labels(store)).toEqual(["second"]);
+    await written(store, "wks_listing0002", "added");
+    expect(await labels(store)).toEqual(["second", "added"]);
+    await store.remove({
+      collection: "workspaces",
+      recordId: WORKSPACE,
+      expectedContentHash: second.contentHash,
+    });
+    expect(await labels(store)).toEqual(["added"]);
+  });
+
+  it("keeps no bytes of a record file that changed within the settling time", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "first");
+    // One second after the file changed, which is inside the settling time whatever the clock's
+    // millisecond truncation; the real clock can read earlier than the file's change time.
+    const info = await stat(recordPath(store, WORKSPACE), { bigint: true });
+    const changedAtNs = info.mtimeNs > info.ctimeNs ? info.mtimeNs : info.ctimeNs;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Number(changedAtNs / 1_000_000n) + 1_000);
+    expect(await labels(store)).toEqual(["first"]);
+    expect(await labels(store)).toEqual(["first"]);
+    expect(bytesRead(store, WORKSPACE)).toBe(2);
+  });
+
+  it("gives each call its own values and the hashes a read gives", async () => {
+    const store = await records();
+    const stored = await written(store, WORKSPACE, "first");
+    settled();
+    const [listed] = await store.list<{ label: string }>("workspaces");
+    listed!.value.label = "changed by a caller";
+    expect(await labels(store)).toEqual(["first"]);
+    expect(listed!.contentHash).toBe(stored.contentHash);
+    expect((await store.read("workspaces", WORKSPACE))?.contentHash).toBe(stored.contentHash);
+  });
+});

@@ -4,7 +4,7 @@
   "reviews": [
     {
       "path": "apps/cli/src/core-link-server.ts",
-      "contentHash": "sha256:0916ebb2e87092559800204cb706a58991569cfa61ea19e19debd2a26ac2fc70",
+      "contentHash": "sha256:b20abb7f695d41c64cdcf3d342f4e5c59b7d662b7ed30538762587036c5cd890",
       "responsibility": "The resident process's reader of the core link: one validation, one dispatch, and one write order for every request.",
       "rationale": "Each method dispatches a validated request to its owner or keeps the link's order: commands run concurrently, decoder requests run at once and in order, and every answer goes through one write. Commands, decoded answers, the decoder table, rooms, list changes, turn pushes, work records, pages, waits, and usage live in their own modules; splitting out the decoder requests would split the ordering they share with that one write.",
       "disposition": "cohesive"
@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:05e0b4d9764180a91aae8789f9bf10b1f78d891183289d8c489fc6ec24700f9c",
+      "contentHash": "sha256:4178eeec2f5ad724b2252ce42e82e8c7da5704cc075b44a8e24a01f119cb0fa1",
       "responsibility": "Decoding Claude Code's stream-json conversation",
-      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, and usage live in linked modules. What it adds for receipts is the text of a repeated message, taken once.",
+      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, and usage live in linked modules. What it adds for receipts is the text of a repeated message, taken once, and resuming a turn after the session host moved the decoder sets the same turn and streaming state.",
       "disposition": "cohesive"
     },
     {
@@ -88,9 +88,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:e45f5617b05b9fe8eb6fd97c83d808c9404449bcdf9f6bf88a3845934273ff9f",
+      "contentHash": "sha256:b983970cc1b20a2b7db845b0dfa4d245d9797cdebc981da1ab74498de715ac11",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', and the work items live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', the knowledge stops', and the work items live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -102,7 +102,7 @@
     },
     {
       "path": "packages/event-contract/src/redaction.ts",
-      "contentHash": "sha256:ba7723787d556be49f08aa8e374769c58deab486f1095af918c54ed33d695672",
+      "contentHash": "sha256:28e471720eeded92fef968e10d05f4830f2d4f55e159112fcbc38ae39a5a2157",
       "responsibility": "Canonical event payload privacy enforcement",
       "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, and agent commitment ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
       "disposition": "cohesive"
@@ -234,8 +234,15 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/schemas/src/event-writer-coordinate.ts",
+      "contentHash": "sha256:2602e21176edf814bb944f95c09ffbf7a4c807a6afcdb0321d99d23f23df3c41",
+      "responsibility": "Event writer coordinate and activation evidence schemas",
+      "rationale": "The module declares the persisted writer coordinate and the activation evidence it carries. The coordinate is one branch per selectable event schema version, each a frozen contract that a store already written at that version must keep validating, so a new version adds one branch rather than changing a shared one. Activation planning, reader inventory, persistence, and validation run elsewhere.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:bc0dfe3007b37b8ed9f8270a75c4b113a040f91415de7096e0fb4d9d78c99b94",
+      "contentHash": "sha256:be7b4bcda2d02873eb6ab246a675d991b40da2aa87358dfc344ffbb0a783eca4",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -256,16 +263,16 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:bc5fa61f1d2ed0ce4bf3e3e2649f51d09ac2c7293b8e72516aaef81f3bf0b410",
+      "contentHash": "sha256:0bf3957ef1dbeb8e970446f40a20fa5e8d94a54e84571eef582fed1284453ef6",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, plan-ledger, hosted-session, room, coordination, knowledge store, work record, and turn rule check ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/terminal-observation-event.ts",
-      "contentHash": "sha256:ac26060de76264ebb0cdd50e8af35ea0a2494880dc9aaea03377ec04c3e19088",
+      "contentHash": "sha256:eb38f9ae8ac7f0f7b46a89ee11f42f60eab6637a74d59f847f7ef63f11d945e9",
       "responsibility": "Declarative terminal observation event schemas",
-      "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, and paired counts are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, persistence, privacy enforcement, and reporting remain separate.",
+      "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, paired counts, and the schema 28 `loaded` object with its unknown reasons are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, transcript reading, persistence, privacy enforcement, and reporting remain separate.",
       "disposition": "cohesive"
     },
     {

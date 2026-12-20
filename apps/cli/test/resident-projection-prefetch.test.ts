@@ -24,7 +24,7 @@ let cache: string | null;
 beforeEach(() => {
   root += 1;
   cache = "sha256:before-commit";
-  ports.health.mockReset().mockResolvedValue("sha256:after-commit");
+  ports.health.mockReset().mockResolvedValue({ revision: "sha256:after-commit", failure: null });
   ports.cached.mockReset().mockImplementation(async () => cache);
   ports.snapshot.mockReset().mockImplementation(async (_root: string, revision: string) => {
     cache = revision;
@@ -46,7 +46,7 @@ it("prefetches the prompt snapshot once a commit moved HEAD, reusing the health 
   await settle();
   expect(ports.snapshot).toHaveBeenCalledTimes(1);
   ports.head.mockReturnValue({ head: "ref", ref: ["2", "2"], packedRefs: null });
-  ports.health.mockResolvedValue("sha256:second-commit");
+  ports.health.mockResolvedValue({ revision: "sha256:second-commit", failure: null });
   await prefetchResidentProjections(checkout);
   await settle();
   expect(ports.snapshot).toHaveBeenCalledTimes(2);
@@ -94,4 +94,14 @@ it("keeps a health failure visible and skips the scan without a readable HEAD", 
   await prefetchResidentProjections(`/fixture-${root}`);
   await settle();
   expect(ports.snapshot).not.toHaveBeenCalled();
+});
+
+// Orin on #1923: a record the health prefetch could not write failed the refresh before the scan,
+// so the next prompt paid the full scan. The failure now comes after the scan started.
+it("starts the scan before reporting a health step that failed after publishing", async () => {
+  const failure = new Error("unshown stops record not written");
+  ports.health.mockResolvedValueOnce({ revision: "sha256:after-commit", failure });
+  await expect(prefetchResidentProjections(`/fixture-${root}`)).rejects.toBe(failure);
+  await settle();
+  expect(ports.snapshot).toHaveBeenCalledWith(`/fixture-${root}`, "sha256:after-commit");
 });

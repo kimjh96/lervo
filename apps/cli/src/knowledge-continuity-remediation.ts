@@ -135,6 +135,8 @@ export function continuityRemediation(finding: ContinuityFinding): string {
       return "The host knowledge resident serves this checkout and reconciles it on its next cycle; nothing is needed.";
     case "event_schema_outdated":
       return `This checkout's event writer is older than schema 4, so its knowledge resident is held. Run lervo upgrade and apply its plan: it backs up the event store and activates schema ${TARGET_EVENT_SCHEMA_VERSION}. The host resident activates local-only checkouts itself and retries every 30 minutes.${finding.detail === null ? "" : ` Current blocker (${finding.detail}): ${eventWriterBlocker({ code: finding.detail }, TARGET_EVENT_SCHEMA_VERSION).message}`}`;
+    case "event_schema_newer":
+      return `This checkout selects an event schema newer than the release running its knowledge resident reads, so the resident is held instead of failing on every scan. It resumes when the writer coordinate changes or the host resident restarts on the release that wrote it, as lervo upgrade does.${finding.detail === null ? "" : ` Current blocker (${finding.detail}): ${eventWriterBlocker({ code: finding.detail }, TARGET_EVENT_SCHEMA_VERSION).message}`}`;
     case "hook_runtime_unavailable":
       return "The host terminal hook runtime is unavailable. The host resident restores and verifies it on its next cycle. If repair keeps failing, restore write access to the host runtime store.";
     case "replica_diverged":
