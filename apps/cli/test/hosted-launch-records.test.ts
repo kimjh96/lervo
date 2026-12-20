@@ -181,9 +181,20 @@ describe("a session that continues another (ADR-0821)", () => {
         (item) => item.sessionId,
       ),
     ).toEqual(["sena-long"]);
-    // The launch that removes the continued transcript drops `continues`; nothing else leaves.
+    // The launch that removes the continued transcript drops `continues`; nothing else leaves, and
+    // the file still holds the continued session's record, marked by the session that continues it.
     await recordHostedLaunch(path, own(6, "sena-rotated"));
     expect(await sessions()).toEqual(["sena-other", "sena-rotated"]);
+    const written = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
+    expect(
+      written.records
+        .filter((item) => item.workspaceId === workspaceId)
+        .map((item) => [item.sessionId, item.continues, item.continuedBy]),
+    ).toEqual([
+      ["sena-other", undefined, undefined],
+      ["sena-long", undefined, "sena-rotated"],
+      ["sena-rotated", undefined, undefined],
+    ]);
   });
 
   it("never offers a continued session that an older Lervo left beside its successor", async () => {
@@ -210,10 +221,16 @@ describe("a session that continues another (ADR-0821)", () => {
 
     expect(await sessions()).toEqual(["mira-rotated"]);
     expect((await latestHostedLaunchOfAgent(path, "agt_mira"))?.sessionId).toBe("mira-rotated");
-    // The next write keeps the file as reading sees it.
+    // A write keeps the continued session's record, which the move of old work records reads,
+    // and reading still never offers it.
     await recordHostedLaunch(path, { ...record(3), agentId: "agt_other" });
     const written = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
-    expect(written.records.map((item) => item.sessionId)).toEqual(["mira-rotated", "session-3"]);
+    expect(written.records.map((item) => item.sessionId)).toEqual([
+      "mira-long",
+      "mira-rotated",
+      "session-3",
+    ]);
+    expect(await sessions()).toEqual(["mira-rotated"]);
   });
 });
 

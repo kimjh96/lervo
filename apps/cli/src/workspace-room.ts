@@ -276,12 +276,14 @@ async function continueSession(
   const preparedAt = new Date().toISOString();
   // A member's record keeps its own workspace; the lead's, and a reader's, the conversation's.
   // Only the lead's record names the participants the conversation started with.
-  // What a record continues is its own session's, never copied from another record.
+  // What a record continues, or what continues it, is its own session's, never copied from another
+  // record.
   const {
     terminalHooks: _terminal,
     participants,
     startedBy,
     continues: _continues,
+    continuedBy: _continuedBy,
     ...kept
   } = own.room === undefined ? previous : own;
   const record: HostedLaunchRecord = {

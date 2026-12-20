@@ -97,6 +97,12 @@ export interface HostedLaunchRecord {
    * session is resumed after resting, and then drops the field.
    */
   continues?: string;
+  /**
+   * The session that continues this record's session (ADR-0821), in the same workspace. Every write
+   * marks each record of a session that a record `continues`, so the mark outlives the `continues`
+   * a later launch drops. A read that chooses or identifies a session leaves the record out.
+   */
+  continuedBy?: string;
 }
 
 /** The host's record file, next to the repository registry in the user state directory. */
@@ -126,14 +132,15 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
     (record.parent === undefined || typeof record.parent === "string") &&
     (record.questions === undefined || record.questions === true) &&
     (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
-    (record.continues === undefined || typeof record.continues === "string")
+    (record.continues === undefined || typeof record.continues === "string") &&
+    (record.continuedBy === undefined || typeof record.continuedBy === "string")
   );
 }
 
 /**
- * Which records of a continued session (ADR-0821) a read returns. Every reader that chooses or
- * identifies a session drops them, as writing does; only a reader of who wrote a past record, such
- * as the move of old work records (ADR-0700), keeps them, since the continued session wrote those.
+ * Which records of a continued session (ADR-0821) a read returns. The file keeps them; every reader
+ * that chooses or identifies a session drops them, and only a reader of who wrote a past record,
+ * such as the move of old work records (ADR-0700), or a write, which must not lose them, keeps them.
  */
 export type ContinuedSessionRecords = "dropped" | "kept";
 
@@ -189,8 +196,10 @@ async function rewriteRecords(
   change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[] | Promise<HostedLaunchRecord[]>,
 ): Promise<void> {
   await withPrivateFileLock(path, async () => {
+    const file = await readHostedLaunchFile(path, "kept");
+    const records = file.status === "read" ? file.entries.filter(isHostedLaunchRecord) : [];
     const { kept, evicted } = retainRecords(
-      await change(await readHostedLaunchRecords(path)),
+      markContinued(await change(records)),
       HOSTED_LAUNCH_RECORD_LIMIT,
     );
     await writePrivateJsonFile(path, { schemaVersion: 1, records: kept });
@@ -210,31 +219,46 @@ async function rewriteRecords(
 
 /**
  * Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. A record that continues a
- * session (ADR-0821) takes that session's place: the continued session never starts again, so its
- * records leave, and no later choice of the agent's session can name it.
+ * session (ADR-0821) takes that session's place in every choice: the write marks the continued
+ * session's records `continuedBy`, and reading drops them. The file keeps them for the move of old
+ * work records, which names who wrote a past record by its session.
  */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
-  await rewriteRecords(path, (records) => withoutContinued([...records, record]));
+  await rewriteRecords(path, (records) => [...records, record]);
 }
 
 /**
- * `entries` without the records of a session another record continues. Reading applies it too, so
- * a pair written before rotation dropped the continued record (Lervo 0.102.9 and earlier) never
- * offers the continued session to a choice. A malformed entry stays for its reader to judge.
+ * `records` with each record of a session that another record continues marked `continuedBy` that
+ * record's session. A mark already written stays.
+ */
+function markContinued(records: readonly HostedLaunchRecord[]): HostedLaunchRecord[] {
+  const continuing = records.filter((record) => record.continues !== undefined);
+  if (continuing.length === 0) return [...records];
+  return records.map((kept) => {
+    if (kept.continuedBy !== undefined) return kept;
+    const successor = continuing.find((record) => continues(record, kept));
+    return successor === undefined ? kept : { ...kept, continuedBy: successor.sessionId };
+  });
+}
+
+/**
+ * `entries` without the records of a continued session: those marked `continuedBy`, and those of a
+ * session another record continues that no write has marked yet, such as a pair Lervo 0.102.9 or
+ * earlier wrote. A malformed entry stays for its reader to judge.
  */
 function withoutContinued<Entry>(entries: readonly Entry[]): Entry[] {
   const continuing: HostedLaunchRecord[] = [];
   for (const entry of entries)
     if (isHostedLaunchRecord(entry) && entry.continues !== undefined) continuing.push(entry);
-  if (continuing.length === 0) return [...entries];
   return entries.filter(
     (kept) =>
-      !isHostedLaunchRecord(kept) || !continuing.some((record) => continuedBy(record, kept)),
+      !isHostedLaunchRecord(kept) ||
+      (kept.continuedBy === undefined && !continuing.some((record) => continues(record, kept))),
   );
 }
 
 /** Whether `kept` is a record of the session `record` continues, in the same workspace. */
-function continuedBy(record: HostedLaunchRecord, kept: HostedLaunchRecord): boolean {
+function continues(record: HostedLaunchRecord, kept: HostedLaunchRecord): boolean {
   return (
     record.continues !== undefined &&
     kept.sessionId === record.continues &&
