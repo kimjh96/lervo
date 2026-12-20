@@ -86,7 +86,7 @@ describe("lexical v2 search evaluation adapter", () => {
 
   it("compares a query term inside a word against the field's normalized text", () => {
     // Both documents hold "steps", so both are candidates, and every other branch scores them the
-    // same. Only the legacy branch finds "cach" inside "PRECACHING", and only on normalized text;
+    // same. Only the phrase branch finds "cach" inside "PRECACHING", and only on normalized text;
     // without it the tie falls to source order and doc_a comes first.
     const document = (sourceId: string, text: string): SearchSourceInput => ({
       kind: "document",
@@ -105,6 +105,30 @@ describe("lexical v2 search evaluation adapter", () => {
     expect(index.search("steps cach", 10).hits.map((hit) => hit.source.sourceId)).toEqual([
       "doc_b",
       "doc_a",
+    ]);
+  });
+
+  it("weighs phrase-branch terms by rarity and document length, not by repetition", () => {
+    // ADR-0852 §8: a long document that repeats a common word must not win the phrase branch over
+    // a short one holding the query's rare word.
+    const document = (sourceId: string, text: string): SearchSourceInput => ({
+      kind: "document",
+      sourceId,
+      contentHash: HASH_A,
+      path: `docs/${sourceId}.md`,
+      title: "Notes",
+      labels: [],
+      text,
+    });
+    const index = new LexicalV2SearchIndex([
+      document("doc_long", `${"work record notes ".repeat(300)}end`),
+      document("doc_short", "The work link wakes a record."),
+      ...["a", "b", "c", "d", "e"].map((name) => document(`doc_${name}`, "work notes")),
+    ]);
+
+    expect(index.search("work link", 2).hits.map((hit) => hit.source.sourceId)).toEqual([
+      "doc_short",
+      "doc_long",
     ]);
   });
 
