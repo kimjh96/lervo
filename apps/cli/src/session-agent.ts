@@ -3,13 +3,12 @@
 // may name whichever agent started that server, and a command's environment is the caller's own,
 // so neither `LERVO_AGENT_ID` alone identifies the agent.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
-import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import {
   conversationOf,
-  HOSTED_LAUNCH_FILE_BYTES,
   hostedLaunchRecordsPath,
   isHostedLaunchRecord,
+  readHostedLaunchFile,
 } from "./hosted-launch-records.js";
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 
@@ -39,15 +38,10 @@ export async function lookUpSessionAgent(
   providerSessionId: string,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<SessionAgentLookup> {
-  const file = await readPrivateJsonFile(
-    hostedLaunchRecordsPath(environment),
-    HOSTED_LAUNCH_FILE_BYTES,
-  );
+  const file = await readHostedLaunchFile(hostedLaunchRecordsPath(environment));
   if (file.status === "absent") return { status: "none" };
-  const records =
-    file.status === "read" ? (file.value as { records?: unknown } | null)?.records : null;
-  if (!Array.isArray(records)) return { status: "unreadable" };
-  const own = records.findLast(
+  if (file.status === "unreadable") return { status: "unreadable" };
+  const own = file.entries.findLast(
     (record: unknown) =>
       (record as { sessionId?: unknown } | null)?.sessionId === providerSessionId &&
       (record as { provider?: unknown }).provider === provider,

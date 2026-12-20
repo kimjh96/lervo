@@ -130,11 +130,39 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
   );
 }
 
-export async function readHostedLaunchRecords(path: string): Promise<HostedLaunchRecord[]> {
+/**
+ * Which records of a continued session (ADR-0821) a read returns. Every reader that chooses or
+ * identifies a session drops them, as writing does; only a reader of who wrote a past record, such
+ * as the move of old work records (ADR-0700), keeps them, since the continued session wrote those.
+ */
+export type ContinuedSessionRecords = "dropped" | "kept";
+
+/**
+ * The record file, for a reader that must tell a file that does not read from one without the
+ * record it seeks. `entries` are the file's records in order, a malformed one included so that a
+ * reader can refuse its own.
+ */
+export type HostedLaunchFile =
+  | { readonly status: "absent" }
+  | { readonly status: "unreadable" }
+  | { readonly status: "read"; readonly entries: readonly unknown[] };
+
+export async function readHostedLaunchFile(
+  path: string,
+  continued: ContinuedSessionRecords = "dropped",
+): Promise<HostedLaunchFile> {
   const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
-  if (file.status !== "read") return [];
-  const records = (file.value as { records?: unknown }).records;
-  return Array.isArray(records) ? withoutContinued(records.filter(isHostedLaunchRecord)) : [];
+  if (file.status === "absent") return { status: "absent" };
+  const records =
+    file.status === "read" ? (file.value as { records?: unknown } | null)?.records : null;
+  if (!Array.isArray(records)) return { status: "unreadable" };
+  return { status: "read", entries: continued === "kept" ? records : withoutContinued(records) };
+}
+
+/** The well-formed records, without a continued session's; a file that does not read has none. */
+export async function readHostedLaunchRecords(path: string): Promise<HostedLaunchRecord[]> {
+  const file = await readHostedLaunchFile(path);
+  return file.status === "read" ? file.entries.filter(isHostedLaunchRecord) : [];
 }
 
 /** The newest record of any session of `agentId`, or null when it has none. */
@@ -190,14 +218,19 @@ export async function recordHostedLaunch(path: string, record: HostedLaunchRecor
 }
 
 /**
- * `records` without those of a session another record continues. Reading applies it too, so a
- * pair written before rotation dropped the continued record (Lervo 0.102.9 and earlier) never
- * offers the continued session to a choice.
+ * `entries` without the records of a session another record continues. Reading applies it too, so
+ * a pair written before rotation dropped the continued record (Lervo 0.102.9 and earlier) never
+ * offers the continued session to a choice. A malformed entry stays for its reader to judge.
  */
-function withoutContinued(records: readonly HostedLaunchRecord[]): HostedLaunchRecord[] {
-  const continuing = records.filter((record) => record.continues !== undefined);
-  if (continuing.length === 0) return [...records];
-  return records.filter((kept) => !continuing.some((record) => continuedBy(record, kept)));
+function withoutContinued<Entry>(entries: readonly Entry[]): Entry[] {
+  const continuing: HostedLaunchRecord[] = [];
+  for (const entry of entries)
+    if (isHostedLaunchRecord(entry) && entry.continues !== undefined) continuing.push(entry);
+  if (continuing.length === 0) return [...entries];
+  return entries.filter(
+    (kept) =>
+      !isHostedLaunchRecord(kept) || !continuing.some((record) => continuedBy(record, kept)),
+  );
 }
 
 /** Whether `kept` is a record of the session `record` continues, in the same workspace. */
