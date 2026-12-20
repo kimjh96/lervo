@@ -67,6 +67,17 @@ export type DocumentFreshnessTurnEnd =
 
 const SUBJECT = "this turn";
 
+/** `sha256` of a turn's revisions and authored paths, the `changeDigest` of its sets. */
+export function documentFreshnessTurnChangeDigest(change: DocumentFreshnessTurnChange): string {
+  return sha256(
+    canonicalJson({
+      base: change.baseRevision,
+      head: change.headRevision,
+      authored: [...change.authoredPaths].sort(),
+    }),
+  );
+}
+
 /**
  * Documents an agent confirmed during this turn at their current bytes. A confirmation settles the
  * change it answered; a later turn's change asks again, and only pointer edges quiet an edge.
@@ -232,13 +243,7 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
 }): Promise<DocumentFreshnessTurnEnd> {
   const stateRoot = input.stateRoot ?? input.root;
   const { change } = input;
-  const changeDigest = sha256(
-    canonicalJson({
-      base: change.baseRevision,
-      head: change.headRevision,
-      authored: [...change.authoredPaths].sort(),
-    }),
-  );
+  const changeDigest = documentFreshnessTurnChangeDigest(change);
   const unchecked = async (reasonCode: DocumentFreshnessUncheckedChange["reasonCode"]) => {
     if (input.record)
       await recordDocumentFreshnessUncheckedChange(stateRoot, {

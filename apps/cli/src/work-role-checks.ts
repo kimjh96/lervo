@@ -2,7 +2,8 @@
 // the work names its checks, and each is judged on the work's commit with its evidence. A check
 // nothing could be read for is `unknown`, with why. The judgment changes no record: it is said with
 // the move, and the role sources it was read from say it again on the next read. Nothing here asks
-// GitHub (ADR-0700): no category has a reader yet, so every check is `unknown` as unread.
+// GitHub (ADR-0700): `installed_app` is read from the installed runs recorded for the work
+// (ADR-0851); every other category has no reader yet, so its checks are `unknown` as unread.
 import { readAgentRoleId } from "@lervo/agent-workforce";
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
 import {
@@ -13,8 +14,17 @@ import {
 } from "@lervo/roles";
 import type { RoleEvaluationCheck } from "@lervo/schemas";
 
-/** The categories Lervo reads evidence for on the work's commit: none yet (ADR-0846). */
-const WORK_ROLE_CHECK_READERS: RoleCheckReaders = {};
+import { installedAppReader, type InstalledRunReaderPorts } from "./work-installed-reader.js";
+import { readInstalledRuns } from "./work-installed-runs.js";
+import { GitRunError, runGit } from "./workspace-base-git.js";
+
+/** The categories Lervo reads evidence for on the work's commit (ADR-0846, ADR-0851). */
+function workRoleCheckReaders(
+  subject: WorkRoleCheckSubject,
+  ports: WorkRoleCheckPorts,
+): RoleCheckReaders {
+  return { installed_app: installedAppReader(subject, ports) };
+}
 
 /** Why no check of the worker's role was judged. */
 export const WORK_ROLE_CHECK_REASONS = {
@@ -24,9 +34,10 @@ export const WORK_ROLE_CHECK_REASONS = {
   roleUnreadable: "role_check_role_unreadable",
 } as const;
 
-/** The work whose checks are judged: who did it, and the commit it names. */
+/** The work whose checks are judged: who did it, its record, and the commit it names. */
 export interface WorkRoleCheckSubject {
   readonly agentId: string;
+  readonly itemId: string;
   readonly commit: string | null;
 }
 
@@ -40,7 +51,7 @@ export interface WorkRoleChecks extends WorkRoleCheckSubject {
 }
 
 /** What the judgment reads, replaceable in tests. */
-export interface WorkRoleCheckPorts {
+export interface WorkRoleCheckPorts extends InstalledRunReaderPorts {
   /** The agent's role, or null when the project's agents name no such agent. */
   roleOf(agentId: string): Promise<string | null>;
   checksOf(roleId: string): Promise<readonly RoleEvaluationCheck[]>;
@@ -53,10 +64,19 @@ export interface WorkRoleCheckMove {
 }
 
 /**
+ * The work a record's checks are judged for: a review's reviewed work, else the record itself;
+ * undefined for a review of work the ledger does not hold. Evidence recorded for a record is kept
+ * for this work too, so a reviewer's run counts for the work it reviews.
+ */
+export function checkedWorkOf(ledger: WorkLedger, record: WorkRecord): WorkRecord | undefined {
+  return record.reviews === null ? record : ledger.records.get(record.reviews);
+}
+
+/**
  * The work a move judges. Only a written `done` judges: any other move, and a `done` that wrote
- * nothing, judge none, since the record did not change. A `done` judges a verdict's reviewed work,
- * else the record itself; its commit is the one the move names, else the one the work's result
- * names. A verdict on work the ledger does not hold judges nothing.
+ * nothing, judge none, since the record did not change. A `done` judges `checkedWorkOf` the record;
+ * its commit is the one the move names, else the one the work's result names. A verdict on work the
+ * ledger does not hold judges nothing.
  */
 export function roleCheckSubject(
   ledger: WorkLedger,
@@ -64,10 +84,10 @@ export function roleCheckSubject(
   move: WorkRoleCheckMove,
 ): WorkRoleCheckSubject | null {
   if (move.action !== "done" || !move.written) return null;
-  const work = record.reviews === null ? record : ledger.records.get(record.reviews);
+  const work = checkedWorkOf(ledger, record);
   if (work === undefined) return null;
   const commit = record.result?.commit ?? work.result?.commit ?? null;
-  return { agentId: work.worker.agentId, commit };
+  return { agentId: work.worker.agentId, itemId: work.itemId, commit };
 }
 
 export async function judgeWorkRoleChecks(
@@ -90,15 +110,28 @@ export async function judgeWorkRoleChecks(
     const detail = error instanceof Error ? error.message : String(error);
     return unread(WORK_ROLE_CHECK_REASONS.roleUnreadable, detail);
   }
-  const judged = await judgeRoleChecks(checks, WORK_ROLE_CHECK_READERS);
+  const judged = await judgeRoleChecks(checks, workRoleCheckReaders(subject, ports));
   return { ...subject, roleId, unread: null, checks: judged };
 }
 
-/** The ports of the repository at `root`: its agents and its role sources. */
+/**
+ * The ports of the repository at `root`: its agents, its role sources, the installed runs recorded
+ * for its work, and its Git, where `merge-base --is-ancestor` exiting 1 means the revision does not
+ * hold the commit and any other failure leaves the check unreadable.
+ */
 export function workRoleCheckPorts(root: string): WorkRoleCheckPorts {
   const resolveRole = createRoleContractResolver(root);
   return {
     roleOf: (agentId) => readAgentRoleId(root, agentId, { readOnly: true }),
     checksOf: async (roleId) => (await resolveRole(roleId)).definition.evaluation.checks,
+    installedRuns: (itemId) => readInstalledRuns(root, itemId),
+    holds: (commit, revision) =>
+      runGit(root, ["merge-base", "--is-ancestor", commit, revision]).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof GitRunError && error.code === 1) return false;
+          throw error;
+        },
+      ),
   };
 }

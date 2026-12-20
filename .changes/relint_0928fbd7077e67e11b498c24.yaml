@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0928fbd7077e67e11b498c24"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Integrate a reviewed canonical batch and judge each needs_review source alone instead of rejecting the batch."

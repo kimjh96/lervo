@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { type BigIntStats, constants } from "node:fs";
 import { chmod, lstat, open, readFile, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
 import { resolveRepositoryCoordinationHome } from "./coordination-home.js";
+import { listedRecordContents } from "./coordination-records-listing.js";
 import {
   ProjectStorageError,
   type RepositoryCoordinationCollection,
@@ -39,24 +40,30 @@ function targetPath(
   return resolve(targetDirectory(home, collection), `${recordId}.json`);
 }
 
-async function readContent(path: string): Promise<string | null> {
+/** The checked status of a record file, or null when it is gone; an unsafe file is refused. */
+async function inspectRecordFile(path: string): Promise<BigIntStats | null> {
+  let info: BigIntStats;
   try {
-    const info = await lstat(path);
-    if (
-      !info.isFile() ||
-      info.isSymbolicLink() ||
-      info.size > MAXIMUM_RECORD_BYTES ||
-      (process.platform !== "win32" && (info.mode & 0o077) !== 0)
-    )
-      throw new ProjectStorageError(
-        "coordination_home_invalid",
-        "A repository coordination record is unsafe.",
-      );
-    return readFile(path, "utf8");
+    info = await lstat(path, { bigint: true });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
+  if (
+    !info.isFile() ||
+    info.isSymbolicLink() ||
+    info.size > BigInt(MAXIMUM_RECORD_BYTES) ||
+    (process.platform !== "win32" && (info.mode & 0o077n) !== 0n)
+  )
+    throw new ProjectStorageError(
+      "coordination_home_invalid",
+      "A repository coordination record is unsafe.",
+    );
+  return info;
+}
+
+async function readContent(path: string): Promise<string | null> {
+  return (await inspectRecordFile(path)) === null ? null : readFile(path, "utf8");
 }
 
 async function acquireLock(home: RepositoryCoordinationHome, lockName: string) {
@@ -100,6 +107,18 @@ async function atomicWrite(path: string, content: string): Promise<void> {
   await rename(temporary, path);
 }
 
+function recordOf<T>(content: string, contentHash: string): RepositoryCoordinationRecord<T> {
+  try {
+    return { value: JSON.parse(content) as T, contentHash };
+  } catch (error) {
+    throw new ProjectStorageError(
+      "coordination_home_invalid",
+      "A repository coordination record contains invalid JSON.",
+      { cause: error },
+    );
+  }
+}
+
 export class RepositoryCoordinationRecords {
   private constructor(readonly home: RepositoryCoordinationHome) {}
 
@@ -114,18 +133,7 @@ export class RepositoryCoordinationRecords {
     recordId: string,
   ): Promise<RepositoryCoordinationRecord<T> | null> {
     const content = await readContent(targetPath(this.home, collection, recordId));
-    if (content === null) return null;
-    let value: T;
-    try {
-      value = JSON.parse(content) as T;
-    } catch (error) {
-      throw new ProjectStorageError(
-        "coordination_home_invalid",
-        "A repository coordination record contains invalid JSON.",
-        { cause: error },
-      );
-    }
-    return { value, contentHash: digest(content) };
+    return content === null ? null : recordOf<T>(content, digest(content));
   }
 
   async write<T>(input: {
@@ -239,12 +247,24 @@ export class RepositoryCoordinationRecords {
     collection: RepositoryCoordinationCollection,
   ): Promise<RepositoryCoordinationRecord<T>[]> {
     const directory = targetDirectory(this.home, collection);
-    const names = (await readdir(directory))
+    const recordIds = (await readdir(directory))
       .filter((name) => RECORD_ID.test(name.slice(0, -5)) && name.endsWith(".json"))
+      .map((name) => name.slice(0, -5))
       .sort();
-    const records = await Promise.all(
-      names.map((name) => this.read<T>(collection, name.slice(0, -5))),
-    );
-    return records.filter((record): record is RepositoryCoordinationRecord<T> => record !== null);
+    const listed = await listedRecordContents(directory, recordIds, async (recordId) => {
+      const path = targetPath(this.home, collection, recordId);
+      const info = await inspectRecordFile(path);
+      if (info === null) return null;
+      return {
+        version: `${info.dev}:${info.ino}:${info.size}:${info.mode}:${info.mtimeNs}:${info.ctimeNs}`,
+        changedAtNs: info.mtimeNs > info.ctimeNs ? info.mtimeNs : info.ctimeNs,
+        read: async () => {
+          const content = await readFile(path, "utf8");
+          return { content, contentHash: digest(content) };
+        },
+      };
+    });
+    // Each call parses its own values, so a caller that changes one never changes a kept listing.
+    return listed.map(({ content, contentHash }) => recordOf<T>(content, contentHash));
   }
 }

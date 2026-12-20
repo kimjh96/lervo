@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { readHealthEventHistoryIncrementally } from "./repository-health-events.js";
+import { recordUnshownStops, unshownEndedStops } from "./knowledge-stop-unshown-attention.js";
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
 import { refreshLinkWeb } from "./link-web-projection.js";
@@ -51,11 +52,22 @@ async function state<T>(root: string, path: string): Promise<T | null> {
   }
 }
 
+/** What one prefetch captured, and the step after publication that failed, if one did. */
+export interface RepositoryHealthPrefetch {
+  /** The repository revision the prefetch captured, so a caller reuses that one walk. */
+  readonly revision: string;
+  /**
+   * The record of unshown stops when it could not be written (ADR-0852 decision 7). The steps
+   * after it ran anyway; the caller reports it once its own steps are under way. Null otherwise.
+   */
+  readonly failure: Error | null;
+}
+
 /**
  * Called only by detached prefetch or after a resident cycle. No provider, lint or mutation
- * authority. Returns the repository revision it captured, so a caller reuses that one walk.
+ * authority.
  */
-export async function prefetchRepositoryHealth(root: string): Promise<string> {
+export async function prefetchRepositoryHealth(root: string): Promise<RepositoryHealthPrefetch> {
   const generation = await beginRepositoryHealthProjection(root);
   const now = new Date();
   const snapshot = await captureTerminalRepositorySnapshot(root);
@@ -65,9 +77,10 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       unknownRepositoryHealth(snapshot.revision, now, "event_store_missing"),
       generation,
     );
-    return snapshot.revision;
+    return { revision: snapshot.revision, failure: null };
   }
   const storage = await openReadOnlyProjectStorage(root);
+  let failure: Error | null = null;
   try {
     const [
       head,
@@ -156,6 +169,14 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
     // ADR-0601: the label is the revision captured before any read, so a racing repository edit
     // leaves a projection whose label readers already see as an earlier revision, never current.
     await publishRepositoryHealth(root, projection, generation);
+    // ADR-0852 decision 7: an ended stop no turn was told of waits to be shown once. Recorded after
+    // health is published, and its failure is returned rather than thrown, so a record it cannot
+    // write neither hides health nor stops the steps after it; the caller reports it.
+    if (history !== null)
+      failure = await recordUnshownStops(root, unshownEndedStops(history, now), now).then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+      );
     // ADR-0549: the learned notice is prepared here, off the prompt path. Failure loses one notice.
     await refreshLearnedNotice(root, now).catch(() => undefined);
     // ADR-0550: a weekly provider-free replay keeps the Find evaluation current.
@@ -163,7 +184,7 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
   } finally {
     await storage.close();
   }
-  return snapshot.revision;
+  return { revision: snapshot.revision, failure };
 }
 
 async function refreshLearnedNotice(root: string, now: Date): Promise<void> {
