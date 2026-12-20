@@ -10,10 +10,9 @@
 // failed may still have written: the words it names do not bound what it wrote, as with
 // `prettier --write .` or `pnpm format`, so it is a point where any path may have been written. A
 // call that ran and is not only a file tool is an `unobserved` step, since it may have read
-// anything. The whole stretch is read in
-// bounded chunks of whole lines: the adapter's reader keeps a call until the chunk that records its
-// result, so chunks give the steps the whole stretch does. A turn whose stretch cannot be read
-// whole is `unknown` with why, never an empty or partial list.
+// anything. The whole stretch is read in bounded chunks of whole lines: the adapter's reader keeps
+// a call until the chunk that records its result, so chunks give the steps the whole stretch does.
+// A turn whose stretch cannot be read whole is `unknown` with why, never an empty or partial list.
 import { resolve } from "node:path";
 
 import type { TerminalTurnLoadedUnknownReason } from "@lervo/schemas";
