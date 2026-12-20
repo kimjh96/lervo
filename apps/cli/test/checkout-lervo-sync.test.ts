@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmod, mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,7 +9,12 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { withPrivateFileLock } from "../src/private-file-lock.js";
-import { CHECKOUT_LERVO_SYNC_LOCK, syncCheckoutLervo } from "../src/checkout-lervo-sync.js";
+import {
+  CHECKOUT_LERVO_SYNC_LOCK,
+  readCheckoutLervoRecord,
+  syncCheckoutLervo,
+  writeCheckoutLervoRecord,
+} from "../src/checkout-lervo-sync.js";
 import { keepCheckoutLervoLocal } from "../src/workspace-local-lervo.js";
 
 const run = promisify(execFile);
@@ -128,5 +134,36 @@ describe("syncCheckoutLervo across worktrees (review of #1902)", () => {
       await expect(readFile(resolve(a, path), "utf8")).rejects.toThrow();
     await expect(readFile(resolve(main, ".lervo/state/mine.json"), "utf8")).rejects.toThrow();
     expect(await readFile(resolve(a, ".lervo/project.yaml"), "utf8")).toBe("name: app\n");
+  });
+
+  it("shares no checkout's own file that an earlier sync recorded and copied", async () => {
+    const own = {
+      ".lervo/data/events.sqlite": "main-events\n",
+      ".lervo/knowledge/convergence-delegation.json": "main-delegation\n",
+    };
+    const { main, a } = await project(own);
+    // A sync before checkout-local files were left out copied each and recorded the main bytes.
+    const record = await readCheckoutLervoRecord(a);
+    const files = { ...record!.files };
+    for (const [path, text] of Object.entries(own)) {
+      files[path] = createHash("sha256").update(text).digest("hex");
+      await mkdir(resolve(a, path, ".."), { recursive: true });
+      await writeFile(resolve(a, path), `leaked-${text}`);
+    }
+    await writeCheckoutLervoRecord(a, { ...record!, files });
+    // Each side changed its own copy since; the main checkout matches the record, so a sync that
+    // still shared these paths would write the worktree's bytes over the main checkout's. A
+    // checkout's own directory is not even read.
+    await chmod(resolve(a, ".lervo/data"), 0o000);
+    const sync = await syncCheckoutLervo(main, a).finally(() =>
+      chmod(resolve(a, ".lervo/data"), 0o755),
+    );
+    expect(sync).toMatchObject({ toCheckout: [], toRepository: [], conflicts: [] });
+    for (const [path, text] of Object.entries(own)) {
+      expect(await readFile(resolve(main, path), "utf8")).toBe(text);
+      expect(await readFile(resolve(a, path), "utf8")).toBe(`leaked-${text}`);
+    }
+    const after = await readCheckoutLervoRecord(a);
+    for (const path of Object.keys(own)) expect(after!.files).not.toHaveProperty([path]);
   });
 });

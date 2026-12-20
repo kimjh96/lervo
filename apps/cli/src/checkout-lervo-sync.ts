@@ -318,10 +318,10 @@ async function syncCheckoutLervoHeld(
       repositoryLervoSources(repositoryRoot),
       checkoutLervoCandidates(repositoryRoot, workspacePath),
     ]);
-    // A record an earlier sync wrote may name a checkout's own path; it is not shared again.
-    const known = new Set(
-      [...main, ...Object.keys(record.files)].filter((path) => !isLervoCheckoutLocal(path)),
-    );
+    // `main` leaves out a checkout's own paths, but a record an earlier sync wrote may name one;
+    // it is not shared again.
+    const recorded = Object.keys(record.files).filter((path) => !isLervoCheckoutLocal(path));
+    const known = new Set([...main, ...recorded]);
     const local = await withoutIgnored(repositoryRoot, found, known);
     const sync: CheckoutLervoSync = {
       repositoryRoot,
