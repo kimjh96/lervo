@@ -118,12 +118,21 @@ describe("turn judgment attention (ADR-0738)", () => {
   });
 
   it("counts turns not yet judged, unjudged, and unrecorded, and clears when there are none", () => {
+    const words = { path: "/t.jsonl", start: 0, end: 10 };
     const items = ruleComplianceUncheckedItems(
       [
-        entry({ status: "unchecked", reason: "budget", at: hoursAgo(2) }),
-        entry({ status: "unchecked", reason: "timeout", at: hoursAgo(1) }),
+        entry({ status: "unchecked", reason: "budget", at: hoursAgo(2), transcript: words }),
+        entry({ status: "unchecked", reason: "timeout", at: hoursAgo(1), transcript: words }),
         // A turn whose check did not finish is counted, with its confirmed violations kept.
         entry({ status: "unchecked", reason: "check_unfinished", at: hoursAgo(1) }),
+        // Past its resident attempts: counted as unchecked, and no judgment waits for it.
+        entry({
+          status: "unchecked",
+          reason: "transcript_unreadable",
+          at: hoursAgo(5),
+          transcript: words,
+          residentAttempts: 2,
+        }),
         entry({ status: "unjudged", reason: "timeout", at: hoursAgo(20) }),
         entry({}),
       ],
@@ -133,15 +142,21 @@ describe("turn judgment attention (ADR-0738)", () => {
     expect(items).toEqual([
       expect.objectContaining({
         kind: "rule_compliance_unchecked",
-        unchecked: 3,
+        unchecked: 4,
         unjudged: 1,
         unrecorded: 1,
-        reasons: { budget: 1, timeout: 1, check_unfinished: 1 },
+        reasons: { budget: 1, timeout: 1, check_unfinished: 1, transcript_unreadable: 1 },
         correctionsUnchecked: 0,
         corrections: [],
         oldestAt: hoursAgo(20),
+        // The oldest turn the resident still has to judge, not the oldest of every kind, nor one
+        // past its attempts or with no stretch to read (ADR-0852).
+        oldestUncheckedAt: hoursAgo(2),
       }),
     ]);
+    expect(items[0]!.instruction).toContain(
+      "The oldest turn the knowledge resident still has to judge ended 2 h ago.",
+    );
     expect(ruleComplianceUncheckedItems([entry({})], [], now)).toEqual([]);
   });
 
@@ -162,7 +177,12 @@ describe("turn judgment attention (ADR-0738)", () => {
       now,
     );
     expect(items).toEqual([
-      expect.objectContaining({ unchecked: 0, unjudged: 2, oldestAt: hoursAgo(30) }),
+      expect.objectContaining({
+        unchecked: 0,
+        unjudged: 2,
+        oldestAt: hoursAgo(30),
+        oldestUncheckedAt: null,
+      }),
     ]);
   });
 });

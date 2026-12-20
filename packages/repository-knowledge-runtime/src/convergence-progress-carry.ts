@@ -5,6 +5,10 @@ import type {
 
 import { convergenceAssessmentSources } from "./assessment-scope.js";
 import { boundParkedSources, obligationParkedSources } from "./convergence-parking.js";
+import {
+  carriedCanonicalApproval,
+  carriedCanonicalAssessment,
+} from "./canonical-assessment-carry.js";
 
 /** The exact bytes a canonical review span judged, recorded with the span. */
 export interface JudgedSource {
@@ -85,11 +89,26 @@ function rebasedSpan(
   };
 }
 
+/** ADR-0858: sources held back from an approved batch that still bind the given bytes. */
+export function boundHeldSources(
+  value: unknown,
+  scope: readonly { path: string; contentHash: string }[],
+): JudgedSource[] {
+  if (!Array.isArray(value)) return [];
+  const hashes = new Map(scope.map((source) => [source.path, source.contentHash]));
+  return (value as Partial<JudgedSource>[])
+    .filter((item) => hashes.get(String(item?.path)) === item?.contentHash)
+    .map((item) => ({ path: String(item.path), contentHash: String(item.contentHash) }));
+}
+
 /**
  * ADR-0847: what a superseded obligation proved about bytes the successor still has. A rejected
  * canonical workset keeps its one feedback retry, a halved span keeps its limit, and parked sources
  * stay parked, so a repository that changes faster than a review round still reaches isolation.
- * The cursor is not carried: settled sources already left the successor's scope.
+ * The cursor is not carried: settled sources already left the successor's scope. A finished
+ * assessment that was not used yet goes along over unchanged bytes, with its review approval
+ * when it has one (ADR-0852 §6). A source held back from an approved batch stays held, so the
+ * successor still judges it alone (ADR-0858).
  */
 export async function carriedConvergenceProgress(
   repositoryRoot: string,
@@ -99,14 +118,20 @@ export async function carriedConvergenceProgress(
   const scope = convergenceAssessmentSources({ ...predecessor, baseline, stageData: {} });
   const retry = rebasedSpan(predecessor.stageData.canonicalReviewRetry, scope);
   const isolation = rebasedSpan(predecessor.stageData.canonicalIsolation, scope);
+  const held = boundHeldSources(predecessor.stageData.canonicalHeldSources, scope);
   const parked = await boundParkedSources(
     repositoryRoot,
     obligationParkedSources(predecessor),
     baseline.sources,
   );
+  const assessment = carriedCanonicalAssessment(predecessor, baseline, scope);
+  const approval = assessment === null ? null : carriedCanonicalApproval(predecessor);
   return {
     ...(retry === null ? {} : { canonicalReviewRetry: retry }),
+    ...(assessment === null ? {} : { carriedAssessment: assessment }),
+    ...(approval === null ? {} : { carriedApproval: approval }),
     ...(isolation === null ? {} : { canonicalIsolation: isolation }),
     ...(parked.length === 0 ? {} : { parkedSources: parked }),
+    ...(held.length === 0 ? {} : { canonicalHeldSources: held }),
   };
 }

@@ -96,7 +96,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
         : ` · ${item.correctionsUnchecked} sent back, correction not judged (${item.corrections
             .map((correction) => `${correction.agentId ?? "no agent"} ${correction.reason}`)
             .join(", ")})`
-    } · since ${item.oldestAt}`,
+    }${item.oldestUncheckedAt === null ? "" : ` · oldest unchecked ${item.oldestUncheckedAt}`} · since ${item.oldestAt}`,
   owner_rule_unenforced: ownerRuleUnenforcedSummary,
   owner_rule_denial_missed: denialEffectSummary,
   denial_effects_unaudited: denialEffectSummary,
@@ -135,6 +135,10 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
       ...(item.bytes === null ? [] : [`${item.bytes} bytes`]),
       ...(item.seq === null ? [] : [`at event ${item.seq}`]),
     ].join(" · "),
+  knowledge_stop_unshown: (item) =>
+    `${item.since} to ${item.until} · ${Math.round(item.durationMilliseconds / 60_000)} minutes · never shown`,
+  knowledge_stop_unshown_unreadable: (item) =>
+    `${item.path} · ${item.reason} · unshown stops unknown`,
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };
