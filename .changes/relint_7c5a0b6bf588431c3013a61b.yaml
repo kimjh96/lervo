@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7c5a0b6bf588431c3013a61b"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "A confirmed break of any owner rule, from a tool call's line check, a Stop, or a later judgment, denies the session's next tool call once with the rule and the words; the same call runs next, and lervo knowledge rules violations lists each send-back and what followed."

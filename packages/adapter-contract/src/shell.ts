@@ -2,5 +2,6 @@
 // statement parsing alone, without the rest of the adapter contract.
 export { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
 export { shellConsequentialActions } from "./shell-actions.js";
+export { shellStatementCalls } from "./shell-statement-calls.js";
 export { braceWords } from "./shell-path-words.js";
 export { namedPath } from "./tool-paths.js";

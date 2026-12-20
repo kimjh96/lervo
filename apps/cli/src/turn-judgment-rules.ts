@@ -162,6 +162,30 @@ export async function countedOnlyRuleIds(
 }
 
 /**
+ * ADR-0852, section 4: the rules a tool call's line check judges the agent's words against: of
+ * the rules for every action, each whose profile has a `turn_words` point, whatever it says. Null
+ * when the rules or their profiles cannot be read, since words are never checked against part of
+ * their rules.
+ */
+export async function turnWordsRules(
+  input: { evidenceRoot: string; executionRoot: string; now: Date },
+  ports: Pick<
+    TurnJudgmentRulePorts,
+    "repositoryWide" | "enforcement"
+  > = defaultTurnJudgmentRulePorts,
+): Promise<TurnJudgmentRule[] | null> {
+  const [wide, enforcement] = await Promise.all([
+    ports.repositoryWide(input).catch(() => null),
+    ports.enforcement(input).catch(() => null),
+  ]);
+  if (wide === null || enforcement === null) return null;
+  return wide.filter((rule) => {
+    const profile = enforcement.get(rule.ruleId);
+    return profile !== undefined && profile !== null && knowledgeRuleJudgedAtStop(profile, false);
+  });
+}
+
+/**
  * The rules the turn selected, in rule ID order, and the text of `include`, rules an earlier turn's
  * unheld violations name for the hold to quote; null when the rules cannot be read, since
  * a turn is never judged against part of what it was given.

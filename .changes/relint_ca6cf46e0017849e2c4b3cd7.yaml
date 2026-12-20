@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ca6cf46e0017849e2c4b3cd7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Hook times split the server's part into the wait before a hook ran and the hook's run, and stop counting the wait for warming as the client's part."

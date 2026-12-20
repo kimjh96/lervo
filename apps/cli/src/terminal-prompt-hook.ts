@@ -25,7 +25,7 @@ import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
 import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
-import { promptKnowledge } from "./terminal-turn-start-knowledge.js";
+import { promptKnowledge } from "./terminal-session-knowledge.js";
 import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";

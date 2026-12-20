@@ -1,7 +1,6 @@
-// Where a turn's start delivers knowledge (ADR-0687, delivery): the session start, and a prompt of
-// a session whose pre-tool hook never ran. Each answers within its budget and fails open: a hook
-// that cannot deliver says nothing and never blocks the session. The pre-tool hook's knowledge is in
-// `terminal-knowledge-hooks.ts`.
+// Knowledge a terminal hook delivers outside a tool call (ADR-0687, delivery): at a session start,
+// and at a prompt of a session whose pre-tool hook never ran. Each answers within its deadline and
+// fails open: a hook that cannot deliver says nothing and never blocks the session.
 import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
@@ -12,10 +11,12 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
-import { settingsText } from "./hosted-terminal-hooks.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { deliverTerminalKnowledge } from "./terminal-knowledge-delivery.js";
+import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import { startPromptTurn } from "./terminal-turn-rules-record.js";
+import { settingsText } from "./hosted-terminal-hooks.js";
 import {
   answerLimit,
   contextResets,
@@ -23,8 +24,6 @@ import {
   knowledgeReading,
   repositoryWideAnswerCharacters,
 } from "./terminal-knowledge-reading.js";
-import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
-import { startPromptTurn } from "./terminal-turn-rules-record.js";
 
 /**
  * Whether part handlers carry the rules that apply to every action at this start, from the

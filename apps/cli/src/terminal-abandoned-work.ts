@@ -24,6 +24,8 @@ export type TerminalWorkName =
   /** The hook itself, which had not answered. */
   | "hook"
   | "knowledge_delivery"
+  /** A tool call's line check of the session's new words (ADR-0854), parked from its first call. */
+  | "line_check"
   | "merge_refusal_record"
   | "note_recall"
   | "observation_close"
@@ -35,6 +37,8 @@ export type TerminalWorkName =
   | "release_hold"
   | "room_block"
   | "rule_call_refusal_record"
+  /** A tool call's delivery of what the session's send-back record holds (ADR-0854). */
+  | "send_back"
   | "session_agent"
   | "session_start"
   | "resume"

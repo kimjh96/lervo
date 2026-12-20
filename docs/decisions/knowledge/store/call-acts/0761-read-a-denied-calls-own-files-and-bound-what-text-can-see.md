@@ -2,9 +2,9 @@
 
 Status: `superseded`
 Decision date: 2026-12-07
-Superseded by: [ADR-0808](0808-stop-reading-command-text-in-owner-rule-denials.md) (no owner-rule denial reads command or program text; the shell and program reading below and its two specifications are deleted)
-Amends: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (what a `deny` check reads), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Refusing a denied call)
-Related: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md)
+Superseded by: [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md) (no owner-rule denial reads command or program text; the shell and program reading below and its two specifications are deleted)
+Amends: [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md) (what a `deny` check reads), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Refusing a denied call)
+Related: [ADR-0744](../0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md)
 
 ## Context
 
@@ -60,7 +60,7 @@ Text reading has a bound. It cannot see a file an earlier call wrote, a configur
 - A GitHub denial fails closed. Code it cannot see is refused, and text it cannot read is refused when it names GitHub.
 - A path denial fails open. It reads the paths written in the text, and a path built at run time passes.
 
-Owner rules stay open by default (Invariant 10), and a path denial guards against a mistake, not an adversary. The guarantee for both checks is an after-the-fact audit: the check run again on each call that ran, which alone sees a `gh pr review` (it prints no URL); a URL a call that does more than read GitHub printed; and a change under a denied directory while a call ran that the call's own evidence ties to it, one only timing ties being counted apart. The forge is never read (ADR-0700). [The audit](../../../specifications/knowledge/knowledge-store/denial-effect-audit.md) is a separate record.
+Owner rules stay open by default (Invariant 10), and a path denial guards against a mistake, not an adversary. The guarantee for both checks is an after-the-fact audit: the check run again on each call that ran, which alone sees a `gh pr review` (it prints no URL); a URL a call that does more than read GitHub printed; and a change under a denied directory while a call ran that the call's own evidence ties to it, one only timing ties being counted apart. The forge is never read (ADR-0700). [The audit](../../../../specifications/knowledge/knowledge-store/denial-effect-audit.md) is a separate record.
 
 ## Consequences
 

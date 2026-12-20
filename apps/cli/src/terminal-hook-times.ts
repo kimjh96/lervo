@@ -44,12 +44,17 @@ type KindBuckets = Readonly<Record<string, readonly number[]>>;
  * One UTC day of one server: per hook kind, the count in each bucket; and its untimed requests.
  * `client` and `server` split each answered time that came with the client's part: the client's
  * time before it connected, and the rest until the answer left. A file from before the split, or
- * an answer from a lane that sent no part, counts in `answered` alone.
+ * an answer from a lane that sent no part, counts in `answered` alone. `wait` and `run` split the
+ * server's part of each answer that came with the hook's run: the wait for the connection, a lane,
+ * and admission, and the run from admission until the answer left. A file from before that split
+ * has neither.
  */
 export interface TerminalHookTimesDay {
   readonly answered: KindBuckets;
   readonly client?: KindBuckets;
   readonly server?: KindBuckets;
+  readonly wait?: KindBuckets;
+  readonly run?: KindBuckets;
   readonly untimed: number;
 }
 
@@ -57,6 +62,8 @@ type DayCounts = {
   answered: Record<string, number[]>;
   client: Record<string, number[]>;
   server: Record<string, number[]>;
+  wait: Record<string, number[]>;
+  run: Record<string, number[]>;
   untimed: number;
 };
 
@@ -96,9 +103,14 @@ async function removeUntouched(directory: string, now: number, own: string): Pro
 export interface TerminalHookTimes {
   /**
    * Counts one served hook's answer time, from the client's start to the answer leaving, and,
-   * when known, the client's part of it before it connected.
+   * when known, the client's part of it before it connected and the hook's run within the rest.
    */
-  answered(kind: string, milliseconds: number, clientMilliseconds?: number): void;
+  answered(
+    kind: string,
+    milliseconds: number,
+    clientMilliseconds?: number,
+    runMilliseconds?: number,
+  ): void;
   /**
    * Counts one request the server took or declined but could not time: a decline, whose hook ran
    * in its own process; a client that left before any answer; or a client that sent no start.
@@ -130,7 +142,7 @@ export function terminalHookTimes(
     const day = utcDayOf(at);
     let counts = days.get(day);
     if (counts === undefined) {
-      counts = { answered: {}, client: {}, server: {}, untimed: 0 };
+      counts = { answered: {}, client: {}, server: {}, wait: {}, run: {}, untimed: 0 };
       days.set(day, counts);
       const oldest = utcDayOf(at - (TERMINAL_HOOK_TIMES_DAYS - 1) * DAY_MILLISECONDS);
       for (const kept of days.keys()) if (kept < oldest) days.delete(kept);
@@ -159,12 +171,17 @@ export function terminalHookTimes(
       .catch(() => undefined);
   };
   return {
-    answered(kind, milliseconds, clientMilliseconds) {
+    answered(kind, milliseconds, clientMilliseconds, runMilliseconds) {
       const counts = today();
       countIn(counts.answered, kind, milliseconds);
       if (clientMilliseconds !== undefined) {
+        const server = milliseconds - clientMilliseconds;
         countIn(counts.client, kind, clientMilliseconds);
-        countIn(counts.server, kind, milliseconds - clientMilliseconds);
+        countIn(counts.server, kind, server);
+        if (runMilliseconds !== undefined) {
+          countIn(counts.wait, kind, server - runMilliseconds);
+          countIn(counts.run, kind, runMilliseconds);
+        }
       }
       write();
     },
@@ -193,6 +210,9 @@ export interface TerminalHookTimesRead {
   /** The split of the answers that came with the client's part; see `TerminalHookTimesDay`. */
   readonly client: KindBuckets;
   readonly server: KindBuckets;
+  /** The split of the server's part of the answers that came with the hook's run. */
+  readonly wait: KindBuckets;
+  readonly run: KindBuckets;
   readonly untimed: number;
   readonly unreadable: readonly string[];
 }
@@ -212,12 +232,12 @@ function isKindBuckets(value: unknown): value is KindBuckets {
 
 function isDay(value: unknown): value is TerminalHookTimesDay {
   if (typeof value !== "object" || value === null) return false;
-  const { answered, client, server, untimed } = value as Record<string, unknown>;
+  const { answered, untimed, ...parts } = value as Record<string, unknown>;
+  const { client, server, wait, run } = parts;
   return (
     Number.isInteger(untimed) &&
     isKindBuckets(answered) &&
-    (client === undefined || isKindBuckets(client)) &&
-    (server === undefined || isKindBuckets(server))
+    [client, server, wait, run].every((part) => part === undefined || isKindBuckets(part))
   );
 }
 
@@ -248,6 +268,8 @@ export async function readTerminalHookTimes(
   const answered: Record<string, number[]> = {};
   const client: Record<string, number[]> = {};
   const server: Record<string, number[]> = {};
+  const wait: Record<string, number[]> = {};
+  const run: Record<string, number[]> = {};
   let untimed = 0;
   let files = 0;
   const unreadable: string[] = [];
@@ -274,6 +296,8 @@ export async function readTerminalHookTimes(
     addInto(answered, counts.answered);
     addInto(client, counts.client);
     addInto(server, counts.server);
+    addInto(wait, counts.wait);
+    addInto(run, counts.run);
   }
-  return { files, answered, client, server, untimed, unreadable };
+  return { files, answered, client, server, wait, run, untimed, unreadable };
 }

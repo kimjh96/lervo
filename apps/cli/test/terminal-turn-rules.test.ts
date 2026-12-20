@@ -5,7 +5,7 @@ import { sha256, type KnowledgeRuleProfile } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
-import { promptKnowledge } from "../src/terminal-turn-start-knowledge.js";
+import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -134,6 +134,30 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
         now,
       }),
     ).toBeNull();
+  });
+
+  it("checks the rules for editing a possible write selects, but counts none of its paths written (ADR-0860)", () => {
+    // The path rule that names no action is not selected: a possible write may write nothing.
+    const path = rule("c");
+    const scoped = rule("a", {
+      scope: { paths: ["apps/**"], roles: [], phases: [], actions: ["edit"] },
+    });
+    const edits = rule("b", { scope: { paths: [], roles: [], phases: [], actions: ["edit"] } });
+    expect(
+      checkedWriteLine({
+        rules: [path, scoped, edits],
+        triggers: [{ kind: "write", paths: ["apps/a.ts"], possible: true }],
+        delivered: { [edits.ruleId]: edits.contentHash },
+        version: 1,
+        adapter: "claude",
+        providerSessionId: "session-1",
+        agentId: null,
+        now,
+      }),
+    ).toMatchObject({
+      paths: [],
+      rules: { [scoped.ruleId]: "not_received", [edits.ruleId]: "held" },
+    });
   });
 
   it("keeps a rule missing for the turn once any write ran without it, with its first reason", () => {
@@ -288,7 +312,6 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
         agent: { status: "none" },
         versionVerification: "verified",
         answering: () => false,
-        checkId: (action) => `check-${action}`,
       },
     });
     await counted;

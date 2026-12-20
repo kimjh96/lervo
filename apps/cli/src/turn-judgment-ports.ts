@@ -16,9 +16,13 @@ import {
   noteUnrecordedTurnJudgment,
   readTurnJudgmentRecord,
   readTurnTranscript,
+  readSendBackRecord,
   readUnrecordedTurnJudgments,
   readWorkLedger,
+  sendBackTurnJudgment,
   writeTurnJudgments,
+  type RuleSendBackRecord,
+  type SendBackSession,
   type TurnJudgmentEntry,
   type TurnJudgmentRecord,
   type TurnPromiseWorkItem,
@@ -83,6 +87,10 @@ export interface TurnJudgmentStopPorts {
     note: { at: string; sessionDigest: string; agentId: string | null },
   ): Promise<void>;
   readUnrecorded: typeof readUnrecordedTurnJudgments;
+  /** The session's send-back record, or null for none; rejects when it cannot be read (ADR-0854). */
+  sendBacks(root: string, session: SendBackSession): Promise<RuleSendBackRecord | null>;
+  /** Sends back what a recorded judgment found, for the session its entry names. Never rejects. */
+  sendBack: typeof sendBackTurnJudgment;
   openAsk: OpenTurnJudgmentAsk;
   /** The `performance.now()` clock, which hook deadlines use. */
   clock(): number;
@@ -159,6 +167,8 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
   writeRecord: writeTurnJudgments,
   noteUnrecorded: noteUnrecordedTurnJudgment,
   readUnrecorded: readUnrecordedTurnJudgments,
+  sendBacks: readSendBackRecord,
+  sendBack: sendBackTurnJudgment,
   clock: () => performance.now(),
   now: () => new Date(),
 };

@@ -2,8 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amends: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (where `edit` arrives, and which acts a rule about a decision governs), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope)
-Related: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0823](0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
+Amends: [ADR-0729](../0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (where `edit` arrives, and which acts a rule about a decision governs), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action), [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope)
+Amended by: [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (a shell statement Lervo does not model selects the rules for editing as a possible write)
+Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
 
 ## Context
 
@@ -29,7 +30,7 @@ A path rule that names no action governs every act on its paths, so a read of th
 
 Derivation reads the actions with two changes. `edit` reaches the agent at each write and never at a read. A rule that governs whether, when, or how often an act happens also governs `assign`, because an agent decides that act for another one when it hands the work over. `assign` already covers `lervo work assign`, `ask`, and `return`, and `lervo workspace start`. A release rule derived this way is denied at the assign that decides a release, before it runs.
 
-A decision made in words alone has no act to stop. It reaches the turn judgment at `Stop`, as [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) describes.
+A decision made in words alone has no act to stop. It reaches the turn judgment at `Stop`, as [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) describes.
 
 ### Scopes decided under the old meaning are derived again
 

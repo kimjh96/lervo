@@ -130,6 +130,39 @@ describe("delivery scope", () => {
       expect(knowledgeScopeMatch(edit, { kind: "action", action }, anyone)).toBeNull();
   });
 
+  it("holds a possible write only for the rules for editing, never for a path rule or a rule for every action (ADR-0860)", () => {
+    // A shell statement Lervo does not model may write the names it carries, or nothing.
+    const possible = { kind: "write", paths: ["apps/x.ts"], possible: true } as const;
+    const edit = rule("e1", "scope:\n  actions: [edit]");
+    const editHere = rule("e2", "scope:\n  paths: [apps/**]\n  actions: [edit]");
+    const here = rule("p1", "scope:\n  paths: [apps/**]");
+    expect(knowledgeScopeMatch(edit, possible, anyone)).toBe(1);
+    expect(knowledgeScopeMatch(editHere, possible, anyone)).toBe(
+      knowledgeGlobMatch("apps/**", "apps/x.ts")! + 1,
+    );
+    // A path rule that names no action comes with the read of its paths, not with a possible write.
+    expect(knowledgeScopeMatch(here, possible, anyone)).toBeNull();
+    expect(
+      knowledgeScopeMatch(here, { kind: "write", paths: ["apps/x.ts"] }, anyone),
+    ).not.toBeNull();
+
+    const held = select([edit, editHere, here], possible);
+    expect(held).toMatchObject({
+      decision: "deny",
+      loadedRuleIds: [editHere.ruleId, edit.ruleId],
+    });
+    expect(held.text).not.toContain("Body of p1");
+    // The rules held, the same call runs; no once-per-scope denial is left behind.
+    expect(held.session.deniedScopes).toEqual([]);
+    expect(select([edit, editHere, here], possible, held.session).decision).toBe("none");
+
+    // A rule for every action rides on a possible write as context and never holds it.
+    const everywhere = rule("a1", "weight: required");
+    const wide = select([everywhere, here], possible);
+    expect(wide).toMatchObject({ decision: "context", loadedRuleIds: [everywhere.ruleId] });
+    expect(wide.session.deniedScopes).toEqual([]);
+  });
+
   it("selects by trigger: session start takes every rule that applies to every action", () => {
     const required = rule("r1", "weight: required");
     const requiredScoped = rule("r2", "weight: required\nscope:\n  paths: [apps/**]");
