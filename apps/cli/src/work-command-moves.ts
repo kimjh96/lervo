@@ -249,7 +249,7 @@ const stepsCaller = (context: Context): NextStepsCaller => ({
  * The actions that change a record with one move; `wait` may start a runner first, and `installed`
  * records a run beside the records (ADR-0851).
  */
-export type MoveAction = Exclude<WorkAction, "wait" | "installed">;
+export type MoveAction = Exclude<WorkAction, "wait" | "installed" | "tested">;
 
 const ACTIONS: Readonly<Record<MoveAction, Action>> = {
   assign,

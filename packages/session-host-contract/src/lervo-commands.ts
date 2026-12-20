@@ -178,6 +178,7 @@ export const lervoCommandIds = [
   "work list",
   "work next",
   "work return",
+  "work tested",
   "work wait",
   "workspace cleanup",
   "workspace hook",

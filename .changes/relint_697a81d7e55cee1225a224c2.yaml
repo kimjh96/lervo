@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_697a81d7e55cee1225a224c2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo work tested runs a test program on the checkout's commit and records the run as evidence, and work done judges tests role checks from those runs without asking a forge."

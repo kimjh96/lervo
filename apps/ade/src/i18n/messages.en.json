@@ -1563,6 +1563,10 @@
     "defaultMessage": "Gave work back",
     "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
   },
+  "lervo.command.work.tested": {
+    "defaultMessage": "Ran tests for its work",
+    "description": "What Lervo did when the agent ran `lervo work tested`: Lervo ran the given test program in the agent's checkout and recorded the run, the commit it tested, and how it ended as evidence for a work record (ADR-0859). A quiet line in the conversation."
+  },
   "lervo.command.work.wait": {
     "defaultMessage": "Set a wait",
     "description": "What Lervo did when the agent ran `lervo work wait`: Lervo holds a wait that outlives the agent's session, a program it runs apart from the session or a time, and starts the agent's next turn when it ends (ADR-0730). A quiet line in the conversation."
