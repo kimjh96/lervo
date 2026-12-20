@@ -116,21 +116,26 @@ ${push ? PUSHED_MARKER : ""}repository_hook() {
 command -v lervo >/dev/null 2>&1 || { lervo_failed_open; repository_hook "$@"; }
 # The gate writes to a file, not to Git's output, so nothing it leaves running keeps Git waiting.
 output=$(mktemp "\${TMPDIR:-/tmp}/lervo-gate.XXXXXX") || { lervo_failed_open; repository_hook "$@"; }
+stopped="$output.stopped"
 lervo knowledge gate --action "$action" </dev/null >"$output" 2>&1 &
 gate=$!
-( sleep ${GATE_SECONDS}; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+# The watchdog leaves \`$stopped\` before it stops the gate, so the hook knows who ended the gate
+# from the watchdog itself, never from the gate's status: a gate that aborts or is killed on its
+# own also ends above 128.
+( sleep ${GATE_SECONDS}; : >"$stopped"; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
 watchdog=$!
 wait "$gate" 2>/dev/null
 status=$?
 # Both waits discard the shell's own job report, such as \`Terminated: 15\`, while \`$?\` keeps the
 # gate's status: a gate the watchdog stopped shows only as the failed-open marker line below.
+# Once the watchdog is reaped it can no longer leave \`$stopped\`, so the check below is final.
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
 # A gate that ended on its own said all it had to say, such as the documents a commit makes suspect
-# (ADR-0716), so Git's output shows it. A status above 128 is a gate a signal stopped mid-check:
-# what it wrote so far is no answer, and it shows only as the marker line.
-[ "$status" -gt 128 ] || cat "$output" >&2
-rm -f "$output"
+# (ADR-0716) or the crash of a gate that aborted, so Git's output shows it. What a gate the watchdog
+# stopped wrote so far is no answer, and it shows only as the marker line.
+[ -e "$stopped" ] || cat "$output" >&2
+rm -f "$output" "$stopped"
 if [ "$status" -eq ${HELD_STATUS} ]; then
   [ -z "$input" ] || rm -f "$input"
   exit 1

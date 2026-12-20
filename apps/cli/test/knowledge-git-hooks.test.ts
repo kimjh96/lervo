@@ -207,6 +207,19 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     expect(await stopped.marker()).toMatch(/^commit git_hook /u);
   }, 30_000);
 
+  it("shows what a gate a signal of its own ended had written, such as a crash", async () => {
+    // A Node abort ends with 134 and the out-of-memory killer with 137, both above 128 like a gate
+    // the watchdog stopped; only the watchdog knows which it was. The crash text shows, which a gate
+    // the watchdog stopped never does.
+    for (const signal of ["ABRT", "KILL"]) {
+      const crashed = await committing(`echo 'Lervo crashed: ${signal}' >&2; kill -${signal} $$`);
+      const result = await crashed.commit();
+      expect(result.committed, signal).toBe(true);
+      expect(result.stderr, signal).toContain(`Lervo crashed: ${signal}`);
+      expect(await crashed.marker(), signal).toMatch(/^commit git_hook /u);
+    }
+  });
+
   it("refuses the commit when the gate holds it, with the gate's reason", async () => {
     const { commit, marker } = await committing("echo 'Held: owner rules changed' >&2; exit 3");
     const result = await commit();
@@ -444,8 +457,8 @@ describe("the repository's own hook after Lervo's gate", () => {
     expect(Math.abs(written - Date.now())).toBeLessThan(120_000);
   });
 
-  it("leaves no temporary file behind, whether the gate holds the push or lets it run", async () => {
-    for (const gate of [`[ "$4" = push ] && exit 3; exit 0`, "exit 0"]) {
+  it("leaves no temporary file behind, whether the gate holds the push, lets it run, or is stopped", async () => {
+    for (const gate of [`[ "$4" = push ] && exit 3; exit 0`, "exit 0", "sleep 6"]) {
       const { run } = await pushing(gate, "#!/bin/sh\nexit 0\n");
       const TMPDIR = await temporary("lervo-git-hooks-tmp-");
       await run(["push", "-q", "origin", "main"], undefined, { TMPDIR });
