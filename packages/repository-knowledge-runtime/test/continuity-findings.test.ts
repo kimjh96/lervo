@@ -298,6 +298,31 @@ describe("continuity findings", () => {
         detail: "terminal_hook_reader_stale",
       },
     ]);
+    // A history a newer Lervo moved on is its own hold, not an outdated writer (pli_5ab7aaeb).
+    expect(
+      localContinuityFindings({
+        ...base,
+        residentRunning: false,
+        residentHost: {
+          kind: "host_held",
+          reason: "event_schema_newer",
+          detail: "event_writer_schema_newer",
+        },
+      }),
+    ).toEqual([
+      { code: "event_schema_newer", severity: "attention", detail: "event_writer_schema_newer" },
+    ]);
+    expect(localContinuityFindings({ ...base, residentHold: "event_schema_newer" })).toEqual([
+      { code: "event_schema_newer", severity: "attention", detail: null },
+    ]);
+    // An earlier host release listed a hold without a reason; it held only for an outdated writer.
+    expect(
+      localContinuityFindings({
+        ...base,
+        residentRunning: false,
+        residentHost: { kind: "host_held", reason: null, detail: null },
+      }),
+    ).toEqual([{ code: "event_schema_outdated", severity: "attention", detail: null }]);
   });
 
   it("reports an owner's degraded resident as non-blocking convergence attention (ADR-0530)", () => {
