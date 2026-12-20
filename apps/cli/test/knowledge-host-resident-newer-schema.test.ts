@@ -5,6 +5,7 @@ import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promis
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { readableEventSchemaVersions } from "@lervo/event-contract";
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -98,7 +99,8 @@ it("holds a checkout a newer Lervo moved on, without activating or failing, unti
     JSON.stringify({
       schemaVersion: 27,
       projectId: "prj_convergence_runtime",
-      selectedEventSchemaVersion: 28,
+      // One past what this release reads, so a release that reads a new schema keeps this newer.
+      selectedEventSchemaVersion: Math.max(...readableEventSchemaVersions) + 1,
       activationEvidence: {
         activationId: "evact_newer",
         observedAt: "2026-12-20T00:00:00.000Z",
