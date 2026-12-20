@@ -402,6 +402,64 @@ describe("turn governance", () => {
     ).toMatchObject({ codePathCount: 4, namedPathCount: 2 });
   });
 
+  it("takes no name from a document that does not govern and asks none of a generated path (Bora, pli_a512616f)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-governance-not-canon-"));
+    await writeGoverningIndex(root, index);
+    const write = async (path: string, content: string) => {
+      await mkdir(join(root, path, ".."), { recursive: true });
+      await writeFile(join(root, path), content);
+    };
+    // A superseded decision the index already read, a new superseded one, and new evidence each
+    // name a path; none governs, so none names it. A release intent carries no rule to name.
+    await write(
+      "docs/decisions/0000-old.md",
+      "---\nstatus: superseded\n---\n# Old\n\n`apps/cli/src/d.ts`\n",
+    );
+    await write(
+      "docs/decisions/0002-gone.md",
+      "---\nstatus: superseded\n---\n# Gone\n\n`apps/cli/src/e.ts`\n",
+    );
+    await write("docs/evidence/probe.md", "Measured `apps/cli/src/f.ts`.\n");
+    const changedPaths = [
+      ".changes/relint_one.yaml",
+      "apps/cli/src/d.ts",
+      "apps/cli/src/e.ts",
+      "apps/cli/src/f.ts",
+      "docs/decisions/0000-old.md",
+      "docs/decisions/0002-gone.md",
+      "docs/evidence/probe.md",
+    ];
+    await recordTurnGovernance({
+      root,
+      session: "ses_a",
+      turnKey: "evt_not_canon",
+      changedPaths,
+      selectedPaths: [],
+      at: "2026-11-01T01:00:00.000Z",
+      checkoutRoot: root,
+    });
+    const state = await readTurnGovernance(root);
+    expect(state!.turns.at(-1)).toMatchObject({ codePathCount: 3, namedPathCount: 0 });
+    expect(state!.pending).toMatchObject([
+      { unnamed: ["apps/cli/src/d.ts", "apps/cli/src/e.ts", "apps/cli/src/f.ts"] },
+    ]);
+    // A policy that cannot be read leaves the code counts unknown, never every path counted.
+    await write(".lervo/knowledge/policy.yaml", "exclude: [\n");
+    await recordTurnGovernance({
+      root,
+      session: "ses_b",
+      turnKey: "evt_policy_unread",
+      changedPaths,
+      selectedPaths: [],
+      at: "2026-11-01T02:00:00.000Z",
+      checkoutRoot: root,
+    });
+    const last = (await readTurnGovernance(root))!.turns.at(-1)!;
+    expect(last).toMatchObject({ turnKey: "evt_policy_unread", changedCount: 7 });
+    expect(last).not.toHaveProperty("codePathCount");
+    expect(last).not.toHaveProperty("namedPathCount");
+  });
+
   it("resolves relative links to repository paths and skips external or escaping ones", () => {
     expect([
       ...linkTargets(

@@ -1,35 +1,36 @@
 import { readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
-import type { GoverningIndex } from "@lervo/repository-knowledge";
+import {
+  documentGovernsNow,
+  relationWebReadsDocument,
+  relationWebTaxonomy,
+} from "@lervo/repository-knowledge";
 
 /** A Markdown document larger than this is not read at Stop; its names wait for the index. */
 const MAXIMUM_DOCUMENT_BYTES = 512 * 1024;
 
 /**
  * ADR-0862: the code paths a document this turn wrote names, which the governing index, rebuilt
- * only after tracked Markdown changes, cannot know at this Stop. A document counts when the index
- * lists it as canon or is new to the index outside a roadmap; it names a path as the full
- * repository path in inline code, or as a Markdown link that resolves to it. A document that
- * cannot be read names nothing here; the next index rebuild counts it.
+ * only after tracked Markdown changes, cannot know at this Stop. A document counts when its current
+ * bytes govern by the index's own rule (`documentGovernsNow`) and the relation web reads it,
+ * whether or not the index has read it yet; it names a path as the full repository path in inline code, or as a Markdown link that
+ * resolves to it. A document that cannot be read, or a checkout whose layout cannot be read, names
+ * nothing here; the next index rebuild counts it.
  */
 export async function codePathsNamedByEditedCanon(input: {
   checkoutRoot: string;
-  index: GoverningIndex;
   changedPaths: readonly string[];
   codePaths: readonly string[];
 }): Promise<Set<string>> {
-  const canon = new Set(input.index.documents);
-  const known = new Set([...canon, ...Object.keys(input.index.entries)]);
-  const documents = input.changedPaths.filter(
-    (path) =>
-      /\.mdx?$/iu.test(path) &&
-      (canon.has(path) || (!known.has(path) && !path.split("/").includes("roadmap"))),
-  );
   const named = new Set<string>();
+  const documents = input.changedPaths.filter(relationWebReadsDocument);
+  if (documents.length === 0 || input.codePaths.length === 0) return named;
+  const taxonomy = await relationWebTaxonomy(input.checkoutRoot).catch(() => null);
+  if (taxonomy === null) return named;
   for (const document of documents) {
     const text = await readBounded(resolve(input.checkoutRoot, document));
-    if (text === null) continue;
+    if (text === null || !documentGovernsNow({ path: document, content: text, taxonomy })) continue;
     const linked = linkTargets(text, document);
     for (const path of input.codePaths)
       if (text.includes(`\`${path}\``) || linked.has(path)) named.add(path);

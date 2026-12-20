@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 
 import {
   governingDocumentsFor,
+  knowledgeIntakeDisposition,
+  loadKnowledgeIntakePolicy,
   nearestGoverningLevelFor,
   type GoverningIndex,
 } from "@lervo/repository-knowledge";
@@ -148,13 +150,24 @@ export async function recordTurnGovernance(input: {
     for (const document of documents) governing.add(document);
   }
   const missed = [...governing].filter((document) => !consulted.has(document)).sort();
-  const codePaths = [...changed].filter((path) => !/\.mdx?$/iu.test(path));
+  // ADR-0862: a path the knowledge intake policy treats as generated, such as a release intent,
+  // carries no rule of its own, so no canon is asked to name it. A policy that cannot be read
+  // leaves the turn's code counts unknown rather than counting every path.
+  const intake = await loadKnowledgeIntakePolicy(input.checkoutRoot ?? input.root).catch(
+    () => null,
+  );
+  const codePaths =
+    intake === null
+      ? []
+      : [...changed].filter(
+          (path) =>
+            !/\.mdx?$/iu.test(path) && knowledgeIntakeDisposition(path, intake) === "reviewable",
+        );
   const namedInTurn =
     input.checkoutRoot === undefined
       ? new Set<string>()
       : await codePathsNamedByEditedCanon({
           checkoutRoot: input.checkoutRoot,
-          index,
           changedPaths: input.changedPaths,
           codePaths,
         });
@@ -171,8 +184,9 @@ export async function recordTurnGovernance(input: {
         changedCount: changed.size,
         governingCount: governing.size,
         missedCount: missed.length,
-        codePathCount: codePaths.length,
-        namedPathCount: codePaths.length - unnamed.length,
+        ...(intake === null
+          ? {}
+          : { codePathCount: codePaths.length, namedPathCount: codePaths.length - unnamed.length }),
       },
     ].slice(-MAXIMUM_TURNS);
     // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
