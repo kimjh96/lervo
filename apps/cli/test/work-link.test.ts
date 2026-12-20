@@ -60,6 +60,8 @@ function link(
      * other tests leave it out, so what they compare holds no look.
      */
     looking?: () => Promise<void>;
+    /** Settles when a step of call reports may reach the room. */
+    reporting?: () => Promise<void>;
   } = {},
 ) {
   const did: string[] = [];
@@ -138,6 +140,7 @@ function link(
       return dueNow();
     },
     reported: async (reports) => {
+      await options.reporting?.();
       reportSteps.push(reports.length);
       if (reportFails > 0) {
         reportFails -= 1;
@@ -696,6 +699,75 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     const judged = did.indexOf("ended juno normal done done");
     expect(looks(did.slice(0, judged))).toBe(1);
     expect(looks(did.slice(judged))).toBe(1);
+  });
+
+  // Orin, #1954: a look that moved again whenever a step came behind it began only once none came.
+  // In a probe with a report every 1 ms, it began 3,004 and 5,903 ms after its change.
+  it("moves a look that has not begun once only, so steps that keep coming do not hold it back", async () => {
+    const held: (() => void)[] = [];
+    const { made, did, change } = link({
+      looking: async () => undefined,
+      reporting: () => new Promise<void>((settle) => held.push(settle)),
+    });
+    const watch = made.watch(() => undefined, NONE);
+    await made.settled();
+    did.length = 0;
+    const written = (n: number) =>
+      ({ deliveryId: `wrk_${n}`, outcome: "written", sessionId: "s", code: null }) as const;
+    const begun = async () => {
+      while (held.length === 0) await new Promise((settle) => setImmediate(settle));
+    };
+    const kept = [watch.reported(written(100))];
+    await begun();
+    change();
+    // A report follows each step as it begins, 10 in all, so a step is always queued behind the look.
+    for (let n = 101; n <= 110; n += 1) {
+      kept.push(watch.reported(written(n)));
+      held.shift()!();
+      await begun();
+    }
+    let all = false;
+    const settledAll = Promise.all(kept).then(() => (all = true));
+    while (!all) {
+      while (held.length > 0) held.shift()!();
+      await new Promise((settle) => setImmediate(settle));
+    }
+    await settledAll;
+    await made.settled();
+    const reported = did.slice(0, did.indexOf("due")).filter((line) => line.startsWith("reported"));
+    expect(reported).toEqual(["reported wrk_100 written", "reported wrk_101 written"]);
+  });
+
+  // Orin, #1954: a look waiting when `settled()` is asked moves behind the step it queues.
+  it("settles only once a look that moved behind it has run", async () => {
+    let looking = Promise.resolve();
+    const held: (() => void)[] = [];
+    const { made, did, change } = link({
+      looking: () => looking,
+      reporting: () => new Promise<void>((settle) => held.push(settle)),
+    });
+    const watch = made.watch(() => undefined, NONE);
+    await made.settled();
+    did.length = 0;
+    let free = () => {};
+    looking = new Promise<void>((settle) => (free = settle));
+    const kept = watch.reported({
+      deliveryId: "wrk_100",
+      outcome: "written",
+      sessionId: "s",
+      code: null,
+    });
+    while (held.length === 0) await new Promise((settle) => setImmediate(settle));
+    change();
+    let settled = false;
+    const settling = made.settled().then(() => (settled = true));
+    held.shift()!();
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    expect(settled).toBe(false);
+    free();
+    await settling;
+    await kept;
+    expect(did).toEqual(["reported wrk_100 written", "due"]);
   });
 
   // pli_c9284e4b: a new core hears every report the app kept. On 0.102.12 a turn's end waited 25s

@@ -74,8 +74,8 @@ export class WorkLink {
    * The one look that has not begun. It reads the records as they are when it begins, so every
    * change said before then is read by it, and a change adds no other look behind it: each look
    * reads every repository, and one queued per change held a turn's end, and the calls it starts,
-   * behind looks for up to 150 minutes in 0.101.1 and 0.102.0 (pli_f3a66916). It holds no step
-   * queued after it ({@link inOrder}).
+   * behind looks for up to 150 minutes in 0.101.1 and 0.102.0 (pli_f3a66916). It moves once behind
+   * the steps queued after it ({@link inOrder}).
    */
   private waitingLook: Promise<void> | null = null;
   /**
@@ -124,23 +124,29 @@ export class WorkLink {
 
   /**
    * Passes a step on in order. A look that has not begun when its place comes, and has a step
-   * queued after it, moves behind that step and is the one look still: it reads the records when it
-   * begins, so it reads what that step changed too, and holds nothing back. On 0.103.0 a look queued
+   * queued after it, moves once behind the last step queued, and is the one look still: it reads
+   * the records when it begins, so it reads what those steps changed too. On 0.103.0 a look queued
    * after every step said while another look waited, so 18 of 25 turn ends late in 4.2 hours waited
    * behind looks queued before them, 19 of their 33 steps ahead, at a p95 of 2,540 ms each
-   * (pli_d9f2fa68). A look waits only while steps keep coming; a judged end reads every repository
-   * itself, so what the look would give goes out with those ends.
+   * (pli_d9f2fa68). It moves once only: moving again while steps kept coming, it began only when
+   * none came, and in Orin's probe of reports every 1 ms it began 3,004 and 5,903 ms after its
+   * change, and a report queued with it waited as long. A step queued after it has moved waits for
+   * it, so an end waits behind one look at most.
    */
   private inOrder<T>(step: WorkStep, work: () => Promise<T>): Promise<T> {
     // A report said after this step is passed on after it, never with reports queued before it.
     this.waitingReports = null;
     this.queued.set(step, (this.queued.get(step) ?? 0) + 1);
     const done = new Promise<T>((resolve, reject) => {
+      let moved = false;
       const place = (): void => {
         this.placed += 1;
         const at = this.placed;
         this.last = this.last.then(() => {
-          if (step === "look" && this.placed !== at) return place();
+          if (step === "look" && !moved && this.placed !== at) {
+            moved = true;
+            return place();
+          }
           return Promise.resolve().then(work).then(resolve, reject);
         });
       };

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7b24e46b807f8aaac9801f1f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn's end no longer waits behind looks at the work records that had not begun: such a look moves behind the steps queued after it and reads their changes, so an end waits behind one look at most"
