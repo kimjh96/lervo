@@ -331,3 +331,49 @@ it("skips every provider a spent probe budget denies, with no native re-probe an
     nextReprobeAt: new Date(origin.getTime() + hour).toISOString(),
   });
 });
+
+it("gives a refused re-probe back only to the pause that claimed it, never to one set again since (Orin N3, #1883)", async () => {
+  const f = await fixture();
+  // The first re-probe fails, so the pause carries one attempt and its next re-probe is at +3h.
+  vi.mocked(probeProviderCli).mockResolvedValue({
+    admitted: false,
+    reason: "probe_timed_out",
+    exposedTools: [],
+  });
+  vi.setSystemTime(new Date(origin.getTime() + hour));
+  expect((await f.run()).selected).toBeNull();
+  expect(await f.state()).toMatchObject({
+    paused: true,
+    nextReprobeAt: new Date(origin.getTime() + 3 * hour).toISOString(),
+  });
+
+  // The second re-probe claims that pause; before the budget refuses it, the pause is lifted by a
+  // native success and a new failure sets a fresh pause with no attempts of its own.
+  vi.setSystemTime(new Date(origin.getTime() + 3 * hour));
+  vi.mocked(reserveConvergenceProviderCall).mockImplementation(async () => {
+    const claimed = await f.state();
+    expect(
+      await settleKnowledgeProviderProbe({
+        provider: f.provider,
+        directory: f.directory,
+        priorObservationHash: claimed.observationHash,
+        priorObservedAt: claimed.observedAt,
+        observationHash: sha256("lifted"),
+      }),
+    ).toBe(true);
+    await f.pause("set again");
+    throw Object.assign(new Error("budget denied"), { code: "normalization_budget_exceeded" });
+  });
+  expect((await f.run()).selected).toBeNull();
+  // One reservation for each re-probe; only the first reached the provider.
+  expect(reserveConvergenceProviderCall).toHaveBeenCalledTimes(2);
+  expect(probeProviderCli).toHaveBeenCalledTimes(1);
+
+  // The new pause keeps zero attempts and no re-probe of its own, the only state whose next
+  // re-probe is one hour after it was set; the refused claim's old backoff would name +3h.
+  expect(await f.state()).toMatchObject({
+    paused: true,
+    observationHash: sha256("set again"),
+    nextReprobeAt: new Date(origin.getTime() + 4 * hour).toISOString(),
+  });
+});

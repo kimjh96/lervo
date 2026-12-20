@@ -35,12 +35,24 @@ function commitIdentity(root: string): string | null {
  * a time per process, and is not awaited by the refresh, the cycle, or `stop()`. A commit counts
  * as handled only once the cache holds its revision, so a scan whose result a concurrent edit
  * kept out of the cache is tried again at the next refresh. Working-tree edits alone leave HEAD
- * unchanged and rely on Stop's prefetch.
+ * unchanged and rely on Stop's prefetch. A health step that failed after publishing throws only
+ * after the snapshot step ran.
  */
 export async function prefetchResidentProjections(root: string): Promise<void> {
   // Read before the health walk, so a commit during it is never credited to the older revision.
   const commit = commitIdentity(root);
-  const revision = await prefetchRepositoryHealth(root);
+  const { revision, failure } = await prefetchRepositoryHealth(root);
+  await prefetchKnowledgeSnapshot(root, commit, revision);
+  // A health step that failed after publishing is the refresh's failure, reported after the
+  // snapshot step, never in place of it.
+  if (failure !== null) throw failure;
+}
+
+async function prefetchKnowledgeSnapshot(
+  root: string,
+  commit: string | null,
+  revision: string,
+): Promise<void> {
   if (commit === null || prefetched.get(root) === commit || scanning) return;
   const cached = await cachedKnowledgeSnapshotRevision(root).catch(() => null);
   if (cached === null) return;

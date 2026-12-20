@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_51b415fefa3b6ab1f0c2486b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The link web is built by one function that a repository test also reads, so no change can add an amendment without its back link or a canonical document that nothing links to."

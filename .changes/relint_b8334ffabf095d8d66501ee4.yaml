@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b8334ffabf095d8d66501ee4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record every knowledge query run as knowledge.query.answered, and record which selected sources a terminal turn read through its provider's file tools, or why that is unknown, from event schema 28."
