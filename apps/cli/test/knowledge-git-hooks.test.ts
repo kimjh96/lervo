@@ -220,6 +220,25 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     }
   });
 
+  it("marks a gate that answers only as the watchdog fires, and never holds the commit for it", async () => {
+    // The watchdog leaves its file and then stops the gate, so a gate may still end on its own in
+    // between, with a whole answer and status 0 or 3. A gate that answers when the watchdog's signal
+    // reaches it stands in for that moment. It reached the deadline either way: its output is
+    // dropped, the commit runs, and the marker records it, so nothing is dropped without a trace.
+    for (const [answer, status] of [
+      ["Lervo: a whole notice", 0],
+      ["Held: owner rules changed", 3],
+    ] as const) {
+      const late = await committing(
+        `trap 'kill $! 2>/dev/null; echo "${answer}" >&2; exit ${status}' TERM; sleep 6 & wait $!`,
+      );
+      const result = await late.commit();
+      expect(result.committed, answer).toBe(true);
+      expect(result.stderr, answer).not.toContain(answer);
+      expect(await late.marker(), answer).toMatch(/^commit git_hook /u);
+    }
+  }, 30_000);
+
   it("refuses the commit when the gate holds it, with the gate's reason", async () => {
     const { commit, marker } = await committing("echo 'Held: owner rules changed' >&2; exit 3");
     const result = await commit();

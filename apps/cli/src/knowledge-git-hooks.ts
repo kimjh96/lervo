@@ -71,7 +71,9 @@ const PUSHED_MARKER = `lervo_pushed() {
  * on its own wrote reaches Git's stderr, whether it held the action, let it run with notices, or
  * failed. The hook prints nothing about the watchdog: a gate that finished in time stops and reaps
  * it, and a gate it stopped shows only as that marker line, never as the shell's job report or the
- * part of its output it wrote before it was stopped. Whenever the gate lets the
+ * part of its output it wrote before it was stopped. The watchdog's file alone says the gate reached
+ * the deadline, so a gate that answers only as the watchdog fires is also dropped, holds nothing,
+ * and is marked. Whenever the gate lets the
  * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
  * `.lervo/hooks/<hook>` runs next with Git's arguments and input, and its status decides. One that
  * is there but cannot run refuses the action with the reason. A `pre-push` keeps Git's input in a
@@ -131,11 +133,18 @@ status=$?
 # Once the watchdog is reaped it can no longer leave \`$stopped\`, so the check below is final.
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
+# \`$stopped\` alone decides a gate that reached the deadline: its output is dropped, it holds
+# nothing, and the marker records it, even when it ended on its own as the watchdog fired, so no
+# answer is ever dropped without the marker line.
+if [ -e "$stopped" ]; then
+  rm -f "$output" "$stopped"
+  lervo_failed_open
+  repository_hook "$@"
+fi
 # A gate that ended on its own said all it had to say, such as the documents a commit makes suspect
-# (ADR-0716) or the crash of a gate that aborted, so Git's output shows it. What a gate the watchdog
-# stopped wrote so far is no answer, and it shows only as the marker line.
-[ -e "$stopped" ] || cat "$output" >&2
-rm -f "$output" "$stopped"
+# (ADR-0716) or the crash of a gate that aborted, so Git's output shows it.
+cat "$output" >&2
+rm -f "$output"
 if [ "$status" -eq ${HELD_STATUS} ]; then
   [ -z "$input" ] || rm -f "$input"
   exit 1
