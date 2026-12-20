@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -22,8 +22,13 @@ async function git(cwd: string, ...args: string[]): Promise<void> {
   await run("git", args, { cwd });
 }
 
-/** A main checkout whose `.lervo/` Git does not track, and two worktrees that carry a copy. */
-async function project(): Promise<{ main: string; a: string; b: string }> {
+/**
+ * A main checkout whose `.lervo/` Git does not track, and two worktrees that carry a copy. With
+ * `local`, the main checkout has no `.lervo/.gitignore` and holds these files of its own first.
+ */
+async function project(
+  local?: Record<string, string>,
+): Promise<{ main: string; a: string; b: string }> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-checkout-sync-"));
   roots.push(root);
   const main = resolve(root, "main");
@@ -34,7 +39,11 @@ async function project(): Promise<{ main: string; a: string; b: string }> {
   await writeFile(resolve(main, "README.md"), "app\n");
   await git(main, "add", "README.md");
   await git(main, "commit", "-m", "init");
-  await writeFile(resolve(main, ".lervo/.gitignore"), "state/\n");
+  if (local === undefined) await writeFile(resolve(main, ".lervo/.gitignore"), "state/\n");
+  for (const [path, text] of Object.entries(local ?? {})) {
+    await mkdir(resolve(main, path, ".."), { recursive: true });
+    await writeFile(resolve(main, path), text);
+  }
   await writeFile(resolve(main, ".lervo/project.yaml"), "name: app\n");
   await writeFile(resolve(main, ".lervo/roles/x.json"), "x0\n");
   const a = resolve(root, "a");
@@ -87,5 +96,37 @@ describe("syncCheckoutLervo across worktrees (review of #1902)", () => {
           await readdir(resolve(checkout, ".lervo/state/checkout-lervo/staging")).catch(() => []),
         ).toEqual([]);
     }
+  });
+
+  it("replaces a file whole, so a reader that opened it keeps the earlier bytes", async () => {
+    const { main, a } = await project();
+    await writeFile(x(a), "from-a\n");
+    const reader = await open(x(main), "r");
+    try {
+      await syncCheckoutLervo(main, a);
+      expect(await readFile(x(main), "utf8")).toBe("from-a\n");
+      // Written in place, the open file would read the new bytes, or a part of them.
+      expect(await reader.readFile("utf8")).toBe("x0\n");
+    } finally {
+      await reader.close();
+    }
+  });
+
+  it("shares no file of a checkout's own when the main checkout has no .lervo/.gitignore", async () => {
+    const own = {
+      ".lervo/state/sync.lock": "lock\n",
+      ".lervo/data/events.sqlite": "events\n",
+      ".lervo/knowledge/convergence-delegation.json": "{}\n",
+    };
+    const { main, a } = await project(own);
+    // Each worktree's start synced; its own state and a later sync's lock stay its own.
+    await writeFile(resolve(a, ".lervo/state/mine.json"), "a\n");
+    await writeFile(x(a), "from-a\n");
+    const sync = await syncCheckoutLervo(main, a);
+    expect(sync).toMatchObject({ toCheckout: [], toRepository: [".lervo/roles/x.json"] });
+    for (const path of Object.keys(own))
+      await expect(readFile(resolve(a, path), "utf8")).rejects.toThrow();
+    await expect(readFile(resolve(main, ".lervo/state/mine.json"), "utf8")).rejects.toThrow();
+    expect(await readFile(resolve(a, ".lervo/project.yaml"), "utf8")).toBe("name: app\n");
   });
 });

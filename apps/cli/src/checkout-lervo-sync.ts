@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { isLervoCheckoutLocal } from "@lervo/project";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
 import { withPrivateFileLock } from "./private-file-lock.js";
@@ -72,14 +73,19 @@ function lines(output: string): string[] {
   return output.split("\0").filter((path) => path !== "");
 }
 
-/** The main checkout's files under `.lervo/` that Git neither tracks nor ignores. */
+/**
+ * The main checkout's files under `.lervo/` that Git neither tracks nor ignores, without its own
+ * events, content, and state, which a main checkout with no `.lervo/.gitignore` does not ignore.
+ */
 export async function repositoryLervoSources(repositoryRoot: string): Promise<string[]> {
   const listed = await runGit(
     repositoryRoot,
     ["ls-files", "-z", "--others", "--exclude-standard", "--", ".lervo"],
     { ...GIT_OPTIONS, raw: true },
   );
-  return lines(listed).filter((path) => path !== CHECKOUT_LERVO_IGNORE);
+  return lines(listed).filter(
+    (path) => path !== CHECKOUT_LERVO_IGNORE && !isLervoCheckoutLocal(path),
+  );
 }
 
 /** The paths among `paths` the main checkout's ignore rules ignore; they need not exist. */
@@ -103,8 +109,9 @@ async function ignoredByRepository(repositoryRoot: string, paths: string[]): Pro
 
 /**
  * The worktree's files under `.lervo/` that the main checkout may share: not tracked by the
- * worktree's branch and not in a directory the main checkout ignores whole, such as `.lervo/state/`,
- * which is not read. `withoutIgnored` drops the rest of what the main checkout ignores.
+ * worktree's branch, not one checkout's own (`isLervoCheckoutLocal`), and not in a directory the
+ * main checkout ignores whole; neither directory is read. `withoutIgnored` drops the rest of what
+ * the main checkout ignores.
  */
 async function checkoutLervoCandidates(
   repositoryRoot: string,
@@ -140,8 +147,13 @@ async function checkoutLervoCandidates(
     for (const entry of entries) {
       const path = `${directory}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!ignored.has(`${path}/`)) await walk(path);
-      } else if (!ignored.has(path) && !tracked.has(path) && !CHECKOUT_OWN.has(path))
+        if (!ignored.has(`${path}/`) && !isLervoCheckoutLocal(`${path}/`)) await walk(path);
+      } else if (
+        !ignored.has(path) &&
+        !tracked.has(path) &&
+        !CHECKOUT_OWN.has(path) &&
+        !isLervoCheckoutLocal(path)
+      )
         found.push(path);
     }
   };
@@ -306,7 +318,10 @@ async function syncCheckoutLervoHeld(
       repositoryLervoSources(repositoryRoot),
       checkoutLervoCandidates(repositoryRoot, workspacePath),
     ]);
-    const known = new Set([...main, ...Object.keys(record.files)]);
+    // A record an earlier sync wrote may name a checkout's own path; it is not shared again.
+    const known = new Set(
+      [...main, ...Object.keys(record.files)].filter((path) => !isLervoCheckoutLocal(path)),
+    );
     const local = await withoutIgnored(repositoryRoot, found, known);
     const sync: CheckoutLervoSync = {
       repositoryRoot,
