@@ -449,7 +449,7 @@ describe("a break of the conversation language, counted and never held (ADR-0770
     expect(
       unheldTurns(
         unheldCandidates(entries, later, now),
-        (ruleId) => ruleId === LANGUAGE.ruleId,
+        ({ ruleId }) => ruleId === LANGUAGE.ruleId,
       ).map((entry) => entry.turnKey),
     ).toEqual([todo.turnKey]);
     const { reason, byKey } = await nextStop(entries, undefined, [LANGUAGE]);
@@ -565,7 +565,7 @@ describe("a break of the conversation language, counted and never held (ADR-0770
     const later = { turnKey: "turn-later", sessionDigest: after.sessionDigest };
     const candidates = unheldCandidates([after], later, now);
     expect(candidates.map((entry) => entry.turnKey)).toEqual([after.turnKey]);
-    expect(unheldTurns(candidates, (ruleId) => ruleId === LANGUAGE.ruleId)).toEqual([]);
+    expect(unheldTurns(candidates, ({ ruleId }) => ruleId === LANGUAGE.ruleId)).toEqual([]);
   });
 
   it("marks an unheld turn's language break unheld when a hold takes only what it wrote after", async () => {

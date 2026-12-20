@@ -45,6 +45,12 @@ export interface TurnJudgmentViolation {
   index: number;
   /** At most 300 characters, from the message or action it names. */
   quote: string;
+  /**
+   * Where the message or action starts in the transcript, in bytes (ADR-0854): the break's own
+   * place, which tells it apart from another break of the same rule in the same words. Absent
+   * when the transcript did not hold it yet, as for the last message a provider reported.
+   */
+  at?: number;
   judgmentDigest: string;
   checkDigest: string;
 }

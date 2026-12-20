@@ -17,6 +17,8 @@ export interface LineWords {
   /** Where the whole lines read end; the session's next check starts there. */
   end: number;
   lines: string[];
+  /** Where each of `lines` starts in the transcript. */
+  starts: number[];
   /** Bytes of the running turn's words this check does not read: the stretch was too long. */
   skipped: number;
 }
@@ -65,6 +67,7 @@ export async function lineWordsSince(
     start: prompt >= 0 || first === 0 ? start : from,
     end: readFrom + whole,
     lines: turn.map((line) => line.text),
+    starts: turn.map((line) => readFrom + line.at),
     skipped: prompt >= 0 || first === 0 ? 0 : start - from,
   };
 }

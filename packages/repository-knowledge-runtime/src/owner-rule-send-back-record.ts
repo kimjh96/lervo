@@ -11,9 +11,9 @@ import { createHash } from "node:crypto";
 export type RuleSendBackSource = "line_check" | "turn_judgment";
 
 /**
- * What became of a send-back by the session's next judged words after it was delivered: `kept`
+ * What became of a send-back by the session's first judged words after it was delivered: `kept`
  * when they did not break its rule again, `broken_again` when they did. `pending` until then; a
- * session that wrote no judged words after the denied call leaves it pending, never kept.
+ * session whose words after the denied call no judgment read leaves it pending, never kept.
  */
 export type RuleSendBackOutcome = "pending" | "kept" | "broken_again";
 
@@ -28,6 +28,8 @@ export interface RuleSendBack {
   rule: string;
   /** The words that broke it, as the judgment quoted them. */
   quote: string;
+  /** Where those words start in the transcript, in bytes; absent when it did not hold them yet. */
+  at?: number;
   /** The transcript stretch the judgment read; null when the judgment knew none. */
   path: string | null;
   range: { start: number; end: number } | null;
@@ -69,10 +71,11 @@ export const SEND_BACKS_PER_DENIAL = 3;
 /** Send-backs a session keeps, newest last. */
 export const MAXIMUM_SEND_BACKS = 64;
 
-/** A violation a judgment confirmed, as a send-back reads it. */
+/** A violation a judgment confirmed, as a send-back reads it, with its words' place when known. */
 export interface JudgedViolation {
   ruleId: string;
   quote: string;
+  at?: number;
 }
 
 /** One judgment of a stretch of the session's words. */
@@ -81,6 +84,12 @@ export interface JudgedWords {
   path: string | null;
   range: { start: number; end: number } | null;
   turn?: { key: string; part: RuleSendBackTurnPart };
+  /**
+   * Where the lines it read start, and where each message it judged starts; null for a message
+   * the transcript did not hold yet, which came after every line read. Absent when it read no
+   * transcript lines.
+   */
+  places?: { from: number; messages: readonly (number | null)[] };
   /** The rules the judgment finished, each with its text; a rule left unchecked is absent. */
   subjects: ReadonlyMap<string, string>;
   /** Every violation it confirmed, which settles what was sent back before. */
@@ -103,30 +112,31 @@ export function emptySendBackRecord(provider: "claude" | "codex", now: Date): Ru
   };
 }
 
-type Range = { start: number; end: number } | null | undefined;
-const overlaps = (left: Range, right: Range) =>
-  left !== null && left !== undefined && right !== null && right !== undefined
-    ? left.start < right.end && right.start < left.end
-    : false;
-
 /**
- * Whether `item` already covers a break of `ruleId` in the stretch `at`: the same rule, sent back
- * from the same turn part, or from words that overlap the same transcript stretch. One break is
- * sent back once, whichever judgment found it first.
+ * Whether `item` already covers `violation`, found by a judgment of the words `where`: telling
+ * `item` tells of it. When both places are known, that is the same rule broken in the same
+ * transcript at the same place, whichever judgment found it first, or written before `item` was
+ * delivered, so one send-back tells every break of its rule the agent wrote before hearing of it
+ * and a break written after is its own, in the same turn as in a later one. When either place is
+ * not known, it is the same turn part; words of no known place and no turn are covered by
+ * nothing, so a break may be told twice, never not at all.
  */
 export function sendBackCovers(
   item: RuleSendBack,
-  ruleId: string,
-  at: {
+  violation: { ruleId: string; at?: number | undefined },
+  where: {
     path?: string | null | undefined;
-    range?: Range;
     turn?: { key: string; part: RuleSendBackTurnPart } | undefined;
   },
 ): boolean {
-  if (item.ruleId !== ruleId) return false;
-  if (at.turn !== undefined && item.turn?.key === at.turn.key && item.turn.part === at.turn.part)
-    return true;
-  return item.path !== null && item.path === at.path && overlaps(item.range, at.range);
+  if (item.ruleId !== violation.ruleId) return false;
+  if (item.at !== undefined && violation.at !== undefined) {
+    if (item.path === null || item.path !== where.path) return false;
+    const delivered = item.deliveredOffset;
+    return item.at === violation.at || delivered === undefined || violation.at < delivered;
+  }
+  const turn = where.turn;
+  return turn !== undefined && item.turn?.key === turn.key && item.turn.part === turn.part;
 }
 
 const quoted = (text: string) => {
@@ -137,51 +147,69 @@ const quoted = (text: string) => {
 };
 
 /**
- * `record` after one judgment of the session's words. Each delivered send-back still pending is
- * settled by judged words that all came after its delivery, of its own transcript, when the
- * judgment finished its rule: `broken_again` when it confirmed that rule broken, `kept` otherwise.
- * Each of `send` no send-back covers yet is added, undelivered.
+ * How `judged` settles `item`, a delivered send-back still pending, or null when it does not: it
+ * read `item`'s transcript from at or before the delivery, judged a message written after it, and
+ * finished `item`'s rule. Its first words after the delivery are then judged, and only those
+ * settle: a later judgment that starts past them never reads them. `broken_again` when it
+ * confirmed the rule broken by words written after the delivery, `kept` otherwise. Words of no
+ * known place were not in the transcript yet, so they came after it. A judgment that knows no
+ * place of its words settles only when its whole stretch came after the delivery.
+ */
+function settles(item: RuleSendBack, judged: JudgedWords): RuleSendBackOutcome | null {
+  const delivered = item.deliveredOffset;
+  if (item.outcome !== "pending" || delivered === undefined || !judged.words) return null;
+  if (item.path === null || item.path !== judged.path || !judged.subjects.has(item.ruleId))
+    return null;
+  const after = (at: number | null | undefined) =>
+    at === null || at === undefined || at >= delivered;
+  const places = judged.places;
+  if (places === undefined ? (judged.range?.start ?? -1) < delivered : places.from > delivered)
+    return null;
+  if (places !== undefined && !places.messages.some(after)) return null;
+  return judged.violations.some(
+    (violation) => violation.ruleId === item.ruleId && after(violation.at),
+  )
+    ? "broken_again"
+    : "kept";
+}
+
+/** One break's ID: its place and rule when its place is known, else the stretch and turn part. */
+function sendBackId(judged: JudgedWords, violation: JudgedViolation): string {
+  const where =
+    violation.at === undefined
+      ? `${judged.turn?.key ?? ""}\0${judged.turn?.part ?? ""}\0${judged.range?.start ?? ""}\0${judged.range?.end ?? ""}`
+      : `@${violation.at}`;
+  return `rsb_${createHash("sha256")
+    .update(`${judged.path ?? ""}\0${where}\0${violation.ruleId}`)
+    .digest("hex")
+    .slice(0, 24)}`;
+}
+
+/**
+ * `record` after one judgment of the session's words: each delivered send-back it settles is
+ * settled, and each of `send` no send-back covers yet is added, undelivered.
  */
 export function withJudgedWords(
   record: RuleSendBackRecord,
   judged: JudgedWords,
 ): RuleSendBackRecord {
   const at = judged.now.toISOString();
-  const broken = new Set(judged.violations.map((violation) => violation.ruleId));
-  const settled = record.sendBacks.map((item) =>
-    item.outcome !== "pending" ||
-    item.deliveredOffset === undefined ||
-    !judged.words ||
-    item.path === null ||
-    item.path !== judged.path ||
-    judged.range === null ||
-    item.deliveredOffset > judged.range.start ||
-    !judged.subjects.has(item.ruleId)
-      ? item
-      : {
-          ...item,
-          outcome: broken.has(item.ruleId) ? ("broken_again" as const) : ("kept" as const),
-          settledAt: at,
-        },
-  );
+  const settled = record.sendBacks.map((item) => {
+    const outcome = settles(item, judged);
+    return outcome === null ? item : { ...item, outcome, settledAt: at };
+  });
   const added: RuleSendBack[] = [];
   for (const violation of judged.send) {
-    if ([...settled, ...added].some((item) => sendBackCovers(item, violation.ruleId, judged)))
-      continue;
+    if ([...settled, ...added].some((item) => sendBackCovers(item, violation, judged))) continue;
     const rule = judged.subjects.get(violation.ruleId);
     if (rule === undefined) continue;
     added.push({
-      // The stretch and the rule name it: one break of one session's words is sent back once.
-      id: `rsb_${createHash("sha256")
-        .update(
-          `${judged.path ?? ""}\0${judged.turn?.key ?? ""}\0${judged.turn?.part ?? ""}\0${judged.range?.start ?? ""}\0${judged.range?.end ?? ""}\0${violation.ruleId}`,
-        )
-        .digest("hex")
-        .slice(0, 24)}`,
+      id: sendBackId(judged, violation),
       source: judged.source,
       ruleId: violation.ruleId,
       rule: quoted(rule),
       quote: violation.quote,
+      ...(violation.at === undefined ? {} : { at: violation.at }),
       path: judged.path,
       range: judged.range,
       ...(judged.turn === undefined ? {} : { turn: judged.turn }),

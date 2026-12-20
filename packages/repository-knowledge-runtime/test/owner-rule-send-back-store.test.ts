@@ -28,7 +28,8 @@ async function root(): Promise<string> {
 const now = new Date("2026-12-20T09:00:00.000Z");
 const PATH = "/transcripts/session.jsonl";
 const session = { provider: "claude" as const, providerSessionId: "session-1" };
-const found = { ruleId: "rule_language", quote: "Now the diffs." };
+// A line check reads its words from the transcript, so it knows where each break is.
+const found = { ruleId: "rule_language", quote: "Now the diffs.", at: 40 };
 const judged = (fields: Partial<JudgedWords> = {}): JudgedWords => ({
   source: "line_check",
   path: PATH,

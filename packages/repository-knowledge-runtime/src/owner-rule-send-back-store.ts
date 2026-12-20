@@ -65,7 +65,8 @@ function sendBackOf(value: unknown): RuleSendBack | null {
   if (
     (value.deliveredAt === undefined) !== (value.deliveredOffset === undefined) ||
     (value.deliveredAt !== undefined && typeof value.deliveredAt !== "string") ||
-    (value.deliveredOffset !== undefined && !Number.isSafeInteger(value.deliveredOffset))
+    (value.deliveredOffset !== undefined && !Number.isSafeInteger(value.deliveredOffset)) ||
+    (value.at !== undefined && !Number.isSafeInteger(value.at))
   )
     return null;
   return value as unknown as RuleSendBack;

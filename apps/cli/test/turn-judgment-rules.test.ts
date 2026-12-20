@@ -43,7 +43,7 @@ describe("the rules a turn selected (ADR-0738)", () => {
     const scopeOf = (lines: string[]) =>
       turnJudgmentScope({
         reading: claudeKnowledge,
-        transcript: { lines, end: 0, earlierNotRead: false },
+        transcript: { lines },
         executionRoot: "/repo",
       });
     const selected = (scope: ReturnType<typeof scopeOf>) =>
@@ -260,8 +260,8 @@ describe("the rules whose breaks are counted only (ADR-0770)", () => {
       },
     );
     const countedOnly = languageRules(chosen!.byId);
-    const at = { turn: { key: "t", part: "turn" as const }, path: null, range: null };
-    expect(countedOnly("rule_c57d", at)).toBe(true);
-    expect(countedOnly("rule_f6e5", at)).toBe(false);
+    const at = { turn: { key: "t", part: "turn" as const }, path: null };
+    expect(countedOnly({ ruleId: "rule_c57d" }, at)).toBe(true);
+    expect(countedOnly({ ruleId: "rule_f6e5" }, at)).toBe(false);
   });
 });

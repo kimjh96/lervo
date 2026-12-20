@@ -326,7 +326,7 @@ export async function judgeWholeTurn(
       send:
         reason === null
           ? own.violations
-          : own.violations.filter((violation) => countedOnly(violation.ruleId, place)),
+          : own.violations.filter((violation) => countedOnly(violation, place)),
     });
   }
   return reason;

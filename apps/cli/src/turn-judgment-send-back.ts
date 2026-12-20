@@ -38,9 +38,9 @@ export function heldUnlessSentBack(
   record: RuleSendBackRecord | null,
   countedOnly: CountedOnly,
 ): CountedOnly {
-  return (ruleId, at) =>
-    countedOnly(ruleId, at) ||
-    (record?.sendBacks.some((item) => sendBackCovers(item, ruleId, at)) ?? false);
+  return (violation, place) =>
+    countedOnly(violation, place) ||
+    (record?.sendBacks.some((item) => sendBackCovers(item, violation, place)) ?? false);
 }
 
 /**

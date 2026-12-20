@@ -41,7 +41,11 @@ function judged(fields: Partial<JudgedWords> = {}): JudgedWords {
   };
 }
 
-const broke = (ruleId: string, quote: string) => ({ ruleId, quote });
+const broke = (ruleId: string, quote: string, at?: number) => ({
+  ruleId,
+  quote,
+  ...(at === undefined ? {} : { at }),
+});
 
 /** A record carrying one send-back of `ruleId`, delivered at the transcript size `offset`. */
 function deliveredOne(ruleId: string, offset: number): RuleSendBackRecord {
@@ -92,22 +96,25 @@ describe("the send-back record (ADR-0854)", () => {
   it("sends one break back once, whichever judgment reaches it first", () => {
     const first = withJudgedWords(
       emptySendBackRecord("claude", now),
-      judged({ violations: [broke(LANGUAGE, "a")], send: [broke(LANGUAGE, "a")] }),
+      judged({ violations: [broke(LANGUAGE, "a", 40)], send: [broke(LANGUAGE, "a", 40)] }),
     );
-    // The `Stop` reads an overlapping stretch of the same transcript: the same break.
+    // The `Stop` reads the whole turn of the same transcript: the words at 40 are the same break.
     const stop = judged({
       source: "turn_judgment",
-      range: { start: 50, end: 300 },
+      range: { start: 0, end: 300 },
       turn: { key: "turn_1", part: "turn" },
-      violations: [broke(LANGUAGE, "a"), broke(EVIDENCE, "b")],
-      send: [broke(LANGUAGE, "a"), broke(EVIDENCE, "b")],
+      violations: [broke(LANGUAGE, "a", 40), broke(EVIDENCE, "b", 120)],
+      send: [broke(LANGUAGE, "a", 40), broke(EVIDENCE, "b", 120)],
     });
     const both = withJudgedWords(first, stop);
-    expect(both.sendBacks.map((item) => item.ruleId)).toEqual([LANGUAGE, EVIDENCE]);
+    expect(both.sendBacks.map((item) => [item.ruleId, item.at])).toEqual([
+      [LANGUAGE, 40],
+      [EVIDENCE, 120],
+    ]);
     // The resident judges the same turn part again, over the stretch the `Stop` recorded.
     const resident = withJudgedWords(both, judged({ ...stop, now: later(60_000) }));
     expect(resident.sendBacks).toHaveLength(2);
-    // With no stretch known, the turn part alone names the break it sent back.
+    // Words of no known place, the provider's last message, are named by the turn part alone.
     const unread = withJudgedWords(
       resident,
       judged({
@@ -119,16 +126,33 @@ describe("the send-back record (ADR-0854)", () => {
       }),
     );
     expect(unread.sendBacks).toHaveLength(2);
-    // A stretch after the first one is a new break of the same rule.
-    const next = withJudgedWords(
-      resident,
+    // Other words that break the same rule before it is told are told by the same send-back.
+    const before = judged({
+      ...stop,
+      violations: [broke(LANGUAGE, "c", 200)],
+      send: [broke(LANGUAGE, "c", 200)],
+    });
+    expect(withJudgedWords(resident, before).sendBacks).toHaveLength(2);
+    // Once it is told at 150, words written after that are a new break, in the same turn as in a
+    // later one, and words written before it are still told by it.
+    const told = takeUndelivered(resident, later(1_000), 150).record;
+    for (const words of [
+      before,
       judged({
         range: { start: 300, end: 400 },
-        violations: [broke(LANGUAGE, "c")],
-        send: [broke(LANGUAGE, "c")],
+        violations: [broke(LANGUAGE, "c", 310)],
+        send: [broke(LANGUAGE, "c", 310)],
       }),
-    );
-    expect(next.sendBacks.map((item) => item.quote)).toEqual(["a", "b", "c"]);
+    ])
+      expect(withJudgedWords(told, words).sendBacks.map((item) => item.quote)).toEqual([
+        "a",
+        "b",
+        "c",
+      ]);
+    const earlier = broke(LANGUAGE, "d", 90);
+    expect(
+      withJudgedWords(told, judged({ ...stop, violations: [earlier], send: [earlier] })).sendBacks,
+    ).toHaveLength(2);
   });
 
   it("settles a delivered send-back kept by later judged words that do not break its rule", () => {
@@ -173,6 +197,63 @@ describe("the send-back record (ADR-0854)", () => {
     expect(
       withJudgedWords(undelivered, judged({ range: { start: 200, end: 300 } })).sendBacks,
     ).toMatchObject([{ outcome: "pending" }]);
+  });
+
+  describe("settled by the first judged words after its delivery", () => {
+    // Delivered at 100. The `Stop` reads the whole turn: "Now the diffs." at 40, before the
+    // delivery, and the turn's next message at 150, after it.
+    const stop = (fields: Partial<JudgedWords>) =>
+      judged({
+        source: "turn_judgment",
+        range: { start: 0, end: 300 },
+        turn: { key: "turn_1", part: "turn" },
+        places: { from: 0, messages: [40, 150] },
+        now: later(2_000),
+        ...fields,
+      });
+
+    it("settles it broken again by a break of its rule after the delivery, and sends that back", () => {
+      const again = broke(LANGUAGE, "Now the tests.", 150);
+      const record = withJudgedWords(
+        deliveredOne(LANGUAGE, 100),
+        stop({ violations: [broke(LANGUAGE, "Now the diffs.", 40), again], send: [again] }),
+      );
+      expect(record.sendBacks).toMatchObject([
+        { quote: "Now the diffs.", outcome: "broken_again" },
+        { quote: "Now the tests.", at: 150, outcome: "pending" },
+      ]);
+    });
+
+    it("settles it kept when only the words it was sent back for break the rule", () => {
+      const record = withJudgedWords(
+        deliveredOne(LANGUAGE, 100),
+        stop({ violations: [broke(LANGUAGE, "Now the diffs.", 40)] }),
+      );
+      expect(record.sendBacks).toMatchObject([{ outcome: "kept" }]);
+    });
+
+    it("counts a break in a message the transcript did not hold yet as after the delivery", () => {
+      const last = broke(LANGUAGE, "Done.");
+      const record = withJudgedWords(
+        deliveredOne(LANGUAGE, 100),
+        stop({ places: { from: 0, messages: [40, null] }, violations: [last] }),
+      );
+      expect(record.sendBacks).toMatchObject([{ outcome: "broken_again" }]);
+    });
+
+    it("leaves it pending for a judgment that starts past the words right after it", () => {
+      // A later line check starts at 200: the message at 150 is not among what it read.
+      const delivered = deliveredOne(LANGUAGE, 100);
+      for (const places of [
+        { from: 200, messages: [220] },
+        // Read from before the delivery, with no message after it.
+        { from: 0, messages: [40] },
+      ])
+        expect(
+          withJudgedWords(delivered, judged({ range: { start: places.from, end: 300 }, places }))
+            .sendBacks,
+        ).toMatchObject([{ outcome: "pending" }]);
+    });
   });
 
   it("delivers at most three send-backs at a time, oldest first, at the transcript size", () => {

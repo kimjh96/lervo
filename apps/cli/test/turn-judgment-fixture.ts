@@ -191,7 +191,14 @@ export async function setUp(options: {
     },
     transcript: async (path, start, end) => {
       const lines = transcripts.get(path) ?? [];
-      return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
+      // A line's place is its position: the fixture's transcript offsets count lines.
+      const read = lines.slice(start, end);
+      return {
+        lines: read,
+        starts: read.map((_, at) => start + at),
+        end: end ?? lines.length,
+        earlierNotRead: false,
+      };
     },
     transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
     turnPrompt: async (path, end, turnPrompt) => {

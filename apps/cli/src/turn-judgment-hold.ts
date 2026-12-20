@@ -17,28 +17,33 @@ export const UNHELD_WITHIN_MS = 86_400_000;
 
 type Violation = TurnJudgmentEntry["violations"][number];
 
-/** Where a violation was recorded: its turn's entry, the part of it, and the words it read. */
+/**
+ * Where a violation was recorded: its turn's entry, the part of it, and the transcript it read.
+ * A violation's own `at` says where in that transcript its words are.
+ */
 export interface ViolationPlace {
   turn: { key: string; part: RuleSendBackTurnPart };
   path: string | null;
-  range: { start: number; end: number } | null;
 }
 
 /**
- * Whether a violation is never held: a rule placed in `every_reply` that fixes the conversation
- * language (ADR-0770), or a break the send-back record carries (ADR-0854).
+ * Whether a violation recorded at `place` is never held: a rule placed in `every_reply` that fixes
+ * the conversation language (ADR-0770), or a break the send-back record carries (ADR-0854).
  */
-export type CountedOnly = (ruleId: string, at: ViolationPlace) => boolean;
+export type CountedOnly = (
+  violation: Pick<Violation, "ruleId" | "at">,
+  place: ViolationPlace,
+) => boolean;
 
 /** The rules of `rules` that fix the conversation language, as `CountedOnly`. */
 export function languageRules(
   rules: ReadonlyMap<string, { fixedLanguage?: string | undefined }>,
 ): CountedOnly {
-  return (ruleId) => rules.get(ruleId)?.fixedLanguage !== undefined;
+  return ({ ruleId }) => rules.get(ruleId)?.fixedLanguage !== undefined;
 }
 
 const holdable = (violations: readonly Violation[], countedOnly: CountedOnly, at: ViolationPlace) =>
-  violations.filter((violation) => !countedOnly(violation.ruleId, at));
+  violations.filter((violation) => !countedOnly(violation, at));
 
 /** Where an entry's own violations, or those after its hold, were recorded. */
 export function violationPlace(
@@ -46,11 +51,7 @@ export function violationPlace(
   part: RuleSendBackTurnPart,
 ): ViolationPlace {
   const stretch = part === "turn" ? entry.transcript : (entry.afterHold?.transcript ?? null);
-  return {
-    turn: { key: entry.turnKey, part },
-    path: stretch?.path ?? null,
-    range: stretch === null ? null : { start: stretch.start, end: stretch.end },
-  };
+  return { turn: { key: entry.turnKey, part }, path: stretch?.path ?? null };
 }
 
 /**

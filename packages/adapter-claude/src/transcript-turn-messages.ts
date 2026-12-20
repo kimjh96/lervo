@@ -29,8 +29,8 @@ export function claudeTurnMessages(transcriptLines: readonly string[]): Knowledg
   const entries: KnowledgeTurnEntry[] = [];
   /** The text entry of each message ID, so later blocks of the same message join it. */
   const texts = new Map<string, number>();
-  for (const line of transcriptLines) {
-    const record = assistantLine(line);
+  for (const [line, text] of transcriptLines.entries()) {
+    const record = assistantLine(text);
     if (record === null) continue;
     const id = typeof record.message?.id === "string" ? record.message.id : null;
     const content = record.message?.content;
@@ -41,16 +41,17 @@ export function claudeTurnMessages(transcriptLines: readonly string[]): Knowledg
         const at = id === null ? undefined : texts.get(id);
         if (at === undefined) {
           if (id !== null) texts.set(id, entries.length);
-          entries.push({ kind: "text", text: block.text });
+          entries.push({ kind: "text", text: block.text, line });
         } else {
-          const joined = entries[at] as { kind: "text"; text: string };
-          entries[at] = { kind: "text", text: `${joined.text}\n\n${block.text}` };
+          const joined = entries[at] as { kind: "text"; text: string; line: number };
+          entries[at] = { ...joined, text: `${joined.text}\n\n${block.text}` };
         }
       } else if (block?.type === "tool_use" && typeof block.name === "string") {
         entries.push({
           kind: "tool",
           toolName: block.name,
           input: (block as { input?: unknown }).input ?? {},
+          line,
         });
       }
     }

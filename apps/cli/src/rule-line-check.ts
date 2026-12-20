@@ -81,7 +81,12 @@ async function judged(
   const evidence = {
     ...turnJudgmentEvidence({
       reading: input.reading,
-      transcript: { lines: words.lines, end: words.end, earlierNotRead: words.skipped > 0 },
+      transcript: {
+        lines: words.lines,
+        starts: words.starts,
+        end: words.end,
+        earlierNotRead: words.skipped > 0,
+      },
       lastMessage: null,
       executionRoot: input.executionRoot,
       openWork: [],

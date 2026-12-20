@@ -77,12 +77,18 @@ export function judgedWords(input: {
   const finished = new Set(
     judgment.rules.filter((rule) => rule.result !== "unchecked").map((rule) => rule.ruleId),
   );
-  const quote = ({ ruleId, quote: words }: TurnJudgmentViolation) => ({ ruleId, quote: words });
+  const quote = ({ ruleId, quote: words, at }: TurnJudgmentViolation) => ({
+    ruleId,
+    quote: words,
+    ...(at === undefined ? {} : { at }),
+  });
+  const places = judgment.places;
   return {
     source: input.source,
     path: input.stretch?.path ?? null,
     range: input.stretch === null ? null : { start: input.stretch.start, end: input.stretch.end },
     ...(input.turn === undefined ? {} : { turn: input.turn }),
+    ...(places === null ? {} : { places: { from: places.from, messages: places.messages } }),
     subjects: new Map(
       input.rules.flatMap((rule) =>
         finished.has(rule.ruleId) || judgment.violations.some((v) => v.ruleId === rule.ruleId)
