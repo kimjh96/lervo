@@ -66,13 +66,16 @@ export class WorkLink {
   private readonly unsaved = new Set<string>();
   /** What arrives is passed on in order; each step settles before the next starts. */
   private last: Promise<unknown> = Promise.resolve();
+  /** How many places in the order were taken, so a look that has not begun sees what came behind. */
+  private placed = 0;
   /** The steps passed on in order that have not settled, by what each is for. */
   private readonly queued = new Map<WorkStep, number>();
   /**
-   * The look queued last that has not begun. It reads the records as they are when it begins, so
-   * every change said before then is read by it, and a change adds no other look behind it: each
-   * look reads every repository, and one queued per change held a turn's end, and the calls it
-   * starts, behind looks for up to 150 minutes in 0.101.1 and 0.102.0 (pli_f3a66916).
+   * The one look that has not begun. It reads the records as they are when it begins, so every
+   * change said before then is read by it, and a change adds no other look behind it: each look
+   * reads every repository, and one queued per change held a turn's end, and the calls it starts,
+   * behind looks for up to 150 minutes in 0.101.1 and 0.102.0 (pli_f3a66916). It holds no step
+   * queued after it ({@link inOrder}).
    */
   private waitingLook: Promise<void> | null = null;
   /**
@@ -119,18 +122,34 @@ export class WorkLink {
     });
   }
 
+  /**
+   * Passes a step on in order. A look that has not begun when its place comes, and has a step
+   * queued after it, moves behind that step and is the one look still: it reads the records when it
+   * begins, so it reads what that step changed too, and holds nothing back. On 0.103.0 a look queued
+   * after every step said while another look waited, so 18 of 25 turn ends late in 4.2 hours waited
+   * behind looks queued before them, 19 of their 33 steps ahead, at a p95 of 2,540 ms each
+   * (pli_d9f2fa68). A look waits only while steps keep coming; a judged end reads every repository
+   * itself, so what the look would give goes out with those ends.
+   */
   private inOrder<T>(step: WorkStep, work: () => Promise<T>): Promise<T> {
-    // What comes after a waiting look may change what a later look reads, so that one is queued;
-    // a report said after this step is passed on after it, never with reports queued before it.
-    this.waitingLook = null;
+    // A report said after this step is passed on after it, never with reports queued before it.
     this.waitingReports = null;
     this.queued.set(step, (this.queued.get(step) ?? 0) + 1);
-    const done = this.last.then(work).finally(() => {
+    const done = new Promise<T>((resolve, reject) => {
+      const place = (): void => {
+        this.placed += 1;
+        const at = this.placed;
+        this.last = this.last.then(() => {
+          if (step === "look" && this.placed !== at) return place();
+          return Promise.resolve().then(work).then(resolve, reject);
+        });
+      };
+      place();
+    }).finally(() => {
       const left = this.queued.get(step)! - 1;
       if (left === 0) this.queued.delete(step);
       else this.queued.set(step, left);
     });
-    this.last = done.catch(() => undefined);
     return done;
   }
 
@@ -141,9 +160,11 @@ export class WorkLink {
     return { given: this.sessions.get(sessionId)?.ids ?? [], ahead, aheadBy };
   }
 
-  /** Settles when everything that arrived before was passed on. */
-  settled(): Promise<void> {
-    return this.inOrder("settle", async () => undefined);
+  /** Settles when everything that arrived before was passed on, a look that moved behind it too. */
+  async settled(): Promise<void> {
+    const look = this.waitingLook;
+    await this.inOrder("settle", async () => undefined);
+    await look;
   }
 
   private of(sessionId: string): Session {

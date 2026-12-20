@@ -649,7 +649,7 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     free();
     await made.settled();
     expect(did).toEqual(["due", "due"]);
-    // A change after something else that waits is looked at after it, as it may change the look.
+    // A look that has not begun moves behind a turn's end queued after it, and reads what it changed.
     did.length = 0;
     hold();
     change();
@@ -660,7 +660,42 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     free();
     await ended;
     await made.settled();
-    expect(did).toEqual(["due", "ended juno normal done done", "due"]);
+    expect(did).toEqual(["ended juno normal done done", "due"]);
+  });
+
+  // pli_d9f2fa68: on 0.103.0, 18 of 25 turn ends late in 4.2 hours had steps ahead, 19 of those 33
+  // steps looks; each step said while a look waited queued one more look after it.
+  it("holds a turn's end behind the look that has begun only, however many steps came while it ran", async () => {
+    let free = () => {};
+    const freed = new Promise<void>((settle) => (free = settle));
+    const { made, did, change, end } = link({ looking: () => freed });
+    const watch = made.watch(() => undefined, NONE);
+    await made.settled();
+    did.length = 0;
+    change();
+    while (!did.includes("due")) await new Promise((settle) => setImmediate(settle));
+    // While the look runs, a change follows each of 20 reports, as on the core log.
+    const kept = Array.from({ length: 20 }, (_, n) => {
+      const report = watch.reported({
+        deliveryId: `wrk_${100 + n}`,
+        outcome: "written",
+        sessionId: "s",
+        code: null,
+      });
+      change();
+      return report;
+    });
+    const ended = end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    change();
+    expect(made.placeOf("haru").aheadBy.look).toBe(2);
+    free();
+    await Promise.all(kept);
+    await ended;
+    await made.settled();
+    const looks = (lines: readonly string[]) => lines.filter((line) => line === "due").length;
+    const judged = did.indexOf("ended juno normal done done");
+    expect(looks(did.slice(0, judged))).toBe(1);
+    expect(looks(did.slice(judged))).toBe(1);
   });
 
   // pli_c9284e4b: a new core hears every report the app kept. On 0.102.12 a turn's end waited 25s
