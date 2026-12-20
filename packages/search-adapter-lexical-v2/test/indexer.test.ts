@@ -132,7 +132,7 @@ describe("lexical v2 search evaluation adapter", () => {
     ]);
   });
 
-  describe("the phrase branch alone decides between two documents every other branch ties", () => {
+  describe("the phrase branch alone puts doc_q first where every other branch ties or favors doc_p", () => {
     // Each case gives doc_p and doc_q the same score in every other branch, or one that favors
     // doc_p, which also comes first by source order. doc_q comes first only when the phrase branch
     // weighs what the case names (ADR-0852 §8, Bora on #1946).
