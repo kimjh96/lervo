@@ -6,7 +6,9 @@
 // With `--claim`, the gate publishes its decision in the claim link as soon as it decides, so the
 // hook acts on it at its two-second deadline whatever the gate still records; the hook that
 // stopped waiting first owns the result instead, and the gate then finishes and records what it
-// decided as a late outcome, holding nothing (ADR-0855).
+// decided as a late outcome, holding nothing (ADR-0855). The hook shows only what the gate wrote
+// before it acted, so a notice printed after the deadline, such as the documents a commit makes
+// suspect, reaches Git only when it is in time; the store keeps those documents' suspicion set.
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 

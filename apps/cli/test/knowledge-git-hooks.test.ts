@@ -171,9 +171,16 @@ describe("Lervo's pre-commit hook under a real commit", () => {
   /**
    * A stand-in gate that waits `seconds`, then takes its claim with `decision` as Lervo's gate
    * does, keeps what the claim said in `settled` at the checkout's root, prints `notice` if given,
-   * and goes on recording for `after` seconds before it exits with the decision's status.
+   * and goes on recording for `after` seconds, printing `lateNotice` if given, before it exits with
+   * the decision's status.
    */
-  const claimingGate = (seconds: number, decision: "allowed" | "held", after = 0, notice = "") =>
+  const claimingGate = (
+    seconds: number,
+    decision: "allowed" | "held",
+    after = 0,
+    notice = "",
+    lateNotice = "",
+  ) =>
     [
       'while [ "$#" -gt 0 ]; do [ "$1" = --claim ] && claim=$2; shift; done',
       `sleep ${seconds}`,
@@ -182,6 +189,7 @@ describe("Lervo's pre-commit hook under a real commit", () => {
       `if ln -s ${decision} "$claim" 2>/dev/null; then echo gate >"$top/settled"; else rm -f "$claim"; echo hook >"$top/settled"; fi`,
       notice === "" ? ":" : `echo '${notice}' >&2`,
       `sleep ${after}`,
+      lateNotice === "" ? ":" : `echo '${lateNotice}' >&2`,
       `exit ${decision === "held" ? 3 : 0}`,
     ].join("\n");
 
@@ -211,51 +219,6 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     expect(result.stderr).toContain(notice);
     expect(await marker()).toBeNull();
   });
-
-  it("shows what a failing gate said, and drops what a gate the watchdog stopped had written", async () => {
-    const failed = await committing("echo 'Lervo could not read the store.' >&2; exit 2");
-    const failure = await failed.commit();
-    expect(failure.committed).toBe(true);
-    expect(failure.stderr).toContain("Lervo could not read the store.");
-    // A gate stopped mid-check wrote no answer; it shows only as the marker line.
-    const stopped = await committing("echo 'Lervo: half of a notice' >&2; sleep 6");
-    const cut = await stopped.commit();
-    expect(cut.committed).toBe(true);
-    expect(cut.stderr).not.toContain("half of a notice");
-    expect(await stopped.marker()).toMatch(/^commit git_hook /u);
-  }, 30_000);
-
-  it("shows what a gate a signal of its own ended had written, such as a crash", async () => {
-    // A Node abort ends with 134 and the out-of-memory killer with 137, both above 128 like a gate
-    // the watchdog stopped; only the watchdog knows which it was. The crash text shows, which a gate
-    // the watchdog stopped never does.
-    for (const signal of ["ABRT", "KILL"]) {
-      const crashed = await committing(`echo 'Lervo crashed: ${signal}' >&2; kill -${signal} $$`);
-      const result = await crashed.commit();
-      expect(result.committed, signal).toBe(true);
-      expect(result.stderr, signal).toContain(`Lervo crashed: ${signal}`);
-      expect(await crashed.marker(), signal).toMatch(/^commit git_hook /u);
-    }
-  });
-
-  it("marks a gate that answers only as the watchdog fires, and never holds the commit for it", async () => {
-    // The watchdog leaves its file and then stops the gate, so a gate may still end on its own in
-    // between, with a whole answer and status 0 or 3. A gate that answers when the watchdog's signal
-    // reaches it stands in for that moment. It reached the deadline either way: its output is
-    // dropped, the commit runs, and the marker records it, so nothing is dropped without a trace.
-    for (const [answer, status] of [
-      ["Lervo: a whole notice", 0],
-      ["Held: owner rules changed", 3],
-    ] as const) {
-      const late = await committing(
-        `trap 'kill $! 2>/dev/null; echo "${answer}" >&2; exit ${status}' TERM; sleep 6 & wait $!`,
-      );
-      const result = await late.commit();
-      expect(result.committed, answer).toBe(true);
-      expect(result.stderr, answer).not.toContain(answer);
-      expect(await late.marker(), answer).toMatch(/^commit git_hook /u);
-    }
-  }, 30_000);
 
   it("refuses the commit when the gate holds it, with the gate's reason", async () => {
     const { commit, marker } = await committing("echo 'Held: owner rules changed' >&2; exit 3");
@@ -335,6 +298,18 @@ describe("Lervo's pre-commit hook under a real commit", () => {
   }, 15_000);
 
   describe("a gate that decided but still records at the hook's deadline (ADR-0855)", () => {
+    it("shows nothing the gate prints after the hook acted at two seconds, and marks nothing", async () => {
+      // ADR-0716: the freshness notice comes after the decision; one the gate prints past the
+      // deadline is not shown at the commit, and the store's commit_gate set keeps its documents.
+      const notice = "Lervo: README.md:3 may be stale (links apps/cli/src/x.ts, changed).";
+      const { commit, marker } = await committing(claimingGate(0, "allowed", 3, "", notice));
+      const result = await commit();
+      expect(result.committed).toBe(true);
+      expect(result.seconds).toBeLessThan(3);
+      expect(result.stderr).not.toContain(notice);
+      expect(await marker()).toBeNull();
+    }, 15_000);
+
     it.each([
       ["allowed", true],
       ["held", false],

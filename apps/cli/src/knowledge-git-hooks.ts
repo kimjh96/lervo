@@ -70,9 +70,12 @@ const PUSHED_MARKER = `lervo_pushed() {
  * failed-open marker, with its cause and the check's ID, which the next Lervo call in the
  * checkout records. The watchdog and the gate race for one claim link named by the check ID
  * (ADR-0855): the watchdog stops waiting only when its link wins, so a gate that has decided is
- * never stopped, and a gate that lost goes on to record its decision late. Whatever a gate that
- * answered wrote reaches Git's stderr, whether it held the action, let it run with notices, failed,
- * or crashed; only what a gate the hook gave up on wrote is dropped. The hook prints nothing
+ * never stopped, and a gate that lost goes on to record its decision late. Git's stderr shows what
+ * a gate that answered wrote before the hook acted on it, whether it held the action, let it run
+ * with notices, failed, or crashed. The hook acts when the gate ends or, for a gate that named its
+ * decision, at the deadline, so what such a gate writes after that is not shown there; Lervo keeps
+ * it elsewhere (see the delivery specification's "Lervo Git hooks"). What a gate the hook gave up
+ * on wrote is dropped. The hook prints nothing
  * about the watchdog: a gate that finished in time stops and reaps it, and a gate it gave up on
  * shows only as that marker line, never as the shell's job report. Whenever the gate lets the
  * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
@@ -152,9 +155,10 @@ if [ -z "$status" ]; then
   rm -f "$output"
   repository_hook "$@"
 fi
-# A gate that answered said all it had to say, whether it held the action, let it run with notices
-# such as the documents a commit makes suspect (ADR-0716), or failed or crashed, so Git's output
-# shows it.
+# Git's output shows what a gate that answered wrote by now, whether it held the action, let it run
+# with notices such as the documents a commit makes suspect (ADR-0716), or failed or crashed. A
+# gate still running past the deadline writes the rest to the removed file: its commit's suspects
+# stay in the store's commit_gate set, and a marker it could not replay stays for the next call.
 cat "$output" >&2
 rm -f "$output"
 if [ "$status" = ${HELD_STATUS} ]; then
