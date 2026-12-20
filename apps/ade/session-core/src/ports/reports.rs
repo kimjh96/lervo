@@ -56,6 +56,18 @@ pub enum CoreReport {
         /// Requests that waited for the replaced process's answer.
         waiting: u64,
     },
+    /// The core's own process could not be started, so no request reaches it until a start
+    /// succeeds.
+    CoreNotStarted {
+        /// Which start of the core's process it was, counting from 1.
+        generation: u64,
+        /// The program the session host ran, as it named it, such as `lervo` looked up on its
+        /// `PATH`. It may be a path, so the diagnostics log keeps only its name and whether it
+        /// was looked up on the `PATH`.
+        program: String,
+        /// Why, as a code: the program was not found, may not be run, or did not start.
+        cause: &'static str,
+    },
     /// The core's own process ended.
     CoreExited {
         /// The process's ID on this host, when the system gave one.

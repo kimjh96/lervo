@@ -68,12 +68,13 @@ impl CoreLink {
         tokio::spawn(async move {
             tokio::time::sleep(rest).await;
             let mut reached = false;
+            let mut why = None;
             for delay in delays {
                 tokio::time::sleep(*delay).await;
-                reached = core
-                    .refresh_advertised(None, COMMAND_DEADLINE)
-                    .await
-                    .is_ok();
+                match core.refresh_advertised(None, COMMAND_DEADLINE).await {
+                    Ok(()) => reached = true,
+                    Err(failure) => why = failure.reason,
+                }
                 if reached {
                     break;
                 }
@@ -84,7 +85,7 @@ impl CoreLink {
             if reached {
                 core.link.changes().every_list();
             } else {
-                core.link.calls().call(CoreCall::Unreachable);
+                core.link.calls().call(CoreCall::Unreachable(why));
             }
             core.reviving().end(reached, Instant::now());
         });

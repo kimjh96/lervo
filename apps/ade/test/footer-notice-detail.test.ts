@@ -85,3 +85,23 @@ describe("the details' own chunk (ADE performance, Size)", () => {
     expect(html.replace(/<[^>]+>/gu, "")).toBe("Working agents keep working.");
   });
 });
+
+describe("the detail of Lervo could not start (pli_1ba304e2)", () => {
+  const detail = (notice: Parameters<typeof NoticeDetail>[0]["notice"]) =>
+    renderToStaticMarkup(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages: everyMessage },
+        createElement(NoticeDetail, { notice }),
+      ),
+    ).replace(/<[^>]+>/gu, "");
+
+  it("names the code that tells why, for the core as for the session host", () => {
+    expect(detail({ kind: "startFailed", of: "core", code: "core_program_not_found" })).toBe(
+      "Waiting work cannot start until Lervo starts (core_program_not_found).",
+    );
+    expect(
+      detail({ kind: "startFailed", of: "sessionHost", code: "session_host_unavailable" }),
+    ).toBe("The session host did not start (session_host_unavailable).");
+  });
+});

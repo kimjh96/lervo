@@ -396,7 +396,10 @@ async fn says_that_the_core_could_not_be_reached_after_its_last_try() {
     let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
     let mut seen = calls(&core);
     core.wake();
-    assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Unreachable]);
+    assert_eq!(
+        next_calls(&mut seen, 1).await,
+        [CoreCall::Unreachable(Some("core_program_not_found"))]
+    );
 }
 
 #[tokio::test]

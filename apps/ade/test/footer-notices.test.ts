@@ -19,7 +19,7 @@ const quiet: NoticeSources = {
   update: { kind: "none" },
   appUpdate: { kind: "none" },
   knowledgeEmpty: false,
-  coreUnreachable: false,
+  coreFailure: null,
   turns: 0,
 };
 const { knowledgeEmpty: _, turns: __, ...connected } = quiet;
@@ -64,13 +64,13 @@ describe("the sidebar footer's notices", () => {
   });
 
   it("says that Lervo could not start while the app runs and its core does not", () => {
-    expect(footerNotices({ ...quiet, coreUnreachable: true })).toEqual([
-      { kind: "startFailed", code: "core_unavailable" },
+    expect(footerNotices({ ...quiet, coreFailure: "core_program_not_found" })).toEqual([
+      { kind: "startFailed", of: "core", code: "core_program_not_found" },
     ]);
     // A session host that cannot be reached says it once.
-    expect(footerNotices({ ...quiet, state: "unavailable", coreUnreachable: true })).toEqual([
-      { kind: "startFailed", code: "session_host_unavailable" },
-    ]);
+    expect(
+      footerNotices({ ...quiet, state: "unavailable", coreFailure: "core_program_not_found" }),
+    ).toEqual([{ kind: "startFailed", of: "sessionHost", code: "session_host_unavailable" }]);
   });
 
   it("orders the notices that count by urgency, and lists one wait after them", () => {
@@ -118,7 +118,11 @@ describe("the sidebar footer's notices", () => {
 
   it("ranks a Hub that stopped answering under a session host that cannot start", () => {
     const hub: Notice = { kind: "hubUnreachable", since: 0 };
-    const start: Notice = { kind: "startFailed", code: "session_host_unavailable" };
+    const start: Notice = {
+      kind: "startFailed",
+      of: "sessionHost",
+      code: "session_host_unavailable",
+    };
     const update: Notice = { kind: "updated", stops: null };
     expect(footerLine([start, hub, update])).toMatchObject({ top: start, more: 2 });
     expect(footerLine([hub, update])).toMatchObject({ top: hub, more: 1 });
