@@ -1,12 +1,17 @@
 // One `.lervo/` source for a project whose `.lervo/` is not in the repository (pli_9e6e6b8f, review
 // of #1902): its main checkout and each conversation worktree that carries a copy of it.
-import { createHash, randomUUID } from "node:crypto";
-import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { isLervoCheckoutLocal } from "@lervo/project";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
+import {
+  CHECKOUT_LERVO_PREVIOUS,
+  digestOf,
+  place,
+  replaceInRepository,
+} from "./checkout-lervo-writes.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
@@ -18,10 +23,10 @@ const GIT_OPTIONS = {
 /** Paths per `git check-ignore` call, well under any platform's argument limit. */
 const CHECK_BATCH = 200;
 
+export { CHECKOUT_LERVO_PREVIOUS };
+
 /** The copy's record, in the worktree's own `.lervo/state/`, which its `.gitignore` hides. */
 export const CHECKOUT_LERVO_RECORD = ".lervo/state/checkout-lervo.json";
-/** Where the main checkout keeps the bytes a worktree replaced or removed, one per path. */
-export const CHECKOUT_LERVO_PREVIOUS = ".lervo/state/checkout-lervo/previous";
 /**
  * The one sync at a time of a main checkout's `.lervo/`, beside the kept bytes. Each sync reads
  * both sides, compares them with its record and writes; two that overlap, from two worktrees or
@@ -55,18 +60,6 @@ export interface CheckoutLervoSync {
   conflicts: string[];
   /** The failure an earlier sync recorded, such as one after a turn, which this sync clears. */
   earlierFailure: CheckoutLervoRecord["failure"];
-}
-
-async function digestOf(path: string): Promise<string | null> {
-  const entry = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
-    throw error;
-  });
-  if (entry === null) return null;
-  if (!entry.isFile()) throw new Error(`${path} is not a regular file, so Lervo cannot share it.`);
-  return createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex");
 }
 
 function lines(output: string): string[] {
@@ -196,39 +189,6 @@ async function digestsOf(
   return digests;
 }
 
-/** Where a write is staged in each checkout, under `.lervo/state/`, which neither side shares. */
-const CHECKOUT_LERVO_STAGING = ".lervo/state/checkout-lervo/staging";
-
-/**
- * Writes `from`'s bytes at `to` in the checkout at `root` whole: staged in that checkout's state and
- * renamed into place, so a reader sees the earlier bytes or these, never a part, and a write cut
- * short leaves nothing a sync would share.
- */
-async function place(root: string, from: string, to: string): Promise<void> {
-  const staging = resolve(root, CHECKOUT_LERVO_STAGING);
-  await Promise.all([mkdir(dirname(to), { recursive: true }), mkdir(staging, { recursive: true })]);
-  const temporary = resolve(staging, `${process.pid}.${randomUUID()}`);
-  try {
-    await copyFile(from, temporary);
-    await rename(temporary, to);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
-}
-
-/**
- * Keeps the main checkout's bytes before a worktree replaces or removes them. One copy per path:
- * a later change keeps the bytes it replaced in place of the earlier copy.
- */
-async function keepPrevious(repositoryRoot: string, path: string): Promise<void> {
-  await place(
-    repositoryRoot,
-    resolve(repositoryRoot, path),
-    resolve(repositoryRoot, CHECKOUT_LERVO_PREVIOUS, path.slice(".lervo/".length)),
-  );
-}
-
 export async function readCheckoutLervoRecord(
   workspacePath: string,
 ): Promise<CheckoutLervoRecord | null> {
@@ -345,10 +305,10 @@ async function syncCheckoutLervoHeld(
         else await place(workspacePath, inRepository, inCheckout);
         sync.toCheckout.push(path);
         agreed = theirs;
-      } else if (theirs === base) {
-        if (theirs !== null) await keepPrevious(repositoryRoot, path);
-        if (ours === null) await rm(inRepository);
-        else await place(repositoryRoot, inCheckout, inRepository);
+      } else if (
+        theirs === base &&
+        (await replaceInRepository(repositoryRoot, workspacePath, path, theirs, ours))
+      ) {
         sync.toRepository.push(path);
         agreed = ours;
       } else {
