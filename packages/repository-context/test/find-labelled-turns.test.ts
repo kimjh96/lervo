@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +8,10 @@ import { projectTaskQuery } from "@lervo/context";
 import { sha256, type RepositoryKnowledgeRankerEntry } from "@lervo/repository-knowledge";
 import { SEARCH_MAX_SOURCE_CHARACTERS } from "@lervo/search";
 
-import { productDefaultRepositoryKnowledgeRanker } from "../src/index.js";
+import {
+  PRODUCT_DEFAULT_FIND_EVIDENCE_HASH,
+  productDefaultRepositoryKnowledgeRanker,
+} from "../src/index.js";
 
 /**
  * ADR-0852 §8: the Find evidence's labelled turns as a ranking floor. `reviewed` holds the 24
@@ -27,9 +31,11 @@ const EDITED_FLOOR = 6;
 const TOP = 20;
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const fixture = JSON.parse(
-  readFileSync(new URL("./fixtures/find-labelled-turns.json", import.meta.url), "utf8"),
-) as Record<"reviewed" | "edited", { purpose: string; governing: string[] }[]>;
+const fixtureBytes = readFileSync(new URL("./fixtures/find-labelled-turns.json", import.meta.url));
+const fixture = JSON.parse(fixtureBytes.toString("utf8")) as Record<
+  "reviewed" | "edited",
+  { purpose: string; governing: string[] }[]
+>;
 
 function markdownFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -56,6 +62,14 @@ function corpus(): RepositoryKnowledgeRankerEntry[] {
     ];
   });
 }
+
+it("is the fixture the product-default qualification binds", () => {
+  // The scoring-v4 build became the default on this fixture (ADR-0861); a changed fixture is a
+  // new gate, so the qualification changes with it.
+  expect(`sha256:${createHash("sha256").update(fixtureBytes).digest("hex")}`).toBe(
+    PRODUCT_DEFAULT_FIND_EVIDENCE_HASH,
+  );
+});
 
 it("keeps the Find evidence's governing documents in the top 20 of their turns' queries", async () => {
   const governing = [...fixture.reviewed, ...fixture.edited].flatMap((turn) => turn.governing);

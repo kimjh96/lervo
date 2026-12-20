@@ -132,6 +132,63 @@ describe("lexical v2 search evaluation adapter", () => {
     ]);
   });
 
+  describe("the phrase branch alone decides between two documents every other branch ties", () => {
+    // Each case gives doc_p and doc_q the same score in every other branch, or one that favors
+    // doc_p, which also comes first by source order. doc_q comes first only when the phrase branch
+    // weighs what the case names (ADR-0852 §8, Bora on #1946).
+    const document = (sourceId: string, text: string): SearchSourceInput => ({
+      kind: "document",
+      sourceId,
+      contentHash: HASH_A,
+      path: `docs/${sourceId}.md`,
+      title: "Notes",
+      labels: [],
+      text,
+    });
+    const order = (index: LexicalV2SearchIndex, query: string): string[] =>
+      index
+        .search(query, 50)
+        .hits.map((hit) => hit.source.sourceId)
+        .filter((sourceId) => sourceId === "doc_p" || sourceId === "doc_q");
+    const fillers = (count: number, text: string): SearchSourceInput[] =>
+      Array.from({ length: count }, (_, at) => document(`doc_filler_${String(at)}`, text));
+
+    it("a term found inside a word counts by its rarity", () => {
+      // Both hold "anchor"; doc_p holds the common word inside a word, doc_q the rare one. Only
+      // the phrase branch reads words inside words.
+      const index = new LexicalV2SearchIndex([
+        document("doc_p", "anchor xcommonx"),
+        document("doc_q", "anchor xrarex"),
+        document("doc_rare", "rare"),
+        ...fillers(8, "common"),
+      ]);
+
+      expect(order(index, "anchor rare common")).toEqual(["doc_q", "doc_p"]);
+    });
+
+    it("a term counts less in a longer document", () => {
+      const index = new LexicalV2SearchIndex([
+        document("doc_p", `anchor ${"filler ".repeat(40)}end`),
+        document("doc_q", "anchor filler"),
+        ...fillers(4, "filler"),
+      ]);
+
+      expect(order(index, "anchor")).toEqual(["doc_q", "doc_p"]);
+    });
+
+    it("the whole phrase is as rare as its rarest term", () => {
+      // doc_p repeats the common word, which every other branch rewards; only doc_q holds the
+      // phrase. Taken at the common word's rarity, the phrase would not outweigh the repetition.
+      const index = new LexicalV2SearchIndex([
+        document("doc_p", `rare neutral ${"common ".repeat(19)}end`),
+        document("doc_q", `rare common ${"neutral ".repeat(19)}end`),
+        ...fillers(20, "common"),
+      ]);
+
+      expect(order(index, "rare common")).toEqual(["doc_q", "doc_p"]);
+    });
+  });
+
   it("does not pretend that character similarity provides cross-language recall", () => {
     expect(new LexicalV2SearchIndex(sources).search("배포 승인", 10).hits).toEqual([]);
   });

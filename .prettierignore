@@ -1085,8 +1085,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/search/engines/0325-pre-register-provider-query-projector-v7-owned-lifecycle.md
 # sha256:398ec7abf54cc53680ecdb024f3ec28e9f3b12990e0696439d59f595c2af5605
 /docs/decisions/search/engines/0326-pre-admit-terminal-query-projector-under-hook-ownership.md
-# sha256:e47ec3023a670bd6aaaa5bba163eac9661ae7f6b73b50858655a647a9a93a96b
-/docs/decisions/search/engines/0328-make-qualified-lexical-v2-the-product-default.md
 # sha256:868c70da2cdfbc8460fab7e23d935cced2db5afd1bfcdaa80dd806128ff055ae
 /docs/decisions/search/engines/0413-close-product-default-lexical-v2-surface-gaps.md
 # sha256:b903bf3e4050c48d91904483f91eead262f3ee6730bfcfccf797ceeadf2e04fc
