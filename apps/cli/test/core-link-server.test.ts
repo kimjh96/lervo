@@ -448,6 +448,26 @@ describe("the core-link server", () => {
     expect(written[2]).toEqual({ kind: "decoder.decoded", id: 3, events: [] });
   });
 
+  it("opens a decoder inside a running turn when the session host moved it there", async () => {
+    // pli_394cf43f: the session host leaves a replaced core at a line boundary inside a turn.
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "claude", inTurn: true },
+      { kind: "decoder.interrupt", id: 3, decoderId: "dec_1" },
+      { kind: "decoder.open", id: 4, decoderId: "dec_2", provider: "claude" },
+      { kind: "decoder.interrupt", id: 5, decoderId: "dec_2" },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("decoder.in_turn");
+    // The moved turn stops on the current core; a decoder opened between turns has none to stop.
+    const stop = written.find((response) => response.id === 3) as { input: string };
+    expect(JSON.parse(Buffer.from(stop.input, "base64").toString())).toMatchObject({
+      type: "control_request",
+      request: { subtype: "interrupt" },
+    });
+    expect(written.find((response) => response.id === 5)).toMatchObject({ input: "" });
+  });
+
   it("carries what a turn does only to a session host that asked, apart from events", async () => {
     const output = (value: Record<string, unknown>) =>
       Buffer.from(`${JSON.stringify(value)}\n`).toString("base64");

@@ -1,6 +1,6 @@
 //! What the core reports for the diagnostics log (session-host protocol, "Privacy and failure"):
-//! a stream decoder that opened without routing its conversation, one routed again, and a
-//! resident process that ended. Each entry holds identifiers, numbers, and codes, never message
+//! a stream decoder that opened without routing its conversation, one routed again, one that
+//! moved to another process inside a turn, and a resident process that ended. Each entry holds identifiers, numbers, and codes, never message
 //! text.
 
 use lervo_session_core::ports::{CoreReport, CoreReports};
@@ -36,6 +36,20 @@ fn record(diagnostics: &Diagnostics, report: &CoreReport) {
             &[
                 ("session", Field::Code(session_id)),
                 ("generation", Field::Number(*generation)),
+            ],
+        ),
+        CoreReport::DecoderMoved {
+            session_id,
+            from,
+            to,
+            carried,
+        } => diagnostics.record(
+            "decoder.moved",
+            &[
+                ("session", Field::Code(session_id)),
+                ("from", Field::Number(*from)),
+                ("to", Field::Number(*to)),
+                ("carried", Field::Number(u64::from(*carried))),
             ],
         ),
         CoreReport::CoreSwapped {
@@ -202,6 +216,28 @@ mod tests {
         assert_eq!(entries[1]["event"], "decoder.rerouted");
         assert_eq!(entries[1]["session"], session_id.as_str());
         assert_eq!(entries[1]["generation"], 3);
+        Ok(())
+    }
+
+    #[test]
+    fn logs_a_decoder_that_moved_inside_a_turn_by_session_and_processes() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("diagnostics.log");
+        let reports = into_log(Diagnostics::open(path.clone(), 64 * 1024));
+        let session_id = "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c".to_owned();
+        reports(CoreReport::DecoderMoved {
+            session_id: session_id.clone(),
+            from: 2,
+            to: 3,
+            carried: true,
+        });
+        let entries = written(&path, 1);
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        assert_eq!(entries[0]["event"], "decoder.moved");
+        assert_eq!(entries[0]["session"], session_id.as_str());
+        assert_eq!(entries[0]["from"], 2);
+        assert_eq!(entries[0]["to"], 3);
+        assert_eq!(entries[0]["carried"], 1);
         Ok(())
     }
 }
