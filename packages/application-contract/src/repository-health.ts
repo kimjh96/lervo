@@ -140,6 +140,12 @@ export interface RepositoryHealthProjectionV1 {
       /** ADR-0552 seven-day turns whose changes canon governs, and those that missed it. */
       governedTurnCount?: number;
       missedTurnCount?: number;
+      /**
+       * ADR-0862 code paths the seven-day turns changed, summed per turn, and those a canonical
+       * document names; absent when no recorded turn counted them, never zero.
+       */
+      codePathCount?: number;
+      namedPathCount?: number;
       /** ADR-0550 last replay over past changes, or null when none is recorded. */
       replay?: {
         observedAt: string;

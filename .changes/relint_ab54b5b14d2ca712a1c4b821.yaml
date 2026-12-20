@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ab54b5b14d2ca712a1c4b821"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop finds changed code no canonical document names, and the next turn asks its author to name it in the canon whose rule it carries out; repository health shows the named share"
