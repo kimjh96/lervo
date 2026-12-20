@@ -81,7 +81,7 @@ it("retains bounded regular-file guards before parsing", async () => {
 
 it("names a coordinate a newer Lervo selected apart from a damaged one (pli_5ab7aaeb)", async () => {
   const { path } = await fixture();
-  const newest = readableEventSchemaVersions[readableEventSchemaVersions.length - 1];
+  const newest = Math.max(...readableEventSchemaVersions);
   const selecting = (projectId: string, selected: unknown) => ({
     schemaVersion: 99,
     projectId,

@@ -25,8 +25,7 @@ export function readEventWriterCoordinate(
   return readValidatedEventWriterCoordinate(value as EventWriterCoordinate, expectedProjectId);
 }
 
-const NEWEST_READABLE_EVENT_SCHEMA_VERSION =
-  readableEventSchemaVersions[readableEventSchemaVersions.length - 1];
+const NEWEST_READABLE_EVENT_SCHEMA_VERSION = Math.max(...readableEventSchemaVersions);
 
 /**
  * Why a coordinate that fails this release's contract was not read. A coordinate that selects an
