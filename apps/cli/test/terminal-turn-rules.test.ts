@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { sha256, type KnowledgeRuleProfile } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { providerCheckId } from "../src/knowledge-late-check.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
@@ -312,6 +313,7 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
         agent: { status: "none" },
         versionVerification: "verified",
         answering: () => false,
+        checkId: (action) => providerCheckId("session-1", now.toISOString(), action),
       },
     });
     await counted;
