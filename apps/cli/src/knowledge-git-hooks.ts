@@ -70,7 +70,9 @@ const PUSHED_MARKER = `lervo_pushed() {
  * failed-open marker, with its cause and the check's ID, which the next Lervo call in the
  * checkout records. The watchdog and the gate race for one claim link named by the check ID
  * (ADR-0855): the watchdog stops waiting only when its link wins, so a gate that has decided is
- * never stopped, and a gate that lost goes on to record its decision late. The hook prints nothing
+ * never stopped, and a gate that lost goes on to record its decision late. Whatever a gate that
+ * answered wrote reaches Git's stderr, whether it held the action, let it run with notices, failed,
+ * or crashed; only what a gate the hook gave up on wrote is dropped. The hook prints nothing
  * about the watchdog: a gate that finished in time stops and reaps it, and a gate it gave up on
  * shows only as that marker line, never as the shell's job report. Whenever the gate lets the
  * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
@@ -83,7 +85,7 @@ export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
   const push = hook === "pre-push";
   return `#!/bin/sh
-${KNOWLEDGE_GIT_HOOK_MARKER} v5 (${hook}). Lervo replaces this file on upgrade.
+${KNOWLEDGE_GIT_HOOK_MARKER} v6 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
 # Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.
@@ -143,18 +145,22 @@ case "$(readlink "$claim" 2>/dev/null)" in
   allowed) rm -f "$claim"; status=0 ;;
   deadline) status= ;;
 esac
+# No status is the hook's own giving up: what the gate wrote so far is no answer, and it shows only
+# as the marker line. The gate records its result late.
 if [ -z "$status" ]; then
   lervo_failed_open deadline "$check"
   rm -f "$output"
   repository_hook "$@"
 fi
+# A gate that answered said all it had to say, whether it held the action, let it run with notices
+# such as the documents a commit makes suspect (ADR-0716), or failed or crashed, so Git's output
+# shows it.
+cat "$output" >&2
+rm -f "$output"
 if [ "$status" = ${HELD_STATUS} ]; then
-  cat "$output" >&2
-  rm -f "$output"
   [ -z "$input" ] || rm -f "$input"
   exit 1
 fi
-rm -f "$output"
 [ "$status" = 0 ] || lervo_failed_open gate_failed "$check"
 repository_hook "$@"
 `;
