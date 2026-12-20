@@ -14,6 +14,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import type { KnowledgeGateAction, KnowledgeVersionVerification } from "./knowledge-action-gate.js";
+import type { GateMarkerReplayFailure } from "./knowledge-gate-marker-replay.js";
 import type { SessionAgentLookup } from "./session-agent.js";
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
 import {
@@ -200,7 +201,7 @@ export async function deliverTerminalKnowledge(
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
-    let replayFailure: { error: unknown } | null = null;
+    let replayFailure: GateMarkerReplayFailure | null = null;
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
     // session has not acknowledged leads the call's own rules and memory under one version line.
     if (input.enforcement !== undefined) {
@@ -321,7 +322,7 @@ async function enforceAndTell(
   session: TerminalKnowledgeSession;
   texts: string[];
   denied: boolean;
-  replayFailure: { error: unknown } | null;
+  replayFailure: GateMarkerReplayFailure | null;
 }> {
   const { input } = context;
   const enforced = await enforceBeforeToolCall({

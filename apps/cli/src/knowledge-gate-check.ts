@@ -1,8 +1,8 @@
 // One acknowledgement-gate check outside a provider hook (ADR-0687, delivery, "Enforcement
 // points"): a Lervo Git hook before a commit or push, or the claim command before it writes. The
 // checkout finds its store and session state through its Lervo workspace binding; the session is
-// the one the command's environment names. A failed-open marker left in the checkout is recorded
-// first.
+// the one the command's environment names. What earlier gates left in the checkout for the next
+// call to record is recorded first (knowledge-gate-marker-replay.ts).
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
@@ -17,14 +17,16 @@ import {
   gateKnowledgeAction,
   knowledgeCheckoutDigest,
   LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-  recordKnowledgeGateCheck,
-  recordUnidentifiedCheck,
+  knowledgeGateCheckRecord,
+  unidentifiedCheckRecord,
   type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
-import { leaveFailedOpenMarker, replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import { leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import { replayGateMarkers, type GateMarkerReplayFailure } from "./knowledge-gate-marker-replay.js";
 import type { CheckClaim, CheckDecision } from "./knowledge-late-check.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
+import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   readTerminalKnowledgeSession,
@@ -48,11 +50,16 @@ export interface KnowledgeGateCheck {
   /** Whether `knowledge.action.checked` was written. */
   recorded: boolean;
   /**
-   * Why the failed-open markers a gate left before could not be replayed, or null. The markers
+   * Why the store refused this check's record, which the checkout's marker keeps for the next
+   * Lervo call to record as decided (pli_6de1981d), or null.
+   */
+  kept: { error: unknown } | null;
+  /**
+   * Why the markers gates left before could not be replayed, or null. The markers
    * stay for a later call, and this action is checked all the same: a replay of past actions never
    * decides the current one (pli_9d2785db).
    */
-  replayFailure: { error: unknown } | null;
+  replayFailure: GateMarkerReplayFailure | null;
 }
 
 export async function checkKnowledgeAction(input: {
@@ -73,37 +80,32 @@ export async function checkKnowledgeAction(input: {
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(input.workingDirectory);
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
   try {
-    const replayFailure = await replayFailedOpenMarker(
-      storage,
-      executionRoot,
-      knowledgeCheckoutDigest(executionRoot),
-    ).then(
-      () => null,
-      (error: unknown) => ({ error }),
-    );
+    const replayFailure = await replayGateMarkers(storage, executionRoot);
     if (!knowledgeStoreWritable(storage)) {
       await lateCheck(ALLOWED);
-      return { outcome: "inactive", reason: null, recorded: false, replayFailure };
+      return { outcome: "inactive", reason: null, recorded: false, kept: null, replayFailure };
     }
     const found = await knowledgeCommandIdentity(input.environment);
     if (found.status === "unreadable") {
       // Finished, in time or late, the check records why it could not decide under the hook's
       // check ID, so a reader counts it as finished, not as one that never did (ADR-0855).
       const late = await lateCheck(ALLOWED);
-      const recorded = recordUnidentifiedCheck(
+      const place = await recordOrKeepCheck(
         storage,
-        {
+        executionRoot,
+        unidentifiedCheckRecord({
           executionRoot,
           action: input.action,
           enforcementPoint: input.enforcementPoint,
           checkId: input.claim?.id ?? null,
-        },
+        }),
         input.now,
       );
       return {
         outcome: late === null ? "failed_open" : "late",
         reason: null,
-        recorded,
+        recorded: place.place === "store",
+        kept: place.place === "marker" ? { error: place.error } : null,
         replayFailure,
       };
     }
@@ -142,51 +144,34 @@ export async function checkKnowledgeAction(input: {
         identity.providerSessionId,
         gated.session,
       );
-    const record = () =>
-      recordKnowledgeGateCheck(
-        storage,
-        {
-          decision: gated.decision,
-          actor: identity === null ? "unmanaged" : "agent",
-          providerSessionId: identity?.providerSessionId ?? null,
-          executionRoot,
-          action: input.action,
-          enforcementPoint: input.enforcementPoint,
-          versionVerification: input.versionVerification ?? LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-          late,
-        },
-        input.now,
-      );
-    // A late result the store cannot take goes to the checkout's marker, which keeps the outcome.
-    const recorded =
-      late === null
-        ? record()
-        : await lateRecord(record, () =>
-            leaveFailedOpenMarker(executionRoot, input.action, input.enforcementPoint, input.now, {
-              cause: "deadline",
-              checkId: late.checkId,
-              lateOutcome: gated.decision.outcome,
-            }),
-          );
+    // The hook may already have acted on the decision, so a record the store refuses is kept for
+    // the next Lervo call, in time or late, with the decision and who made it (pli_6de1981d).
+    const place = await recordOrKeepCheck(
+      storage,
+      executionRoot,
+      knowledgeGateCheckRecord({
+        decision: gated.decision,
+        actor: identity === null ? "unmanaged" : "agent",
+        providerSessionId: identity?.providerSessionId ?? null,
+        executionRoot,
+        action: input.action,
+        enforcementPoint: input.enforcementPoint,
+        versionVerification: input.versionVerification ?? LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
+        late,
+      }),
+      input.now,
+    );
+    const recorded = place.place === "store";
+    const kept = place.place === "marker" ? { error: place.error } : null;
     return late === null
-      ? { outcome: gated.decision.outcome, reason: gated.reason, recorded, replayFailure }
-      : { outcome: "late", reason: null, recorded, replayFailure };
+      ? { outcome: gated.decision.outcome, reason: gated.reason, recorded, kept, replayFailure }
+      : { outcome: "late", reason: null, recorded, kept, replayFailure };
   } finally {
     await storage.close();
   }
 }
 
 const ALLOWED: CheckDecision = { outcome: "allowed" };
-
-/** Records a late result, or keeps it in the marker when the store throws; never both. */
-async function lateRecord(record: () => boolean, mark: () => Promise<void>): Promise<boolean> {
-  try {
-    return record();
-  } catch {
-    await mark();
-    return false;
-  }
-}
 
 /**
  * Records that a check could not finish and the action ran (`failed_open`), with why, or, when

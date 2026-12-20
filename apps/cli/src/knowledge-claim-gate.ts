@@ -1,8 +1,9 @@
 // The claim's acknowledgement gate (ADR-0687, delivery, "Enforcement points"): `lervo assignment
 // claim` checks the session's acknowledged rules before it writes the claim. A check that cannot
 // finish lets the claim proceed, says so, and records the gap; it never passes silently.
-import { failedOpenReplayNotice } from "./knowledge-failed-open-marker.js";
+import { gateMarkerReplayNotice } from "./knowledge-gate-marker-replay.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
 import type { CliIo } from "./types.js";
 
 /** A claim held until its agent session acknowledges the current owner rules. */
@@ -40,7 +41,8 @@ export async function assertClaimAcknowledged(
     return;
   }
   if (checked.replayFailure !== null)
-    io.stderr(`${failedOpenReplayNotice(checked.replayFailure.error)}\n`);
+    io.stderr(`${gateMarkerReplayNotice(checked.replayFailure)}\n`);
+  if (checked.kept !== null) io.stderr(`${keptCheckNotice(checked.kept.error)}\n`);
   if (checked.outcome === "failed_open")
     io.stderr(
       "Lervo could not read the launch records that name this session's agent; the claim proceeds and the unchecked claim is recorded.\n",
