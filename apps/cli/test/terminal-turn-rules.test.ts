@@ -5,7 +5,7 @@ import { sha256, type KnowledgeRuleProfile } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
-import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
+import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,

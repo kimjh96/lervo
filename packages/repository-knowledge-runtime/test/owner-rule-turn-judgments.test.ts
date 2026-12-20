@@ -528,6 +528,7 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
       status: "judged",
       rules: [],
       violations: [],
+      places: null,
     });
     expect(called).toBe(false);
   });
@@ -547,7 +548,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     ];
     const evidence = turnJudgmentEvidence({
       reading: claudeKnowledge,
-      transcript: { lines, end: 0, earlierNotRead: false },
+      transcript: { lines, starts: lines.map((_, at) => at), end: 0, earlierNotRead: false },
       lastMessage: "Done.",
       executionRoot: "/repo",
       openWork: [],
@@ -571,6 +572,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
           assistant("b1", { type: "tool_use", name: "Bash", input: { command } }),
           assistant("b2", { type: "tool_use", name: "Bash", input: { command: "ls" } }),
         ],
+        starts: [0, 1],
         end: 0,
         earlierNotRead: false,
       },
@@ -595,6 +597,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
           input: { file_path: "/repo/a.md", content: "never shown" },
         }),
       ],
+      starts: [0, 1],
       end: 0,
       earlierNotRead: false,
     };
@@ -629,6 +632,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
         reading: codexKnowledge,
         transcript: {
           lines: [assistant("m1", { type: "text", text: "Hidden." })],
+          starts: [0],
           end: 0,
           earlierNotRead: false,
         },
@@ -649,9 +653,14 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     const read = await readTurnTranscript(path, 0);
     expect(read?.earlierNotRead).toBe(true);
     expect(read?.lines.every((line) => line === "" || JSON.parse(line) !== null)).toBe(true);
-    expect(claudeKnowledge.turnMessages!(read!.lines)).toEqual([
-      { kind: "text", text: "끝났어요." },
-    ]);
+    const [message] = claudeKnowledge.turnMessages!(read!.lines);
+    expect(message).toEqual({ kind: "text", text: "끝났어요.", line: read!.lines.length - 2 });
+    // Each line read is placed at its own byte offset; the filler is ASCII, so bytes are characters.
+    expect(read!.starts[message!.line]).toBe(body.length);
+    expect(read!.starts[0]! % filler.length).toBe(0);
+    expect(read!.starts[0]).toBeGreaterThanOrEqual(
+      body.length + last.length - TURN_TRANSCRIPT_BYTES,
+    );
     expect(await readTurnTranscript("relative.jsonl", 0)).toBeNull();
   });
 });

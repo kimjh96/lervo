@@ -5,15 +5,17 @@
 // parked, so the server or lane serves the next hook while the calls run.
 import { abandonTerminalWork } from "./terminal-abandoned-work.js";
 import { parkTerminalWork } from "./terminal-parked-work.js";
+import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 
 /**
  * Runs `judge` with an ask that marks where the judgment's reads end. The slot drains the judgment
- * up to its first provider call, or to its end when it makes none; the rest is parked.
+ * up to its first provider call, or to its end when it makes none; the rest is parked as `name`.
  */
 export function parkedTurnJudgment<T>(
   openAsk: OpenTurnJudgmentAsk,
   judge: (openAsk: OpenTurnJudgmentAsk) => Promise<T>,
+  name: TerminalWorkName = "turn_judgment",
 ): Promise<T> {
   let readsEnded!: () => void;
   const reading = new Promise<void>((resolve) => (readsEnded = resolve));
@@ -24,7 +26,7 @@ export function parkedTurnJudgment<T>(
       readsEnded();
     }
   });
-  abandonTerminalWork(Promise.race([reading, judgment]), "turn_judgment");
-  parkTerminalWork(judgment, "turn_judgment");
+  abandonTerminalWork(Promise.race([reading, judgment]), name);
+  parkTerminalWork(judgment, name);
   return judgment;
 }

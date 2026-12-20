@@ -18,6 +18,7 @@ import {
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "../src/owner-rule-turn-judgments.js";
+import { readSendBackRecord } from "../src/owner-rule-send-back-store.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -68,7 +69,11 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     },
   ];
 
-  async function unchecked(live = false, agentId: string | null = null) {
+  async function unchecked(
+    live = false,
+    agentId: string | null = null,
+    session: TurnJudgmentEntry["session"] = undefined,
+  ) {
     const idle = await context(live);
     const root = idle.storage.paths.repositoryRoot;
     const path = resolve(root, "session.jsonl");
@@ -83,6 +88,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
           updatedAt: now.toISOString(),
           agentId,
           sessionDigest: "s",
+          ...(session === undefined ? {} : { session }),
           turnDigest: "d",
           provider: "claude",
           judge: null,
@@ -163,6 +169,28 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       status: "judged",
       violations: [{ quote: "Now the diffs." }, { quote: "Merging it." }],
     });
+  });
+
+  it("sends back what it confirms in a turn its Stop left unchecked, quoting the rule (ADR-0854)", async () => {
+    const session = { id: "session-1", conversationId: null };
+    const { idle, root } = await unchecked(false, null, session);
+    await runOwnerRuleTurnRejudgeCycle(idle, { ask: oneAtATime(), rules: async () => rules });
+    const [entry] = await readTurnJudgments(root, now);
+    const record = await readSendBackRecord(root, {
+      provider: "claude",
+      providerSessionId: "session-1",
+    });
+    expect(record?.sendBacks).toMatchObject([
+      {
+        source: "turn_judgment",
+        ruleId: "rule_a",
+        rule: "Owner rule rule_a: # Korean All language is Korean.",
+        quote: "Now the diffs.",
+        path: entry!.transcript!.path,
+        turn: { key: "t1", part: "turn" },
+        outcome: "pending",
+      },
+    ]);
   });
 
   it("judges an unchecked turn while another turn runs, one call at a time (ADR-0745)", async () => {

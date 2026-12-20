@@ -8,8 +8,10 @@ import { sha256 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
   readTurnJudgmentRecord,
+  readSendBackRecord,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
+  sendBackTurnJudgment,
   writeTurnJudgments,
   type OwnerRuleTurnAsk,
 } from "@lervo/repository-knowledge-runtime";
@@ -189,7 +191,14 @@ export async function setUp(options: {
     },
     transcript: async (path, start, end) => {
       const lines = transcripts.get(path) ?? [];
-      return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
+      // A line's place is its position: the fixture's transcript offsets count lines.
+      const read = lines.slice(start, end);
+      return {
+        lines: read,
+        starts: read.map((_, at) => start + at),
+        end: end ?? lines.length,
+        earlierNotRead: false,
+      };
     },
     transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
     turnPrompt: async (path, end, turnPrompt) => {
@@ -205,6 +214,8 @@ export async function setUp(options: {
     writeRecord: options.writeRecord ?? writeTurnJudgments,
     noteUnrecorded: noteUnrecordedTurnJudgment,
     readUnrecorded: readUnrecordedTurnJudgments,
+    sendBacks: readSendBackRecord,
+    sendBack: sendBackTurnJudgment,
     openAsk: async () => {
       opened += 1;
       return {
@@ -233,3 +244,9 @@ export async function setUp(options: {
 }
 
 export const record = async (root: string) => readTurnJudgments(root, now);
+
+/**
+ * A `sendBack` port whose write fails, as when the send-back record cannot be written: what the
+ * judgment found stays on its entry for the next `Stop` to hold (ADR-0854).
+ */
+export const sendBackUnwritten = async () => "unwritten" as const;
