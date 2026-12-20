@@ -66,9 +66,9 @@ This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one sma
 
 ### 5. Queries are recorded, reads are observed, and governance names only selected canon
 
-- Every `lervo knowledge query` run records `knowledge.query.answered`: the session and turn when known, a digest of the purpose (never its text), the outcome (`answered`, `no_sources`, `context_budget_exceeded`, or a failure code), the number of sources, and the duration. The `agent_query` selections of ADR-0541 stay as they are and remain `selected`.
-- The provider adapter reports the files a turn read through the provider's own read tool, in order with its edits, from the transcript it already reads at `Stop`. A selected source read that way is `loaded`, with origin `agent_read`. A read through a shell command is not parsed. A turn whose reads cannot be observed shows `loaded: unknown`, never `not_run` or 0. `referenced` keeps ADR-0541's meaning.
-- Turn governance counts as governing only the canonical sources that the turn's own queries or prepared context selected and that name a path the turn edited. A governing source not loaded before the turn's first edit of that path is `missed`, or `unknown` when a call whose reads are unobserved, such as a shell command, came before that edit. A turn that edited canonical paths with no query is `no_query`, and is counted apart.
+- Every `lervo knowledge query` run records `knowledge.query.answered`: the session and turn when known, a digest of the purpose (never its text), the outcome (`answered`, `no_sources`, `context_budget_exceeded`, or a failure code), the number of sources, and the duration. ADR-0541's `agent_query` selections remain `selected`.
+- The provider adapter reports the files a turn read with the provider's read tool, in order with its edits, from the transcript it reads at `Stop`. A selected source read that way is `loaded`, with origin `agent_read`. Shell commands are not parsed for reads. A turn whose reads are unobserved shows `loaded: unknown`, never `not_run` or 0. `referenced` keeps ADR-0541's meaning.
+- Turn governance counts only canonical sources that the turn's queries or prepared context selected and that name a path it edited. One not loaded before the turn's first edit of that path is `missed`, or `unknown` when a call with unobserved reads, such as a shell command, preceded that edit. A turn that edited canonical paths with no query is `no_query`, counted apart.
 
 ### 6. A successor keeps every finished stage whose inputs did not change
 
@@ -101,7 +101,7 @@ Smallest first where it restores a check that already exists:
 3. Sections 3 and 4.
 4. Section 2.
 
-Each step ships with its tests and its release intent, and is measured as below.
+Each step ships with its tests and release intent, and is measured as below.
 
 ## Rejected alternatives
 
