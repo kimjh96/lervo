@@ -1,0 +1,113 @@
+// What a shell command's own statements do for knowledge delivery, the same for every provider
+// whose session runs POSIX shell commands (ADR-0743, ADR-0860): the directory each `cd` moves to,
+// the consequential actions each runs, the files each plain read names, and, for every other
+// statement, the repository paths its words name as paths it may write.
+import { isAbsolute, resolve } from "node:path";
+
+import type { KnowledgeToolCall } from "./knowledge-delivery-reading.js";
+import { shellConsequentialActions } from "./shell-actions.js";
+import { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
+
+/** Shell commands that read every operand. */
+const READS_OPERANDS = new Set(["cat", "head", "tail", "less", "more", "wc", "nl", "ls", "find"]);
+/** Shell commands whose first operand is a pattern or script, and the rest are paths. */
+const READS_AFTER_PATTERN = new Set(["grep", "rg", "egrep", "sed", "awk"]);
+/**
+ * What separates the names in a word or a body that another program reads: shell and code
+ * punctuation, such as the quotes and parentheses of `open('docs/a.md', 'w')`.
+ */
+const NAME_SEPARATORS = /[\s'"`=(),;:|&<>{}[\]]+/u;
+/** A name the shell or the program may make other than it is written: a variable, home, a glob. */
+const UNRESOLVED_NAME = /[$`*?]|^~/u;
+
+/** A word that opens a here-document, `<<` or `<<-` with its delimiter or alone before it. */
+const HERE_DOCUMENT = /^\d*<<(?!<)/u;
+/** A here-document operator whose delimiter is the next word. */
+const HERE_DOCUMENT_ALONE = /^\d*<<-?$/u;
+
+/** `path` from `directory`, or null when the shell makes it other than it is written. */
+function absolute(path: string, directory: string): string | null {
+  if (path.includes("$") || path.includes("`") || path.startsWith("~")) return null;
+  return isAbsolute(path) ? resolve(path) : resolve(directory, path);
+}
+
+/** Whether `command` is one Lervo reads as a plain read, and the paths it names when it is. */
+function readPaths(words: readonly string[], directory: string): string[] | null {
+  const [command, ...rest] = words;
+  if (command === undefined) return null;
+  if (command === "sed" && rest.some((word) => /^-[a-zA-Z]*i/u.test(word))) return null;
+  const operands = rest.filter((word) => word !== "" && !word.startsWith("-"));
+  const paths = READS_OPERANDS.has(command)
+    ? operands
+    : READS_AFTER_PATTERN.has(command)
+      ? operands.slice(rest.some((word) => word === "-e" || word === "-f") ? 0 : 1)
+      : null;
+  if (paths === null) return null;
+  return paths
+    .map((path) => absolute(path, directory))
+    .filter((path): path is string => path !== null);
+}
+
+/**
+ * Every path a statement's words and here-document bodies name, from `directory`: each name
+ * between separators that is no option, in a word or body the shell passes as written. A word or
+ * body the shell expands, and a name holding a variable, `~`, or a glob, names nothing.
+ */
+function namedPaths(statement: Words, directory: string): string[] {
+  const texts: string[] = [];
+  statement.words.forEach((word, at) => {
+    // A here-document's delimiter, as `<<EOF` or `<< 'EOF'`, ends its body and names no file.
+    const delimiter =
+      HERE_DOCUMENT.test(word) || HERE_DOCUMENT_ALONE.test(statement.words[at - 1] ?? "");
+    if (!delimiter && statement.expanded[at] !== true) texts.push(word);
+  });
+  texts.push(
+    ...(statement.bodies ?? []).filter((_, at) => statement.expandedBodies?.[at] !== true),
+  );
+  const paths: string[] = [];
+  for (const text of texts)
+    for (const name of text.split(NAME_SEPARATORS))
+      if (name !== "" && !name.startsWith("-") && !UNRESOLVED_NAME.test(name))
+        paths.push(resolve(directory, name));
+  return paths;
+}
+
+/**
+ * What one shell command does, in its direct statements, in order: their consequential actions
+ * and plain reads, then one possible write for every statement Lervo does not read as a `cd`, an
+ * action, or a plain read (ADR-0860). Such a statement runs a program whose writes Lervo does not
+ * model, such as `python3 -c`, `prettier --write`, or `git apply`, so it may write any path; the
+ * write names the paths its words name, and with none it still selects the rules for every edit.
+ * What another program the command runs does is not read (ADR-0808).
+ */
+export function shellStatementCalls(
+  command: string,
+  workingDirectory: string,
+): KnowledgeToolCall[] {
+  const calls: KnowledgeToolCall[] = [];
+  const possible = new Set<string>();
+  let unread = false;
+  let directory = workingDirectory;
+  for (const statement of shellStatements(command)) {
+    const words = shellCommandWords(statement.words);
+    if (words.length === 0) continue;
+    if (words[0] === "cd" && words[1] !== undefined) {
+      directory = absolute(words[1], directory) ?? directory;
+      continue;
+    }
+    const actions = shellConsequentialActions(words);
+    if (actions.length > 0) {
+      calls.push(...actions);
+      continue;
+    }
+    const reads = readPaths(words, directory);
+    if (reads !== null) {
+      if (reads.length > 0) calls.push({ kind: "read", paths: reads });
+      continue;
+    }
+    unread = true;
+    for (const path of namedPaths(statement, directory)) possible.add(path);
+  }
+  if (unread) calls.push({ kind: "write", paths: [...possible], possible: true });
+  return calls;
+}

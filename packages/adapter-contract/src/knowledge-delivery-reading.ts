@@ -20,7 +20,16 @@ export type KnowledgeToolCall =
   /** Reads or searches these absolute paths, each a file or a directory. */
   | { readonly kind: "read"; readonly paths: readonly string[] }
   /** Writes these absolute paths. */
-  | { readonly kind: "write"; readonly paths: readonly string[] }
+  | {
+      readonly kind: "write";
+      readonly paths: readonly string[];
+      /**
+       * The call may write, and these are the paths it names (ADR-0860): it runs a program whose
+       * writes Lervo does not model, so the call selects the rules for an edit as any write does,
+       * but none of its paths counts as written.
+       */
+      readonly possible?: true;
+    }
   /**
    * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of
    * the actions of ADR-0729: a pull request opened or edited, a review, a release started, or work

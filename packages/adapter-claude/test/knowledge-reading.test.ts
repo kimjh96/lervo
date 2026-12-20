@@ -91,14 +91,22 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
       "gh api -X PUT repos/o/r/pulls/9",
       "gh api graphql -f query='{ viewer { login } }'",
     ])
-      expect(claudeKnowledgeToolCalls("Bash", { command }, cwd), command).toEqual([]);
+      expect(
+        claudeKnowledgeToolCalls("Bash", { command }, cwd).filter((call) => call.kind === "action"),
+        command,
+      ).toEqual([]);
     expect(
       claudeKnowledgeToolCalls("Bash", { command: "lervo assignment claim --write" }, cwd),
     ).toEqual([{ kind: "action", action: "claim" }]);
+    // ADR-0860: a statement Lervo does not read as a plain read may write what it names; the
+    // write the command plainly makes follows.
     expect(claudeKnowledgeToolCalls("Bash", { command: "sed -i '' s/a/b/ x.ts" }, cwd)).toEqual([
+      { kind: "write", paths: ["/repo/sed", "/repo/s/a/b", "/repo/x.ts"], possible: true },
       { kind: "write", paths: ["/repo/x.ts"] },
     ]);
-    expect(claudeKnowledgeToolCalls("Bash", { command: "pnpm test" }, cwd)).toEqual([]);
+    expect(claudeKnowledgeToolCalls("Bash", { command: "pnpm test" }, cwd)).toEqual([
+      { kind: "write", paths: ["/repo/pnpm", "/repo/test"], possible: true },
+    ]);
     expect(claudeKnowledgeToolCalls("Bash", { command: "cat $HOME/x" }, cwd)).toEqual([]);
   });
 
@@ -195,7 +203,9 @@ describe("where a Claude Code tool call reaches (ADR-0743)", () => {
       { kind: "action", action: "review" },
     ]);
     expect(
-      claudeKnowledgeToolCalls("Bash", { command: "node -e \"x('gh pr review 1')\"" }, cwd),
+      claudeKnowledgeToolCalls("Bash", { command: "node -e \"x('gh pr review 1')\"" }, cwd).filter(
+        (call) => call.kind === "action",
+      ),
     ).toEqual([]);
   });
 

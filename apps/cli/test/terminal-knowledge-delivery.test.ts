@@ -164,6 +164,22 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect((await edit()).hookSpecificOutput?.permissionDecision).not.toBe("deny");
   });
 
+  it("holds a write through a program Lervo does not model until its rules for editing arrive (ADR-0860)", async () => {
+    const root = await repository();
+    const editRule = `rule_${"9".repeat(24)}`;
+    await writeFile(
+      resolve(root, `docs/instructions/generated/${editRule}.md`),
+      `---\nlervo:\n  durableInstruction:\n    ruleId: ${editRule}\n    scope:\n      paths: [apps/**]\n      actions: [edit]\n---\n\n# Edit rule\n\nRun the touched tests.\n`,
+    );
+    const command = () => tool(root, "Bash", { command: `python3 -c "open('apps/a.ts', 'w')"` });
+    const denied = (await command()).hookSpecificOutput;
+    expect(denied?.permissionDecision).toBe("deny");
+    expect(denied?.permissionDecisionReason).toContain("Run the touched tests.");
+    // The path rule that names no action comes with a read of its paths, not with a possible write.
+    expect(denied?.permissionDecisionReason).not.toContain("Split CLI modules by responsibility.");
+    expect((await command()).hookSpecificOutput?.permissionDecision).not.toBe("deny");
+  });
+
   it("leaves a later call's rules to the repeat once a call of the command is denied (ADR-0823)", async () => {
     const root = await repository();
     const command = () =>

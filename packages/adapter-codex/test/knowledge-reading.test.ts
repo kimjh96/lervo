@@ -10,7 +10,7 @@ import {
 const cwd = "/repo";
 
 describe("Codex knowledge reading (ADR-0687)", () => {
-  it("reads a shell command's consequential actions in order", () => {
+  it("reads a shell command's reads and consequential actions in order, then what it may write", () => {
     expect(
       codexKnowledgeToolCalls(
         "Bash",
@@ -21,6 +21,8 @@ describe("Codex knowledge reading (ADR-0687)", () => {
       { kind: "action", action: "commit" },
       { kind: "action", action: "push" },
       { kind: "action", action: "merge", pullRequest: 9 },
+      // ADR-0860: `pnpm test` runs a program whose writes Lervo does not model.
+      { kind: "write", paths: ["/repo/pnpm", "/repo/test"], possible: true },
     ]);
     expect(
       codexKnowledgeToolCalls("Bash", { command: ["lervo", "assignment", "claim"] }, cwd),
@@ -32,8 +34,9 @@ describe("Codex knowledge reading (ADR-0687)", () => {
     expect(
       codexKnowledgeToolCalls("Bash", { command: "git -c core.hooksPath=x push origin HEAD" }, cwd),
     ).toEqual([{ kind: "action", action: "push", hooksSkipped: true }]);
-    // A shell read is not classified; the call brings only the rules for every action.
-    expect(codexKnowledgeToolCalls("Bash", { command: "cat apps/a.ts" }, cwd)).toEqual([]);
+    expect(codexKnowledgeToolCalls("Bash", { command: "cat apps/a.ts" }, cwd)).toEqual([
+      { kind: "read", paths: ["/repo/apps/a.ts"] },
+    ]);
   });
 
   it("reads the files a patch writes from its headers, never its content", () => {
@@ -111,18 +114,14 @@ describe("where a Codex tool call reaches (ADR-0743)", () => {
     expect(codexKnowledgeToolCalls("Bash", { command: ["gh", "pr", "review", "1"] }, cwd)).toEqual(
       review,
     );
+    const actions = (command: readonly string[]) =>
+      codexKnowledgeToolCalls("Bash", { command }, cwd).filter((call) => call.kind === "action");
     // A vector of another shape is its words quoted, so a fourth word is no script.
-    expect(
-      codexKnowledgeToolCalls("Bash", { command: ["bash", "-lc", "gh pr review 1", "x"] }, cwd),
-    ).toEqual([]);
+    expect(actions(["bash", "-lc", "gh pr review 1", "x"])).toEqual([]);
     // A word holding a quote or `$` stays one word, never shell text of its own.
-    expect(
-      codexKnowledgeToolCalls("Bash", { command: ["echo", "it's $(gh pr review 1)"] }, cwd),
-    ).toEqual([]);
+    expect(actions(["echo", "it's $(gh pr review 1)"])).toEqual([]);
     // What another program runs is not read.
-    expect(
-      codexKnowledgeToolCalls("Bash", { command: ["python3", "-c", "x('gh pr review 1')"] }, cwd),
-    ).toEqual([]);
+    expect(actions(["python3", "-c", "x('gh pr review 1')"])).toEqual([]);
   });
 
   it("gives the turn judgment each call as written, and a patch as its file headers (ADR-0808)", () => {

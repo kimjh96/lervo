@@ -245,7 +245,7 @@ describe("the pre-tool hook's line of changed work", () => {
           event: "PreToolUse",
           providerSessionId: SESSION,
           toolName: "Bash",
-          toolInput: { command: "git status" },
+          toolInput: { command: "ls" },
           toolUseId: null,
           workingDirectory: checkout,
           ...(subagentId === undefined ? {} : { subagentId }),
