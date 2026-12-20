@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c04905595d1a59ce8bce79e6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Checkout .lervo sync keeps each checkout's own state, data, and delegation files out of worktrees even when the main checkout has no .lervo/.gitignore."
