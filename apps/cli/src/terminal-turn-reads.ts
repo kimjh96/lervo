@@ -2,13 +2,16 @@
 // stretch of the provider's transcript (ADR-0852, section 5). Each call is judged with its recorded
 // result: a call with no result or a refused one read and wrote nothing, and only a result the
 // adapter declares shows the text of the files it reads counts as a read. An error result, a search
-// that shows names, a count, or matching lines, and a shell command's output do not. A write counts
-// only when the provider marked its result as no error: one marked an error wrote nothing, and one
-// whose result carries no mark is not proven, so the turn's edit of that path is taken as later. A
-// call that ran and is not only a file tool is an `unobserved` step, since it may have read
-// anything. The whole stretch is read in bounded chunks of whole lines: the adapter's reader keeps
-// a call until the chunk that records its result, so chunks give the steps the whole stretch does.
-// A turn whose stretch cannot be read whole is `unknown` with why, never an empty or partial list.
+// that shows names, a count, or matching lines, and a shell command's output do not. A file tool's
+// write counts only when the provider marked its result as no error; one marked an error wrote
+// nothing. A write that is not proven is kept as an `unproven_write` step, a point where the path
+// may have been written: a file tool's write whose result carries no mark, and a possible write
+// (ADR-0860), a program the hook held for the rules for an edit, whatever its result, since a
+// command that failed may still have written the paths it names. A call that ran and is not only a
+// file tool is an `unobserved` step, since it may have read anything. The whole stretch is read in
+// bounded chunks of whole lines: the adapter's reader keeps a call until the chunk that records its
+// result, so chunks give the steps the whole stretch does. A turn whose stretch cannot be read
+// whole is `unknown` with why, never an empty or partial list.
 import { resolve } from "node:path";
 
 import type { TerminalTurnLoadedUnknownReason } from "@lervo/schemas";
@@ -21,11 +24,12 @@ import {
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 
 /**
- * One call of the turn: the absolute paths whose text a file tool showed, or that it wrote, or a
- * call that is not only a file tool, such as a shell command, whose reads are not observed.
+ * One call of the turn: the absolute paths whose text a file tool showed, that it is proven to have
+ * written, or that a call may have written without proof, or a call that is not only a file tool,
+ * such as a shell command, whose reads are not observed.
  */
 export type TurnFileStep =
-  | { readonly kind: "read" | "write"; readonly paths: readonly string[] }
+  | { readonly kind: "read" | "write" | "unproven_write"; readonly paths: readonly string[] }
   | { readonly kind: "unobserved" };
 
 export type TurnFileSteps =
@@ -59,10 +63,12 @@ export async function turnFileSteps(input: {
         if (!reading.turnCall(result.toolName, result.input).filesOnly)
           steps.push({ kind: "unobserved" });
         const textShown = reading.textShown(result);
-        const written = result.error === false;
         for (const call of reading.toolCalls(result.toolName, result.input, input.workingDirectory))
-          if ((call.kind === "write" && written) || (call.kind === "read" && textShown))
-            steps.push({ kind: call.kind, paths: call.paths });
+          if (call.kind === "read" && textShown) steps.push({ kind: "read", paths: call.paths });
+          else if (call.kind === "write" && (call.possible === true || result.error === null))
+            steps.push({ kind: "unproven_write", paths: call.paths });
+          else if (call.kind === "write" && result.error === false)
+            steps.push({ kind: "write", paths: call.paths });
       }
     },
   );

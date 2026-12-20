@@ -25,7 +25,7 @@ A possible write selects the rules whose actions include `edit`, with or without
 
 ### It counts none of its paths as written
 
-A possible write is not proof of a write. Its paths do not enter `writtenPaths`, and the turn's checked-write line names none of them; it still lists the rules the call selected and whether the session held each. The unchecked-write count still includes it when its line could not be checked.
+A possible write is not proof of a write. Its paths do not enter `writtenPaths`, and the turn's checked-write line names none of them; it still lists the rules the call selected and whether the session held each. The unchecked-write count still includes it when its line could not be checked. At `Stop`, the governance check of ADR-0852 keeps it as a point where its paths may have been written, so a rule read after it and before the proven edit is unknown, not read in time.
 
 ## Measured effect
 
@@ -82,6 +82,8 @@ Any figure the window cannot give is reported as unknown.
 
 - `packages/adapter-contract/test/shell-statement-calls.test.ts`: statements become one possible write with their names; a `cd`, a classified action, and a read stay as before; an unexpanded word names nothing; `sed` editing in place by each spelling is a possible write, and `sed --quiet -n` a read.
 - `apps/cli/test/terminal-knowledge-enforcement-state.test.ts`: a write's paths enter `writtenPaths` and a possible write's never do.
+- `apps/cli/test/terminal-turn-reads.test.ts`: at `Stop`, a possible write that ran, with or without error, is an unobserved step and a point where the paths it names may have been written, never a write of them.
+- `apps/cli/test/turn-governance-verdict.test.ts`: a rule read after that point and before the proven edit is unknown, not read in time.
 - `packages/adapter-claude/test/knowledge-reading.test.ts` and `packages/adapter-codex/test/knowledge-reading.test.ts`: each adapter returns the possible write for its shell tool.
 - `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: a possible write selects the rules for editing with and without paths and is denied until the session holds them; it does not select a path rule with no action; a rule for every action comes as context and leaves no denied scope.
 - `apps/cli/test/terminal-knowledge-delivery.test.ts`: `python3 -c "open('apps/a.ts', 'w')"` is denied with the rule for editing and not the path rule, then runs.
