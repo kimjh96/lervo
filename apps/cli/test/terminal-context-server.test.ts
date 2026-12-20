@@ -715,10 +715,13 @@ it("ends at the answer for a client that does not relay", async () => {
 async function timedServer(
   run: () => Promise<TerminalContextAnswer>,
   options: Partial<
-    Pick<Parameters<typeof startTerminalContextServer>[0], "onOverrun" | "runLimitMs" | "now">
+    Pick<
+      Parameters<typeof startTerminalContextServer>[0],
+      "admit" | "onOverrun" | "runLimitMs" | "now"
+    >
   > = {},
 ) {
-  const timed: [string, number | null, number?][] = [];
+  const timed: [string, number | null, number?, number?][] = [];
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
@@ -727,11 +730,11 @@ async function timedServer(
     environment,
     run,
     now: Date.now,
-    onTimed: (kind, milliseconds, clientMilliseconds) =>
+    onTimed: (kind, milliseconds, clientMilliseconds, runMilliseconds) =>
       timed.push(
-        clientMilliseconds === undefined
-          ? [kind, milliseconds]
-          : [kind, milliseconds, clientMilliseconds],
+        [kind, milliseconds, clientMilliseconds, runMilliseconds].filter(
+          (part) => part !== undefined,
+        ) as (typeof timed)[number],
       ),
     ...options,
   });
@@ -756,14 +759,57 @@ it("times a served hook from the client's start, so time before the server took 
   expect(timed[0]![2]).toBe(5);
 });
 
-it("keeps the client's part within the whole when the client's clock runs ahead", async () => {
-  const { socketPath, timed } = await timedServer(async () => answer);
+it("times the hook's run apart from its admission, which is neither the client's part nor the run", async () => {
+  const run = vi.fn(async () => answer);
+  // Admission holds the hook, as warming does; the provider waits for it, but the hook has not run.
+  const { socketPath, timed } = await timedServer(run, {
+    admit: () => new Promise((done) => setTimeout(done, 200)),
+  });
+  await exchange(socketPath, JSON.stringify(request({ elapsed: 5, startedAt: Date.now() - 300 })));
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  const [, whole, client, ran] = timed[0]!;
+  expect(client).toBe(5);
+  expect(ran).toBeGreaterThanOrEqual(0);
+  // The 300 ms before the connection and the 200 ms admission are the wait, not the run.
+  expect(whole! - client! - ran!).toBeGreaterThanOrEqual(490);
+});
+
+it("runs no hook that admission refused, and times its answer with no run", async () => {
+  const run = vi.fn(async () => answer);
+  const onOverrun = vi.fn();
+  const { socketPath, timed } = await timedServer(run, {
+    admit: async () => {
+      throw new TerminalContextRunBlocked(["warming"]);
+    },
+    onOverrun,
+  });
+  const received = await exchange(
+    socketPath,
+    JSON.stringify(request({ elapsed: 5, startedAt: Date.now() - 300 })),
+  );
+  expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "" });
+  await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledWith("failed", "prompt", ["warming"]));
+  expect(run).not.toHaveBeenCalled();
+  expect(timed).toHaveLength(1);
+  expect(timed[0]).toHaveLength(3);
+  expect(timed[0]![2]).toBe(5);
+});
+
+it("keeps the client's part and the run within the whole when the client's clock runs ahead", async () => {
+  // The hook runs 100 ms, but the client's own clock already claims more than the whole: the run
+  // is cut to what is left, so the wait the report derives is never negative (Orin on #1914).
+  const { socketPath, timed } = await timedServer(
+    () => new Promise((done) => setTimeout(() => done(answer), 100)),
+  );
   await exchange(
     socketPath,
     JSON.stringify(request({ elapsed: 900, startedAt: Date.now() - 300 })),
   );
   await vi.waitFor(() => expect(timed).toHaveLength(1));
-  expect(timed[0]![2]).toBe(timed[0]![1]);
+  const [, whole, client, ran] = timed[0]!;
+  expect(client).toBe(whole);
+  expect(ran).toBe(0);
+  expect(whole! - client! - ran!).toBe(0);
 });
 
 it("times a hook whose run failed, since the provider waited for its answer too", async () => {
@@ -780,6 +826,9 @@ it("times a hook whose run failed, since the provider waited for its answer too"
   expect(run).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(timed).toHaveLength(1));
   expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
+  // The hook was admitted and ran before it failed, so its answer carries the run.
+  expect(timed[0]).toHaveLength(4);
+  expect(timed[0]![3]).toBeGreaterThanOrEqual(0);
 });
 
 it("times a committed client that left before its answer, until it left", async () => {
@@ -830,7 +879,7 @@ it("times a hook it gives up on at its run limit before the caller exits, and on
   // The wall clock is the test's: a timer may fire a millisecond before the wall clock shows its
   // delay, so a real clock read 399 once (pli_9755563e). The hook's run moves it 100 ms on.
   let wall = 1_000_000;
-  const atOverrun: [string, number | null, number?][][] = [];
+  const atOverrun: [string, number | null, number?, number?][][] = [];
   const { socketPath, timed } = await timedServer(
     () => {
       wall += 100;

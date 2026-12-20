@@ -13,6 +13,7 @@ import {
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
+import { sendBackRecorded } from "./turn-judgment-send-back.js";
 import {
   identify,
   judgeWholeTurn,
@@ -141,6 +142,39 @@ function afterHoldWriter(
   return { after, unchecked };
 }
 
+/**
+ * The rules a second `Stop` judges with: the first judgment's, and each rule a hold named, with
+ * the open records the promise requirement reads, now and when the turn ended.
+ */
+function afterHoldRules(
+  first: TurnJudgmentEntry,
+  namedRules: readonly string[],
+  rules: NonNullable<Awaited<ReturnType<TurnJudgmentStopPorts["rules"]>>>,
+  work: Awaited<ReturnType<typeof turnPromiseWork>>,
+) {
+  // The requirement of ADR-0747 is no owner rule, so the store never holds it: the first judgment
+  // recorded it, a hold named an earlier turn's promise, or a turn judged whole for the first time
+  // is given it.
+  const promised = [...first.rules.map((rule) => rule.ruleId), ...namedRules].includes(
+    TURN_PROMISE_REQUIREMENT_ID,
+  );
+  const firstRules =
+    first.rules.length === 0
+      ? rules.selected
+      : first.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []);
+  const add = first.rules.length === 0 || promised;
+  const { rules: own, openWork } = promiseJudged(firstRules, work, add);
+  const openWhenEnded = promiseJudged(firstRules, work, add, first.at).openWork;
+  // What the turn wrote about the named rules is counted on its own entry, once.
+  const judged = [
+    ...own,
+    ...namedRules.flatMap((ruleId) =>
+      own.some((rule) => rule.ruleId === ruleId) ? [] : (rules.byId.get(ruleId) ?? []),
+    ),
+  ];
+  return { judged, openWork, openWhenEnded };
+}
+
 async function judgeAfterHold(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
@@ -200,26 +234,7 @@ async function judgeAfterHold(
     await unchecked("rules_unreadable", stretch);
     return;
   }
-  // The requirement of ADR-0747 is no owner rule, so the store never holds it: the first judgment
-  // recorded it, a hold named an earlier turn's promise, or a turn judged whole for the first time
-  // is given it.
-  const promised = [...first.rules.map((rule) => rule.ruleId), ...namedRules].includes(
-    TURN_PROMISE_REQUIREMENT_ID,
-  );
-  const firstRules =
-    first.rules.length === 0
-      ? rules.selected
-      : first.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []);
-  const add = first.rules.length === 0 || promised;
-  const { rules: own, openWork } = promiseJudged(firstRules, work, add);
-  const openWhenEnded = promiseJudged(firstRules, work, add, first.at).openWork;
-  // What the turn wrote about the named rules is counted on its own entry, once.
-  const judged = [
-    ...own,
-    ...namedRules.flatMap((ruleId) =>
-      own.some((rule) => rule.ruleId === ruleId) ? [] : (rules.byId.get(ruleId) ?? []),
-    ),
-  ];
+  const { judged, openWork, openWhenEnded } = afterHoldRules(first, namedRules, rules, work);
   const bound = await ports.openAsk(input.provider, deadline);
   // The stretch after the hold ends with the message the provider just reported; the stretch the
   // first `Stop` read ended before it.
@@ -243,9 +258,25 @@ async function judgeAfterHold(
       bound.ask,
     );
   const since = judge(transcript.end, end, input.lastAssistantMessage);
-  // A later judgment reads the same stretch, so a position names the same message in each.
-  const correction = (result: TurnRangeJudgment) =>
-    after(afterHoldOf(result), (item) => afterHoldOf(result, violatedRuleIds(item)), stretch);
+  // A later judgment reads the same stretch, so a position names the same message in each. What
+  // the turn wrote after its hold is never held again, so all it broke goes back at the session's
+  // next tool call (ADR-0854).
+  const correction = async (result: TurnRangeJudgment) => {
+    const written = await after(
+      afterHoldOf(result),
+      (item) => afterHoldOf(result, violatedRuleIds(item)),
+      stretch,
+    );
+    if (written?.includes(first.turnKey) === true)
+      await sendBackRecorded(input, ports, {
+        entry: first,
+        part: "after_hold",
+        stretch,
+        rules: judged,
+        judgment: result.judgment,
+        send: result.judgment.status === "judged" ? result.judgment.violations : [],
+      });
+  };
   if (!whole) {
     await correction(await since);
     return;
@@ -260,8 +291,20 @@ async function judgeAfterHold(
   // Written only onto the entry as this `Stop` read it: the resident judges an unchecked entry,
   // held or not, while turns run, and a judgment it recorded meanwhile stays. The correction is
   // written after it, as `afterHold` alone, so no race drops it.
-  await record(input, ports, [judgedTurnEntry(first, judged, result, bound.judge, ports.now())], {
-    readAs: [first],
-  });
+  const rejudged = judgedTurnEntry(first, judged, result, bound.judge, ports.now());
+  const written = await record(input, ports, [rejudged], { readAs: [first] });
+  // The first `Stop` held what it confirmed before it stopped; what this judgment adds was held by
+  // nothing, so it goes back (ADR-0854).
+  if (written?.includes(first.turnKey) === true)
+    await sendBackRecorded(input, ports, {
+      entry: rejudged,
+      part: "turn",
+      stretch: rejudged.transcript,
+      rules: judged,
+      judgment: result.judgment,
+      send: rejudged.violations.filter(
+        (violation) => !first.violations.some((held) => held.ruleId === violation.ruleId),
+      ),
+    });
   await correction(later);
 }

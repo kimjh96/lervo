@@ -210,8 +210,6 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
             },
           }),
         ],
-        end: 0,
-        earlierNotRead: false,
       },
       executionRoot: root,
     });

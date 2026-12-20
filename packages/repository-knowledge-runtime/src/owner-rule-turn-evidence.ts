@@ -18,6 +18,8 @@ export const TURN_ACTIONS_CHARACTERS = 8000;
 
 export interface TurnTranscript {
   lines: string[];
+  /** Where each of `lines` starts in the transcript, in bytes: the place a judgment names. */
+  starts: number[];
   /** The transcript's size when read: where the turn's range ends. */
   end: number;
   /** The turn's range was longer than `TURN_TRANSCRIPT_BYTES`, so its earliest lines were not read. */
@@ -67,10 +69,22 @@ export async function readTurnTranscriptOutcome(
     const from = Math.max(start, until - TURN_TRANSCRIPT_BYTES);
     const buffer = Buffer.alloc(until - from);
     await handle.read(buffer, 0, buffer.length, from);
-    const lines = buffer.toString("utf8").split("\n");
+    const lines: string[] = [];
+    const starts: number[] = [];
     // A cut range starts inside a line, which is not whole.
-    if (from > start) lines.shift();
-    return { status: "read", transcript: { lines, end: until, earlierNotRead: from > start } };
+    let at = from > start ? buffer.indexOf(0x0a) + 1 : 0;
+    if (at === 0 && from > start) at = buffer.length + 1;
+    while (at <= buffer.length) {
+      const next = buffer.indexOf(0x0a, at);
+      const lineEnd = next === -1 ? buffer.length : next;
+      lines.push(buffer.toString("utf8", at, lineEnd));
+      starts.push(from + at);
+      at = lineEnd + 1;
+    }
+    return {
+      status: "read",
+      transcript: { lines, starts, end: until, earlierNotRead: from > start },
+    };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? null;
     return code !== null && TRANSCRIPT_GONE.has(code)
@@ -160,6 +174,21 @@ export function turnCallText(
 }
 
 /**
+ * Where in the transcript the evidence's words are (ADR-0854), never shown to the judge: where the
+ * lines read start, and where each message and action starts, in bytes, by its position in the
+ * evidence. A message the transcript does not hold yet, the last one a provider reported, has
+ * null: it was written after every line read.
+ */
+export interface TurnEvidencePlaces {
+  from: number;
+  messages: (number | null)[];
+  actions: (number | null)[];
+}
+
+/** A turn's evidence, with where its words are when it was read from the transcript. */
+export type TurnJudgmentEvidence = OwnerRuleTurnEvidence & { places: TurnEvidencePlaces | null };
+
+/**
  * The judgment's evidence of one turn. With `lines` and a reading that has `turnMessages`, every
  * message and action of the turn; otherwise the last message alone. The last message the provider
  * reported is added when the transcript does not yet end with it. Messages are never cut.
@@ -170,7 +199,7 @@ export function turnJudgmentEvidence(input: {
   lastMessage: string | null;
   executionRoot: string;
   openWork: OwnerRuleTurnEvidence["openWork"];
-}): OwnerRuleTurnEvidence {
+}): TurnJudgmentEvidence {
   const last = input.lastMessage?.trim() ? input.lastMessage : null;
   const turnMessages = input.reading?.turnMessages;
   if (turnMessages === undefined || input.transcript === null)
@@ -182,15 +211,23 @@ export function turnJudgmentEvidence(input: {
       actionsNotShown: 0,
       earlierTurnNotRead: false,
       openWork: input.openWork,
+      places: null,
     };
+  const { starts } = input.transcript;
   const messages: string[] = [];
   const actions: string[] = [];
+  const places: TurnEvidencePlaces = {
+    from: starts[0] ?? input.transcript.end,
+    messages: [],
+    actions: [],
+  };
   const actionsCut: number[] = [];
   let characters = 0;
   let actionsNotShown = 0;
   for (const entry of turnMessages.call(input.reading, input.transcript.lines)) {
     if (entry.kind === "text") {
       messages.push(entry.text);
+      places.messages.push(starts[entry.line] ?? null);
       continue;
     }
     const { text, cut } = turnCallText(input.reading!, entry.toolName, entry.input);
@@ -201,8 +238,12 @@ export function turnJudgmentEvidence(input: {
     characters += text.length;
     if (cut) actionsCut.push(actions.length);
     actions.push(text);
+    places.actions.push(starts[entry.line] ?? null);
   }
-  if (last !== null && messages.at(-1)?.trim() !== last.trim()) messages.push(last);
+  if (last !== null && messages.at(-1)?.trim() !== last.trim()) {
+    messages.push(last);
+    places.messages.push(null);
+  }
   return {
     basis: "turn",
     messages,
@@ -211,6 +252,7 @@ export function turnJudgmentEvidence(input: {
     actionsNotShown,
     earlierTurnNotRead: input.transcript.earlierNotRead,
     openWork: input.openWork,
+    places,
   };
 }
 
@@ -228,7 +270,7 @@ export interface TurnJudgmentScope {
 
 export function turnJudgmentScope(input: {
   reading: KnowledgeDeliveryReading | null;
-  transcript: TurnTranscript | null;
+  transcript: Pick<TurnTranscript, "lines"> | null;
   executionRoot: string;
 }): TurnJudgmentScope {
   const turnMessages = input.reading?.turnMessages;

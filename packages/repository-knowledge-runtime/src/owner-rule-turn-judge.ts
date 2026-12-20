@@ -22,6 +22,7 @@ import {
 } from "@lervo/repository-knowledge";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
+import type { TurnEvidencePlaces } from "./owner-rule-turn-evidence.js";
 import type {
   TurnJudgmentEntry,
   TurnJudgmentUncheckedReason,
@@ -44,6 +45,8 @@ export type OwnerRuleTurnJudgment =
       status: "judged";
       rules: OwnerRuleTurnRuleDecision[];
       violations: TurnJudgmentViolation[];
+      /** Where the judged words are in the transcript; null when none was read (ADR-0854). */
+      places: TurnEvidencePlaces | null;
     }
   | { status: "unchecked"; reason: TurnJudgmentUncheckedReason };
 
@@ -55,7 +58,8 @@ const digest = (value: unknown) => sha256(canonicalJson(value));
  */
 export async function judgeOwnerRuleTurn(input: {
   rules: readonly OwnerRuleTurnSubject[];
-  evidence: OwnerRuleTurnEvidence;
+  /** `places`, when given, names where each violation's words are; the judge never reads it. */
+  evidence: OwnerRuleTurnEvidence & { places?: TurnEvidencePlaces | null };
   ask: OwnerRuleTurnAsk;
   /**
    * `parallel`, for a `Stop` that has one deadline for all of them; `sequential`, for a caller
@@ -64,7 +68,8 @@ export async function judgeOwnerRuleTurn(input: {
   checks?: "parallel" | "sequential";
 }): Promise<OwnerRuleTurnJudgment> {
   // A turn given no rules has nothing to judge, so no call is made for it.
-  if (input.rules.length === 0) return { status: "judged", rules: [], violations: [] };
+  const places = input.evidence.places ?? null;
+  if (input.rules.length === 0) return { status: "judged", rules: [], violations: [], places };
   const judged = await input.ask({
     stage: "judge",
     systemPrompt: ownerRuleTurnJudgmentInstruction,
@@ -122,17 +127,23 @@ export async function judgeOwnerRuleTurn(input: {
       checks[at]?.digest ?? "",
     ]),
   );
+  const placeOf = (violation: (typeof decision.confirmed)[number]) => {
+    const at = places?.[violation.kind === "message" ? "messages" : "actions"][violation.index];
+    return typeof at === "number" ? { at } : {};
+  };
   return {
     status: "judged",
     rules: decision.rules,
     violations: decision.confirmed.map((violation) => ({
       ...violation,
+      ...placeOf(violation),
       judgmentDigest,
       checkDigest:
         checkDigests.get(
           `${violation.ruleId}\0${violation.kind}\0${violation.index}\0${violation.quote}`,
         ) ?? "",
     })),
+    places,
   };
 }
 

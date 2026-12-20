@@ -33,6 +33,10 @@ routes:
     path: knowledge/store
     priority: 98
     description: "Where Lervo knowledge lives outside the repository: the Lervo store, its single writer and versions, delivery of changes to working agents, and migration out of repositories."
+  - id: knowledge.store.call-acts
+    path: knowledge/store/call-acts
+    priority: 97
+    description: "How Lervo reads what a tool call does, the files it reads or writes and the shell statements it runs, and brings the owner rules for those acts before the call runs."
   - id: knowledge.store.turn-judgment
     path: knowledge/store/turn-judgment
     priority: 97

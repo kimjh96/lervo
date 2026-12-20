@@ -1,0 +1,147 @@
+// ADR-0852, section 5: which selected canon governs a turn's edits, and which the turn missed.
+import { describe, expect, it } from "vitest";
+
+import {
+  buildRelationWeb,
+  governingDocumentsFor,
+  governingIndexFromRelationWeb,
+} from "@lervo/repository-knowledge";
+
+import { turnGovernanceVerdict } from "../src/turn-governance-verdict.js";
+
+const checkout = "/work/repo";
+const DECISION = "docs/decisions/0001-upgrade.md";
+const SPECIFICATION = "docs/specifications/cli.md";
+const CHANGE = "apps/cli/src/upgrade.ts";
+const README = "apps/cli/README.md";
+const OTHER_DECISION = "docs/decisions/0002-other.md";
+const OTHER = "apps/cli/src/other.ts";
+
+const index = governingIndexFromRelationWeb(
+  buildRelationWeb({
+    documents: [
+      { path: DECISION, content: `# Upgrade\n\n\`${CHANGE}\`\n`, role: "canonical_documents" },
+      { path: SPECIFICATION, content: "# CLI\n\n`apps/cli/`\n", role: "canonical_documents" },
+      { path: OTHER_DECISION, content: `# Other\n\n\`${OTHER}\`\n`, role: "canonical_documents" },
+    ],
+    trackedFiles: [DECISION, SPECIFICATION, OTHER_DECISION, CHANGE, README, OTHER],
+    packages: [],
+    commands: [],
+    lineage: [],
+    archiveScopes: [],
+    observedRevision: null,
+  }).web,
+);
+
+const read = (...paths: string[]) => ({
+  kind: "read" as const,
+  paths: paths.map((path) => `${checkout}/${path}`),
+});
+const wrote = (...paths: string[]) => ({
+  kind: "write" as const,
+  paths: paths.map((path) => `${checkout}/${path}`),
+});
+const shell = { kind: "unobserved" as const };
+
+function verdict(input: {
+  changedPaths?: string[];
+  selectedPaths?: string[];
+  steps: Parameters<typeof turnGovernanceVerdict>[0]["steps"];
+}) {
+  return turnGovernanceVerdict({
+    index,
+    changedPaths: [CHANGE],
+    selectedPaths: [DECISION, SPECIFICATION],
+    query: "ran",
+    checkout,
+    ...input,
+  });
+}
+
+describe("the turn's governance verdict", () => {
+  it("misses a source read only after the edit, and not one read before it", () => {
+    expect(
+      verdict({
+        steps: { status: "observed", steps: [read(DECISION), wrote(CHANGE), read(SPECIFICATION)] },
+      }),
+    ).toEqual({
+      namedChanges: [CHANGE],
+      governedChanges: [CHANGE],
+      governing: [DECISION, SPECIFICATION],
+      missed: [SPECIFICATION],
+      query: "ran",
+    });
+  });
+
+  it("takes an edit no file tool shows as the turn's last step", () => {
+    // A shell command made the edit, so a read anywhere in the turn came before it.
+    expect(verdict({ steps: { status: "observed", steps: [read(SPECIFICATION)] } }).missed).toEqual(
+      [DECISION],
+    );
+  });
+
+  it("keeps a read unknown when a call whose reads are unobserved came before the edit", () => {
+    // A shell command may have printed the source, so not seeing a file tool read it proves nothing.
+    expect(
+      verdict({ steps: { status: "observed", steps: [shell, read(DECISION), wrote(CHANGE)] } })
+        .missed,
+    ).toBeNull();
+    expect(
+      verdict({ steps: { status: "observed", steps: [read(DECISION), shell] } }).missed,
+    ).toBeNull();
+    // The first unobserved call decides, not the last: a shell call after the edit does not undo
+    // the one before it.
+    expect(
+      verdict({ steps: { status: "observed", steps: [shell, wrote(CHANGE), shell] } }).missed,
+    ).toBeNull();
+    // After the edit, a shell call cannot have informed it.
+    expect(
+      verdict({ steps: { status: "observed", steps: [read(DECISION), wrote(CHANGE), shell] } })
+        .missed,
+    ).toEqual([SPECIFICATION]);
+  });
+
+  it("lists a proven miss even when another source's read is unknown", () => {
+    // DECISION was not read before CHANGE's edit, which came before any shell call; whether
+    // OTHER_DECISION was read before OTHER's edit is unknown.
+    expect(
+      verdict({
+        changedPaths: [CHANGE, OTHER],
+        selectedPaths: [DECISION, OTHER_DECISION],
+        steps: { status: "observed", steps: [wrote(CHANGE), shell, wrote(OTHER)] },
+      }).missed,
+    ).toEqual([DECISION]);
+  });
+
+  it("does not miss a source the turn changed itself", () => {
+    const own = verdict({
+      changedPaths: [CHANGE, DECISION],
+      steps: { status: "observed", steps: [wrote(CHANGE)] },
+    });
+    expect(own.namedChanges).toEqual([CHANGE]);
+    expect(own.missed).toEqual([SPECIFICATION]);
+  });
+
+  it("skips a Markdown change even when canon names it", () => {
+    expect(governingDocumentsFor(index, README)).toEqual([SPECIFICATION]);
+    expect(
+      verdict({ changedPaths: [README], steps: { status: "observed", steps: [wrote(README)] } }),
+    ).toMatchObject({ namedChanges: [], governedChanges: [], governing: [], missed: [] });
+  });
+
+  it("lets only selected canon govern, and keeps unknown reads unknown", () => {
+    const unselected = verdict({
+      selectedPaths: [],
+      steps: { status: "observed", steps: [wrote(CHANGE)] },
+    });
+    expect(unselected).toMatchObject({
+      namedChanges: [CHANGE],
+      governedChanges: [],
+      governing: [],
+      missed: [],
+    });
+    expect(
+      verdict({ steps: { status: "unknown", reason: "transcript_truncated" } }).missed,
+    ).toBeNull();
+  });
+});

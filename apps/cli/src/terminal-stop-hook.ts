@@ -299,8 +299,9 @@ async function recordStopObservation({
       environment: process.env,
     }),
   );
-  // ADR-0552: canon naming a changed path that the turn did not consult is shown next turn. A
-  // failure loses only this observation.
+  // ADR-0852, section 5: selected canon naming a changed path that the turn did not read before
+  // editing it, or a change canon names made without a query, is shown next turn. A failure loses
+  // only this observation.
   await timing.measure("turn_governance", () =>
     recordTurnGovernance({
       root,
@@ -308,6 +309,9 @@ async function recordStopObservation({
       turnKey: expectation.contextEventId,
       changedPaths: observation.changedPaths,
       selectedPaths: observation.consultedPaths,
+      steps: observation.steps,
+      query: observation.query,
+      checkout: executionRoot,
       at: occurredAt,
     }).catch(() => undefined),
   );

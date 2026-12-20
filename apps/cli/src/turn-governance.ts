@@ -1,13 +1,22 @@
 import { resolve } from "node:path";
 
-import { governingDocumentsFor, type GoverningIndex } from "@lervo/repository-knowledge";
+import {
+  knowledgeIntakeDisposition,
+  loadKnowledgeIntakePolicy,
+  nearestGoverningLevelFor,
+  type GoverningIndex,
+} from "@lervo/repository-knowledge";
 
 import { withPrivateFileLock } from "./private-file-lock.js";
+import { codePathsNamedByEditedCanon } from "./turn-governance-edited-canon.js";
 import {
   PRIVATE_STATE_DIRECTORY,
   readPrivateStateJson,
   writePrivateStateJson,
 } from "./private-state-file.js";
+import type { TurnFileSteps } from "./terminal-turn-reads.js";
+import type { TurnQueryRuns } from "./knowledge-query-answered.js";
+import { turnGovernanceVerdict } from "./turn-governance-verdict.js";
 
 const INDEX = "governing-index.json";
 const STATE = "turn-governance.json";
@@ -18,29 +27,45 @@ const MAXIMUM_SHOWN_CHANGES = 3;
 /** Provider sessions whose unshown check is kept; the oldest go first. */
 const MAXIMUM_PENDING_SESSIONS = 64;
 
-/** One repository-changing turn: how many changed paths canon governs, and what it missed. */
+/**
+ * One repository-changing turn: the changed paths canon names, the selected canon that governs them,
+ * what it missed, and whether it queried (ADR-0852, section 5). A record without `namedCount` was
+ * written by the ADR-0552 check, which counted every naming document as governing; it is kept until
+ * it ages out but no longer counted.
+ */
 export interface TurnGovernanceRecord {
   /** The prepared context event of the turn; a retried Stop for it records nothing new. */
   turnKey?: string;
   at: string;
   changedCount: number;
+  namedCount?: number;
   governingCount: number;
-  missedCount: number;
+  /** Sources proven missed; null when none is and some read is unknown, never 0. */
+  missedCount: number | null;
+  query?: TurnQueryRuns;
+  /** ADR-0862: changed code paths, and those a canonical document names; absent before it. */
+  codePathCount?: number;
+  namedPathCount?: number;
 }
 
-/** A provider session's newest turn's misses, until that session's next owner turn shows them. */
+/** A provider session's newest turn's check, until that session's next owner turn shows it. */
 interface PendingTurnGovernance {
   /** The provider session whose Stop recorded it; only that session's next prompt shows it. */
   session: string;
   turnKey: string;
   at: string;
+  /** `no_query` names a turn that changed canon-named paths without a query; absent means `missed`. */
+  kind?: "missed" | "no_query";
   changed: string[];
   missed: string[];
+  /** ADR-0862: changed code paths no canonical document names, and where to name them. */
+  unnamed?: string[];
+  nameIn?: string[];
   shownAt: string | null;
 }
 
 export interface TurnGovernanceState {
-  schemaVersion: 2;
+  schemaVersion: 3;
   turns: TurnGovernanceRecord[];
   /** One entry per provider session at most, so one session's Stop never shows or clears another's. */
   pending: PendingTurnGovernance[];
@@ -73,40 +98,79 @@ export async function readTurnGovernance(root: string): Promise<TurnGovernanceSt
   } | null;
   if (value === null || !Array.isArray(value.turns)) return null;
   const turns = value.turns as TurnGovernanceRecord[];
-  if (value.schemaVersion === 2 && Array.isArray(value.pending))
-    return { schemaVersion: 2, turns, pending: value.pending as PendingTurnGovernance[] };
-  // Version 1 kept one pending check without its session, so no session can claim it; its turns
-  // still count toward the summary.
-  return value.schemaVersion === 1 ? { schemaVersion: 2, turns, pending: [] } : null;
+  // Version 2 differs only in what its turns counted, and each turn says which check wrote it.
+  if ((value.schemaVersion === 3 || value.schemaVersion === 2) && Array.isArray(value.pending))
+    return { schemaVersion: 3, turns, pending: value.pending as PendingTurnGovernance[] };
+  // Version 1 kept one pending check without its session, so no session can claim it.
+  return value.schemaVersion === 1 ? { schemaVersion: 3, turns, pending: [] } : null;
 }
 
 /**
- * ADR-0552: at Stop, canonical documents that name a changed path but that the turn neither
- * selected nor edited are misses. A missing index records nothing, so absence never reads as zero.
+ * ADR-0862: the changed code paths no canonical document names, in the index or in a document the
+ * turn wrote, and the documents to name them in: those naming the nearest directory below the top
+ * level, else the canon the turn selected.
+ */
+function unnamedCodePaths(
+  index: GoverningIndex,
+  codePaths: readonly string[],
+  selectedPaths: readonly string[],
+  namedInTurn: ReadonlySet<string>,
+): { unnamed: string[]; nameIn: string[] } {
+  const unnamed = codePaths.filter(
+    (path) => (index.entries[path] ?? []).length === 0 && !namedInTurn.has(path),
+  );
+  const canon = new Set(index.documents);
+  const selected = selectedPaths.filter((path) => canon.has(path));
+  const nameIn = new Set<string>();
+  for (const path of unnamed) {
+    const level = nearestGoverningLevelFor(index, path);
+    // A top-level directory such as `apps/` is named by conventions over everything below it.
+    const near = level !== null && level.key.includes("/") ? level.documents : selected;
+    for (const document of near) nameIn.add(document);
+  }
+  return { unnamed, nameIn: [...nameIn] };
+}
+
+/**
+ * At Stop, the turn's check over the canon it selected (ADR-0852, section 5; ADR-0552 before it).
+ * ADR-0862: changed code paths no canonical document names are counted and shown with it. A missing
+ * index records nothing, so absence never reads as zero.
  */
 export async function recordTurnGovernance(input: {
   root: string;
-  /** The provider session of the turn; its next prompt, and only that, is shown the misses. */
+  /** The provider session of the turn; its next prompt, and only that, is shown the check. */
   session: string;
   turnKey: string;
   changedPaths: readonly string[];
   selectedPaths: readonly string[];
+  steps: TurnFileSteps;
+  query: TurnQueryRuns;
+  checkout: string;
   at: string;
 }): Promise<void> {
   if (input.changedPaths.length === 0) return;
   const index = await readGoverningIndex(input.root);
   if (index === null) return;
-  const changed = new Set(input.changedPaths);
-  const consulted = new Set([...input.selectedPaths, ...input.changedPaths]);
-  const governing = new Set<string>();
-  const governedChanges: string[] = [];
-  for (const path of input.changedPaths) {
-    if (/\.mdx?$/iu.test(path)) continue;
-    const documents = governingDocumentsFor(index, path);
-    if (documents.length > 0) governedChanges.push(path);
-    for (const document of documents) governing.add(document);
-  }
-  const missed = [...governing].filter((document) => !consulted.has(document)).sort();
+  const verdict = turnGovernanceVerdict({ ...input, index });
+  const missed = verdict.missed ?? [];
+  const noQuery = verdict.query === "none" && verdict.namedChanges.length > 0;
+  // ADR-0862: a path the knowledge intake policy treats as generated, such as a release intent,
+  // carries no rule of its own, so no canon is asked to name it. A policy that cannot be read
+  // leaves the turn's code counts unknown rather than counting every path.
+  const intake = await loadKnowledgeIntakePolicy(input.checkout).catch(() => null);
+  const codePaths =
+    intake === null
+      ? []
+      : [...new Set(input.changedPaths)].filter(
+          (path) =>
+            !/\.mdx?$/iu.test(path) && knowledgeIntakeDisposition(path, intake) === "reviewable",
+        );
+  const namedInTurn = await codePathsNamedByEditedCanon({
+    checkoutRoot: input.checkout,
+    changedPaths: input.changedPaths,
+    codePaths,
+  });
+  const { unnamed, nameIn } = unnamedCodePaths(index, codePaths, input.selectedPaths, namedInTurn);
   await updateTurnGovernance(input.root, (previous) => {
     // A retried Stop may have lost its turn selection, so only the first record of a turn counts.
     if (previous?.turns.some((turn) => turn.turnKey === input.turnKey)) return null;
@@ -116,9 +180,14 @@ export async function recordTurnGovernance(input: {
       {
         turnKey: input.turnKey,
         at: input.at,
-        changedCount: changed.size,
-        governingCount: governing.size,
-        missedCount: missed.length,
+        changedCount: new Set(input.changedPaths).size,
+        namedCount: verdict.namedChanges.length,
+        governingCount: verdict.governing.length,
+        missedCount: verdict.missed === null ? null : verdict.missed.length,
+        query: verdict.query,
+        ...(intake === null
+          ? {}
+          : { codePathCount: codePaths.length, namedPathCount: codePaths.length - unnamed.length }),
       },
     ].slice(-MAXIMUM_TURNS);
     // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
@@ -127,22 +196,33 @@ export async function recordTurnGovernance(input: {
       ...(previous?.pending ?? []).filter(
         (entry) => entry.session !== input.session && Date.parse(entry.at) >= start,
       ),
-      ...(missed.length === 0
+      ...(missed.length === 0 && !noQuery && unnamed.length === 0
         ? []
         : [
             {
               session: input.session,
               turnKey: input.turnKey,
               at: input.at,
-              changed: governedChanges.slice(0, MAXIMUM_SHOWN_CHANGES),
-              missed: missed.slice(0, MAXIMUM_SHOWN_DOCUMENTS),
+              ...(missed.length === 0 && noQuery
+                ? {
+                    kind: "no_query" as const,
+                    changed: verdict.namedChanges.slice(0, MAXIMUM_SHOWN_CHANGES),
+                    missed: [],
+                  }
+                : {
+                    kind: "missed" as const,
+                    changed: verdict.governedChanges.slice(0, MAXIMUM_SHOWN_CHANGES),
+                    missed: missed.slice(0, MAXIMUM_SHOWN_DOCUMENTS),
+                  }),
+              unnamed: unnamed.slice(0, MAXIMUM_SHOWN_CHANGES),
+              nameIn: nameIn.slice(0, MAXIMUM_SHOWN_CHANGES),
               shownAt: null,
             },
           ]),
     ]
       .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
       .slice(-MAXIMUM_PENDING_SESSIONS);
-    return { schemaVersion: 2, turns, pending };
+    return { schemaVersion: 3, turns, pending };
   });
 }
 
@@ -169,11 +249,23 @@ export function pendingTurnGovernance(
 ): { session: string; pendingAt: string; line: string } | null {
   const pending = state?.pending.find((entry) => entry.session === session);
   if (pending === undefined || pending.shownAt !== null) return null;
-  return {
-    session,
-    pendingAt: pending.at,
-    line: `Lervo check: this session's last turn changed ${pending.changed.join(", ")} without consulting the canon that names it: ${pending.missed.join(", ")}. Verify the change against these sources before building on it.`,
-  };
+  const sentences: string[] = [];
+  if (pending.kind === "no_query")
+    sentences.push(
+      `this session's last turn changed ${pending.changed.join(", ")}, which canon names, without a knowledge query. Run lervo knowledge query for the change before building on it.`,
+    );
+  else if (pending.missed.length > 0)
+    sentences.push(
+      `this session's last turn changed ${pending.changed.join(", ")} without first reading the selected canon that names it: ${pending.missed.join(", ")}. Verify the change against these sources before building on it.`,
+    );
+  const unnamed = pending.unnamed ?? [];
+  if (unnamed.length > 0) {
+    const nameIn = pending.nameIn ?? [];
+    sentences.push(
+      `No canonical document names ${unnamed.join(", ")}, which this session's last turn changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out${nameIn.length === 0 ? "" : `, such as ${nameIn.join(", ")}`}; a file no rule is about needs no name.`,
+    );
+  }
+  return { session, pendingAt: pending.at, line: `Lervo check: ${sentences.join(" ")}` };
 }
 
 /** Marks only the check this session's turn showed; a newer one, or another session's, stays. */
@@ -198,19 +290,54 @@ export async function markTurnGovernanceShown(
   });
 }
 
-/** Seven-day turns whose changes canon governs, and the share that missed governing documents. */
+/** The seven-day counts of the check (ADR-0852, section 5), each with its unknowns apart. */
+export interface TurnGovernanceSummary {
+  /** Turns that changed a path canon names. */
+  namedTurnCount: number;
+  /** Of those, turns that ran no knowledge query, and turns whose query runs are unknown. */
+  noQueryTurnCount: number;
+  queryUnknownTurnCount: number;
+  /** Turns whose changes selected canon governs and whose reads were observed, and those that missed it. */
+  governedTurnCount: number;
+  missedTurnCount: number;
+  /** Turns whose changes selected canon governs but whose reads are unknown. */
+  missedUnknownTurnCount: number;
+  /**
+   * ADR-0862: the changed code paths of the turns that counted them, and those canon names; a path
+   * changed in two turns counts twice. Without such a turn both stay absent, never zero.
+   */
+  codePathCount?: number;
+  namedPathCount?: number;
+}
+
+/** Counts only turns this check recorded; the ADR-0552 check's records count nothing. */
 export function turnGovernanceSummary(
   state: TurnGovernanceState | null,
   now: Date,
-): { governedTurnCount: number; missedTurnCount: number } | null {
+): TurnGovernanceSummary | null {
   if (state === null) return null;
   const start = now.getTime() - WINDOW_MS;
   const turns = state.turns.filter(
     (turn) => Date.parse(turn.at) >= start && Date.parse(turn.at) <= now.getTime(),
   );
-  const governed = turns.filter((turn) => turn.governingCount > 0);
+  const named = turns.filter((turn) => (turn.namedCount ?? 0) > 0);
+  const counted = turns.filter(
+    (turn) => turn.codePathCount !== undefined && turn.namedPathCount !== undefined,
+  );
+  const governed = named.filter((turn) => turn.governingCount > 0);
+  const observed = governed.filter((turn) => turn.missedCount !== null);
   return {
-    governedTurnCount: governed.length,
-    missedTurnCount: governed.filter((turn) => turn.missedCount > 0).length,
+    namedTurnCount: named.length,
+    noQueryTurnCount: named.filter((turn) => turn.query === "none").length,
+    queryUnknownTurnCount: named.filter((turn) => turn.query === "unknown").length,
+    governedTurnCount: observed.length,
+    missedTurnCount: observed.filter((turn) => (turn.missedCount ?? 0) > 0).length,
+    missedUnknownTurnCount: governed.length - observed.length,
+    ...(counted.length === 0
+      ? {}
+      : {
+          codePathCount: counted.reduce((sum, turn) => sum + turn.codePathCount!, 0),
+          namedPathCount: counted.reduce((sum, turn) => sum + turn.namedPathCount!, 0),
+        }),
   };
 }

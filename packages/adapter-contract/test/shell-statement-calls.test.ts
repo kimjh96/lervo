@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+
+import { shellStatementCalls } from "../src/shell-statement-calls.js";
+
+const cwd = "/repo";
+
+const possible = (command: string) =>
+  shellStatementCalls(command, cwd).filter((call) => call.kind === "write" && call.possible);
+
+describe("shell statement calls (ADR-0743, ADR-0860)", () => {
+  it("reads plain reads and actions as before, with no possible write", () => {
+    expect(shellStatementCalls("cd apps && cat a.ts | grep -n foo b.ts", cwd)).toEqual([
+      { kind: "read", paths: ["/repo/apps/a.ts"] },
+      { kind: "read", paths: ["/repo/apps/b.ts"] },
+    ]);
+    expect(shellStatementCalls("git commit -m 'docs/a.md' && git push", cwd)).toEqual([
+      { kind: "action", action: "commit" },
+      { kind: "action", action: "push" },
+    ]);
+    // A read whose operands the shell expands names nothing, and is still a read.
+    expect(shellStatementCalls("cat $HOME/x", cwd)).toEqual([]);
+    // A statement of assignments alone runs no program.
+    expect(shellStatementCalls("X=1", cwd)).toEqual([]);
+  });
+
+  it("makes every other statement one possible write, naming what its words name", () => {
+    expect(
+      shellStatementCalls("python3 -c \"open('docs/a.md', 'w').write('x')\" && git status", cwd),
+    ).toEqual([
+      {
+        kind: "write",
+        paths: [
+          "/repo/python3",
+          "/repo/open",
+          "/repo/docs/a.md",
+          "/repo/w",
+          "/repo/.write",
+          "/repo/x",
+          "/repo/git",
+          "/repo/status",
+        ],
+        possible: true,
+      },
+    ]);
+    // Names resolve from the directory a `cd` moved to, and an absolute name stays as written.
+    expect(possible("cd apps && prettier --write src/a.ts /tmp/b.ts")).toEqual([
+      {
+        kind: "write",
+        paths: ["/repo/apps/prettier", "/repo/apps/src/a.ts", "/tmp/b.ts"],
+        possible: true,
+      },
+    ]);
+    // An option is no name, but its value after `=` is.
+    expect(possible("tool --out=docs/c.md")).toEqual([
+      { kind: "write", paths: ["/repo/tool", "/repo/docs/c.md"], possible: true },
+    ]);
+  });
+
+  it("reads `sed` editing in place, by any spelling of the option, as a possible write", () => {
+    for (const option of ["-i", "-ni", "-I", "--in-place", "--in-place=.bak", "--in-pl"]) {
+      const calls = shellStatementCalls(`sed ${option} s/a/b/ docs/a.md`, cwd);
+      expect(calls, option).toEqual([
+        { kind: "write", paths: expect.arrayContaining(["/repo/docs/a.md"]), possible: true },
+      ]);
+    }
+    // Another long option, and a script alone, leave it a read of its files.
+    expect(shellStatementCalls("sed --quiet -n 1,5p docs/a.md", cwd)).toEqual([
+      { kind: "read", paths: ["/repo/docs/a.md"] },
+    ]);
+  });
+
+  it("reads a here-document body the shell passes as written", () => {
+    const quoted = 'python3 - <<\'EOF\'\nopen("docs/b.md", "w")\nEOF';
+    expect(possible(quoted)[0]).toMatchObject({
+      paths: expect.arrayContaining(["/repo/docs/b.md"]),
+    });
+    // An unquoted delimiter with an expansion in its body: the shell makes it other than written.
+    const expanded = 'python3 - <<EOF\nopen("$D/b.md", "w")\nEOF';
+    expect(possible(expanded)).toEqual([
+      { kind: "write", paths: ["/repo/python3"], possible: true },
+    ]);
+  });
+
+  it("names nothing the shell or the program may make other than written, and still selects edit rules", () => {
+    expect(possible('python3 -c "$CODE"')).toEqual([
+      { kind: "write", paths: ["/repo/python3"], possible: true },
+    ]);
+    expect(possible("prettier --write 'docs/*.md' ~/x 'a?.md'")).toEqual([
+      { kind: "write", paths: ["/repo/prettier"], possible: true },
+    ]);
+    // A statement of punctuation alone names no path, and may still write.
+    expect(possible(":")).toEqual([{ kind: "write", paths: [], possible: true }]);
+  });
+});

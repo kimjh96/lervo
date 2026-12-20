@@ -20,7 +20,16 @@ export type KnowledgeToolCall =
   /** Reads or searches these absolute paths, each a file or a directory. */
   | { readonly kind: "read"; readonly paths: readonly string[] }
   /** Writes these absolute paths. */
-  | { readonly kind: "write"; readonly paths: readonly string[] }
+  | {
+      readonly kind: "write";
+      readonly paths: readonly string[];
+      /**
+       * The call may write, and these are the paths it names (ADR-0860): it runs a program whose
+       * writes Lervo does not model, so the call selects the rules for an edit as any write does,
+       * but none of its paths counts as written.
+       */
+      readonly possible?: true;
+    }
   /**
    * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of
    * the actions of ADR-0729: a pull request opened or edited, a review, a release started, or work
@@ -67,11 +76,18 @@ export interface KnowledgeTurnCall {
 /**
  * One entry of a turn as the provider's transcript records it (ADR-0738): a text message the agent
  * wrote, or a tool call it made, by the tool's name and input. Tool output and anything the user,
- * a hook, or another agent wrote are never entries.
+ * a hook, or another agent wrote are never entries. `line` is the position, in the lines read, of
+ * the line the entry starts on, so a judgment can say where in the transcript a break was written
+ * (ADR-0854); a message the provider wrote over several lines starts on its first.
  */
 export type KnowledgeTurnEntry =
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "tool"; readonly toolName: string; readonly input: unknown };
+  | { readonly kind: "text"; readonly text: string; readonly line: number }
+  | {
+      readonly kind: "tool";
+      readonly toolName: string;
+      readonly input: unknown;
+      readonly line: number;
+    };
 
 /**
  * One tool call of a turn with the result the provider recorded for it, as the after-the-fact audit

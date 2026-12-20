@@ -4,9 +4,10 @@
 // session values it applies and the work a deadline abandoned stay its own.
 import type { Socket } from "node:net";
 
-import type {
-  TerminalContextLaneCommand,
-  TerminalContextLaneMessage,
+import {
+  type TerminalContextLaneCommand,
+  type TerminalContextLaneMessage,
+  terminalContextTimedMessage,
 } from "./terminal-context-lane-protocol.js";
 import type { TerminalContextRequest } from "./terminal-context-request.js";
 import {
@@ -109,12 +110,7 @@ export function serveTerminalContextLane(input: {
           exiting = true;
           void allWritten().then(() => input.runner.onOverrun?.(reason, kind, running));
         },
-        onTimed: (kind, milliseconds, clientMilliseconds) =>
-          send(
-            clientMilliseconds === undefined
-              ? { type: "timed", kind, milliseconds }
-              : { type: "timed", kind, milliseconds, clientMilliseconds },
-          ),
+        onTimed: (...time) => send(terminalContextTimedMessage(...time)),
         onOutcome: (outcome, served) => {
           if (outcome !== "served" || served === undefined) return;
           send(

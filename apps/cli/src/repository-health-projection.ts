@@ -23,6 +23,7 @@ import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health
 import { unknownHealthMeasure } from "./repository-health-measure.js";
 import type { LinkWebSummary } from "./link-web-projection.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
+import type { TurnGovernanceSummary } from "./turn-governance.js";
 
 const DAY = 86_400_000;
 const MAINTENANCE = ".lervo/state/knowledge/maintenance-observation.json";
@@ -54,8 +55,8 @@ export interface HealthProjectionSources {
     LinkWebSummary,
     "observedAt" | "brokenCount" | "missingBacklinkCount" | "orphanCount" | "truncatedCount"
   > | null;
-  /** ADR-0552 seven-day governance check summary. */
-  governance?: { governedTurnCount: number; missedTurnCount: number } | null;
+  /** ADR-0852 section 5 seven-day governance check summary. */
+  governance?: TurnGovernanceSummary | null;
   /** ADR-0561 Node components holding Lervo debt; absent or null when no Node health is recorded. */
   nodeHealth?: HealthNodeDebt | null;
   /** ADR-0550 last replay summary over past changes. */
