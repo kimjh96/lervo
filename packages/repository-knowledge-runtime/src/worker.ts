@@ -27,6 +27,7 @@ import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import { runDocumentFreshnessCycleByWriteRoute } from "./freshness-write-route.js";
 import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
+import { runBackLinkStep, type BackLinkStepResult } from "./back-link-step.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
@@ -156,6 +157,34 @@ function observeTerminalSkillsUnlessUpgradeWaits(input: KnowledgeWorkerCycleInpu
       return !upgrade.aborted;
     }),
   );
+}
+
+/**
+ * The steps after convergence that write documents; neither failure blocks the cycle. Back links
+ * (ADR-0852) run whenever no stage is in flight, before freshness, whose view sync harvests them.
+ * Freshness runs after intake and convergence (ADR-0463) and only while convergence is parked, so
+ * its commit never lands inside an ADR-0465 batch boundary. `null`: an upgrade is waiting.
+ */
+async function documentUpkeep(
+  context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
+  convergence: KnowledgeConvergenceStatus,
+  upgradeWaiting: () => Promise<boolean>,
+): Promise<{ backLinks: BackLinkStepResult; freshness: DocumentFreshnessCycleResult } | null> {
+  if (await upgradeWaiting()) return null;
+  const backLinks = await withProcessCostScope("back_links", () =>
+    runBackLinkStep({ storage: context.storage, now: context.now, convergence }),
+  ).catch((error: unknown): BackLinkStepResult => ({ status: "failed", message: String(error) }));
+  if (await upgradeWaiting()) return null;
+  const freshness: DocumentFreshnessCycleResult = documentFreshnessMayRun(convergence)
+    ? await withProcessCostScope("freshness", () =>
+        runDocumentFreshnessCycleByWriteRoute({ context }),
+      ).catch((error: unknown): DocumentFreshnessCycleResult => {
+        // ADR-0832: an abandoned scan yields the cycle; any other failure defers freshness.
+        if (isUpgradePreemption(error)) throw error;
+        return { status: "unavailable" };
+      })
+    : { status: "yielded" };
+  return { backLinks, freshness };
 }
 
 async function runKnowledgeWorkerCycle(
@@ -348,19 +377,9 @@ async function runKnowledgeWorkerCycle(
       if (stopped === "busy") return MATERIALIZATION_BUSY;
       return { outcomes, convergence: convergenceRecoveryStatus(input.storage), ownerTurns };
     }
-    // Freshness runs after intake and convergence (ADR-0463) and only while convergence is parked,
-    // so its commit never lands inside an ADR-0465 batch boundary; its failure never blocks them.
-    if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
-    const freshness: DocumentFreshnessCycleResult = documentFreshnessMayRun(convergence)
-      ? await withProcessCostScope("freshness", () =>
-          runDocumentFreshnessCycleByWriteRoute({ context: freshnessContext }),
-        ).catch((error: unknown): DocumentFreshnessCycleResult => {
-          // ADR-0832: an abandoned scan yields the cycle; any other failure defers freshness.
-          if (isUpgradePreemption(error)) throw error;
-          return { status: "unavailable" };
-        })
-      : { status: "yielded" };
-    return { outcomes, convergence, freshness, ownerTurns };
+    const upkeep = await documentUpkeep(freshnessContext, convergence, upgradeWaiting);
+    if (upkeep === null) return YIELDED_TO_UPGRADE;
+    return { outcomes, convergence, ...upkeep, ownerTurns };
   });
   if (result.status === "busy" || result.result === MATERIALIZATION_BUSY) return { status: "busy" };
   if (result.result === YIELDED_TO_UPGRADE) return yieldedToUpgrade;
