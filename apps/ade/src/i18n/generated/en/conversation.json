@@ -3803,7 +3803,21 @@
   "notice.work_turn_unrecorded": [
     {
       "type": 0,
-      "value": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent."
+      "value": "Lervo could not record that this turn ended ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "), so work that waits for it may not start. If nothing starts, write to the agent."
+    }
+  ],
+  "notice.work_turn_unrecorded.uncoded": [
+    {
+      "type": 0,
+      "value": "Lervo could not record that this turn ended, and no code says why. Work that waits for it may not start. If nothing starts, write to the agent."
     }
   ],
   "notice.workspace_base.base_unresolved": [

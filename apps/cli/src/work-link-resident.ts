@@ -17,7 +17,7 @@ import { mentionsShown, nextShown } from "./work-notices.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise.js";
 import { WorkRoom, type WorkRoomPorts } from "./work-room.js";
-import { readFailureLine, saveFailureLine } from "./work-save-failures.js";
+import { failureShown, readFailureLine, saveFailureLine } from "./work-save-failures.js";
 import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
 import { turnCommitsUnknownLine } from "./work-turn-commits.js";
 import { turnPushesUnknownLine } from "./work-pushed-marker.js";
@@ -113,7 +113,7 @@ export function residentRoomPorts(
     (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
     (sessionId, error) => {
       report(saveFailureLine("work_turn_unrecorded", 1, error));
-      notice(sessionId, "work_turn_unrecorded");
+      notice(sessionId, "work_turn_unrecorded", failureShown(error));
     },
     (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
     (sessionId, next) => notice(sessionId, "work_next", nextShown(next)),

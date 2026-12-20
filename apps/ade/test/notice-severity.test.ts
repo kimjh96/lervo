@@ -13,6 +13,7 @@ import {
   startNoticeMessages,
   unknownSeverity,
   workInactiveSentences,
+  workTurnUnrecordedSentences,
 } from "../src/features/conversation/view/notice-sentences";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
 import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider";
@@ -33,6 +34,7 @@ const NOT_SENTENCES = new Set([
 const sentences: readonly NoticeSentence[] = [
   ...Object.values(noticeMessages),
   ...Object.values(workInactiveSentences),
+  ...Object.values(workTurnUnrecordedSentences),
   ...Object.values(startNoticeMessages),
   ...Object.values(baseNoticeMessages),
 ];
@@ -73,7 +75,8 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
     const severity = (code: string) => noticeMessages[code]?.severity;
     expect(severity("core_decoding_slow")).toBe("info");
     expect(severity("work_turn_late")).toBe("info");
-    expect(severity("work_turn_unrecorded")).toBe("warning");
+    expect(workTurnUnrecordedSentences.coded.severity).toBe("warning");
+    expect(workTurnUnrecordedSentences.uncoded.severity).toBe("warning");
     expect(severity("work_message_unsure")).toBe("warning");
     expect(severity("message_not_given")).toBe("failure");
     expect(workInactiveSentences.upgrading.severity).toBe("info");
@@ -89,6 +92,19 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
     expect(render(notice("work_inactive", { reason: "event_writer_backup_failed" }))).toContain(
       'data-severity="failure"',
     );
+  });
+
+  it("shows the core's code beside an unrecorded turn end's words, and says when none came (pli_c7cb2628)", () => {
+    const coded = render(
+      notice("work_turn_unrecorded", { code: "event_writer_coordinate_invalid" }),
+    );
+    expect(coded).toContain('data-severity="warning"');
+    expect(coded).toContain(
+      "Lervo could not record that this turn ended (event_writer_coordinate_invalid)",
+    );
+    const uncoded = render(notice("work_turn_unrecorded"));
+    expect(uncoded).toContain('data-severity="warning"');
+    expect(uncoded).toContain("Lervo could not record that this turn ended, and no code says why.");
   });
 
   it("shows a code it does not know as a warning, never quieter than a known problem", () => {

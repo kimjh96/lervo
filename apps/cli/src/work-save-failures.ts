@@ -52,6 +52,28 @@ function errorParts(error: unknown, withMessage: boolean): string[] {
 }
 
 /**
+ * The fixed code of why something could not be saved, for the person's line (pli_c7cb2628): the
+ * first `code` along the error and its causes, as deep as {@link CAUSES}, that is an identifier.
+ * Null when none carries one, which the line then says. A number, such as SQLite's result code, is
+ * no Lervo code and stays in the log.
+ */
+export function failureCode(error: unknown): string | null {
+  let current = error;
+  for (let depth = 0; current instanceof Error && depth <= CAUSES; depth += 1) {
+    const code = "code" in current ? current.code : undefined;
+    if (typeof code === "string" && IDENTIFIER.test(code)) return code;
+    current = current.cause;
+  }
+  return null;
+}
+
+/** What a line that something was not saved shows: its fixed code, when the error carries one. */
+export function failureShown(error: unknown): { readonly code: string } | undefined {
+  const code = failureCode(error);
+  return code === null ? undefined : { code };
+}
+
+/**
  * `work_save_failed notice=<code> try=<n> error=<name>[:<code>] "<message>"`, and `cause=` the same
  * for each cause it was thrown with. Session IDs and words stay out; the time is the log's.
  */

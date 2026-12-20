@@ -53,7 +53,6 @@ export const noticeMessages: Readonly<Record<string, NoticeSentence>> = {
   },
   work_message_unsure: unsureSentence,
   work_turn_late: { message: { id: "notice.work_turn_late" }, severity: "info" },
-  work_turn_unrecorded: { message: { id: "notice.work_turn_unrecorded" }, severity: "warning" },
   owner_words_unsaved: { message: { id: "notice.owner_words_unsaved" }, severity: "warning" },
   work_stop_unsaved: { message: { id: "notice.work_stop_unsaved" }, severity: "warning" },
 };
@@ -66,6 +65,15 @@ export const workInactiveSentences = {
   failed: { message: { id: "notice.work_inactive.failed" }, severity: "failure" },
 } as const satisfies Record<string, NoticeSentence>;
 
+/**
+ * `work_turn_unrecorded`'s two sentences: one with the core's fixed code for why, and one that says
+ * no code came, from a failure that carried none or a core from before the code (pli_c7cb2628).
+ */
+export const workTurnUnrecordedSentences = {
+  coded: { message: { id: "notice.work_turn_unrecorded" }, severity: "warning" },
+  uncoded: { message: { id: "notice.work_turn_unrecorded.uncoded" }, severity: "warning" },
+} as const satisfies Record<string, NoticeSentence>;
+
 /** The sentence of a notice, or none for a code the interface does not know. */
 export function noticeSentenceOf(
   item: Extract<ConversationItem, { kind: "lervo_notice" }>,
@@ -74,6 +82,10 @@ export function noticeSentenceOf(
     return item.parameters.reason === undefined
       ? workInactiveSentences.upgrading
       : workInactiveSentences.failed;
+  if (item.code === "work_turn_unrecorded")
+    return typeof item.parameters.code === "string"
+      ? workTurnUnrecordedSentences.coded
+      : workTurnUnrecordedSentences.uncoded;
   return Object.hasOwn(noticeMessages, item.code) ? noticeMessages[item.code] : undefined;
 }
 
