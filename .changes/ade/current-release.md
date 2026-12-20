@@ -1,12 +1,11 @@
-<!-- lervo-release package="@lervo/ade" version="0.27.9" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.27.10" schema="1" -->
 
 Needs the Lervo CLI 0.72.0 or later.
 
 ## What's changed
 
-- A capture of the ADE window keeps a frame only when the shell reads, from the webview itself, that the page keeps its state in memory apart from your own window
-- A conversation's formatting or image viewer that fails to load now shows plain text and one failure line with its code and Restart, instead of leaving the window blank.
-- A window the ADE opens for a measurement or a capture keeps its page state in memory apart from your own window, and opens in the light or dark appearance its scenario names without changing the system appearance
-- After an install, the session host moves to the installed build on its own once no agent's turn or other work is running, and the sidebar states that it restarted.
-- On macOS, the first click on an inactive Lervo window now acts on what it lands on instead of only bringing the window forward.
-- The start screen loads rarely used views on first use, 2,209 gzip bytes under its budget, and names where one could not load
+- A message that waited when the owner pressed Stop is no longer written to the agent once the owner's next words lift the stop; it fails and its text comes back, as the stop promises.
+- After a CLI upgrade, a session inside a turn leaves the replaced core at its next line boundary, so the new core saves the turn's end and the old one exits.
+- The conversation shows a quiet line when an agent runs lervo work installed, as it does for the other work commands.
+- The conversation shows a quiet line when an agent runs lervo work tested.
+- The session host accepts evaluation_bundle_invalid as a role_unresolved code, so a team with one role whose evaluation bundle is invalid still lists.
