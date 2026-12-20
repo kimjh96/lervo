@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-20
-Amends: [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (what a call Lervo does not classify selects), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
-Related: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0808](0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0823](0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
+Amends: [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (what a call Lervo does not classify selects), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
+Related: [ADR-0729](../0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
 
 ## Context
 
