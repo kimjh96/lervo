@@ -265,7 +265,13 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
         environment: {},
         now,
       }),
-    ).toEqual({ outcome: "allowed", reason: null, recorded: true, replayFailure: null });
+    ).toEqual({
+      outcome: "allowed",
+      reason: null,
+      recorded: true,
+      kept: null,
+      replayFailure: null,
+    });
     const held = await checkKnowledgeAction({
       workingDirectory: root,
       action: "push",
@@ -436,7 +442,13 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
           environment: agentEnvironment(),
           now,
         }),
-      ).toEqual({ outcome: "failed_open", reason: null, recorded: true, replayFailure: null });
+      ).toEqual({
+        outcome: "failed_open",
+        reason: null,
+        recorded: true,
+        kept: null,
+        replayFailure: null,
+      });
     const stderr: string[] = [];
     await assertClaimAcknowledged(
       root,
@@ -558,7 +570,13 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
         environment,
         now,
       }),
-    ).toEqual({ outcome: "allowed", reason: null, recorded: true, replayFailure: null });
+    ).toEqual({
+      outcome: "allowed",
+      reason: null,
+      recorded: true,
+      kept: null,
+      replayFailure: null,
+    });
     expect((await checks(root))[0]).toMatchObject({ actor: "unmanaged", outcome: "allowed" });
     const acknowledged = io(root);
     expect(await runKnowledgeAck(["--version", "0"], acknowledged.value, environment)).toBe(1);

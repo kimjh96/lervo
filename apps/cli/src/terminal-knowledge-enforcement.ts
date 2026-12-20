@@ -8,7 +8,6 @@ import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runt
 
 import {
   gateKnowledgeAction,
-  knowledgeCheckoutDigest,
   knowledgeGateAction,
   recordKnowledgeGateCheck,
   recordUnidentifiedCheck,
@@ -17,12 +16,8 @@ import {
   type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
-import {
-  failedOpenReplayKind,
-  failedOpenReplayNotice,
-  leaveFailedOpenMarker,
-  replayFailedOpenMarker,
-} from "./knowledge-failed-open-marker.js";
+import { failedOpenReplayKind, leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import { gateMarkerReplayNotice, replayGateMarkers } from "./knowledge-gate-marker-replay.js";
 import type { KnowledgeActionCheckFailureCause } from "@lervo/repository-knowledge-runtime";
 
 import type { SessionAgentLookup } from "./session-agent.js";
@@ -100,14 +95,7 @@ export async function enforceBeforeToolCall(input: {
   checkId: (action: KnowledgeGateAction) => string;
   now: Date;
 }): Promise<KnowledgeEnforcement> {
-  const replayFailure = await replayFailedOpenMarker(
-    input.storage,
-    input.executionRoot,
-    knowledgeCheckoutDigest(input.executionRoot),
-  ).then(
-    () => null,
-    (error: unknown) => ({ error }),
-  );
+  const replayFailure = await replayGateMarkers(input.storage, input.executionRoot);
   const actor = input.agent.status === "agent" ? "agent" : "unmanaged";
   let session = replayFailure === null ? forgettingReplayFailure(input.session) : input.session;
   for (const trigger of input.triggers) {
@@ -198,7 +186,7 @@ export function tellReplayFailure(
   const kind = failedOpenReplayKind(replayFailure.error);
   if (session.replayFailureTold === kind) return null;
   return {
-    notice: failedOpenReplayNotice(replayFailure.error),
+    notice: gateMarkerReplayNotice(replayFailure.error),
     session: { ...session, replayFailureTold: kind },
   };
 }

@@ -14,7 +14,8 @@ import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
-import { failedOpenReplayNotice } from "./knowledge-failed-open-marker.js";
+import { gateMarkerReplayNotice } from "./knowledge-gate-marker-replay.js";
+import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
 import { GATE_SECONDS } from "./knowledge-git-hooks.js";
 import {
@@ -105,14 +106,16 @@ export async function runKnowledgeGate(
       ...(claim === undefined ? {} : { claim }),
     });
     if (checked.replayFailure !== null)
-      io.stderr(`${failedOpenReplayNotice(checked.replayFailure.error)}\n`);
+      io.stderr(`${gateMarkerReplayNotice(checked.replayFailure.error)}\n`);
+    if (checked.kept !== null) io.stderr(`${keptCheckNotice(checked.kept.error)}\n`);
     if (checked.outcome === "late") return 0;
     if (checked.outcome === "held") {
       if (claim === undefined) io.stderr(`${checked.reason}\n`);
       return GATE_HELD_EXIT;
     }
   } catch (error) {
-    // A decision the hook may already have acted on stands; only its record is missing.
+    // A decision the hook may already have acted on stands. Its record is kept for the next call
+    // unless the checkout's marker could not be written either; then it has no trace.
     const published = claim?.published() ?? null;
     if (published !== null) {
       io.stderr(
