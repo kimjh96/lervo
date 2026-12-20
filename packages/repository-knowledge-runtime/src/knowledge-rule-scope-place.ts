@@ -49,6 +49,7 @@ const DUE_AT_ONCE: ReadonlySet<KnowledgeRuleScopeDueReason> = new Set([
   "derive",
   "reach_scheme",
   "map_scheme",
+  "action_scheme",
   "stale",
 ]);
 
