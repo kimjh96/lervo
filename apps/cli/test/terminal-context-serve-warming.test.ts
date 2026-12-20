@@ -111,7 +111,7 @@ it("remembers the checkout a served prompt or Stop ran in, and never a tool call
   roots.push(root);
   const file = resolve(root, "context-warmth.json");
   const warmth = terminalContextWarmth({ busy: () => false, warm: async () => {}, file });
-  const run = servedTerminalContextRun("/store", warmth);
+  const { run } = servedTerminalContextWarmRunner("/store", warmth);
   // The server warms the checkout it remembers once requests stop, so the next prompt is fast.
   const remembered = async (kind: string, cwd: string) => {
     await run({ ...toolRequest, kind, cwd } as TerminalContextRequest);

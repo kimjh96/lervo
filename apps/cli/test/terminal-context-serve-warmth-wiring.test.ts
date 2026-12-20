@@ -68,9 +68,11 @@ async function entry() {
   return resolve(root, "runtime", "entry.mjs");
 }
 
-it("hands its server a run that waits on the server's warmth and tells it each checkout served", async () => {
+it("hands its server an admission that waits on its warmth and a run that tells it each checkout served", async () => {
   await expect(serveTerminalContext(await entry())).rejects.toBeInstanceOf(Started);
+  const admit = given.server?.admit;
   const run = given.server?.run;
+  expect(admit).toBeDefined();
   expect(run).toBeDefined();
   const stop = {
     version: 1,
@@ -82,8 +84,9 @@ it("hands its server a run that waits on the server's warmth and tells it each c
     elapsed: 0,
     input: "{}",
   } as unknown as TerminalContextRequest;
-  await run!(stop);
+  await admit!();
   expect(beforeRequest).toHaveBeenCalledTimes(1);
+  await run!(stop);
   expect(served.mock.calls).toEqual([["/stopped"]]);
   expect(runServedTerminalHook).toHaveBeenCalledTimes(1);
 });
