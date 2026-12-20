@@ -43,9 +43,14 @@ afterEach(async () => {
 });
 
 /**
- * A session's heavy check holds the host's only slot, and an upgrade waits, until the returned
- * release. Both end on their own after 20 s, so a suite that never yields runs late and the test
- * fails on its assertions instead of hanging.
+ * A session's heavy check holds the host's only slot until the returned release, and an upgrade
+ * waits while a suite waits behind it. Both end on their own after 20 s, so a suite that never
+ * yields runs late and the test fails on its assertions instead of hanging.
+ *
+ * The upgrade waits only once a suite waits for the slot. A read-only repository observation
+ * earlier in the cycle also yields to a waiting upgrade (ADR-0832), and the cycle then rethrows
+ * the preemption for the worker to yield; on a slow runner that observation outlived the first
+ * one-second poll and the cycle ended before the seal's suite was reached (run 50489001804).
  */
 function upgradeWaitsBehindASessionCheck(harness: Harness): () => void {
   const store = openHostCheckSlots();
@@ -53,7 +58,7 @@ function upgradeWaitsBehindASessionCheck(harness: Harness): () => void {
   expect(store.poll("session-check", process.pid, Date.now()).standing.admitted).toBe(true);
   const keep = setInterval(() => store.refresh("session-check", process.pid, Date.now()), 1000);
   let held = true;
-  harness.context.yieldToUpgrade = async () => held;
+  harness.context.yieldToUpgrade = async () => held && store.snapshot(Date.now()).waiting > 0;
   const release = () => {
     if (!held) return;
     held = false;

@@ -143,14 +143,16 @@ const ORDER = {
   derive: 2,
   reach_scheme: 3,
   map_scheme: 4,
-  retry_on_inputs: 5,
-  retry_transient: 6,
+  action_scheme: 5,
+  retry_on_inputs: 6,
+  retry_transient: 7,
 } as const;
 
 /**
  * The rules a derivation is due for: rule texts being placed first (ADR-0733), then a held
  * proposal's check, then stale scopes, then rules never derived, then decisions made under the old
- * `repository` reach (ADR-0729), then retries.
+ * `repository` reach (ADR-0729), then unsure ones on the old map (ADR-0739), then derived scopes
+ * that name actions under their old meaning (ADR-0856), then retries.
  * No rule goes first by what it says: derivation judges meaning, so it cannot know which rule is
  * about language before it judges it.
  * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment

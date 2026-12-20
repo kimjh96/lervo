@@ -17,7 +17,7 @@ The commit gate never reports a new header relation (`Supersedes:` and the rest)
 ## Agent commands
 
 - `lervo knowledge freshness suspects [--root <path>] [--json]` lists open suspicions: the document, its state (`open` or `unresolved`), and the enforcement point that raised it.
-- `lervo knowledge freshness confirm <path> [--root <path>] [--json]` records the agent's statement that the document still holds. The statement is bound to the session, the document hash, and the hash of each line that names a reason's target. A path with no open suspicion is refused. Nobody verifies a confirmation. Three consecutive confirmations of the same line hash make that edge a pointer edge, which raises only structural reasons from then on.
+- `lervo knowledge freshness confirm <path> [--root <path>] [--json]` records the agent's statement that the document still holds. The statement is bound to the session, the document hash, and the hash of each line that names a reason's target. A path with no recorded open suspicion is checked against the calling session's open turn, as the declaration checks it; a suspicion the turn raises is recorded already confirmed (see Turn end). Any other path is refused. Nobody verifies a confirmation. Three consecutive confirmations of the same line hash make that edge a pointer edge, which raises only structural reasons from then on.
 - `lervo knowledge freshness status` adds the summary set with each document's area count and its margin above the threshold, for example `summary set (4 areas): AGENTS.md 9 areas (+5)`.
 
 ## Turn end
@@ -29,6 +29,7 @@ At a managed session's `Stop`, Lervo refreshes the web and looks up suspicions f
 - The turn-end set lists every commit the turn created and checked, even when it found nothing. The resident never checks those commits again.
 - A turn end that does not finish within its 2.5-second bound records `deadline_exceeded` and no set. It does not block, and the resident checks its commits. The bound starts before Lervo reads the turn's change from Git and covers the web refresh and every later step. Each step checks it and stops: no further Git command, no web build or web write, no set. Work the hook stopped waiting for therefore ends within one step of the bound instead of running on in the background.
 - `lervo terminal declare` refuses `canonical_sources_current` while the turn has open suspicions, and names them.
+- The declaration's check records nothing, so before `Stop` the store holds none of the turn's suspicions. `confirm` therefore records the turn's suspicion of the document as one entry that is already `confirmed`, and the declaration and the turn end read it as a confirmation made during the turn. The entry has no session digest and no checked commits: the second `Stop` and the next turn's delta do not read it as the session's turn end, and the resident still checks the turn's commits. A turn change that cannot be checked fails `confirm` with its reason code first.
 
 ## Resident check
 

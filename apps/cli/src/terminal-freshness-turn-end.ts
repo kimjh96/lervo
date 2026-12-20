@@ -16,6 +16,7 @@ import {
   sha256,
   stopPastDeadline,
   WorkDeadlineExceededError,
+  type DocumentFreshnessConfirmationTurn,
   type DocumentFreshnessTurnChange,
   type DocumentFreshnessTurnEnd,
 } from "@lervo/repository-knowledge";
@@ -121,6 +122,46 @@ export async function freshnessTurnChange(
  */
 const TURN_END_CORE_MS = 2_500;
 
+type TerminalRoots = Awaited<ReturnType<typeof resolveTerminalRoots>>;
+
+/**
+ * The prepared turn's change, null when it changed nothing, or why it cannot be told: without the
+ * prepared bytes the turn's own paths cannot be told from earlier ones. Null without roots.
+ */
+async function preparedTurnChange(
+  input: { workingDirectory: string; observationId: string; turnStartedAt: Date },
+  deadlineAt: number | undefined,
+): Promise<{
+  roots: TerminalRoots;
+  change: DocumentFreshnessTurnChange | null | "store_unavailable" | "deadline_exceeded";
+} | null> {
+  let roots: TerminalRoots;
+  try {
+    roots = await resolveTerminalRoots(input.workingDirectory);
+  } catch {
+    return null;
+  }
+  const prepared = await readPreparedRepositorySnapshot(
+    roots.executionRoot,
+    input.observationId,
+  ).catch(() => null);
+  if (prepared === null) return { roots, change: "store_unavailable" };
+  try {
+    const change = await freshnessTurnChange(
+      roots.executionRoot,
+      input.turnStartedAt,
+      prepared,
+      deadlineAt,
+    );
+    const empty =
+      change === null || (change.authoredPaths.length === 0 && change.createdCommits.length === 0);
+    return { roots, change: empty ? null : change };
+  } catch (error) {
+    if (error instanceof WorkDeadlineExceededError) return { roots, change: "deadline_exceeded" };
+    throw error;
+  }
+}
+
 async function checkTurn(input: {
   workingDirectory: string;
   /** The prepared turn whose snapshot says which bytes were there before the turn. */
@@ -133,33 +174,11 @@ async function checkTurn(input: {
 }): Promise<DocumentFreshnessTurnEnd | null> {
   // The declaration check records nothing and waits for its answer, so only a recording one is bound.
   const deadlineAt = input.record ? performance.now() + TURN_END_CORE_MS : undefined;
-  let roots: Awaited<ReturnType<typeof resolveTerminalRoots>>;
-  try {
-    roots = await resolveTerminalRoots(input.workingDirectory);
-  } catch {
-    return null;
-  }
-  const prepared = await readPreparedRepositorySnapshot(
-    roots.executionRoot,
-    input.observationId,
-  ).catch(() => null);
-  // Without the prepared bytes, the turn's own paths cannot be told from earlier ones.
-  if (prepared === null) return unchecked(roots, input, "store_unavailable");
-  let change: DocumentFreshnessTurnChange | null;
-  try {
-    change = await freshnessTurnChange(
-      roots.executionRoot,
-      input.turnStartedAt,
-      prepared,
-      deadlineAt,
-    );
-  } catch (error) {
-    if (error instanceof WorkDeadlineExceededError)
-      return unchecked(roots, input, "deadline_exceeded");
-    throw error;
-  }
-  if (change === null || (change.authoredPaths.length === 0 && change.createdCommits.length === 0))
-    return null;
+  const found = await preparedTurnChange(input, deadlineAt);
+  if (found === null) return null;
+  const { roots, change } = found;
+  if (typeof change === "string") return unchecked(roots, input, change);
+  if (change === null) return null;
   return checkDocumentFreshnessAtTurnEnd({
     root: roots.executionRoot,
     stateRoot: roots.evidenceRoot,
@@ -261,6 +280,27 @@ export async function freshnessOpenAtDeclaration(input: {
       .filter(documentFreshnessSuspicionActionable)
       .map((item) => item.documentPath),
     unchecked: null,
+  };
+}
+
+/**
+ * ADR-0716 section 4: the open turn a confirmation answers, so a suspicion the declaration found
+ * before any `Stop` recorded it can be confirmed. Null when the turn changed nothing; a change that
+ * cannot be told comes back as its reason, never as no suspicion.
+ */
+export async function freshnessConfirmationTurn(input: {
+  workingDirectory: string;
+  observationId: string;
+  turnStartedAt: Date;
+}): Promise<DocumentFreshnessConfirmationTurn | "store_unavailable" | "deadline_exceeded" | null> {
+  const found = await preparedTurnChange(input, undefined);
+  if (found === null) return "store_unavailable";
+  const { roots, change } = found;
+  if (change === null || typeof change === "string") return change;
+  return {
+    change,
+    turnStartedAt: input.turnStartedAt,
+    checkoutDigest: documentFreshnessCheckoutDigest(roots.executionRoot),
   };
 }
 

@@ -154,6 +154,121 @@ it("keeps parked sources whose bytes are unchanged and readmits an edited one", 
   expect(carried).toEqual({ parkedSources: [parked("docs/b.md")] });
 });
 
+it("keeps a held source over unchanged bytes and judges it alone in the successor (ADR-0858)", async () => {
+  const carried = await carriedConvergenceProgress(
+    "/unused",
+    predecessor(before, {
+      canonicalHeldSources: judged(before, ["docs/b.md", "docs/d.md"]),
+    }),
+    baseline({ ...before, "docs/d.md": "d edited" }),
+  );
+  // An edited held source is judged again with the others; an unchanged one stays held.
+  expect(carried).toEqual({ canonicalHeldSources: judged(before, ["docs/b.md"]) });
+  const state = predecessor(before, carried);
+  const sources = convergenceAssessmentSources(state) as never;
+  // A workset stops before the held source, the held source is judged alone, and a source this
+  // obligation already settled is skipped.
+  expect(canonicalWorksetWindow(sources, 0, [], state)).toEqual({ offset: 0, maximumDocuments: 1 });
+  expect(canonicalWorksetWindow(sources, 1, [], state)).toEqual({ offset: 1, maximumDocuments: 1 });
+  const settled = predecessor(before, {
+    ...carried,
+    canonicalCoverage: [{ ...judged(before, ["docs/c.md"])[0], disposition: "no_change" }],
+  });
+  expect(canonicalWorksetWindow(sources, 2, [], settled)).toEqual({
+    offset: 3,
+    maximumDocuments: 1,
+  });
+});
+
+it("carries a finished, unused assessment while every source it judged keeps its bytes (ADR-0852)", async () => {
+  const batch = {
+    offset: 1,
+    count: 2,
+    sources: judged(before, ["docs/b.md", "docs/c.md"]),
+    assessment: { decisions: [], drafts: [] },
+    context: [],
+    batchId: hash("batch"),
+    generatorAgentId: "agt_generator",
+  };
+  // An unrelated edit superseded the obligation before its review ran.
+  const unrelated = { ...before, "docs/d.md": "d edited" };
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: batch }),
+      baseline(unrelated),
+    ),
+  ).toEqual({ carriedAssessment: batch });
+  // A carried assessment the predecessor never reached goes on to the next successor.
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: null, carriedAssessment: batch }),
+      baseline(unrelated),
+    ),
+  ).toEqual({ carriedAssessment: batch });
+  // An edit to a judged source, or a changed policy, assesses again.
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: batch }),
+      baseline({ ...before, "docs/c.md": "c edited" }),
+    ),
+  ).toEqual({});
+  for (const changed of [
+    { policyHash: hash("policy edited") },
+    { delegationHash: hash("delegation edited") },
+    { historicalEvents: [{ eventId: "evt_historical" }] },
+  ])
+    expect(
+      await carriedConvergenceProgress("/unused", predecessor(before, { canonicalBatch: batch }), {
+        ...baseline(unrelated),
+        ...changed,
+      } as KnowledgeConvergenceBaseline),
+    ).toEqual({});
+  // A settled batch is cleared, so nothing is carried.
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: null }),
+      baseline(unrelated),
+    ),
+  ).toEqual({});
+});
+
+it("carries a review approval with the approved batch it waits to integrate (ADR-0852)", async () => {
+  const batch = {
+    offset: 1,
+    count: 2,
+    sources: judged(before, ["docs/b.md", "docs/c.md"]),
+    assessment: { decisions: [], drafts: [] },
+    context: [],
+    batchId: hash("batch"),
+    generatorAgentId: "agt_generator",
+  };
+  const approval = { batchId: batch.batchId, decision: "approve", reviewerAgentId: "agt_reviewer" };
+  const unrelated = baseline({ ...before, "docs/d.md": "d edited" });
+  // Superseded while integration waits: the batch and its approval go on together.
+  const first = await carriedConvergenceProgress(
+    "/unused",
+    predecessor(before, { canonicalBatch: batch, canonicalApproval: approval }),
+    unrelated,
+  );
+  expect(first).toEqual({ carriedAssessment: batch, carriedApproval: approval });
+  // A successor superseded before it used them hands both on again.
+  expect(
+    await carriedConvergenceProgress("/unused", predecessor(before, first), unrelated),
+  ).toEqual(first);
+  // An approval never goes without its batch.
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { canonicalBatch: batch, canonicalApproval: approval }),
+      baseline({ ...before, "docs/b.md": "b edited" }),
+    ),
+  ).toEqual({});
+});
+
 it("uses a retry only for a workset holding exactly the bytes it judged", () => {
   const judgedRetry = retry(["docs/b.md", "docs/c.md"], 1);
   expect(

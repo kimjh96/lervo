@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e8d015b992d9cc78a36ae59c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo terminal hook-times splits each served hook's time into the client's part before it connected and the server's part after, so an installed tail shows whether the client's start or the server costs it."

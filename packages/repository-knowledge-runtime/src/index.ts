@@ -242,6 +242,7 @@ export {
   type TurnJudgmentUncheckedReason,
   type TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
+export { turnAwaitsResident } from "./owner-rule-turn-rejudge-target.js";
 export {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
@@ -590,6 +591,7 @@ export {
 } from "./repository-watch-state.js";
 export { watchFiles } from "./resident-file-watch.js";
 export {
+  ensurePrivateDirectory,
   readPrivateJsonFile,
   writePrivateJsonFile,
   writePrivateTextFile,

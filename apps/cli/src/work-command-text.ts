@@ -17,7 +17,10 @@ import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.
 import { workRoleChecksText } from "./work-role-check-text.js";
 import type { WorkRoleChecks } from "./work-role-checks.js";
 
-const SAID: Readonly<Record<WorkAction, string>> = {
+/** The actions that answer with a changed record; `installed` answers with the run it recorded. */
+type ChangeAction = Exclude<WorkAction, "installed">;
+
+const SAID: Readonly<Record<ChangeAction, string>> = {
   assign: "Assigned",
   done: "Recorded the result of",
   ask: "Asked about",
@@ -53,7 +56,7 @@ const where = (party: WorkParty): string =>
   party.kind === "agent" ? `${party.agentId} in ${party.workspaceId}` : partyName(party);
 
 /** Where rule 2 sent the record, why, and what keeps the next one with its worker. */
-function upText(action: WorkAction, record: WorkRecord, to: WorkParty): string {
+function upText(action: ChangeAction, record: WorkRecord, to: WorkParty): string {
   const sent = `Sent ${record.itemId} "${record.title}" one step up to ${where(to)}, not to ${where(record.worker)}`;
   if (action === "return")
     return `${sent}: it was sent back before, and this send-back names no new commit (rule 2). Only a send-back that names the worker's new fix with --commit stays with the worker.\n`;
@@ -63,7 +66,7 @@ function upText(action: WorkAction, record: WorkRecord, to: WorkParty): string {
 /** What a change says: its record as JSON, or one line as text. */
 export function changeAnswer(input: {
   json: boolean;
-  action: WorkAction;
+  action: ChangeAction;
   changed: boolean;
   record: WorkRecord;
   /** The requester took the worker's result with `done`. */

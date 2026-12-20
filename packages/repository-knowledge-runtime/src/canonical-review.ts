@@ -15,9 +15,10 @@ import type {
 import type { SemanticReviewContextDocument, ReviewContextSkip } from "./review-context.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { retainedCanonicalRejection } from "./canonical-rejection.js";
-import { isolateRejectedCanonicalBatch } from "./canonical-isolation.js";
+import { isolateRejectedCanonicalBatch, undecidedCanonicalPaths } from "./canonical-isolation.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 import { canonicalReviewRetryFor, judgedSources } from "./convergence-progress-carry.js";
+import { reusableCarriedApproval } from "./canonical-assessment-carry.js";
 import { contextDocumentReferences, contextDocumentView } from "./review-context-references.js";
 import {
   CANONICAL_REVIEW_PROMPT,
@@ -64,6 +65,18 @@ export async function reviewCanonicalBaseline(
     });
   if (!batch || !Array.isArray(batch.sources))
     throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_invalid");
+  // ADR-0852 §6: an approval carried over unchanged bytes settles the review without a call.
+  const carried = reusableCarriedApproval(state, batch);
+  if (carried !== null)
+    return completeConvergenceStage({
+      sources: convergenceSourceObservation(context),
+      artifacts: context.storage.artifacts,
+      state,
+      stage: "canonical_review",
+      nextStage: "canonical_integration",
+      stageData: { canonicalReviewRetry: null, carriedApproval: null, canonicalApproval: carried },
+      proof: { ...carried, status: "carried" },
+    });
   // A rejection recorded before an upgrade is reused without another review call (ADR-0435).
   const retained = await retainedCanonicalRejection(context, state, batch);
   if (retained !== null) {
@@ -108,9 +121,12 @@ export async function reviewCanonicalBaseline(
         },
       });
       const result = parseCanonicalReview(observed.value, batch);
+      // ADR-0858: an approved batch integrates what it decided and holds its `needs_review` sources
+      // back to be judged alone; only a batch that decided nothing takes the rejection path.
+      const undecided = undecidedCanonicalPaths(batch);
       if (
         result.decision === "reject" ||
-        batch.assessment.decisions.some((decision) => decision.disposition === "needs_review")
+        batch.sources.every((source) => undecided.has(source.path))
       )
         return rejectedCanonicalBatch(context, state, batch, result, { usage: observed.usage });
       return completeConvergenceStage({
@@ -121,6 +137,7 @@ export async function reviewCanonicalBaseline(
         nextStage: "canonical_integration",
         stageData: {
           canonicalReviewRetry: null,
+          carriedApproval: null,
           canonicalApproval: {
             ...result,
             reviewerAgentId: authority.agent.agentId,
@@ -160,6 +177,7 @@ async function rejectedCanonicalBatch(
       stageData: {
         canonicalBatch: null,
         canonicalApproval: null,
+        carriedApproval: null,
         canonicalReviewRetry: {
           offset: batch.offset,
           count: 1,

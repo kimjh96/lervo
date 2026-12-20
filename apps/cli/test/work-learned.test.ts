@@ -250,8 +250,8 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       expect(chooseLearnedSubject({ paths: [path], entries: [sibling] }), path).toMatchObject({
         lesson: sibling,
       });
-    // A directory kept with its `/` holds the files under it.
-    const kept = lesson("x-lesson", ["packages/x/"], "paths");
+    // A directory kept with its `/` is met by the subject it names.
+    const kept = lesson("packages/x", ["packages/x/"], "paths");
     expect(chooseLearnedSubject({ paths: ["packages/x/a.ts"], entries: [kept] })).toMatchObject({
       lesson: kept,
     });
@@ -285,6 +285,59 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     expect(
       chooseLearnedSubject({ paths: ["apps/ade/session-host/src/"], entries: [] }),
     ).toMatchObject({ subject: "apps/ade/session-host/src", joins: null });
+  });
+
+  it("meets a lesson that kept directories only by its subject, as a large change widens its paths (pli_34cf6939)", () => {
+    // 2026-12-19 13:52Z, the third time: Noel's lesson on a whole-hook timer, named from its first
+    // path, kept the directories of a 40-file commit, apps/cli/src/ among them. A lesson on
+    // checkout-lervo-sync.ts was refused as "on the same files", which it never was.
+    const view = lesson(
+      "apps/ade/src/features/conversation/view",
+      [
+        ".changes/",
+        "apps/ade/src/features/conversation/view/",
+        "apps/cli/src/",
+        "apps/cli/test/",
+        "scripts/",
+      ],
+      "paths",
+    );
+    for (const path of [
+      "apps/cli/src/checkout-lervo-sync.ts",
+      "apps/cli/test/repository-health-projection.test.ts",
+    ])
+      expect(chooseLearnedSubject({ paths: [path], entries: [view] }), path).not.toMatchObject({
+        lesson: view,
+      });
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/checkout-lervo-sync.ts"], entries: [view] }),
+    ).toEqual({ subject: "apps/cli/src", joins: null, fromPaths: true });
+    // Its subject still meets it; so does a file it names anywhere.
+    expect(
+      chooseLearnedSubject({
+        paths: ["apps/ade/src/features/conversation/view/ConversationView.tsx"],
+        entries: [view],
+      }),
+    ).toMatchObject({ lesson: view });
+    // A directory inside its subject, the subject's own among them, meets no file under it either:
+    // a 40-file change to apps/cli keeps apps/cli/ and apps/cli/src/, and is no lesson on one file.
+    const cli = lesson("apps/cli", ["apps/cli/", "apps/cli/src/", "packages/x/"], "paths");
+    for (const path of [
+      "apps/cli/src/checkout-lervo-sync.ts",
+      "apps/cli/src/deep/a.ts",
+      "apps/cli/test/b.test.ts",
+      "packages/x/c.ts",
+    ])
+      expect(chooseLearnedSubject({ paths: [path], entries: [cli] }), path).not.toMatchObject({
+        lesson: cli,
+      });
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/package.json"], entries: [cli] }),
+    ).toMatchObject({ lesson: cli });
+    const named = lesson("apps/ade/src", ["apps/ade/src/a.ts", "apps/cli/src/b.ts"], "paths");
+    expect(chooseLearnedSubject({ paths: ["apps/cli/src/b.ts"], entries: [named] })).toMatchObject({
+      refusal: expect.stringContaining("is on the same files (apps/cli/src/b.ts)"),
+    });
   });
 
   it("records that Lervo named the subject only when it named it from paths (#1381)", async () => {
