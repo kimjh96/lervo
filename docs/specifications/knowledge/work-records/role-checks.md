@@ -1,0 +1,20 @@
+# Role checks on work done
+
+Status: `planned`
+As of: 2026-12-20
+
+Part of [work commands](commands.md).
+
+A `done` that wrote a change judges the checks of the worker's role ([ADR-0846](../../../decisions/coordination/work-records/0846-judge-the-worker-roles-checks-on-work-done.md)): for a result, the record's worker on the result's commit; for a verdict, the reviewed work's worker on the commit the verdict names, else the reviewed result's commit. Each check is `passed`, `failed`, or `unknown`, with a reason code and the evidence it was judged on.
+
+- **`installed_app` is read from installed runs** ([ADR-0851](../../../decisions/coordination/work-records/0851-record-installed-cli-runs-as-evidence-for-work.md)). `lervo work installed [<item-id>] --check <check-id> -- <lervo argument>...` runs the installed release with those arguments and records the run for the work, or for the work a review reviews, under the check it names. The record keeps the check, the release tag, the revision it was built from, and how the run ended.
+  - Nothing runs when the CLI has no matching install marker (`work_installed_unknown`), or when `--check` names no `installed_app` check of the worker's role (`work_installed_check_unknown`, naming the checks the role has). A role that does not read is `work_installed_role_unreadable`.
+  - Each check reads only the runs recorded under its own ID. The latest of them whose revision holds the judged commit decides: `installed_run_passed` or `installed_run_failed`. No commit, no run for the check, and no run of a release holding the commit are `unknown`: `installed_run_no_commit`, `installed_run_unrecorded`, and `installed_run_before_commit`. The detail counts runs recorded for other checks.
+  - Before, every `installed_app` check of a role took the verdict of the work's latest run, whatever it ran: a `--version` run passed a check about the ADE, and a later unrelated failure failed a passed check (Bora on #1886).
+- **`tests` is read from test runs of the work's commit** ([ADR-0859](../../../decisions/coordination/work-records/0859-record-test-runs-bound-to-the-works-commit-as-evidence.md)). `lervo work tested [<item-id>] --check <check-id> -- <program> [<argument>...]` runs the program in the caller's checkout and records the run for the work, or for the work a review reviews, under the check it names. The record keeps the check, the full commit `HEAD` named, whether the checkout read the same before and after the run (that commit, no file changed, and no untracked file Git does not ignore), and how the run ended.
+  - Nothing runs when a tracked file differs from `HEAD` or an untracked file anywhere in the worktree is not ignored (`work_tested_uncommitted`, naming the paths from the worktree's top), when Git cannot read the checkout (`work_tested_checkout_unreadable`), or when `--check` names no `tests` check of the worker's role (`work_tested_check_unknown`). A role that does not read is `work_tested_role_unreadable`, and a program that does not start is `work_tested_unstarted`.
+  - Each check reads only the runs recorded under its own ID. The latest of them that ran the judged commit, the full commit Git names for it, with the checkout unchanged decides: `test_run_passed` or `test_run_failed`. No commit, no run for the check, and no unchanged run of the commit are `unknown`: `test_run_no_commit`, `test_run_unrecorded`, and `test_run_other_commit`. The detail counts runs of other checks, runs of the commit with the checkout changed, and lines that did not read.
+- **Every other category has no reader yet**, so it is `role_check_unread`. Nothing here asks a forge ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)).
+- **An agent the project does not know** is `role_check_agent_unknown`, and a role that does not read is `role_check_role_unreadable`.
+
+The judgment follows the change as text and is `roleChecks` in the JSON answer, absent when nothing was judged. It is not written to the record, and a failed or unknown check does not refuse the move.

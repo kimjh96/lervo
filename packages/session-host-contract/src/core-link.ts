@@ -107,6 +107,13 @@ export const decoderOpenRequestSchema = request(
      * `decoder.stop_input`.
      */
     stopInput: { type: "boolean" },
+    /**
+     * Whether a turn runs in the session the decoder opens for: the session host moved the decoder
+     * off a replaced process inside the turn, at a line boundary (pli_394cf43f). The core's decoder
+     * then stops the turn on request and does not show again the whole copy of a message it already
+     * streamed. It sends it only to a core that advertised `decoder.in_turn`.
+     */
+    inTurn: { type: "boolean" },
   },
   ["decoderId", "provider"],
 );
@@ -180,7 +187,8 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.open` and `transcript.read`, `decoder.peer_sender` names their `peerSender`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
- * `decoder.stop_input` names `decoder.open`'s `stopInput`. `session.continues` names `core.open`'s
+ * `decoder.stop_input` names `decoder.open`'s `stopInput`, and `decoder.in_turn` its `inTurn`.
+ * `session.continues` names `core.open`'s
  * and `room.join`'s `carriesContinues`, without which the core never starts a session that
  * continues another (ADR-0821).
  * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
@@ -214,6 +222,7 @@ export const advertisedCoreRequestNames = [
   "session.background",
   "session.activity",
   "decoder.stop_input",
+  "decoder.in_turn",
   "decoder.message_id",
   "decoder.pressed_at",
   "core.notices",

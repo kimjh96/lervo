@@ -2,7 +2,7 @@
 
 As of: 2026-12-19
 Task base: `eb601da4c`
-Status: read-only trace on this Mac with installed CLI 0.102.14; reviewer sample judged 2026-12-19; no fix measured yet
+Status: read-only trace on this Mac with installed CLI 0.102.14; reviewer sample judged 2026-12-19; ADR-0852 §8 fix measured on the fixture 2026-12-20, not yet in an installed release
 
 ## Scope
 
@@ -103,3 +103,29 @@ Removing the branch spreads the results across the corpus. On these 9 it returns
 ## Reproduction
 
 The replay imports `queryRepositoryKnowledge` and the product default ranker from the built packages and runs each query purpose through `projectTaskQuery`, with `limit: 50` and the main checkout as root. The legacy weight was changed only in an ignored build copy, which was restored afterwards.
+
+## ADR-0852 §8 fix, measured on the fixture
+
+The reviewer sample and the 9 edited-canon turns are now the test fixture `packages/repository-context/test/fixtures/find-labelled-turns.json`, checked by `find-labelled-turns.test.ts`. The fixture keeps each query purpose and its governing documents: the 60 reviewer documents on `main` at query time and the 9 edited documents. The test ranks each purpose through `projectTaskQuery` and the product default ranker against the checkout's `docs/`, without preference, and fails below 45 of 60 or 6 of 9 in the top 20.
+
+Measured on 2026-12-20 against `origin/main` at `4024c2102`, without preference:
+
+| Corpus and path                                                        | Phrase branch               | Reviewer documents in top 20 | Edited documents in top 20 |
+| ---------------------------------------------------------------------- | --------------------------- | ---------------------------: | -------------------------: |
+| Main checkout, `RepositoryKnowledgeQueryIndex` with the product ranker | raw counts, weight 3        |                     33 of 60 |                     7 of 9 |
+| Same                                                                   | rarity and length, weight 3 |                     47 of 60 |                     7 of 9 |
+| Checkout `docs/`, the fixture test's corpus                            | raw counts                  |                     33 of 60 |                     7 of 9 |
+| Same                                                                   | rarity and length           |                     47 of 60 |                     7 of 9 |
+
+The 2 documents over the search source bound, `ade-motion.md` and `context-quality-native-sync-implementation.md`, are left out of the fixture corpus. On 2026-12-19 the same replay gave 34 of 60 at weight 3; the corpus changed between the two days.
+
+Query time, both builds over the same 2,015-document index in one process, 4 runs with the build that runs first alternating, 33 queries each, limit 20:
+
+| Measure                          |   Raw counts, per run | Rarity and length, per run |
+| -------------------------------- | --------------------: | -------------------------: |
+| First query of each purpose, p95 | 659, 714, 490, 613 ms |      604, 582, 669, 645 ms |
+| Next 3 rounds, p95               | 402, 452, 443, 260 ms |      385, 461, 454, 334 ms |
+
+The ranges overlap, so no regression is measured at this sample size; a difference under about 200 ms is not resolved. Index construction is not compared: each run builds the second index after the first, which warms it.
+
+The two preference changes are not in these numbers, which are measured without preference. They are covered by `document-governing-index.test.ts` and `governing-preference.test.ts`. The share on installed CLI calls is `unknown` until a release that carries the fix is installed.

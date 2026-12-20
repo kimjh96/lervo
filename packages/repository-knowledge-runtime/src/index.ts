@@ -73,6 +73,7 @@ export {
   listKnowledgeSkills,
   readDeliverableKnowledgeRules,
   readKnowledgeRule,
+  readKnowledgeRuleSetDigest,
   readKnowledgeSkill,
   type DeliverableKnowledgeRules,
   type KnowledgeRuleEntry,
@@ -492,6 +493,7 @@ export {
 } from "./continuity-inspection.js";
 export {
   KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION,
+  isKnowledgeResidentHoldReason,
   knowledgeResidentHoldReason,
   startKnowledgeResidentHold,
   type KnowledgeResidentHoldReason,

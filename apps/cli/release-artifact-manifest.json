@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.102.14",
+    "version": "0.104.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -159,8 +159,8 @@
       },
       {
         "path": "dist/bin.js",
-        "size": 1173,
-        "sha256": "sha256:219aa20e861c34effcb3da85b76da1904ea2ed988a7ebe4e48410b80b6eff4fc"
+        "size": 1291,
+        "sha256": "sha256:87901ec1dd9b8f2b1f2a47a920721c4520372af1b0ada27571fa6c00fc479bde"
       },
       {
         "path": "dist/native/cas-io-darwin.node",
@@ -579,8 +579,8 @@
       },
       {
         "path": "dist/repository-runtime-validator-event.cjs",
-        "size": 254747,
-        "sha256": "sha256:124dbb919d2f34feb5b5012953ea61a72306875825b94b241ca33cfd05455e39"
+        "size": 266030,
+        "sha256": "sha256:f3d50610c825512d3e74c3f3194a7f07b9525e81f7803f54896f5dd375474d00"
       },
       {
         "path": "dist/repository-runtime-validator-eventReaderCapabilities.cjs",
@@ -594,8 +594,8 @@
       },
       {
         "path": "dist/repository-runtime-validator-eventWriterCoordinate.cjs",
-        "size": 773137,
-        "sha256": "sha256:a58287bc19d2afcbd779db4644ac2edbfef934dc78f01180c3a58e31cdad9298"
+        "size": 811061,
+        "sha256": "sha256:e9b6bb546b4ef46e41d070099918495fa02335779b0377da3dbf6933f622266b"
       },
       {
         "path": "dist/repository-runtime-validator-executionEnvironmentProfile.cjs",
@@ -1224,8 +1224,8 @@
       },
       {
         "path": "dist/repository-runtime-validator-terminalContextPreparedEventPayload.cjs",
-        "size": 150894,
-        "sha256": "sha256:df5b473e61b967867cbf60a256d7046a2ccd817230f6672484a58ac2f945af06"
+        "size": 155244,
+        "sha256": "sha256:640476ddf4b9ff9333fe23a0c8d51fec0a974df45c3be2aa06b76901038f04f3"
       },
       {
         "path": "dist/repository-runtime-validator-terminalCoverageReport.cjs",
@@ -1284,13 +1284,13 @@
       },
       {
         "path": "dist/repository-runtime-validator-tracePageReport.cjs",
-        "size": 307759,
-        "sha256": "sha256:8db3a7f1d604497885cc70920070fe5aee849adcde27c6486851b42e28bb5322"
+        "size": 320094,
+        "sha256": "sha256:7e9e32334c431dd02981e6c914b32a2fb0e1e8bd668021325ad23b500602d747"
       },
       {
         "path": "dist/repository-runtime-validator-traceReport.cjs",
-        "size": 432521,
-        "sha256": "sha256:e3983d6160511a715282dd7f1e608026ae012285c1415d4f0bdaef80d9db3019"
+        "size": 444859,
+        "sha256": "sha256:cc54a41f784ab1d0f4b65f47d4f79de6a0ef3668518ef677c037fc06e4d0f6a4"
       },
       {
         "path": "dist/repository-runtime-validator-verificationCompletedEventPayload.cjs",
@@ -1349,13 +1349,13 @@
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 14057569,
-        "sha256": "sha256:a940a5d03b98f8a366f0aa86fb98a423fb5716e9435ede68a0fc5fe2ab5e2d81"
+        "size": 14172262,
+        "sha256": "sha256:618838e185eb259a15a57f07cd0549faad0fde77a73f33ff150b6d79120c5574"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 48131,
-        "sha256": "sha256:fb1122671f65d288dfe3888cd896a9a326b97c757389e64763db79fb1a7cae7b"
+        "sha256": "sha256:fc4efd27848988700cf11e13d0b6b331ee404f0373fbd60975fa78f27b612d0e"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -1364,12 +1364,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 8260845,
-        "sha256": "sha256:20368b4eb4cf9a1d4850519668b23314d7dbbb91be5a56a604bf6c55234dc986"
+        "size": 8307959,
+        "sha256": "sha256:4bee70f8db1c6dcd476e09bc913bc61eb1256c8154842f6b71290b4190f7df83"
       }
     ],
     "fileCount": 245,
-    "contentDigest": "sha256:de42622687bf15c3c91677c79b6d60939368424d40dc89c96a9233daae9a4787"
+    "contentDigest": "sha256:da0bbc8b69188e4453b03639f67bbab8f5cfe12b5a076432e04c072d7ac2eb76"
   },
   "dependencies": {
     "portable": [
@@ -1482,5 +1482,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:b3a36b5b121289baeeb77d691cdca408bb1e2ecd8235faf3bd414893225343ef"
+  "artifactDigest": "sha256:e68f09ed12e057a5457efcb555bf19b9c140ea40a2b7c4f7673f324ea4605631"
 }

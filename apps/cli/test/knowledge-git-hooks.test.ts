@@ -202,6 +202,61 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     }
   });
 
+  it("shows what a gate that let the commit run said, such as the documents it makes suspect", async () => {
+    // ADR-0716: the gate prints the documents a commit makes suspect on its stderr and exits 0.
+    const notice = "Lervo: README.md:3 may be stale (links apps/cli/src/x.ts, changed).";
+    const { commit, marker } = await committing(`echo '${notice}' >&2; exit 0`);
+    const result = await commit();
+    expect(result.committed).toBe(true);
+    expect(result.stderr).toContain(notice);
+    expect(await marker()).toBeNull();
+  });
+
+  it("shows what a failing gate said, and drops what a gate the watchdog stopped had written", async () => {
+    const failed = await committing("echo 'Lervo could not read the store.' >&2; exit 2");
+    const failure = await failed.commit();
+    expect(failure.committed).toBe(true);
+    expect(failure.stderr).toContain("Lervo could not read the store.");
+    // A gate stopped mid-check wrote no answer; it shows only as the marker line.
+    const stopped = await committing("echo 'Lervo: half of a notice' >&2; sleep 6");
+    const cut = await stopped.commit();
+    expect(cut.committed).toBe(true);
+    expect(cut.stderr).not.toContain("half of a notice");
+    expect(await stopped.marker()).toMatch(/^commit git_hook /u);
+  }, 30_000);
+
+  it("shows what a gate a signal of its own ended had written, such as a crash", async () => {
+    // A Node abort ends with 134 and the out-of-memory killer with 137, both above 128 like a gate
+    // the watchdog stopped; only the watchdog knows which it was. The crash text shows, which a gate
+    // the watchdog stopped never does.
+    for (const signal of ["ABRT", "KILL"]) {
+      const crashed = await committing(`echo 'Lervo crashed: ${signal}' >&2; kill -${signal} $$`);
+      const result = await crashed.commit();
+      expect(result.committed, signal).toBe(true);
+      expect(result.stderr, signal).toContain(`Lervo crashed: ${signal}`);
+      expect(await crashed.marker(), signal).toMatch(/^commit git_hook /u);
+    }
+  });
+
+  it("marks a gate that answers only as the watchdog fires, and never holds the commit for it", async () => {
+    // The watchdog leaves its file and then stops the gate, so a gate may still end on its own in
+    // between, with a whole answer and status 0 or 3. A gate that answers when the watchdog's signal
+    // reaches it stands in for that moment. It reached the deadline either way: its output is
+    // dropped, the commit runs, and the marker records it, so nothing is dropped without a trace.
+    for (const [answer, status] of [
+      ["Lervo: a whole notice", 0],
+      ["Held: owner rules changed", 3],
+    ] as const) {
+      const late = await committing(
+        `trap 'kill $! 2>/dev/null; echo "${answer}" >&2; exit ${status}' TERM; sleep 6 & wait $!`,
+      );
+      const result = await late.commit();
+      expect(result.committed, answer).toBe(true);
+      expect(result.stderr, answer).not.toContain(answer);
+      expect(await late.marker(), answer).toMatch(/^commit git_hook /u);
+    }
+  }, 30_000);
+
   it("refuses the commit when the gate holds it, with the gate's reason", async () => {
     const { commit, marker } = await committing("echo 'Held: owner rules changed' >&2; exit 3");
     const result = await commit();
@@ -517,8 +572,8 @@ describe("the repository's own hook after Lervo's gate", () => {
     expect(Math.abs(written - Date.now())).toBeLessThan(120_000);
   });
 
-  it("leaves no temporary file behind, whether the gate holds the push or lets it run", async () => {
-    for (const gate of [`[ "$4" = push ] && exit 3; exit 0`, "exit 0"]) {
+  it("leaves no temporary file behind, whether the gate holds the push, lets it run, or is stopped", async () => {
+    for (const gate of [`[ "$4" = push ] && exit 3; exit 0`, "exit 0", "sleep 6"]) {
       const { run } = await pushing(gate, "#!/bin/sh\nexit 0\n");
       const TMPDIR = await temporary("lervo-git-hooks-tmp-");
       await run(["push", "-q", "origin", "main"], undefined, { TMPDIR });

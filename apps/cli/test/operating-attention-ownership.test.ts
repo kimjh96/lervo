@@ -409,7 +409,13 @@ describe("attention authority at consequential effects", () => {
       state: "observed",
       itemId: "owner_rule_unenforced",
       rules: [
-        { ruleId: "rule_a", title: "A product rule", reason: "review_only", noMechanism: ["ci"] },
+        {
+          ruleId: "rule_a",
+          title: "A product rule",
+          reason: "review_only",
+          noMechanism: ["ci"],
+          uncoveredActions: [],
+        },
       ],
       unreadableStore: null,
     },
