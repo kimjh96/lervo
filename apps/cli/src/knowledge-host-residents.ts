@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 
 import { applyStoredInstructionCandidates } from "./durable-instruction-auto-apply.js";
 import { ensureHostTerminalRuntime } from "./terminal-runtime.js";
-import { inspectEventWriterCoordinate, resolveProjectPaths } from "@lervo/project";
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import { resolveProjectPaths } from "@lervo/project";
+import type { ProjectStorage } from "@lervo/project-storage";
 import { terminalHookRuntimeStorePath } from "@lervo/repository-knowledge";
 import {
   defaultNodeFleetRegistryPath,
@@ -18,9 +18,7 @@ import {
   watchFiles,
   hostKnowledgeResidentLockPath,
   hostKnowledgeResidentStatusPath,
-  knowledgeResidentHoldReason,
   startAutonomousKnowledgeWorker,
-  startKnowledgeResidentHold,
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
 } from "@lervo/repository-knowledge-runtime";
@@ -40,7 +38,7 @@ import {
 import { prefetchResidentProjections } from "./resident-projection-prefetch.js";
 import { hostResidentStatusWriter } from "./knowledge-host-status-writer.js";
 import { watchStandbyHolder } from "./knowledge-host-standby-watch.js";
-import { activationRetryAt } from "./knowledge-host-activation-retry.js";
+import { hostResidentAdmission, type HeldResident } from "./knowledge-host-resident-admission.js";
 import { refreshRelationWebWithCatalog } from "./relation-web-catalog.js";
 
 /**
@@ -54,14 +52,6 @@ export const HOST_RESIDENT_SCAN_MILLISECONDS = 5 * 60_000;
 
 interface RunningResident {
   storage: ProjectStorage;
-  stop: () => Promise<void>;
-}
-
-interface HeldResident {
-  reason: "event_schema_outdated";
-  detail: string | null;
-  retryAt: number;
-  attempts: number;
   stop: () => Promise<void>;
 }
 
@@ -145,63 +135,13 @@ export function startHostKnowledgeResidents(input: {
     residents.set(root, { storage, stop });
   };
 
-  const hold = (root: string, detail: string | null) => {
-    const current = held.get(root);
-    const attempts = (current?.attempts ?? 0) + 1;
-    // ADR-0602: a blocker with a local signal (the writer coordinate, the runtime pointer, the
-    // fleet registry, all watched) waits for it; one only another reader can clear (a Node on an
-    // earlier release) is retried with backoff from the activation retry bound.
-    const retryAt = activationRetryAt(detail, attempts, now().getTime());
-    if (current !== undefined) {
-      current.detail = detail;
-      current.retryAt = retryAt;
-      current.attempts = attempts;
-      return;
-    }
-    held.set(root, {
-      reason: "event_schema_outdated",
-      detail,
-      retryAt,
-      attempts,
-      stop: startKnowledgeResidentHold({
-        repositoryRoot: root,
-        workerId,
-        reason: "event_schema_outdated",
-        onFailure: (error) => input.onFailure(root, error),
-      }),
-    });
-  };
-
-  const openAdmitted = async (root: string): Promise<ProjectStorage | null> => {
-    const storage = await openProjectStorage(root);
-    if (knowledgeResidentHoldReason(storage.writableEventSchemaVersion) === null) return storage;
-    await storage.close();
-    return null;
-  };
-
-  /** Opens the checkout; returns an admitted storage, or null after recording a hold. */
-  const admit = async (root: string): Promise<ProjectStorage | null> => {
-    const previous = held.get(root);
-    // A blocker with a local signal is re-attempted on every rescan, which only a change starts.
-    if (
-      previous !== undefined &&
-      Number.isFinite(previous.retryAt) &&
-      now().getTime() < previous.retryAt
-    ) {
-      const coordinate = await inspectEventWriterCoordinate(root).catch(() => null);
-      if (knowledgeResidentHoldReason(coordinate?.coordinate.selectedEventSchemaVersion) !== null)
-        return null;
-    }
-    const admitted = await openAdmitted(root);
-    if (admitted !== null) return admitted;
-    const activation = await activate(root);
-    if (activation.status !== "held") {
-      const activated = await openAdmitted(root);
-      if (activated !== null) return activated;
-    }
-    hold(root, activation.status === "held" ? activation.code : null);
-    return null;
-  };
+  const admit = hostResidentAdmission({
+    held,
+    workerId,
+    activate,
+    now,
+    onFailure: input.onFailure,
+  });
 
   const release = async (root: string) => {
     const resident = residents.get(root);
