@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fcc3f345de7e398b2dc28ce7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A worktree sync no longer replaces a .lervo file that another Lervo command in the main checkout wrote after the sync compared it; the path is reported as a conflict and the newer bytes stay in place."

@@ -214,12 +214,11 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
     },
   );
 
-  it("runs inside the freshness cycle with no provider call", { timeout: 120_000 }, async () => {
+  it("leaves the lines to the back-link step (ADR-0852)", { timeout: 120_000 }, async () => {
     const { f } = await setup();
     const result = await f.cycle(new Date(testNow()));
-    expect(result).toMatchObject({ status: "completed" });
-    expect((result as { appliedCount: number }).appliedCount).toBeGreaterThanOrEqual(1);
-    expect(await f.read(BASE)).toContain("Amended by: [ADR-0002](0002-amend.md)");
+    expect(result).toMatchObject({ status: "completed", appliedCount: 0 });
+    expect(await f.read(BASE)).toBe(BASE_CONTENT);
     expect(await f.providerCalls()).toEqual([]);
   });
 });

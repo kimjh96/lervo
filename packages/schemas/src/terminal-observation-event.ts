@@ -448,6 +448,50 @@ export const terminalTurnEndingsWithoutStop = [
 export const terminalTurnEndings = ["stop_hook", ...terminalTurnEndingsWithoutStop] as const;
 export type TerminalTurnEnding = (typeof terminalTurnEndings)[number];
 
+/** Why a turn's reads through the provider's own read tool could not be observed (ADR-0852). */
+export const terminalTurnLoadedUnknownReasons = [
+  /** The provider's adapter reads no turn entries from its transcript. */
+  "no_turn_reading",
+  /** Neither the turn nor its start in the transcript is proven. */
+  "turn_start_unknown",
+  /** The turn's stretch of the transcript could not be read. */
+  "transcript_unreadable",
+  /** The turn's stretch was longer than one read takes, so its earliest calls were not read. */
+  "transcript_truncated",
+] as const;
+export type TerminalTurnLoadedUnknownReason = (typeof terminalTurnLoadedUnknownReasons)[number];
+
+/**
+ * Schema 28 (ADR-0852, section 5). The selected sources the turn read through the provider's own
+ * read tool, origin `agent_read`, with how many distinct paths that tool read; or `unknown` with
+ * why. A read through a shell command is never parsed, so it is not one of them.
+ */
+const terminalTurnLoadedSchema = {
+  oneOf: [
+    {
+      type: "object",
+      properties: {
+        origin: { const: "agent_read" },
+        status: { const: "observed" },
+        documentIds: { type: "array", maxItems: 256, uniqueItems: true, items: documentIdSchema },
+        readCount: { type: "integer", minimum: 0 },
+      },
+      required: ["origin", "status", "documentIds", "readCount"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        origin: { const: "agent_read" },
+        status: { const: "unknown" },
+        reason: { type: "string", enum: terminalTurnLoadedUnknownReasons },
+      },
+      required: ["origin", "status", "reason"],
+      additionalProperties: false,
+    },
+  ],
+} as const;
+
 export const terminalTurnObservedEventPayloadSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://schemas.lervo.dev/v0/terminal-turn-observed-event-payload.schema.json",
@@ -493,6 +537,8 @@ export const terminalTurnObservedEventPayloadSchema = {
      */
     repositoryObservation: { const: "unobserved" },
     repositoryUnobservedReason: { type: "string", enum: terminalTurnUnobservedReasons },
+    /** Schema 28. What the turn read of its selected sources; absent below 28. */
+    loaded: terminalTurnLoadedSchema,
   },
   required: [
     "observationId",
@@ -615,6 +661,22 @@ export const terminalContextPreparedBeforeV27 = {
   then: {
     properties: {
       payload: { type: "object", propertyNames: { not: { const: "convergenceStopShown" } } },
+    },
+  },
+} as const;
+
+/** Keeps `loaded` out of the envelope versions older readers accept (ADR-0852). */
+export const terminalTurnObservedBeforeV28 = {
+  if: {
+    properties: {
+      type: { const: "terminal.turn.observed" },
+      schemaVersion: { type: "integer", maximum: 27 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: { type: "object", propertyNames: { not: { const: "loaded" } } },
     },
   },
 } as const;

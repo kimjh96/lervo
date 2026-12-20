@@ -8,6 +8,7 @@ import {
   type HostedSentImage,
   type HostedStreamDecoder,
   type HostedTurnInterrupting,
+  type HostedTurnResuming,
   type HostedTurnActivity,
   type HostedTurnEnd,
   type HostedTurnEndReporting,
@@ -78,6 +79,7 @@ export class ClaudeHostedStreamDecoder
     HostedStreamDecoder,
     HostedUsageReporting,
     HostedTurnInterrupting,
+    HostedTurnResuming,
     HostedImageSending,
     HostedQuestionAnswering,
     HostedBackgroundReporting,
@@ -401,6 +403,16 @@ export class ClaudeHostedStreamDecoder
   /** Claude Code answers an interrupt with no turn running and goes on waiting. */
   stopInput(): Uint8Array {
     return interruptLine("lervo_stop");
+  }
+
+  /**
+   * The session host moved this session's decoder inside a turn, at a line boundary outside a
+   * streaming text block. The full assistant message that may follow repeats text that streamed
+   * before the move; the next `message_start` reads a new message's text again.
+   */
+  resumeTurn(): void {
+    this.inTurn = true;
+    this.streamedText = true;
   }
 
   usageAccounting(): ResourceAccountingDescriptor {

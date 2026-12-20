@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { withPrivateFileLock } from "../src/private-file-lock.js";
 import {
@@ -16,6 +16,27 @@ import {
   writeCheckoutLervoRecord,
 } from "../src/checkout-lervo-sync.js";
 import { keepCheckoutLervoLocal } from "../src/workspace-local-lervo.js";
+
+/**
+ * A write by another Lervo command in the main checkout, which takes no sync lock, armed to land
+ * just after a sync has read the file it names, before the sync writes it (pli_e08b1670).
+ */
+const writer: { path: string | null; text: string } = { path: null, text: "" };
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    readFile: async (...args: Parameters<typeof actual.readFile>) => {
+      const bytes = await actual.readFile(...args);
+      if (writer.path !== null && args[0] === writer.path) {
+        const path = writer.path;
+        writer.path = null;
+        await actual.writeFile(path, writer.text);
+      }
+      return bytes;
+    },
+  };
+});
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -165,5 +186,19 @@ describe("syncCheckoutLervo across worktrees (review of #1902)", () => {
     }
     const after = await readCheckoutLervoRecord(a);
     for (const path of Object.keys(own)) expect(after!.files).not.toHaveProperty([path]);
+  });
+
+  it("keeps a write the main checkout made after the sync read it, as a conflict (pli_e08b1670)", async () => {
+    const { main, a } = await project();
+    await writeFile(x(a), "from-a\n");
+    Object.assign(writer, { path: x(main), text: "from-main-writer\n" });
+    const sync = await syncCheckoutLervo(main, a);
+    expect(writer.path).toBeNull();
+    expect(sync).toMatchObject({ toRepository: [], conflicts: [".lervo/roles/x.json"] });
+    expect(await readFile(x(main), "utf8")).toBe("from-main-writer\n");
+    expect(await readFile(x(a), "utf8")).toBe("from-a\n");
+    await expect(readFile(kept(main), "utf8")).rejects.toThrow();
+    // Nothing the sync staged is left behind.
+    expect(await readdir(resolve(main, ".lervo/state/checkout-lervo/staging"))).toEqual([]);
   });
 });

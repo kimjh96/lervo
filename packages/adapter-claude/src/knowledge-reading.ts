@@ -165,6 +165,9 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
   turnCall: claudeTurnCall,
+  // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
+  // or matching lines.
+  textShown: (call) => call.toolName === "Read" && call.ran && call.error === false,
   namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,

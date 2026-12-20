@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
-Amended by: [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first)
+Amended by: [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
@@ -24,7 +24,7 @@ On 2026-12-18, 303 of 672 turns ended with no verdict, which [ADR-0796](turn-jud
 
 **Cause.** An agent's own instructions are never judged, and they never stand next to the line the agent writes.
 
-The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 672 turns on 2026-12-18 had a verdict on an agent instruction. Instructions reach a session only at launch and `SessionStart`. A language break is counted, never held (ADR-0770), and the line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls.
+The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 672 turns on 2026-12-18 had a verdict on an agent instruction. Instructions reach a session only at launch and `SessionStart`. A language break is counted, never held (ADR-0770), and the line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls. Yet 50 of 51 breaks had the rule in full at launch, 0 by ID since the last reset (ADR-0853).
 
 ### Knowledge use
 

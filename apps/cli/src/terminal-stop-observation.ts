@@ -46,6 +46,8 @@ import {
   type OpenTerminalTurn,
 } from "./terminal-open-turns.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
+import { turnFileSteps, turnLoaded, type TerminalTurnLoaded } from "./terminal-turn-reads.js";
+import { knowledgeUseObservedEventSchemaVersion } from "@lervo/event-contract";
 
 /** A git commit ID, or null for a revision that names none, such as a content digest. */
 function commitRevision(revision: string): string | null {
@@ -128,6 +130,11 @@ export async function recordObservedTerminalTurn(input: {
     const repositoryRevision =
       (inspectedCommits === undefined ? undefined : Object.values(inspectedCommits)[0]) ??
       (await gitHeadRevision(checkout));
+    const ownMarker = marker?.contextEventId === context.eventId ? marker : null;
+    const loaded =
+      (storage.writableEventSchemaVersion ?? 1) < knowledgeUseObservedEventSchemaVersion
+        ? null
+        : await stopTurnLoaded(input, ownMarker, transcriptEnd, selected, checkout);
     // ADR-0605: only a host that runs knowledge jobs receives one.
     const admission = await readRepositoryKnowledgeJobAdmission(input.root);
     let knowledgeJobQueued = false;
@@ -162,46 +169,16 @@ export async function recordObservedTerminalTurn(input: {
         ),
       );
       transaction.append(
-        terminalEventDraft({
-          eventId: turnEventId,
+        observedTurnDraft({
+          input,
           projectId: storage.manifest.projectId,
-          coordinates: input.coordinates,
-          provider: input.provider,
-          type: "terminal.turn.observed",
-          occurredAt: input.occurredAt,
-          payload: {
-            observationId: newTerminalIdentifier("tobs"),
-            contextEventId: context.eventId,
-            referenceEventIds,
-            referenceCount: references.length,
-            selectedCount: selected.length,
-            pathMentionCount,
-            referenceTelemetry:
-              typeof input.hookInput.lastAssistantMessage === "string" ? "observed" : "unavailable",
-            lifecycleStatus: input.lifecycle.status,
-            completionResult:
-              input.lifecycle.workspace?.binding.executionKind === "worker" &&
-              input.lifecycle.status === "action_required"
-                ? "blocked"
-                : "allowed",
-            repositoryRevisionBefore: input.lifecycle.repositoryChange.beforeRevision,
-            repositoryRevisionAfter: input.lifecycle.repositoryChange.afterRevision,
-            repositoryChanged: input.lifecycle.repositoryChange.changed,
-            finalWorkstreamId: finalWorkstream?.workstreamId ?? null,
-            finalWorkstreamRevision: finalWorkstream?.revision ?? null,
-            finalWorkstreamSnapshotHash:
-              finalWorkstream === null ? null : sha256(`${canonicalJson(finalWorkstream)}\n`),
-            providerSessionDigest: input.coordinates.providerSessionDigest,
-            providerTurnDigest: input.coordinates.providerTurnDigest,
-            workspaceExecutionKind: input.lifecycle.workspace?.binding.executionKind ?? null,
-            workspaceId: input.lifecycle.workspace?.binding.workspaceId ?? null,
-            workspaceGeneration: input.lifecycle.workspace?.binding.workspaceGeneration ?? null,
-            workspaceRevision: input.lifecycle.workspace?.binding.workspaceRevision ?? null,
-            assignmentId: input.lifecycle.workspace?.binding.assignmentId ?? null,
-            leaseGeneration: input.lifecycle.workspace?.binding.leaseGeneration ?? null,
-            writerSessionId: input.lifecycle.workspace?.binding.writerSessionId ?? null,
-            workspaceCheckpointEventId: input.workspaceCheckpointEventId,
-          },
+          turnEventId,
+          contextEventId: context.eventId,
+          referenceEventIds,
+          selectedCount: selected.length,
+          pathMentionCount,
+          finalWorkstream,
+          loaded,
         }),
       );
       if (change !== null)
@@ -220,7 +197,7 @@ export async function recordObservedTerminalTurn(input: {
       context: { eventId: context.eventId, occurredAt: context.occurredAt },
       turnEventId,
       repositoryRevision,
-      ownMarker: marker?.contextEventId === context.eventId ? marker : null,
+      ownMarker,
       end: transcriptEnd,
     });
     return {
@@ -250,6 +227,93 @@ export async function recordObservedTerminalTurn(input: {
       );
     await storage.close();
   }
+}
+
+/**
+ * The closing turn's `terminal.turn.observed` draft. A turn that carries `loaded` is written at the
+ * schema that admits it (ADR-0852, section 5); without it, the turn is written as before.
+ */
+function observedTurnDraft(turn: {
+  input: Parameters<typeof recordObservedTerminalTurn>[0];
+  projectId: string;
+  turnEventId: string;
+  contextEventId: string;
+  referenceEventIds: readonly string[];
+  selectedCount: number;
+  pathMentionCount: number;
+  finalWorkstream: Awaited<ReturnType<typeof verifiedCurrentWorkstream>>;
+  loaded: TerminalTurnLoaded | null;
+}) {
+  const draft = terminalEventDraft({
+    eventId: turn.turnEventId,
+    projectId: turn.projectId,
+    coordinates: turn.input.coordinates,
+    provider: turn.input.provider,
+    type: "terminal.turn.observed",
+    occurredAt: turn.input.occurredAt,
+    payload: {
+      observationId: newTerminalIdentifier("tobs"),
+      contextEventId: turn.contextEventId,
+      referenceEventIds: turn.referenceEventIds,
+      referenceCount: turn.referenceEventIds.length,
+      selectedCount: turn.selectedCount,
+      pathMentionCount: turn.pathMentionCount,
+      referenceTelemetry:
+        typeof turn.input.hookInput.lastAssistantMessage === "string" ? "observed" : "unavailable",
+      lifecycleStatus: turn.input.lifecycle.status,
+      completionResult:
+        turn.input.lifecycle.workspace?.binding.executionKind === "worker" &&
+        turn.input.lifecycle.status === "action_required"
+          ? "blocked"
+          : "allowed",
+      repositoryRevisionBefore: turn.input.lifecycle.repositoryChange.beforeRevision,
+      repositoryRevisionAfter: turn.input.lifecycle.repositoryChange.afterRevision,
+      repositoryChanged: turn.input.lifecycle.repositoryChange.changed,
+      finalWorkstreamId: turn.finalWorkstream?.workstreamId ?? null,
+      finalWorkstreamRevision: turn.finalWorkstream?.revision ?? null,
+      finalWorkstreamSnapshotHash:
+        turn.finalWorkstream === null ? null : sha256(`${canonicalJson(turn.finalWorkstream)}\n`),
+      providerSessionDigest: turn.input.coordinates.providerSessionDigest,
+      providerTurnDigest: turn.input.coordinates.providerTurnDigest,
+      workspaceExecutionKind: turn.input.lifecycle.workspace?.binding.executionKind ?? null,
+      workspaceId: turn.input.lifecycle.workspace?.binding.workspaceId ?? null,
+      workspaceGeneration: turn.input.lifecycle.workspace?.binding.workspaceGeneration ?? null,
+      workspaceRevision: turn.input.lifecycle.workspace?.binding.workspaceRevision ?? null,
+      assignmentId: turn.input.lifecycle.workspace?.binding.assignmentId ?? null,
+      leaseGeneration: turn.input.lifecycle.workspace?.binding.leaseGeneration ?? null,
+      writerSessionId: turn.input.lifecycle.workspace?.binding.writerSessionId ?? null,
+      workspaceCheckpointEventId: turn.input.workspaceCheckpointEventId,
+      ...(turn.loaded === null ? {} : { loaded: turn.loaded }),
+    },
+  });
+  return turn.loaded === null
+    ? draft
+    : { ...draft, schemaVersion: knowledgeUseObservedEventSchemaVersion };
+}
+
+/**
+ * Which selected sources the closing turn read through the provider's own file tools (ADR-0852,
+ * section 5), from the same transcript range its skill and memory capture read: its own prompt's
+ * start to the `Stop`'s end.
+ */
+async function stopTurnLoaded(
+  input: Parameters<typeof recordObservedTerminalTurn>[0],
+  ownMarker: OpenTerminalTurn | null,
+  end: TranscriptPosition | null,
+  selected: readonly { path: string; documentId: string }[],
+  checkout: string,
+): Promise<TerminalTurnLoaded> {
+  const start =
+    ownMarker === null
+      ? null
+      : openTurnTranscriptStart(ownMarker, end, input.hookInput.transcriptPath);
+  const steps = await turnFileSteps({
+    provider: input.provider,
+    start,
+    end,
+    workingDirectory: checkout,
+  });
+  return turnLoaded(steps, selected, checkout);
 }
 
 /**

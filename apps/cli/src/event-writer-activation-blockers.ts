@@ -30,6 +30,8 @@ const remedies = (target: number): Record<string, string> => ({
     "Another process is activating this repository's event writer. Rerun `lervo upgrade` when it has finished.",
   event_writer_coordinate_invalid:
     "`.lervo/data/event-contract.json` fails its contract. Restore it from `.lervo/data/event-writer-backups/` or run `lervo event-contract recover`.",
+  event_writer_schema_newer:
+    "A newer Lervo already moved this repository's history to an event schema this release does not read. Run `lervo upgrade` with that newer release.",
   event_writer_evidence_invalid:
     "The reader evidence failed its contract. Rerun `lervo upgrade`; report the code if it persists.",
   event_writer_plan_stale:

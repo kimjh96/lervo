@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6e4456ff7bc39f0dce9f54b4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The core keeps a turn running in a decoder the ADE moved off a replaced core mid-turn, so the turn can be stopped and a streamed message is not shown twice."

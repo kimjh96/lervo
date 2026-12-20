@@ -124,6 +124,38 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     expect(claudeKnowledge.contextResetSources).not.toContain("resume");
     expect(claudeKnowledge.contextResetSources).toContain("compact");
   });
+
+  it("shows a file's text only through a Read that ran without error (ADR-0852, section 5)", () => {
+    const answered = (
+      toolName: string,
+      input: unknown,
+      result: { ran: boolean; error: boolean } = { ran: true, error: false },
+    ) => ({
+      toolName,
+      input,
+      workingDirectory: cwd,
+      output: "",
+      ...result,
+      calledAt: null,
+      answeredAt: null,
+    });
+    const read = { file_path: "/repo/a.md" };
+    expect(claudeKnowledge.textShown(answered("Read", read))).toBe(true);
+    // Too large to read, refused, or a search's names, count, or lines: no text was shown.
+    expect(claudeKnowledge.textShown(answered("Read", read, { ran: true, error: true }))).toBe(
+      false,
+    );
+    expect(claudeKnowledge.textShown(answered("Read", read, { ran: false, error: true }))).toBe(
+      false,
+    );
+    for (const outputMode of ["files_with_matches", "count", "content"]) {
+      expect(
+        claudeKnowledge.textShown(answered("Grep", { pattern: "x", output_mode: outputMode })),
+      ).toBe(false);
+    }
+    expect(claudeKnowledge.textShown(answered("Glob", { pattern: "**/*.md" }))).toBe(false);
+    expect(claudeKnowledge.textShown(answered("Bash", { command: "cat a.md" }))).toBe(false);
+  });
 });
 
 describe("Claude Code model contexts (ADR-0687)", () => {
