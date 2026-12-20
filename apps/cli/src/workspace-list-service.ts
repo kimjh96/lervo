@@ -5,7 +5,6 @@ import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
-import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import { conversationOrder } from "@lervo/session-host-contract";
 
 import {
@@ -19,6 +18,7 @@ import {
   hostedLaunchRecordsPath,
   isConversationLead,
   listedTime,
+  readHostedLaunchRecords,
 } from "./hosted-launch-records.js";
 import { conversationAncestors } from "./conversation-ancestry.js";
 import { hostedProviderModes } from "./hosted-session-adapters.js";
@@ -29,7 +29,6 @@ import { workstreamTitle } from "./workstream-title.js";
 
 /** Workspaces in one answer, newest first. */
 export const MAX_LISTED_WORKSPACES = 100;
-const MAX_RECORD_FILE_BYTES = 1024 * 1024;
 
 export interface RepositorySummary {
   projectId: string;
@@ -116,9 +115,7 @@ export async function listRepositories(): Promise<{ repositories: RepositorySumm
 }
 
 async function latestRecords(): Promise<ListedWorkspace[]> {
-  const file = await readPrivateJsonFile(hostedLaunchRecordsPath(), MAX_RECORD_FILE_BYTES);
-  if (file.status !== "read") return [];
-  const records = (file.value as { records?: HostedLaunchRecord[] }).records ?? [];
+  const records = await readHostedLaunchRecords(hostedLaunchRecordsPath());
   // Only the lead's record leads, and the newest one does. A member's record may come before it:
   // the bound of kept records dropped the lead's older ones, so its next launch is the first kept.
   // Before 2026-11-29 the list skipped such members, and a conversation showed only its lead.

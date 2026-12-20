@@ -100,6 +100,28 @@ describe("lookUpSessionAgent (ADR-0696 part 1)", () => {
     }
   });
 
+  it("finds no agent for a session another one continues, from a pair Lervo 0.102.9 left", async () => {
+    // Lervo 0.102.9 and earlier appended the rotated record and kept the one it continues (ADR-0821).
+    await launch("mira-long", AGENT);
+    await launch("mira-rotated", AGENT);
+    const path = hostedLaunchRecordsPath(environment);
+    const { records } = JSON.parse(await readFile(path, "utf8")) as { records: object[] };
+    const [long, rotated] = records;
+    await writeFile(
+      path,
+      JSON.stringify({ schemaVersion: 1, records: [long, { ...rotated, continues: "mira-long" }] }),
+      { mode: 0o600 },
+    );
+
+    expect(await lookUpSessionAgent("claude", "mira-long", environment)).toEqual({
+      status: "none",
+    });
+    expect(await lookUpSessionAgent("claude", "mira-rotated", environment)).toEqual({
+      status: "agent",
+      agent: { agentId: AGENT, conversationId: CONVERSATION },
+    });
+  });
+
   it("reads a file holding JSON null as unreadable instead of throwing", async () => {
     await writeFile(hostedLaunchRecordsPath(environment), "null");
     expect(await lookUpSessionAgent("claude", "session-a", environment)).toEqual({

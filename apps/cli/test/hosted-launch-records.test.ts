@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -8,6 +8,7 @@ import {
   HOSTED_LAUNCH_RECORD_LIMIT,
   type HostedLaunchRecord,
   latestHostedLaunch,
+  latestHostedLaunchOfAgent,
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import {
@@ -180,9 +181,56 @@ describe("a session that continues another (ADR-0821)", () => {
         (item) => item.sessionId,
       ),
     ).toEqual(["sena-long"]);
-    // The launch that removes the continued transcript drops `continues`; nothing else leaves.
+    // The launch that removes the continued transcript drops `continues`; nothing else leaves, and
+    // the file still holds the continued session's record, marked by the session that continues it.
     await recordHostedLaunch(path, own(6, "sena-rotated"));
     expect(await sessions()).toEqual(["sena-other", "sena-rotated"]);
+    const written = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
+    expect(
+      written.records
+        .filter((item) => item.workspaceId === workspaceId)
+        .map((item) => [item.sessionId, item.continues, item.continuedBy]),
+    ).toEqual([
+      ["sena-other", undefined, undefined],
+      ["sena-long", undefined, "sena-rotated"],
+      ["sena-rotated", undefined, undefined],
+    ]);
+  });
+
+  it("never offers a continued session that an older Lervo left beside its successor", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-hosted-continued-pair-"));
+    roots.push(root);
+    const path = resolve(root, "hosted-launches.json");
+    const workspaceId = `wsp_${"7".repeat(24)}`;
+    const own = (index: number, sessionId: string) => ({
+      ...record(index, workspaceId),
+      sessionId,
+      agentId: "agt_mira",
+    });
+    // Lervo 0.102.9 and earlier appended the rotated record and kept the one it continues.
+    await writeFile(
+      path,
+      JSON.stringify({
+        schemaVersion: 1,
+        records: [own(1, "mira-long"), { ...own(2, "mira-rotated"), continues: "mira-long" }],
+      }),
+      { mode: 0o600 },
+    );
+    const sessions = async () =>
+      (await agentSessionRecords(path, workspaceId, "agt_mira")).map((item) => item.sessionId);
+
+    expect(await sessions()).toEqual(["mira-rotated"]);
+    expect((await latestHostedLaunchOfAgent(path, "agt_mira"))?.sessionId).toBe("mira-rotated");
+    // A write keeps the continued session's record, which the move of old work records reads,
+    // and reading still never offers it.
+    await recordHostedLaunch(path, { ...record(3), agentId: "agt_other" });
+    const written = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
+    expect(written.records.map((item) => item.sessionId)).toEqual([
+      "mira-long",
+      "mira-rotated",
+      "session-3",
+    ]);
+    expect(await sessions()).toEqual(["mira-rotated"]);
   });
 });
 

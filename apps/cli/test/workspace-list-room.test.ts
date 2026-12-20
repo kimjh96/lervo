@@ -182,6 +182,38 @@ describe("a conversation's agents in workspace.list", () => {
   });
 });
 
+describe("a continued session in workspace.list (ADR-0821)", () => {
+  it("never lists a session another one continues, wherever the file holds its record", async () => {
+    const app = await repository();
+    const lead = await registerAgent({
+      repositoryRoot: app.root,
+      roleId: "developer",
+      origin: "team",
+    });
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+      participants: [lead.agentId],
+    });
+    const path = hostedLaunchRecordsPath();
+    const file = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
+    const own = file.records.find((record) => record.workspaceId === started.workspaceId)!;
+    // Lervo 0.102.9 and earlier kept the record a rotation continues; here it comes last.
+    const rotated = "00000000-0000-4000-8000-00000000cccc";
+    const continuing = { ...own, sessionId: rotated, continues: own.sessionId };
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, records: [continuing, own] }), {
+      mode: 0o600,
+    });
+
+    const [listed] = (await listWorkspaces()).workspaces;
+    expect(listed).toMatchObject({
+      workspaceId: started.workspaceId,
+      sessionId: rotated,
+      sessions: [{ agentId: lead.agentId, sessionId: rotated, access: "write" }],
+    });
+  });
+});
+
 describe("a sub-conversation's ancestors in workspace.list (ADR-0666)", () => {
   it("names the conversations above it, through a parent that was closed", async () => {
     const app = await repository();
