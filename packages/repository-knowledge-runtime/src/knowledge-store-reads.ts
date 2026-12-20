@@ -345,6 +345,21 @@ export async function readDeliverableKnowledgeRules(
   };
 }
 
+/**
+ * The digest of the owner rules `readDeliverableKnowledgeRules` reads, without their text when
+ * the store holds them: the ledger keeps that digest. A reader that compares only the digest, as
+ * memory's check against canon does on every tool hook, reads no rule bodies (pli_34cf6939).
+ */
+export async function readKnowledgeRuleSetDigest(
+  storage: KnowledgeStoreStorage,
+  executionRoot: string,
+): Promise<string> {
+  const ledger = readKnowledgeStore(storage);
+  return knowledgeAuthority(ledger, storage.manifest.projectId) === "store"
+    ? ledger.ruleSetDigest
+    : (await readDeliverableKnowledgeRules(storage, executionRoot)).ruleSetDigest;
+}
+
 /** Learned skills in the store; before migration they are still the repository's own files. */
 export async function listKnowledgeSkills(storage: KnowledgeStoreStorage): Promise<{
   authority: KnowledgeAuthority;

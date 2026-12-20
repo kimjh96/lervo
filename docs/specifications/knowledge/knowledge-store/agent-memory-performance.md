@@ -206,6 +206,17 @@ The same 160 replayed tool calls were profiled in a linked worktree on 2026-12-1
 
 The latencies follow the whole run's sampled time, which moved with the host's load, so they do not isolate this change. The Git processes left on this path belong to the knowledge store view, knowledge proposals, and the Git hook installer: 66 and 179 sampled ms in the two runs with the change.
 
+**Rule bodies for a digest (pli_34cf6939).** On the installed 0.102.14, memory selection was 18.6 ms at p50 and 52.1 ms at p95 wall over 748 timed tool hooks, against the 20 ms target. To mark entries the check against canon has not settled, `readSessionMemory` read every owner rule with its full text and profile from content-addressed storage, only to compare the rule set's digest, which the store's ledger already keeps. It now reads that digest alone (`readKnowledgeRuleSetDigest`): from the ledger when the store holds the rules, and from the rule files, as delivery reads them, while the repository holds them. `lervo agent memory` reads it the same way. Measured on a copy of the owner's store (2,017 entries, 376 reaching Noel) on 2026-12-20, 40 warm calls after 5, alternated twice at the same load:
+
+| Measure, 40 warm calls | Before (two runs) | After (two runs) |
+| ---------------------- | ----------------- | ---------------- |
+| CPU time, p50          | 31.3, 26.2 ms     | 12.5, 13.7 ms    |
+| CPU time, p95          | 38.9, 38.7 ms     | 17.4, 20.4 ms    |
+| Wall time, p50         | 67.3, 28.9 ms     | 19.6, 53.2 ms    |
+| Wall time, p95         | 158.2, 67.3 ms    | 68.7, 132.3 ms   |
+
+The wall times moved with the host's load across runs, so they do not isolate this change; the installed product's p95 decides the target. Reading the agent's role (3 to 10 ms) and opening the project's storage for plan anchors (5 to 7 ms) are the largest warm steps left.
+
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
 The run found three defects, fixed with it:

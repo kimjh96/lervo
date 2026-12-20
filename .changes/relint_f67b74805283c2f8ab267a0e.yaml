@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f67b74805283c2f8ab267a0e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Memory selection on each tool hook reads only the owner rule set's digest, not every rule's text, to mark entries unchecked against canon."
