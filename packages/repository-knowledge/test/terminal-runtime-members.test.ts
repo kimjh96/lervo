@@ -1,4 +1,4 @@
-import { lstat, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -94,6 +94,19 @@ it.each([
     "an extra file",
     (directory: string) => writeFile(resolve(directory, "validator-c.cjs"), "3", { mode: 0o600 }),
   ],
+  // The trust check, apart from the bytes: a file others may write is no longer the one published.
+  ...(process.platform === "win32"
+    ? []
+    : ([
+        [
+          "a member others may write",
+          (directory: string) => chmod(resolve(directory, "validator-b.cjs"), 0o666),
+        ],
+        [
+          "a runtime others may write",
+          (directory: string) => chmod(resolve(directory, "runtime-v2.mjs"), 0o664),
+        ],
+      ] as const)),
 ])("treats a runtime with %s as unavailable and republishes it", async (_, damage) => {
   const { root, directory } = await published();
   await damage(directory);
