@@ -1,9 +1,10 @@
 // What a closing turn read and wrote through the provider's own file tools, in order, from its
-// stretch of the provider's transcript (ADR-0852, section 5). Only a call whose result the adapter
-// declares shows the text of the files it reads counts as a read: a search that shows names, a
-// count, or matching lines does not, and a shell command is never parsed for reads, so a file it
-// printed is not one. A call that is not only a file tool is an `unobserved` step, since it may
-// have read anything. A turn whose stretch cannot be read is `unknown` with why, never an empty list.
+// stretch of the provider's transcript (ADR-0852, section 5). Each call is judged with its recorded
+// result: a call with no result or a refused one read and wrote nothing, and only a result the
+// adapter declares shows the text of the files it reads counts as a read. An error result, a search
+// that shows names, a count, or matching lines, and a shell command's output do not. A call that
+// ran and is not only a file tool is an `unobserved` step, since it may have read anything. A turn
+// whose stretch cannot be read is `unknown` with why, never an empty list.
 import { resolve } from "node:path";
 
 import type { TerminalTurnLoadedUnknownReason } from "@lervo/schemas";
@@ -35,19 +36,20 @@ export async function turnFileSteps(input: {
   workingDirectory: string;
 }): Promise<TurnFileSteps> {
   const reading = knowledgeReading(input.provider);
-  if (reading?.turnMessages === undefined) return { status: "unknown", reason: "no_turn_reading" };
+  if (reading?.turnToolResults === undefined)
+    return { status: "unknown", reason: "no_turn_reading" };
   if (input.start === null || input.end === null || input.start.path !== input.end.path)
     return { status: "unknown", reason: "turn_start_unknown" };
   const read = await readTurnTranscript(input.start.path, input.start.offset, input.end.offset);
   if (read === null) return { status: "unknown", reason: "transcript_unreadable" };
   if (read.earlierNotRead) return { status: "unknown", reason: "transcript_truncated" };
   const steps: TurnFileStep[] = [];
-  for (const entry of reading.turnMessages(read.lines)) {
-    if (entry.kind !== "tool") continue;
-    const filesOnly = reading.turnCall(entry.toolName, entry.input).filesOnly;
-    if (!filesOnly) steps.push({ kind: "unobserved" });
-    const textShown = reading.textShown(entry.toolName, entry.input);
-    for (const call of reading.toolCalls(entry.toolName, entry.input, input.workingDirectory))
+  for (const result of reading.turnToolResults(read.lines)) {
+    if (!result.ran) continue;
+    if (!reading.turnCall(result.toolName, result.input).filesOnly)
+      steps.push({ kind: "unobserved" });
+    const textShown = reading.textShown(result);
+    for (const call of reading.toolCalls(result.toolName, result.input, input.workingDirectory))
       if (call.kind === "write" || (call.kind === "read" && textShown))
         steps.push({ kind: call.kind, paths: call.paths });
   }

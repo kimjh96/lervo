@@ -84,6 +84,7 @@ describe("codexTurnToolResults", () => {
       workingDirectory: "/work/repo",
       output: ran(url),
       ran: true,
+      error: null,
       calledAt: "2026-12-08T10:00:01.000Z",
       answeredAt: "2026-12-08T10:00:05.000Z",
     });
@@ -134,16 +135,18 @@ describe("codexTurnToolResults", () => {
         stderr: "",
       }),
       item({ type: "CommandExecution", id: "exec-3", command: "true", status: "declined" }),
+      item({ type: "CommandExecution", id: "exec-4", command: "false", status: "failed" }),
       output(
         "x1",
         [{ type: "input_text", text: `Script completed\n${url}` }],
         "custom_tool_call_output",
       ),
     ]);
-    expect(results.map(({ toolName, ran: done }) => [toolName, done])).toEqual([
-      ["Bash", true],
-      ["apply_patch", true],
-      ["Bash", false],
+    expect(results.map(({ toolName, ran: done, error }) => [toolName, done, error])).toEqual([
+      ["Bash", true, false],
+      ["apply_patch", true, false],
+      ["Bash", false, true],
+      ["Bash", true, true],
     ]);
     expect(results[0]).toMatchObject({
       workingDirectory: "/work/repo",
