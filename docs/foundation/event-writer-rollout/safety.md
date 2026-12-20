@@ -1,6 +1,6 @@
 # Safety boundary
 
-Envelope version 2 or 3 writing is repository-local and off by default. Only the Lervo-managed `.lervo/data/event-contract.json` coordinate selects it; a missing coordinate selects version 1. Activation affects future writes and never rewrites event history. Activation commands default to version 2.
+Envelope version 2 or 3 writing is repository-local and off by default. Only the Lervo-managed `.lervo/data/event-contract.json` coordinate selects it; a missing coordinate selects version 1. Activation affects future writes and never rewrites event history. Activation commands default to version 2. A release that finds the coordinate selecting a version newer than it reads refuses to write with `event_writer_schema_newer`, which names both versions. A newer Lervo wrote that coordinate, as an upgrade does while an older core finishes its turns, so the release never reports it as the `event_writer_coordinate_invalid` of a damaged file.
 
 Version 3 requires `--schema-version 3` on both plan and apply commands, plus current authoritative evidence that every required reader supports versions 1, 2, and 3. Local-only activation must also re-observe the local reader before planning and applying version 3. A version 2-only Hub or Node blocks version 3 activation. The version 3 coordinate uses schema version 2 and binds the target version into its activation identity. Existing version 2 activation identities remain unchanged.
 
