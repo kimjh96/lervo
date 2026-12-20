@@ -192,6 +192,23 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
       expect(KNOWLEDGE_RULE_ACTION_POINTS[action].length).toBeGreaterThan(0);
   });
 
+  it("covers each action only by the points that look where it happens (ADR-0852)", () => {
+    // Each point alone, against every action: the actions it covers are exactly the rows that
+    // name it in the action-to-point map, so a row that gains or loses a point fails here
+    // (review of #1931).
+    const coveredBy = (point: KnowledgeRuleEnforcement["points"][number]["point"]) =>
+      KNOWLEDGE_RULE_ACTIONS.filter(
+        (action) =>
+          knowledgeRuleUncoveredActions([action], enforcement({ points: [{ point, check: "x" }] }))
+            .length === 0,
+      ).sort();
+    expect(coveredBy("tool_call")).toEqual([...KNOWLEDGE_RULE_ACTIONS].sort());
+    expect(coveredBy("review")).toEqual(["commit", "edit", "pull_request", "release"]);
+    expect(coveredBy("ci")).toEqual(["commit", "edit", "merge", "pull_request", "push", "release"]);
+    expect(coveredBy("work_record")).toEqual(["assign", "claim", "review"]);
+    expect(coveredBy("turn_words")).toEqual(["assign", "review"]);
+  });
+
   it("sends the judge a rule with turn words always, and one with a tool_call point only when delivered", () => {
     const toolCall = enforcement({ points: [{ point: "tool_call", check: "gh pr create" }] });
     expect(knowledgeRuleJudgedAtStop(undefined, false)).toBe(true);

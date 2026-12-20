@@ -332,6 +332,31 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
   });
 
+  it("shows a rule whose profile leaves a scope action with no point as scope_uncovered (ADR-0852)", () => {
+    const words = profile([{ point: "turn_words", check: "the turn that reports a fix" }]);
+    const row = (actions: ReportedRule["scope"]["actions"]) =>
+      ownerRuleDayReport({
+        day: "2026-12-06",
+        entries: [],
+        rules: [
+          {
+            ruleId: "rule_edit",
+            title: "Fix where the invariant lives",
+            state: "active",
+            scope: { ...NO_SCOPE, actions },
+            enforcement: words,
+          },
+        ],
+        unreadable: [],
+        pointResults: "unreadable",
+        now,
+      }).rules.find((entry) => entry.ruleId === "rule_edit")?.unenforced;
+    // The same profile is shown as checked for the actions its point sees, and as
+    // scope_uncovered once the scope names an action it does not (review of #1931).
+    expect(row(["assign"])).toBeNull();
+    expect(row(["assign", "edit"])).toBe("scope_uncovered");
+  });
+
   it("never shows a count of results it could not read", () => {
     const report = ownerRuleDayReport({
       day: "2026-12-06",

@@ -277,6 +277,33 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(listed).not.toContain("rule_d");
   });
 
+  it("names the scope actions no point acts on, beside the rule's scope_uncovered (ADR-0852)", () => {
+    const listed = formatRuleEnforcement({
+      rules: [
+        {
+          ruleId: "rule_edit",
+          title: "Fix where the invariant lives",
+          state: "active",
+          scope: { ...NO_SCOPE, actions: ["assign", "edit", "push"] },
+          enforcement: {
+            basedOn: sha256("rule_edit"),
+            points: [{ point: "turn_words", check: "the turn that reports a fix" }],
+            none: null,
+            noMechanism: [],
+            by: "lervo",
+            evidenceRefs: [evidence],
+            decidedAt: "2026-12-18T00:00:00.000Z",
+          },
+        },
+      ],
+      unreadable: [],
+    });
+    expect(listed).toContain(
+      "rule_edit  Fix where the invariant lives  [owner_rule_unenforced: scope_uncovered]",
+    );
+    expect(listed).toContain("  no point acts on its scope's edit, push\n");
+  });
+
   it("drops the profile when the owner rewrites the rule, so the new text is decided again", async () => {
     const root = await migrated();
     expect((await run(root, ["set", ruleId, "--none", "policy"], yes)).status).toBe(0);
