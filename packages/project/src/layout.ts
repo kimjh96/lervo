@@ -48,6 +48,28 @@ export const lervoRelativePaths = {
   workstreams: ".lervo/state/workstreams",
 } as const;
 
+/**
+ * The entries under `.lervo/` that belong to one checkout and are never committed or shared, as
+ * `.lervo/.gitignore` patterns: the events, content, and state of this checkout. Lervo writes them
+ * as that file, and a sync of an uncommitted `.lervo/` leaves them out even where the file is
+ * missing (pli_b2088162).
+ */
+export const lervoCheckoutLocalEntries = [
+  "data/",
+  "state/",
+  "knowledge/convergence-delegation.json",
+] as const;
+
+/** Whether `path`, relative to the repository and under `.lervo/`, is one checkout's own. */
+export function isLervoCheckoutLocal(path: string): boolean {
+  const prefix = `${lervoRelativePaths.root}/`;
+  if (!path.startsWith(prefix)) return false;
+  const inside = path.slice(prefix.length);
+  return lervoCheckoutLocalEntries.some((entry) =>
+    entry.endsWith("/") ? inside.startsWith(entry) : inside === entry,
+  );
+}
+
 export const previousBrandRelativePaths = {
   root: ".roven",
 } as const;
