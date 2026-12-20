@@ -257,7 +257,7 @@ export {
 } from "./owner-rule-line-check-cursor.js";
 export {
   hasUndelivered,
-  sendBackCovers,
+  sendBackCarries,
   takeUndelivered,
   type JudgedWords,
   type RuleSendBack,

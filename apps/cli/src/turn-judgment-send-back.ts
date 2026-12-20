@@ -1,10 +1,12 @@
 // ADR-0854 at `Stop`: what a `Stop`'s judgment sends back, and what it leaves to the send-back.
 // A violation the hold does not name goes into the session's send-back record, whatever its rule,
 // and goes back at the session's next tool call; a break the record already carries is never held
-// again, so one break is told once, by whichever path reached it first.
+// again, so one break is told once, by whichever path reached it first. A send-back not yet
+// delivered carries only its own break: it reaches the agent at the next tool call, after the turn
+// ends, so a later break of its rule is still held.
 import {
   judgedTurnWords,
-  sendBackCovers,
+  sendBackCarries,
   type OwnerRuleTurnJudgment,
   type RuleSendBackRecord,
   type RuleSendBackTurnPart,
@@ -40,7 +42,7 @@ export function heldUnlessSentBack(
 ): CountedOnly {
   return (violation, place) =>
     countedOnly(violation, place) ||
-    (record?.sendBacks.some((item) => sendBackCovers(item, violation, place)) ?? false);
+    (record?.sendBacks.some((item) => sendBackCarries(item, violation, place)) ?? false);
 }
 
 /**

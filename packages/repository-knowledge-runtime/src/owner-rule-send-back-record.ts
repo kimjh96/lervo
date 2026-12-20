@@ -112,31 +112,59 @@ export function emptySendBackRecord(provider: "claude" | "codex", now: Date): Ru
   };
 }
 
+/** A break, found by a judgment of the words `where`, as a send-back is matched against it. */
+type FoundBreak = { ruleId: string; at?: number | undefined };
+type FoundWhere = {
+  path?: string | null | undefined;
+  turn?: { key: string; part: RuleSendBackTurnPart } | undefined;
+};
+
+/** Whether `item` and the break have places in the same transcript, or null when either has none. */
+function samePlaces(item: RuleSendBack, violation: FoundBreak, where: FoundWhere): boolean | null {
+  if (item.at === undefined || violation.at === undefined) return null;
+  return item.path !== null && item.path === where.path;
+}
+
 /**
- * Whether `item` already covers `violation`, found by a judgment of the words `where`: telling
- * `item` tells of it. When both places are known, that is the same rule broken in the same
- * transcript at the same place, whichever judgment found it first, or written before `item` was
- * delivered, so one send-back tells every break of its rule the agent wrote before hearing of it
- * and a break written after is its own, in the same turn as in a later one. When either place is
- * not known, it is the same turn part; words of no known place and no turn are covered by
- * nothing, so a break may be told twice, never not at all.
+ * Whether `item` carries `violation` now: it names the same break, or it reached the agent after
+ * the break was written, so the agent heard of the rule since. When both places are known, that is
+ * the same rule in the same transcript at the same place, or at a place before its delivery. When
+ * either place is not known, it is the same turn part; words of no known place and no turn are
+ * carried by nothing, so a break may be told twice, never not at all. A `Stop` holds what no
+ * send-back carries: one not yet delivered reaches the agent only at its next tool call, which
+ * comes after the turn ends, so it never stands in for the hold of a later break.
  */
-export function sendBackCovers(
+export function sendBackCarries(
   item: RuleSendBack,
-  violation: { ruleId: string; at?: number | undefined },
-  where: {
-    path?: string | null | undefined;
-    turn?: { key: string; part: RuleSendBackTurnPart } | undefined;
-  },
+  violation: FoundBreak,
+  where: FoundWhere,
 ): boolean {
   if (item.ruleId !== violation.ruleId) return false;
-  if (item.at !== undefined && violation.at !== undefined) {
-    if (item.path === null || item.path !== where.path) return false;
+  const placed = samePlaces(item, violation, where);
+  if (placed !== null) {
+    const { at } = violation;
     const delivered = item.deliveredOffset;
-    return item.at === violation.at || delivered === undefined || violation.at < delivered;
+    return (
+      placed && at !== undefined && (item.at === at || (delivered !== undefined && at < delivered))
+    );
   }
   const turn = where.turn;
   return turn !== undefined && item.turn?.key === turn.key && item.turn.part === turn.part;
+}
+
+/**
+ * Whether recording `violation` adds nothing to `item`: `item` carries it, or `item` is not
+ * delivered yet and the break is in the same transcript, so its delivery tells the agent of every
+ * break of its rule written before it. One send-back tells them all; a break written after its
+ * delivery is its own, in the same turn as in a later one.
+ */
+function sendBackCovers(item: RuleSendBack, violation: FoundBreak, where: FoundWhere): boolean {
+  if (sendBackCarries(item, violation, where)) return true;
+  return (
+    item.ruleId === violation.ruleId &&
+    item.deliveredOffset === undefined &&
+    samePlaces(item, violation, where) === true
+  );
 }
 
 const quoted = (text: string) => {

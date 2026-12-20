@@ -10,6 +10,7 @@ import {
   hasUndelivered,
   MAXIMUM_SEND_BACKS,
   SEND_BACK_RULE_CHARACTERS,
+  sendBackCarries,
   SEND_BACKS_PER_DENIAL,
   takeUndelivered,
   withJudgedWords,
@@ -153,6 +154,31 @@ describe("the send-back record (ADR-0854)", () => {
     expect(
       withJudgedWords(told, judged({ ...stop, violations: [earlier], send: [earlier] })).sendBacks,
     ).toHaveLength(2);
+  });
+
+  it("carries only its own break until delivered, and every earlier break of its rule after", () => {
+    const words = judged({
+      violations: [broke(LANGUAGE, "a", 40)],
+      send: [broke(LANGUAGE, "a", 40)],
+    });
+    const pending = withJudgedWords(emptySendBackRecord("claude", now), words);
+    const [item] = pending.sendBacks;
+    const where = { path: PATH };
+    // Not delivered yet: recording a later break of its rule adds nothing, since its delivery
+    // tells of it, but the send-back carries only the break it names, so a `Stop` still holds it.
+    const later60 = broke(LANGUAGE, "c", 60);
+    expect(
+      withJudgedWords(pending, judged({ violations: [later60], send: [later60] })).sendBacks,
+    ).toHaveLength(1);
+    expect(sendBackCarries(item!, broke(LANGUAGE, "a", 40), where)).toBe(true);
+    expect(sendBackCarries(item!, later60, where)).toBe(false);
+    // Delivered at 50: it carries the breaks written before, not after, and nothing of another
+    // rule or transcript.
+    const [told] = takeUndelivered(pending, later(1_000), 50).record.sendBacks;
+    expect(sendBackCarries(told!, broke(LANGUAGE, "b", 45), where)).toBe(true);
+    expect(sendBackCarries(told!, later60, where)).toBe(false);
+    expect(sendBackCarries(told!, broke(EVIDENCE, "b", 45), where)).toBe(false);
+    expect(sendBackCarries(told!, broke(LANGUAGE, "b", 45), { path: "/other.jsonl" })).toBe(false);
   });
 
   it("settles a delivered send-back kept by later judged words that do not break its rule", () => {

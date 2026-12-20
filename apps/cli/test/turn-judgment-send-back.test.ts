@@ -103,3 +103,52 @@ describe("a break repeated in the same turn after its send-back (ADR-0854)", () 
     ]);
   });
 });
+
+const toolCall = (id: string) =>
+  JSON.stringify({
+    type: "assistant",
+    message: {
+      id,
+      model: "m",
+      content: [{ type: "tool_use", id: `tool-${id}`, name: "Bash", input: { command: "ls" } }],
+    },
+  });
+
+describe("a break after the last tool call when the record holds an undelivered send-back (ADR-0854)", () => {
+  it("is held at the Stop, which leaves the earlier break to the send-back", async () => {
+    // The line check at the tool call found the first message; its send-back would reach the agent
+    // only at the next tool call, which comes after this turn ends.
+    const turn = await setUp({
+      lines: [assistant("m1", "Now the diffs."), toolCall("t1"), assistant("m2", "Now the tests.")],
+    });
+    await lineCheck(turn.root, { start: 0, end: 2 }, [{ quote: "Now the diffs.", at: 0 }]);
+    const held = await turnJudgmentAtStop(turn.input, turn.ports);
+    expect(held).toContain('"Now the tests."');
+    expect(held).not.toContain('"Now the diffs."');
+    expect(await sendBacks(turn.root)).toEqual([
+      { quote: "Now the diffs.", at: 0, outcome: "pending" },
+    ]);
+  });
+});
+
+describe("a last message the transcript does not hold yet, after a send-back (ADR-0854)", () => {
+  it("is held at the Stop as a break after the delivery", async () => {
+    const turn = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+      lastAssistantMessage: "Now the tests.",
+    });
+    await lineCheck(turn.root, { start: 0, end: 1 }, [{ quote: "Now the diffs.", at: 0 }]);
+    await updateSendBackRecord(
+      turn.root,
+      session,
+      (current) => ({ record: takeUndelivered(current!, now, 1).record, result: null }),
+      { waitMs: 200 },
+    );
+    const held = await turnJudgmentAtStop(turn.input, turn.ports);
+    expect(held).toContain('"Now the tests."');
+    expect(held).not.toContain('"Now the diffs."');
+    expect(await sendBacks(turn.root)).toEqual([
+      { quote: "Now the diffs.", at: 0, outcome: "broken_again" },
+    ]);
+  });
+});
