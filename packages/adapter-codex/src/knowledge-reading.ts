@@ -1,5 +1,5 @@
-// Knowledge delivery for Codex (ADR-0687, delivery): which tool calls write or run a consequential
-// action, and how Codex's `PreToolUse` hook carries Lervo's answer. Codex sends shell commands as
+// Knowledge delivery for Codex (ADR-0687, delivery): which tool calls read, write, or run a
+// consequential action, and how Codex's `PreToolUse` hook carries Lervo's answer. Codex sends shell commands as
 // `Bash` and file edits as `apply_patch`, with the same output shape as Claude Code. The package
 // exports this module alone as `./knowledge`, so the terminal hook runtime reads tool calls
 // without loading the adapter. Codex runs a repository's hooks only in a path its owner trusted;
@@ -12,11 +12,7 @@ import type {
   KnowledgeToolCall,
   KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
-import {
-  shellCommandWords,
-  shellConsequentialActions,
-  shellStatements,
-} from "@lervo/adapter-contract/shell";
+import { shellStatementCalls } from "@lervo/adapter-contract/shell";
 
 import { codexTurnToolResultReader } from "./transcript-tool-results.js";
 
@@ -70,9 +66,8 @@ function shellCommand(input: unknown): string | null {
 }
 
 /**
- * What a Codex tool call does for knowledge delivery: the consequential actions a shell command
- * runs in its direct statements, in order, and the files a patch writes. A shell read is not
- * classified, so it brings only the rules that apply to every action. What another program the
+ * What a Codex tool call does for knowledge delivery: what a shell command's direct statements
+ * read, run, and may write (ADR-0860), and the files a patch writes. What another program the
  * command runs does is not read (ADR-0808).
  */
 export function codexKnowledgeToolCalls(
@@ -87,9 +82,7 @@ export function codexKnowledgeToolCalls(
   if (toolName !== "Bash") return [];
   const command = shellCommand(input);
   if (command === null) return [];
-  return shellStatements(command).flatMap((statement) =>
-    shellConsequentialActions(shellCommandWords(statement.words)),
-  );
+  return shellStatementCalls(command, workingDirectory);
 }
 
 /**

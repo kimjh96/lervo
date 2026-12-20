@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2af50b437f8eab701b41fb85"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Hold a shell statement Lervo does not model as a possible write until the session holds the owner rules for editing, without counting its paths as written."

@@ -1,0 +1,55 @@
+# ADR-0862: Find changed code no canon names and have its author name it
+
+Status: `accepted`  
+Date: 2026-12-21  
+Amends: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (what Stop records and the next turn shows)  
+Related: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) section 8 (a query prefers the canon nearest its target; this decision gets the target named), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (freshness of documents that name a path), [Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md), pli_354064ecaaa10e997f77dbf3
+
+## Context
+
+ADR-0852 section 8 makes a query prefer the canon nearest its target. That only helps when the canon names the target. The [Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md) counted the code paths edited after a query: a canonical document named 41 of 192. For 73, the nearest named key was a middle directory. For 55, only a top-level directory was named, and for 23 nothing was. Nothing in Lervo found such a path, and nobody was asked to name it, so the share could not rise.
+
+## Decision
+
+### Who finds the path
+
+At Stop, the turn governance step ([ADR-0552](0552-check-changes-against-the-canon-that-names-them.md)) finds each changed code path that no canonical document names. A changed path is a code path when it is not Markdown and the knowledge intake policy (`.lervo/knowledge/policy.yaml` and its defaults) does not treat it as generated. A generated path, such as a release intent under `.changes/` or a lockfile, carries no rule of its own, so no canon is asked to name it. It is named when the governing index has an entry for the path itself. A directory above it does not count. The step reads the governing index, the intake policy, and the turn's changed paths. It is deterministic and calls no model.
+
+The governing index is rebuilt only after tracked Markdown changes, so at Stop it cannot see a name the turn itself wrote. The step therefore also reads each Markdown document the turn changed and judges it by the index's own rule (`documentGoverns` in `packages/repository-knowledge/src/document-governing-index.ts`): the role its path has in the repository layout, whether its current bytes mark it historical, and whether it sits in a `roadmap` directory. It judges every changed document the same way, whether or not the index has read it, so a superseded decision or a new evidence note names nothing. It counts a path as named when that document writes the full repository path in inline code, or links to it with a relative Markdown link. A document over 512 KiB, or one that cannot be read, names nothing at this Stop; the next index rebuild counts it. The code is `apps/cli/src/turn-governance.ts` and `apps/cli/src/turn-governance-edited-canon.ts`.
+
+### Who writes the name, and how
+
+The agent that changed the path writes the name. Lervo never writes it, because only that agent knows which rule the file carries out, and a name Lervo wrote would put Lervo-managed bytes inside a user-owned document. The same session's next turn shows the line that ADR-0552 already shows, with one more sentence:
+
+> No canonical document names `<paths>`, which this session's last turn changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as `<documents>`; a file no rule is about needs no name.
+
+The line names up to three paths and three documents. It suggests the documents that name the path's nearest directory below the top level. When only a top-level directory such as `apps/` is named, or nothing is, it suggests the canonical documents the turn selected. A top-level convention covers every file under it, so naming the file there would not tell a query which rule the file carries out. The line is a check, not a block. A file no rule is about, such as a test helper, needs no name, and the agent decides that.
+
+### Health reports the named share
+
+Each turn record gains `codePathCount` and `namedPathCount`. The Find value sums them over seven days, and the Find gap line adds "N/M changed code paths named by canon". Both stay absent until a turn records them, never zero.
+
+## State, events, privacy, and failure meaning
+
+- `.lervo/state/turn-governance.json` stays at `schemaVersion: 2`. Turns gain optional `codePathCount` and `namedPathCount`. Pending checks gain optional `unnamed` and `nameIn` (at most three each). Earlier readers ignore the new fields.
+- The fields hold repository paths and counts, never content. No event is added.
+- The edited-document read happens only at Stop and reads only documents the turn changed. A failure there, including a layout that cannot be read, loses that turn's in-turn names, never the record, and never blocks Stop.
+- An intake policy that cannot be read leaves the turn's `codePathCount` and `namedPathCount` absent, so the counts read as unknown, never as every path counted.
+
+## Consequences
+
+- A path changed in two turns counts twice, so the share is compared with a baseline only as a share, not as counts.
+- Naming more code paths makes more documents suspect under [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) when that code changes. This is intended: the document that names the file is the one to keep current.
+- The Find evidence does not write how it chose its 192 code paths, so whether its 41 of 192 compares with this share is unknown. Under this decision's definition, Bora's probe on #1953 (pli_a512616f166d0230c6958fcb) counted 316 changed paths that are not Markdown over the last 80 non-merge main commits before it, against the index of that day. Without the 46 release intents, none of them named, 67 of 270 are named. Whether other generated paths, such as lockfiles, are among the 270 is not recorded.
+- The named share is the outcome measure. This decision is delivered when the installed CLI shows it above 67 of 270.
+
+## Rejected alternatives
+
+- **Lervo writes the name.** It would have to choose a document and a place for a rule it does not know, and it would write into user-owned canon.
+- **Block Stop until the path is named.** A block costs another provider turn on every unnamed change, and many changed files carry no rule.
+- **Count a directory name as naming the path.** That is the state the evidence measured; a query cannot tell which of many documents under `apps/cli/` governs one file.
+
+## Verification
+
+- `apps/cli/test/turn-governance.test.ts` covers paths named and unnamed by the index, the suggested documents for a middle and a top-level directory, the line, names written in the turn by an edited canonical document and a new document, a roadmap, a superseded decision old or new, and an evidence note that name nothing, a release intent no one is asked to name, an unreadable intake policy that leaves the counts absent, a Stop without the checkout, the per-turn counts and their seven-day sum, and relative link resolution.
+- `apps/cli/test/repository-health-projection.test.ts` covers the named share in the Find value and line, and its absence when no turn counted it.

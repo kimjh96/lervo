@@ -1,7 +1,8 @@
 # ADR-0328: Make qualified Lexical v2 the product default
 
 Status: `accepted`  
-Date: 2026-09-01
+Date: 2026-09-01  
+Amended by: [ADR-0861](0861-make-the-scoring-v4-lexical-v2-build-the-qualified-product-default.md) (which lexical-v2 build the product default binds)
 
 ## Context
 

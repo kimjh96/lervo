@@ -308,10 +308,11 @@ export function selectKnowledgeDelivery(input: {
   // Only a rule whose full text the reason carries is a cause to deny. An action or a write is
   // denied again while a rule it selects is undelivered (ADR-0729): each denial brings at least one
   // more whole rule, so the retries end, and the call runs once the session holds them all.
-  const keys =
-    (trigger.kind === "write" || trigger.kind === "action") && loaded.length > 0
-      ? scopeKeys(trigger, loaded)
-      : [];
+  // A possible write may write nothing, so the rules for every action ride on it as on a read and
+  // only the rules for editing it selects hold it (ADR-0860).
+  const scoped =
+    trigger.kind === "action" || (trigger.kind === "write" && trigger.possible !== true);
+  const keys = scoped && loaded.length > 0 ? scopeKeys(trigger, loaded) : [];
   // A `reference` or dormant rule, shown by its title, never denies (delivery, "Before an action").
   const fullRule = (candidate: Candidate) => full.includes(candidate);
   const deny =

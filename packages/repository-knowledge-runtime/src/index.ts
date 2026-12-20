@@ -73,6 +73,7 @@ export {
   listKnowledgeSkills,
   readDeliverableKnowledgeRules,
   readKnowledgeRule,
+  readKnowledgeRuleSetDigest,
   readKnowledgeSkill,
   type DeliverableKnowledgeRules,
   type KnowledgeRuleEntry,
@@ -244,6 +245,33 @@ export {
   type TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
 export { turnAwaitsResident } from "./owner-rule-turn-rejudge-target.js";
+export {
+  judgedTurnWords,
+  judgedWords,
+  SEND_BACK_LOCK_WAIT_MS,
+  sendBackTurnJudgment,
+} from "./owner-rule-send-back.js";
+export {
+  claimLineCheck,
+  finishLineCheck,
+  type LineCheckClaim,
+} from "./owner-rule-line-check-cursor.js";
+export {
+  hasUndelivered,
+  sendBackCarries,
+  takeUndelivered,
+  type JudgedWords,
+  type RuleSendBack,
+  type RuleSendBackRecord,
+  type RuleSendBackTurnPart,
+} from "./owner-rule-send-back-record.js";
+export {
+  readSendBackRecord,
+  readSendBackRecords,
+  SendBackRecordUnreadableError,
+  updateSendBackRecord,
+  type SendBackSession,
+} from "./owner-rule-send-back-store.js";
 export {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
@@ -488,6 +516,7 @@ export {
 } from "./continuity-inspection.js";
 export {
   KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION,
+  isKnowledgeResidentHoldReason,
   knowledgeResidentHoldReason,
   startKnowledgeResidentHold,
   type KnowledgeResidentHoldReason,

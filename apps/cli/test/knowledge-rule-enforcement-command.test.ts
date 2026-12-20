@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeRuleBlock, sha256 } from "@lervo/repository-knowledge";
+import { knowledgeRuleBlock, sha256, type KnowledgeRuleScope } from "@lervo/repository-knowledge";
 import {
   ownerRuleDayReport,
   readDeliverableKnowledgeRules,
@@ -33,6 +33,7 @@ import {
   storeCommandRepository,
 } from "./knowledge-store-command-fixture.js";
 
+const NO_SCOPE: KnowledgeRuleScope = { paths: [], roles: [], phases: [], actions: [] };
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
 let stateDirectory = "";
@@ -209,8 +210,6 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
             },
           }),
         ],
-        end: 0,
-        earlierNotRead: false,
       },
       executionRoot: root,
     });
@@ -263,10 +262,10 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
   it("lists the rules in force, dormant ones included, and never a superseded or retired one", () => {
     const listed = formatRuleEnforcement({
       rules: [
-        { ruleId: "rule_a", title: "In force", state: "active" },
-        { ruleId: "rule_b", title: "Dormant", state: "dormant" },
-        { ruleId: "rule_c", title: "Superseded", state: "superseded" },
-        { ruleId: "rule_d", title: "Retired", state: "retired" },
+        { ruleId: "rule_a", title: "In force", state: "active", scope: NO_SCOPE },
+        { ruleId: "rule_b", title: "Dormant", state: "dormant", scope: NO_SCOPE },
+        { ruleId: "rule_c", title: "Superseded", state: "superseded", scope: NO_SCOPE },
+        { ruleId: "rule_d", title: "Retired", state: "retired", scope: NO_SCOPE },
       ],
       unreadable: [],
     });
@@ -274,6 +273,33 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(listed).toContain("rule_b  Dormant");
     expect(listed).not.toContain("rule_c");
     expect(listed).not.toContain("rule_d");
+  });
+
+  it("names the scope actions no point acts on, beside the rule's scope_uncovered (ADR-0852)", () => {
+    const listed = formatRuleEnforcement({
+      rules: [
+        {
+          ruleId: "rule_edit",
+          title: "Fix where the invariant lives",
+          state: "active",
+          scope: { ...NO_SCOPE, actions: ["assign", "edit", "push"] },
+          enforcement: {
+            basedOn: sha256("rule_edit"),
+            points: [{ point: "turn_words", check: "the turn that reports a fix" }],
+            none: null,
+            noMechanism: [],
+            by: "lervo",
+            evidenceRefs: [evidence],
+            decidedAt: "2026-12-18T00:00:00.000Z",
+          },
+        },
+      ],
+      unreadable: [],
+    });
+    expect(listed).toContain(
+      "rule_edit  Fix where the invariant lives  [owner_rule_unenforced: scope_uncovered]",
+    );
+    expect(listed).toContain("  no point acts on its scope's edit, push\n");
   });
 
   it("drops the profile when the owner rewrites the rule, so the new text is decided again", async () => {
@@ -415,24 +441,27 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
             ruleId: "rule_words",
             title: "Words",
             state: "active",
+            scope: NO_SCOPE,
             enforcement: profile("turn_words"),
           },
           {
             ruleId: "rule_review",
             title: "Review",
             state: "active",
+            scope: NO_SCOPE,
             enforcement: profile("review"),
           },
           {
             ruleId: "rule_reviews",
             title: "Reviews",
             state: "active",
+            scope: NO_SCOPE,
             enforcement: {
               ...profile("review"),
               points: [{ point: "tool_call", check: "deny path ~/orca" }],
             },
           },
-          { ruleId: "rule_new", title: "New", state: "active" },
+          { ruleId: "rule_new", title: "New", state: "active", scope: NO_SCOPE },
         ],
         unreadable: [],
         pointResults: {

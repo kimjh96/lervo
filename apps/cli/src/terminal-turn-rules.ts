@@ -63,8 +63,8 @@ function selectedBy(
 }
 
 /**
- * The line for a call the hook let run, or null when it wrote nothing: each rule its writes
- * select, held when `delivered`, the set before this call's answer, holds it in full. Text the
+ * The line for a call the hook let run, or null when it may write nothing: each rule its writes,
+ * possible ones too (ADR-0860), select, held when `delivered`, the set before this call's answer, holds it in full. Text the
  * answer itself carries reaches the model after the call was written, so it does not count.
  */
 export function checkedWriteLine(input: {
@@ -90,12 +90,16 @@ export function checkedWriteLine(input: {
     sessionDigest: sha256(input.providerSessionId),
     agentId: input.agentId,
     version: input.version,
-    paths: [...new Set(writes.flatMap((write) => write.paths))],
+    // A possible write selects its rules, but names paths it may never write (ADR-0860).
+    paths: [...new Set(writes.flatMap((write) => (write.possible === true ? [] : write.paths)))],
     rules,
   };
 }
 
-/** The line for writes that ran without a check, because their hook did not finish. */
+/**
+ * The line for writes that ran without a check, because their hook did not finish; a call that
+ * may write (ADR-0860) counts, since what it wrote went unchecked as well.
+ */
 export function uncheckedWriteLine(input: {
   calls: readonly { kind: string }[];
   adapter: TerminalIntegrationProvider;

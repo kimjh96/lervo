@@ -140,7 +140,8 @@ describe("the turn's file steps at Stop", () => {
   });
 
   it("never counts a read or write that failed, was refused, or got no result (ADR-0852, section 5)", async () => {
-    // Orin's cases from the review of #1903 at 12d0f0518, and a refused edit.
+    // Orin's cases from the review of #1903 at 12d0f0518, a refused edit, and Bora's edit that ran
+    // and failed from the review of #1905 at 5c1b18b19.
     const checkout = "/work/repo";
     const read = { file_path: "/work/repo/docs/release.md" };
     const { start, end } = await transcript(
@@ -164,6 +165,16 @@ describe("the turn's file steps at Stop", () => {
           },
         ),
         called("msg_4", "Read", read, null),
+        called(
+          "msg_5",
+          "Edit",
+          { file_path: "/work/repo/docs/storage.md" },
+          {
+            content:
+              "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>",
+            is_error: true,
+          },
+        ),
       ].join(""),
     );
     const steps = await turnFileSteps({
@@ -174,6 +185,71 @@ describe("the turn's file steps at Stop", () => {
     });
     expect(steps).toEqual({ status: "observed", steps: [] });
     expect(turnLoaded(steps, selected, checkout)).toMatchObject({ documentIds: [], readCount: 0 });
+  });
+
+  it("orders a read before an edit that failed and the same edit made again as read, then write", async () => {
+    // Bora's order from the review of #1905 at 5c1b18b19: the failed edit wrote nothing, so the
+    // read that follows it still comes before the path was first edited.
+    const storage = "/work/repo/src/storage.ts";
+    const { start, end } = await transcript(
+      "",
+      [
+        called(
+          "msg_1",
+          "Edit",
+          { file_path: storage },
+          {
+            content: "<tool_use_error>File has not been read yet.</tool_use_error>",
+            is_error: true,
+          },
+        ),
+        called("msg_2", "Read", { file_path: "/work/repo/docs/storage.md" }),
+        called("msg_3", "Edit", { file_path: storage }, { content: "The file has been updated." }),
+      ].join(""),
+    );
+    expect(
+      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+    ).toEqual({
+      status: "observed",
+      steps: [
+        { kind: "read", paths: ["/work/repo/docs/storage.md"] },
+        { kind: "write", paths: [storage] },
+      ],
+    });
+  });
+
+  it("counts a patch as written only when the provider marked its result as no error", async () => {
+    // Codex marks a patch item completed or failed; a direct call's output carries no mark.
+    const patch = (path: string) => `*** Begin Patch\n*** Add File: ${path}\n+x\n*** End Patch`;
+    const event = (item: Record<string, unknown>) =>
+      `${JSON.stringify({
+        timestamp: "2026-12-08T10:00:04.000Z",
+        type: "event_msg",
+        payload: { type: "item_completed", thread_id: "thread-1", turn_id: "turn-1", item },
+      })}\n`;
+    const direct = (id: string, input: string, output: string) =>
+      [
+        { type: "custom_tool_call", status: "completed", call_id: id, name: "apply_patch", input },
+        { type: "custom_tool_call_output", call_id: id, output },
+      ]
+        .map(
+          (payload) =>
+            `${JSON.stringify({ timestamp: "2026-12-08T10:00:01.000Z", type: "response_item", payload })}\n`,
+        )
+        .join("");
+    const change = (id: string, path: string, status: string) =>
+      event({ type: "FileChange", id, changes: { [path]: { type: "add", content: "x" } }, status });
+    const { start, end } = await transcript(
+      "",
+      [
+        change("p1", "/work/repo/failed.ts", "failed"),
+        direct("p2", patch("/work/repo/unmarked.ts"), "Success."),
+        change("p3", "/work/repo/written.ts", "completed"),
+      ].join(""),
+    );
+    expect(
+      await turnFileSteps({ provider: "codex", start, end, workingDirectory: "/work/repo" }),
+    ).toEqual({ status: "observed", steps: [{ kind: "write", paths: ["/work/repo/written.ts"] }] });
   });
 
   it("counts a refused shell command as no step, and one that ran and failed as unobserved", async () => {
@@ -237,7 +313,12 @@ describe("the turn's file steps at Stop", () => {
   });
 
   it("reads every call of a turn longer than one chunk, from its first line", async () => {
-    const filler = called("msg_f", "Bash", { command: `echo ${"x".repeat(2 * 1024 * 1024)}` });
+    // A call longer than a chunk to a tool that is not a file tool: an unobserved step that names
+    // no path, so the chunks alone decide the steps (a shell command's words may be writes).
+    const filler = called("msg_f", "WebFetch", {
+      url: "https://example.com",
+      prompt: "x".repeat(2 * 1024 * 1024),
+    });
     const { start, end } = await transcript(
       called("msg_0", "Read", { file_path: "/w/docs/earlier.md" }),
       [

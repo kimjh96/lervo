@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1e0214d48bd8b0911fba5885"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Check an agent's memory against owner rules past the call cap in parts, so a long rule set no longer stays partial."

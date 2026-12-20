@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-19
-Related: [ADR-0846](0846-judge-the-worker-roles-checks-on-work-done.md), [ADR-0700](0700-call-agents-only-when-work-changes.md), [work commands](../../../specifications/knowledge/work-records/commands.md#role-checks), `pli_785f456a`, `pli_1ad10a0d`
+Related: [ADR-0846](0846-judge-the-worker-roles-checks-on-work-done.md), [ADR-0700](0700-call-agents-only-when-work-changes.md), [role checks](../../../specifications/knowledge/work-records/role-checks.md), `pli_785f456a`, `pli_1ad10a0d`
 
 ## Context
 
@@ -45,7 +45,7 @@ A verified release install already writes `lervo-host-install.json` into its ins
 
 ## Consequences
 
-- `work done` judges `installed_app` checks from recorded runs; `tests` and the other categories are still `unknown` as unread.
+- `work done` judges `installed_app` checks from recorded runs; the other categories are still `unknown` as unread, except `tests`, which [ADR-0859](0859-record-test-runs-bound-to-the-works-commit-as-evidence.md) reads from recorded test runs.
 - The installed ADE has no recorder yet. An ADE run cannot be recorded until the ADE writes the same run line with its own install identity. Until then an `installed_app` check about the ADE stays `unknown` as `installed_run_unrecorded`, which says the run is missing rather than failed. A CLI run recorded under such a check is the runner's explicit claim; its evidence names the CLI command and release, so a reviewer sees what it proves.
 - No role source names `installed_app` yet (ADR-0846 decision 6). The reader changes no judgment until a role names the category, and until then every `work installed` fails with `work_installed_check_unknown`.
 

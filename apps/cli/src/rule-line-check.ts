@@ -1,0 +1,194 @@
+// ADR-0854 (the build of ADR-0852 §4): a tool call's line check. It claims the session's words
+// written since its last check, judges them against every owner rule about the turn's words, and
+// records what it confirmed broken in the session's send-back record, from which a later tool call
+// is denied once with the rule and the words. The hook never waits for it: its reads run in the
+// hook's slot, its judgment is parked, so the call runs while the check is made.
+import { lstat } from "node:fs/promises";
+
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import {
+  claimLineCheck,
+  finishLineCheck,
+  judgedWords,
+  judgeOwnerRuleTurn,
+  SEND_BACK_LOCK_WAIT_MS,
+  turnJudgmentEvidence,
+  type LineCheckClaim,
+  type OwnerRuleTurnJudgment,
+} from "@lervo/repository-knowledge-runtime";
+
+import { lineWordsSince, type LineWords } from "./rule-line-words.js";
+import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { parkedTurnJudgment } from "./turn-judgment-parking.js";
+import { turnWordsRules, type TurnJudgmentRule } from "./turn-judgment-rules.js";
+
+/** How long one check's judgment may take; past it its words are counted unchecked. */
+export const LINE_CHECK_JUDGMENT_MS = 60_000;
+/** How long a call waits to claim its stretch; past it the next call claims it. */
+const CLAIM_LOCK_WAIT_MS = 200;
+
+export interface RuleLineCheckInput {
+  evidenceRoot: string;
+  executionRoot: string;
+  provider: "claude" | "codex";
+  providerSessionId: string;
+  transcriptPath: string;
+  reading: KnowledgeDeliveryReading;
+}
+
+export interface RuleLineCheckPorts {
+  openAsk: OpenTurnJudgmentAsk;
+  /** The owner rules about the turn's words; null when they cannot be read. */
+  rules(input: {
+    evidenceRoot: string;
+    executionRoot: string;
+    now: Date;
+  }): Promise<TurnJudgmentRule[] | null>;
+  now(): Date;
+  /** The `performance.now()` clock the judgment's deadline is on. */
+  clock(): number;
+}
+
+/** What one check did. */
+export type RuleLineCheckResult =
+  /** The transcript is not a regular file, or the session has no new words, or a check runs. */
+  | "not_claimed"
+  /** The claimed stretch could not be read; the next call claims it again. */
+  | "released"
+  /** The stretch was read and recorded, judged or counted unchecked. */
+  | "finished"
+  /** Another call took the stretch over first; its finding stands. */
+  | "superseded";
+
+/** The words the stretch holds and how the judgment went, as the cursor records it. */
+async function judged(
+  input: RuleLineCheckInput,
+  ports: RuleLineCheckPorts,
+  words: LineWords,
+): Promise<{
+  unchecked: number;
+  judgment: OwnerRuleTurnJudgment | null;
+  rules: TurnJudgmentRule[];
+}> {
+  const read = words.end - words.start;
+  const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
+  // Words with no message of the agent in them break no rule about its words: no call is made.
+  if (!messages.some((entry) => entry.kind === "text" && entry.text.trim() !== ""))
+    return { unchecked: words.skipped, judgment: null, rules: [] };
+  const rules = await ports.rules({ ...input, now: ports.now() });
+  if (rules === null) return { unchecked: words.skipped + read, judgment: null, rules: [] };
+  if (rules.length === 0) return { unchecked: words.skipped, judgment: null, rules };
+  const evidence = {
+    ...turnJudgmentEvidence({
+      reading: input.reading,
+      transcript: {
+        lines: words.lines,
+        starts: words.starts,
+        end: words.end,
+        earlierNotRead: words.skipped > 0,
+      },
+      lastMessage: null,
+      executionRoot: input.executionRoot,
+      openWork: [],
+    }),
+    turnRunning: true as const,
+  };
+  const bound = await ports.openAsk(input.provider, ports.clock() + LINE_CHECK_JUDGMENT_MS);
+  const judgment = await judgeOwnerRuleTurn({ rules, evidence, ask: bound.ask });
+  return {
+    unchecked: words.skipped + (judgment.status === "judged" ? 0 : read),
+    judgment,
+    rules,
+  };
+}
+
+async function finishClaim(
+  input: RuleLineCheckInput,
+  ports: RuleLineCheckPorts,
+  claim: LineCheckClaim,
+): Promise<RuleLineCheckResult> {
+  const session = { provider: input.provider, providerSessionId: input.providerSessionId };
+  let words: LineWords;
+  try {
+    words = await lineWordsSince(input.transcriptPath, claim.start, claim.end, input.reading);
+  } catch {
+    // Nothing was read: the claim is released where it started, for the next call to claim.
+    await finishLineCheck(
+      input.evidenceRoot,
+      session,
+      claim,
+      { end: claim.start, unchecked: 0, judged: null },
+      { waitMs: SEND_BACK_LOCK_WAIT_MS, now: ports.now() },
+    );
+    return "released";
+  }
+  const found = await judged(input, ports, words);
+  const finding = {
+    end: words.end,
+    unchecked: found.unchecked,
+    judged:
+      found.judgment === null
+        ? null
+        : judgedWords({
+            source: "line_check",
+            stretch: { path: input.transcriptPath, start: words.start, end: words.end },
+            rules: found.rules,
+            judgment: found.judgment,
+            // Nothing holds a tool call's words, so every break the check confirms goes back.
+            send: found.judgment.status === "judged" ? found.judgment.violations : [],
+            words: true,
+            now: ports.now(),
+          }),
+  };
+  const finished = await finishLineCheck(input.evidenceRoot, session, claim, finding, {
+    waitMs: SEND_BACK_LOCK_WAIT_MS,
+    now: ports.now(),
+  });
+  return finished ? "finished" : "superseded";
+}
+
+/**
+ * Checks the session's new words: claims them, judges them, and records the finding. Throws when
+ * the send-back record cannot be read or stays locked; the stretch then stays for a later call.
+ */
+export async function checkRuleLine(
+  input: RuleLineCheckInput,
+  ports: RuleLineCheckPorts,
+): Promise<RuleLineCheckResult> {
+  const stats = await lstat(input.transcriptPath).catch(() => null);
+  if (!stats?.isFile()) return "not_claimed";
+  const claim = await claimLineCheck(
+    input.evidenceRoot,
+    { provider: input.provider, providerSessionId: input.providerSessionId },
+    { path: input.transcriptPath, size: stats.size, now: ports.now() },
+    { waitMs: CLAIM_LOCK_WAIT_MS },
+  );
+  return claim === null ? "not_claimed" : finishClaim(input, ports, claim);
+}
+
+/**
+ * Starts the line check of a call already answered, in the checkout `roots` names, without
+ * waiting for it. Its reads drain with the hook's slot; from its first provider call it is parked
+ * as `line_check`. Never rejects.
+ */
+export function startRuleLineCheck(
+  roots: Promise<{ evidenceRoot: string; executionRoot: string }>,
+  call: Omit<RuleLineCheckInput, "evidenceRoot" | "executionRoot">,
+  ports: Omit<RuleLineCheckPorts, "rules"> & Partial<Pick<RuleLineCheckPorts, "rules">>,
+): Promise<RuleLineCheckResult | "failed"> {
+  return parkedTurnJudgment(
+    ports.openAsk,
+    async (openAsk) => {
+      try {
+        const { evidenceRoot, executionRoot } = await roots;
+        return await checkRuleLine(
+          { ...call, evidenceRoot, executionRoot },
+          { rules: turnWordsRules, ...ports, openAsk },
+        );
+      } catch {
+        return "failed" as const;
+      }
+    },
+    "line_check",
+  );
+}

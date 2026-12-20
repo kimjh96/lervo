@@ -108,7 +108,10 @@ const emptyCounts = (): OwnerRuleTurnJudgeCounts => ({
 
 export type { OwnerRuleDayReportPoint };
 
-export type ReportedRule = Pick<KnowledgeRuleProfile, "ruleId" | "title" | "state" | "enforcement">;
+export type ReportedRule = Pick<
+  KnowledgeRuleProfile,
+  "ruleId" | "title" | "state" | "scope" | "enforcement"
+>;
 
 /**
  * Whether a reported rule is in force: neither superseded nor retired. A dormant rule still is.
@@ -180,7 +183,7 @@ export function ownerRuleDayReport(input: {
             : ownerRuleDayReportPoints(rule.ruleId, enforcement, { results, ci: input.ci }),
         none: enforcement?.none ?? null,
         noMechanism: enforcement?.noMechanism ?? [],
-        unenforced: knowledgeRuleUnenforced(enforcement),
+        unenforced: knowledgeRuleUnenforced(enforcement, rule.scope.actions),
         turnJudge: counts.get(rule.ruleId) ?? emptyCounts(),
       };
     }),

@@ -9,13 +9,7 @@ import type {
   KnowledgeToolCall,
   KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
-import {
-  braceWords,
-  namedPath,
-  shellCommandWords,
-  shellConsequentialActions,
-  shellStatements,
-} from "@lervo/adapter-contract/shell";
+import { braceWords, namedPath, shellStatementCalls } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
@@ -32,11 +26,6 @@ const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"] as const;
 export const CLAUDE_KNOWLEDGE_TOOLS = [...READ_TOOLS, "Bash", ...WRITE_TOOLS].join("|");
 const MAXIMUM_REASON_CHARACTERS = CLAUDE_CONTEXT_CHARACTER_LIMIT;
 
-/** Shell commands that read every operand. */
-const READS_OPERANDS = new Set(["cat", "head", "tail", "less", "more", "wc", "nl", "ls", "find"]);
-/** Shell commands whose first operand is a pattern or script, and the rest are paths. */
-const READS_AFTER_PATTERN = new Set(["grep", "rg", "egrep", "sed", "awk"]);
-
 function stringField(input: unknown, name: string): string | null {
   const value = (input ?? {}) as Record<string, unknown>;
   return typeof value[name] === "string" && value[name] !== "" ? (value[name] as string) : null;
@@ -47,42 +36,12 @@ function absolute(path: string, directory: string): string | null {
   return isAbsolute(path) ? resolve(path) : resolve(directory, path);
 }
 
-function shellReadPaths(words: readonly string[], directory: string): string[] {
-  const [command, ...rest] = words;
-  if (command === undefined) return [];
-  const operands = rest.filter((word) => word !== "" && !word.startsWith("-"));
-  if (command === "sed" && rest.some((word) => /^-[a-zA-Z]*i/u.test(word))) return [];
-  const paths = READS_OPERANDS.has(command)
-    ? operands
-    : READS_AFTER_PATTERN.has(command)
-      ? operands.slice(rest.some((word) => word === "-e" || word === "-f") ? 0 : 1)
-      : [];
-  return paths
-    .map((path) => absolute(path, directory))
-    .filter((path): path is string => path !== null);
-}
-
 /**
- * What one `Bash` command does: its reads, writes, and consequential actions, in order, in its
- * direct statements (ADR-0743). What another program it runs does is not read (ADR-0808).
+ * What one `Bash` command does: its statements' reads, actions, and possible writes (ADR-0860), then
+ * the files it plainly writes, by a tool such as `tee` or `sed -i` or a redirection.
  */
 function shellCalls(command: string, workingDirectory: string): KnowledgeToolCall[] {
-  const calls: KnowledgeToolCall[] = [];
-  let directory = workingDirectory;
-  for (const statement of shellStatements(command)) {
-    const words = shellCommandWords(statement.words);
-    if (words[0] === "cd" && words[1] !== undefined) {
-      directory = absolute(words[1], directory) ?? directory;
-      continue;
-    }
-    const actions = shellConsequentialActions(words);
-    if (actions.length > 0) {
-      calls.push(...actions);
-      continue;
-    }
-    const reads = shellReadPaths(words, directory);
-    if (reads.length > 0) calls.push({ kind: "read", paths: reads });
-  }
+  const calls = shellStatementCalls(command, workingDirectory);
   const written = claudeWriteIntent("Bash", { command }, workingDirectory)?.targets ?? [];
   if (written.length > 0)
     calls.push({ kind: "write", paths: written.map((target) => target.path) });

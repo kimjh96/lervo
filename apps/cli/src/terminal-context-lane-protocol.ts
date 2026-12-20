@@ -19,13 +19,14 @@ export type TerminalContextLaneMessage =
   | { type: "served"; kind: TerminalContextKind; launcher?: string }
   /**
    * How long the provider waited for a request the lane took; null when unknown. With a known
-   * time, the client's part before it connected (`onTimed`).
+   * time, the client's part before it connected, and with an answer, the hook's run (`onTimed`).
    */
   | {
       type: "timed";
       kind: TerminalContextKind;
       milliseconds: number | null;
       clientMilliseconds?: number;
+      runMilliseconds?: number;
     };
 
 /**
@@ -42,6 +43,22 @@ export type TerminalContextLaneCommand =
   | { type: "finish" };
 
 const KINDS = new Set(["prompt", "stop", "tool"]);
+
+/** The `timed` message for a request's time and the parts known of it (`onTimed`). */
+export function terminalContextTimedMessage(
+  kind: TerminalContextKind,
+  milliseconds: number | null,
+  clientMilliseconds?: number,
+  runMilliseconds?: number,
+): TerminalContextLaneMessage {
+  return {
+    type: "timed",
+    kind,
+    milliseconds,
+    ...(clientMilliseconds === undefined ? {} : { clientMilliseconds }),
+    ...(runMilliseconds === undefined ? {} : { runMilliseconds }),
+  };
+}
 
 /** A lane's message as the server reads it off the channel; null for anything it does not know. */
 export function parseTerminalContextLaneMessage(value: unknown): TerminalContextLaneMessage | null {
@@ -63,17 +80,17 @@ export function parseTerminalContextLaneMessage(value: unknown): TerminalContext
       ? { type: "served", kind, launcher: message.launcher }
       : { type: "served", kind };
   if (message.type !== "timed") return null;
-  if (message.milliseconds === null && message.clientMilliseconds === undefined)
+  const { milliseconds, clientMilliseconds, runMilliseconds } = message;
+  // Each part narrows the one before: a client's part needs a time, and a run needs a client's part.
+  if (milliseconds === null && clientMilliseconds === undefined && runMilliseconds === undefined)
     return { type: "timed", kind, milliseconds: null };
-  if (typeof message.milliseconds !== "number") return null;
-  if (message.clientMilliseconds === undefined)
-    return { type: "timed", kind, milliseconds: message.milliseconds };
-  return typeof message.clientMilliseconds === "number"
-    ? {
-        type: "timed",
-        kind,
-        milliseconds: message.milliseconds,
-        clientMilliseconds: message.clientMilliseconds,
-      }
+  if (typeof milliseconds !== "number") return null;
+  if (clientMilliseconds === undefined)
+    return runMilliseconds === undefined ? { type: "timed", kind, milliseconds } : null;
+  if (typeof clientMilliseconds !== "number") return null;
+  if (runMilliseconds === undefined)
+    return { type: "timed", kind, milliseconds, clientMilliseconds };
+  return typeof runMilliseconds === "number"
+    ? { type: "timed", kind, milliseconds, clientMilliseconds, runMilliseconds }
     : null;
 }

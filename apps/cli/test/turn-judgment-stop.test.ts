@@ -31,6 +31,7 @@ import {
   record,
   removeRoots,
   RULE,
+  sendBackUnwritten,
   setUp,
   transcripts,
   twoRuleJudge,
@@ -292,6 +293,8 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       lines: [assistant("m0", "Earlier English.")],
       contextEventId: "evt_turn000000",
     });
+    // Its send-back could not be written, so a hold is what tells it (ADR-0854).
+    resident.ports.sendBack = sendBackUnwritten;
     const second = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
     const open = second.ports.openAsk;
     second.ports.openAsk = async (...args) => {
@@ -650,6 +653,8 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       contextEventId: "evt_turn000000",
       ...(rules === undefined ? {} : { rules, ask: twoRuleJudge() }),
     });
+    // Its send-back could not be written, so the hold is what tells it (ADR-0854).
+    earlier.ports.sendBack = sendBackUnwritten;
     await judgeWholeTurn(earlier.input, earlier.ports, false);
     const later = new Date(now.getTime() + 60_000);
     const held = await setUp({

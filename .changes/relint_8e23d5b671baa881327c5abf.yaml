@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8e23d5b671baa881327c5abf"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Meet an earlier lesson that kept a directory only by its subject, so a lesson is no longer refused as on the same files of a lesson that only kept that directory from a large change."

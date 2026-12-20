@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b191dea5def239ad82c06861"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A Lervo that finds its repository's history moved to a newer event schema refuses to write with event_writer_schema_newer, naming both versions, instead of reporting the event writer coordinate as damaged."

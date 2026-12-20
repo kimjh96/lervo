@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
-Amended by: [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first)
+Amended by: [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
@@ -18,13 +18,13 @@ Each area has one cause. None of them is a missing rule, and none is fixed by a 
 
 On 2026-12-18, 303 of 672 turns ended with no verdict, which [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) leaves to the resident. No count treats an unchecked turn as kept; each keeps `unchecked` apart.
 
-**Second cause.** `rule_5a3a21b0` covers `assign`, `edit`, and `review`, but its profile names only `review` and `turn_words`. Nothing checks that every action in a rule's scope has a point.
+**Second cause.** `rule_5a3a21b0`'s scope is `assign`, `edit`, and `review`; its points are `review` and `turn_words`. No check ties each scope action to a point.
 
 ### Agent instructions
 
 **Cause.** An agent's own instructions are never judged, and they never stand next to the line the agent writes.
 
-The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 672 turns on 2026-12-18 had a verdict on an agent instruction. Instructions reach a session only at launch and `SessionStart`. A language break is counted, never held (ADR-0770), and the line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls.
+The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 672 turns on 2026-12-18 had a verdict on an agent instruction. Instructions reach a session only at launch and `SessionStart`. A language break is counted, never held (ADR-0770), and the line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls. Yet 50 of 51 breaks had the rule in full at launch, 0 by ID since the last reset (ADR-0853).
 
 ### Knowledge use
 
@@ -52,7 +52,7 @@ The `rule_compliance_unchecked` attention item gains the age of the oldest turn 
 
 ### 2. A profile covers its rule's scope
 
-`knowledge-rule-enforcement` accepts a profile only when each scope action has a point that acts on it, or a named `no_mechanism` with its reason. The map from scope action to the points that can act on it lives there once, from ADR-0743's table. A refused profile is proposed again with the uncovered action named. `rule_5a3a21b0` then gets a point for `edit`, which is `review`, or a recorded `no_mechanism`.
+`knowledge-rule-enforcement` accepts a profile only when a point, or one in `noMechanism`, acts on each scope action; `none` covers all. Its one map of action to points comes from ADR-0743's table ([delivery](../../../specifications/knowledge/knowledge-store/delivery.md#each-owner-rules-points)). An uncovered Lervo profile is derived again; an owner's is listed as `scope_uncovered`. So `rule_5a3a21b0`'s `review` point covers `edit`.
 
 ### 3. Agent instructions are judged with the owner rules
 
@@ -66,9 +66,9 @@ This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one sma
 
 ### 5. Queries are recorded, reads are observed, and governance names only selected canon
 
-- Every `lervo knowledge query` run records `knowledge.query.answered`: the session and turn when known, a digest of the purpose (never its text), the outcome (`answered`, `no_sources`, `context_budget_exceeded`, or a failure code), the number of sources, and the duration. The `agent_query` selections of ADR-0541 stay as they are and remain `selected`.
-- The provider adapter reports the files a turn read through the provider's own read tool, in order with its edits, from the transcript it already reads at `Stop`. A selected source read that way is `loaded`, with origin `agent_read`. A read through a shell command is not parsed. A turn whose reads cannot be observed shows `loaded: unknown`, never `not_run` or 0. `referenced` keeps ADR-0541's meaning.
-- Turn governance counts as governing only the canonical sources that the turn's own queries or prepared context selected and that name a path the turn edited. A governing source not loaded before the turn's first edit of that path is `missed`, or `unknown` when a call whose reads are unobserved, such as a shell command, came before that edit. A turn that edited canonical paths with no query is `no_query`, and is counted apart.
+- Every `lervo knowledge query` run records `knowledge.query.answered`: the session and turn when known, a digest of the purpose (never its text), the outcome (`answered`, `no_sources`, `context_budget_exceeded`, or a failure code), the number of sources, and the duration. ADR-0541's `agent_query` selections remain `selected`.
+- The provider adapter reports the files a turn read with the provider's read tool, in order with its edits, from the transcript it reads at `Stop`. A selected source read that way is `loaded`, with origin `agent_read`. Shell commands are not parsed for reads. A turn whose reads are unobserved shows `loaded: unknown`, never `not_run` or 0. `referenced` keeps ADR-0541's meaning.
+- Turn governance counts only canonical sources that the turn's queries or prepared context selected and that name a path it edited. One not loaded before the turn's first edit of that path is `missed`, or `unknown` when a call with unobserved reads, such as a shell command, preceded that edit. A turn that edited canonical paths with no query is `no_query`, counted apart.
 
 ### 6. A successor keeps every finished stage whose inputs did not change
 
@@ -101,7 +101,7 @@ Smallest first where it restores a check that already exists:
 3. Sections 3 and 4.
 4. Section 2.
 
-Each step ships with its tests and its release intent, and is measured as below.
+Each step ships with its tests and release intent, and is measured as below.
 
 ## Rejected alternatives
 

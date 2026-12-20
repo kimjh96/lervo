@@ -4,6 +4,7 @@
 // apart from an unchecked one.
 import { knowledgeRuleCallDenial } from "./knowledge-rule-call-denials.js";
 import { knowledgeRuleMoveDenial } from "./knowledge-rule-move-denials.js";
+import type { KnowledgeRuleAction } from "./knowledge-rule-profile.js";
 
 /** Where a rule is checked (ADR-0743, the points table). */
 export const KNOWLEDGE_RULE_ENFORCEMENT_POINTS = [
@@ -102,16 +103,61 @@ export function knowledgeRuleEnforcementProblem(value: unknown): string | null {
 }
 
 /**
+ * The points that can act on each action a rule's scope names (ADR-0852, "A profile covers its
+ * rule's scope"), read from where each point looks in ADR-0743's table. `tool_call` sees every
+ * action an agent takes through a command or a write. `review` and `ci` see a change: its edits,
+ * commits, pull request, and a release, which ships through a reviewed release pull request.
+ * `work_record` sees a `lervo work` move: a claim, a hand-over, a review's verdict. `turn_words`
+ * sees what an agent says: a hand-over and a review are said in the turn.
+ */
+export const KNOWLEDGE_RULE_ACTION_POINTS: Readonly<
+  Record<KnowledgeRuleAction, readonly KnowledgeRuleEnforcementPointKind[]>
+> = {
+  edit: ["tool_call", "review", "ci"],
+  commit: ["tool_call", "review", "ci"],
+  pull_request: ["tool_call", "review", "ci"],
+  push: ["tool_call", "ci"],
+  merge: ["tool_call", "ci"],
+  release: ["tool_call", "review", "ci"],
+  claim: ["tool_call", "work_record"],
+  review: ["tool_call", "work_record", "turn_words"],
+  assign: ["tool_call", "work_record", "turn_words"],
+};
+
+/**
+ * The scope actions no point of `enforcement` acts on, in scope order. An action is covered by a
+ * point that acts on it, or by one named in `noMechanism`, which shows the gap with its reason; a
+ * `none` profile names its reason for every action. A rule with no profile covers nothing.
+ */
+export function knowledgeRuleUncoveredActions(
+  actions: readonly KnowledgeRuleAction[],
+  enforcement: KnowledgeRuleEnforcement | null | undefined,
+): KnowledgeRuleAction[] {
+  if (enforcement === null || enforcement === undefined) return [...actions];
+  if (enforcement.none !== null) return [];
+  const named = new Set<KnowledgeRuleEnforcementPointKind>([
+    ...enforcement.points.map((point) => point.point),
+    ...enforcement.noMechanism,
+  ]);
+  return actions.filter(
+    (action) => !KNOWLEDGE_RULE_ACTION_POINTS[action].some((point) => named.has(point)),
+  );
+}
+
+/**
  * Why a rule shows in `owner_rule_unenforced`, or null when a machine point checks it (ADR-0743,
  * "Rules no point checks are shown to the owner"). `no_profile`: nothing was decided for its
- * current text yet. `permission` and `policy` rules are listed in the daily report only.
+ * current text yet. `scope_uncovered`: an action its scope names has no point (ADR-0852).
+ * `permission` and `policy` rules are listed in the daily report only.
  */
 export function knowledgeRuleUnenforced(
   enforcement: KnowledgeRuleEnforcement | null | undefined,
-): "no_profile" | "no_mechanism" | "review_only" | null {
+  actions: readonly KnowledgeRuleAction[],
+): "no_profile" | "no_mechanism" | "scope_uncovered" | "review_only" | null {
   if (enforcement === null || enforcement === undefined) return "no_profile";
   if (enforcement.none === "no_mechanism") return "no_mechanism";
   if (enforcement.none !== null) return null;
+  if (knowledgeRuleUncoveredActions(actions, enforcement).length > 0) return "scope_uncovered";
   return enforcement.points.every((point) => point.point === "review") ? "review_only" : null;
 }
 

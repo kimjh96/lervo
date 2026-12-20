@@ -41,7 +41,7 @@ describeKnowledgeTurnMessagesContract("claude", claudeKnowledge, {
 });
 
 describe("Claude Code turn messages (ADR-0738)", () => {
-  it("joins the text blocks of one message and keeps each tool call's input", () => {
+  it("joins the text blocks of one message on its first line and keeps each call's input", () => {
     expect(
       claudeTurnMessages([
         assistant("msg_1", { type: "text", text: "First." }),
@@ -49,8 +49,8 @@ describe("Claude Code turn messages (ADR-0738)", () => {
         assistant("msg_1", { type: "text", text: "Second." }),
       ]),
     ).toEqual([
-      { kind: "text", text: "First.\n\nSecond." },
-      { kind: "tool", toolName: "Read", input: { file_path: "/r/a.ts" } },
+      { kind: "text", text: "First.\n\nSecond.", line: 0 },
+      { kind: "tool", toolName: "Read", input: { file_path: "/r/a.ts" }, line: 1 },
     ]);
   });
 

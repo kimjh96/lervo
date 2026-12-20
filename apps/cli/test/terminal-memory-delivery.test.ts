@@ -5,7 +5,12 @@ import { promisify } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
-import { readAgentMemory, recordAgentMemory } from "@lervo/repository-knowledge-runtime";
+import {
+  readAgentMemory,
+  readDeliverableKnowledgeRules,
+  readKnowledgeRuleSetDigest,
+  recordAgentMemory,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
@@ -18,7 +23,7 @@ import { roomBlock } from "../src/room-context.js";
 import { sessionWorkPaths } from "../src/session-work-paths.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
-import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
+import { deliverPromptMemory, readSessionMemory } from "../src/terminal-memory-delivery.js";
 import { sessionOpenTerminalTurn } from "../src/terminal-open-turns.js";
 import type { MemorySelectionMeter } from "../src/terminal-memory-meter.js";
 import {
@@ -35,6 +40,17 @@ vi.mock("../src/room-context.js", async (original) => ({
   ...(await original<typeof import("../src/room-context.js")>()),
   roomBlock: vi.fn(async () => null),
 }));
+
+// Memory's check against canon needs only the rule set's digest; which read it asks for is
+// counted here (pli_34cf6939).
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
+  const actual = await original<typeof import("@lervo/repository-knowledge-runtime")>();
+  return {
+    ...actual,
+    readDeliverableKnowledgeRules: vi.fn(actual.readDeliverableKnowledgeRules),
+    readKnowledgeRuleSetDigest: vi.fn(actual.readKnowledgeRuleSetDigest),
+  };
+});
 
 // The files a session's work touches are read only at session start (Bora, #1241); counted here.
 vi.mock("../src/session-work-paths.js", async (original) => {
@@ -209,6 +225,39 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     // Below writer schema 24 no delivery carries the memory measures (ADR-0726).
     expect(recorded.some((delivery) => "memorySelection" in delivery)).toBe(false);
     expect(recorded.some((delivery) => "memoryCharacters" in delivery)).toBe(false);
+  });
+
+  it("checks an agent's memory against the rule set's digest, reading no rule body (pli_34cf6939)", async () => {
+    const root = await agentRepository();
+    vi.mocked(readDeliverableKnowledgeRules).mockClear();
+    vi.mocked(readKnowledgeRuleSetDigest).mockClear();
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      const memory = await readSessionMemory({
+        storage,
+        evidenceRoot: root,
+        executionRoot: root,
+        agentId,
+        deadlineMs: performance.now() + 10_000,
+        now: new Date(),
+      });
+      expect(memory!.entries.find((stored) => stored.entry.kind === "decision")).toMatchObject({
+        canonUnchecked: "not_checked_yet",
+      });
+    } finally {
+      await storage.close();
+    }
+    const shown = io(root);
+    expect(
+      await runAgentMemoryReadCommand(["show"], shown.value, sessionEnvironment()),
+      shown.stderr.join(""),
+    ).toBe(0);
+    expect(shown.stdout.join("")).toContain(
+      "- decision apps/layout (unchecked against owner rules: not_checked_yet)",
+    );
+    // The hook's read and the command's each ask for the digest; neither reads the rules' text.
+    expect(readKnowledgeRuleSetDigest).toHaveBeenCalledTimes(2);
+    expect(readDeliverableKnowledgeRules).not.toHaveBeenCalled();
   });
 
   it("records each delivery's memory characters, and selection time only from a tool hook, at schema 24 (ADR-0726)", async () => {

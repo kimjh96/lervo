@@ -36,6 +36,8 @@ const HOLD_SOURCES = [
     ...readdirSync(cliSource).filter((name) => name.endsWith("-stop.ts")),
     "turn-judgment-hold-text.ts",
     "reconciliation-message.ts",
+    // ADR-0854: a tool call denied for the words before it holds those shown words the same way.
+    "rule-send-back-delivery.ts",
   ]),
 ]
   .sort()

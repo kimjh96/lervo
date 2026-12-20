@@ -4,8 +4,9 @@
 // resident's of an earlier turn (ADR-0796), and those a turn wrote after it was held. The
 // hold and its marks come from one write. ADR-0770: a break of the conversation language is
 // counted and never held, since the message that broke it is already shown and a hold could only
-// ask for it again.
-import type { TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
+// ask for it again. ADR-0854: a break the session's send-back record already carries is never held
+// either; it goes back once, at the session's next tool call.
+import type { RuleSendBackTurnPart, TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentHoldText, type HeldTurnViolations } from "./turn-judgment-hold-text.js";
 
@@ -17,20 +18,41 @@ export const UNHELD_WITHIN_MS = 86_400_000;
 type Violation = TurnJudgmentEntry["violations"][number];
 
 /**
- * Whether a rule's violations are counted only, never held (ADR-0770): a rule placed in
- * `every_reply` that fixes the conversation language.
+ * Where a violation was recorded: its turn's entry, the part of it, and the transcript it read.
+ * A violation's own `at` says where in that transcript its words are.
  */
-export type CountedOnly = (ruleId: string) => boolean;
+export interface ViolationPlace {
+  turn: { key: string; part: RuleSendBackTurnPart };
+  path: string | null;
+}
+
+/**
+ * Whether a violation recorded at `place` is never held: a rule placed in `every_reply` that fixes
+ * the conversation language (ADR-0770), or a break the send-back record carries (ADR-0854).
+ */
+export type CountedOnly = (
+  violation: Pick<Violation, "ruleId" | "at">,
+  place: ViolationPlace,
+) => boolean;
 
 /** The rules of `rules` that fix the conversation language, as `CountedOnly`. */
 export function languageRules(
   rules: ReadonlyMap<string, { fixedLanguage?: string | undefined }>,
 ): CountedOnly {
-  return (ruleId) => rules.get(ruleId)?.fixedLanguage !== undefined;
+  return ({ ruleId }) => rules.get(ruleId)?.fixedLanguage !== undefined;
 }
 
-const holdable = (violations: readonly Violation[], countedOnly: CountedOnly) =>
-  violations.filter((violation) => !countedOnly(violation.ruleId));
+const holdable = (violations: readonly Violation[], countedOnly: CountedOnly, at: ViolationPlace) =>
+  violations.filter((violation) => !countedOnly(violation, at));
+
+/** Where an entry's own violations, or those after its hold, were recorded. */
+export function violationPlace(
+  entry: TurnJudgmentEntry,
+  part: RuleSendBackTurnPart,
+): ViolationPlace {
+  const stretch = part === "turn" ? entry.transcript : (entry.afterHold?.transcript ?? null);
+  return { turn: { key: entry.turnKey, part }, path: stretch?.path ?? null };
+}
 
 /**
  * What of an entry no hold reached: its own violations while it is not marked `held`, and what
@@ -47,11 +69,14 @@ export function unheldViolations(
 } {
   const after = entry.afterHold;
   return {
-    turn: entry.held === true ? [] : holdable(entry.violations, countedOnly),
+    turn:
+      entry.held === true
+        ? []
+        : holdable(entry.violations, countedOnly, violationPlace(entry, "turn")),
     afterHold:
       entry.heldBy !== undefined || after === undefined || after.heldBy !== undefined
         ? []
-        : holdable(after.violations, countedOnly),
+        : holdable(after.violations, countedOnly, violationPlace(entry, "after_hold")),
   };
 }
 
@@ -151,7 +176,7 @@ export async function recordAndHold(
       return [
         {
           earlierTurnEndedAt: null,
-          violations: holdable(item.violations, countedOnly),
+          violations: holdable(item.violations, countedOnly, violationPlace(item, "turn")),
           ruleText,
         },
       ];

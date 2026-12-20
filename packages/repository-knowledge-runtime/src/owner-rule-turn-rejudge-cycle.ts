@@ -16,6 +16,7 @@ import {
   sha256,
   TURN_PROMISE_REQUIREMENT,
   type OwnerRuleTurnEvidence,
+  type OwnerRuleTurnSubject,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -23,6 +24,8 @@ import {
   type InstructionCaptureAssessmentCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
+import type { RuleSendBackTurnPart } from "./owner-rule-send-back-record.js";
+import { judgedTurnWords, sendBackTurnJudgment } from "./owner-rule-send-back.js";
 import { writeJudgedCorrection } from "./owner-rule-turn-correction.js";
 import {
   readTurnTranscriptOutcome,
@@ -33,11 +36,13 @@ import {
   judgedTurnEntry,
   judgeOwnerRuleTurn,
   type OwnerRuleTurnAsk,
+  type OwnerRuleTurnJudgment,
 } from "./owner-rule-turn-judge.js";
 import {
   readTurnJudgmentRecord,
   writeTurnJudgments,
   type TurnJudgmentEntry,
+  type TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
 import {
   promiseWork,
@@ -191,7 +196,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
   const held = hold === undefined ? {} : { hold };
   if (target.kind === "correction") {
     const result = { judgment, end: transcript.end, basis: "turn" as const };
-    const written = await writeJudgedCorrection(root, {
+    const { written: corrected, ...written } = await writeJudgedCorrection(root, {
       holder: entry,
       named: target.named,
       result,
@@ -200,6 +205,10 @@ export async function runOwnerRuleTurnRejudgeCycle(
       judgeCalls,
       finished,
     });
+    // ADR-0854: what the turn wrote after its hold is never held again, so what this judgment
+    // confirms first goes back at the session's next tool call.
+    if (corrected !== null)
+      await sendBackRejudged(root, corrected, "after_hold", entry, { rules, judgment, finished });
     return written.status === "deferred" && deferred ? { ...written, ...held } : written;
   }
   if (deferred) {
@@ -212,11 +221,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
   const settled = judgedTurnEntry(
     entry,
     rules,
-    {
-      judgment,
-      end: transcript.end,
-      basis: "turn",
-    },
+    { judgment, end: transcript.end, basis: "turn" },
     { provider: context.provider, model: null },
     finished,
   );
@@ -229,9 +234,53 @@ export async function runOwnerRuleTurnRejudgeCycle(
           residentJudgeCalls: judgeCalls,
         };
   const written = await write(attempted);
+  // ADR-0854: a turn its `Stop` left unchecked was held for nothing it did not confirm, so what
+  // this judgment confirms first goes back at the session's next tool call.
+  if (written.length === 1)
+    await sendBackRejudged(root, attempted, "turn", entry, { rules, judgment, finished });
   return written.length === 1 && settled.status === "judged"
     ? { status: "judged", turnKey: entry.turnKey }
     : { status: "deferred", turnKey: entry.turnKey };
+}
+
+/** The violations of rules `before` did not confirm: what a judgment adds to a recorded entry. */
+const newlyConfirmed = (
+  after: readonly TurnJudgmentViolation[],
+  before: readonly TurnJudgmentViolation[] | undefined,
+) => after.filter((violation) => !(before ?? []).some((held) => held.ruleId === violation.ruleId));
+
+/**
+ * ADR-0854: sends back what the resident's judgment of `part` confirmed first on `written`, the
+ * entry it wrote over `read`. Never throws: a send-back that cannot be written leaves the
+ * violation on the entry, where the violations report finds it unsent.
+ */
+function sendBackRejudged(
+  root: string,
+  written: TurnJudgmentEntry,
+  part: RuleSendBackTurnPart,
+  read: TurnJudgmentEntry,
+  judged: {
+    rules: readonly OwnerRuleTurnSubject[];
+    judgment: OwnerRuleTurnJudgment;
+    finished: Date;
+  },
+) {
+  const turn = part === "turn";
+  return sendBackTurnJudgment(
+    root,
+    written,
+    judgedTurnWords({
+      entry: written,
+      part,
+      stretch: turn ? written.transcript : (written.afterHold?.transcript ?? null),
+      rules: judged.rules,
+      judgment: judged.judgment,
+      send: turn
+        ? newlyConfirmed(written.violations, read.violations)
+        : newlyConfirmed(written.afterHold?.violations ?? [], read.afterHold?.violations),
+      now: judged.finished,
+    }),
+  );
 }
 
 /**
