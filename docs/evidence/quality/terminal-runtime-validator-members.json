@@ -1,0 +1,1456 @@
+{
+  "schemaVersion": 1,
+  "measuredAt": "2026-12-19T16:40Z",
+  "before": {
+    "revision": "238f1cec3",
+    "runtimeBytes": 8401605
+  },
+  "after": {
+    "revision": "238f1cec3 with this change",
+    "runtimeBytes": 2443980,
+    "memberBytes": 9660438,
+    "members": 233
+  },
+  "runs": [
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 183.3,
+      "exitCode": 0,
+      "rssBytes": 181436416,
+      "heapUsedBytes": 15352056,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 73.3,
+      "exitCode": 0,
+      "rssBytes": 101400576,
+      "heapUsedBytes": 13457896,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 228.1,
+      "exitCode": 0,
+      "rssBytes": 183304192,
+      "heapUsedBytes": 17666984,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 130.4,
+      "exitCode": 0,
+      "rssBytes": 110641152,
+      "heapUsedBytes": 18324976,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 185.1,
+      "exitCode": 0,
+      "rssBytes": 179306496,
+      "heapUsedBytes": 18167424,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 71.0,
+      "exitCode": 0,
+      "rssBytes": 99090432,
+      "heapUsedBytes": 14749648,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 260.5,
+      "exitCode": 0,
+      "rssBytes": 188465152,
+      "heapUsedBytes": 17867800,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 192.0,
+      "exitCode": 0,
+      "rssBytes": 112230400,
+      "heapUsedBytes": 16277704,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 201.7,
+      "exitCode": 0,
+      "rssBytes": 181600256,
+      "heapUsedBytes": 15277520,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 72.6,
+      "exitCode": 0,
+      "rssBytes": 101040128,
+      "heapUsedBytes": 16191152,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 239.1,
+      "exitCode": 0,
+      "rssBytes": 184041472,
+      "heapUsedBytes": 17184680,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 137.7,
+      "exitCode": 0,
+      "rssBytes": 111362048,
+      "heapUsedBytes": 18274960,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 184.3,
+      "exitCode": 0,
+      "rssBytes": 179208192,
+      "heapUsedBytes": 18153248,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 68.8,
+      "exitCode": 0,
+      "rssBytes": 98992128,
+      "heapUsedBytes": 14721488,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 252.4,
+      "exitCode": 0,
+      "rssBytes": 188694528,
+      "heapUsedBytes": 17965696,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 173.7,
+      "exitCode": 0,
+      "rssBytes": 112558080,
+      "heapUsedBytes": 17140744,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 192.3,
+      "exitCode": 0,
+      "rssBytes": 181321728,
+      "heapUsedBytes": 15415264,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 75.1,
+      "exitCode": 0,
+      "rssBytes": 100909056,
+      "heapUsedBytes": 15613944,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 229.7,
+      "exitCode": 0,
+      "rssBytes": 184025088,
+      "heapUsedBytes": 16770248,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 128.4,
+      "exitCode": 0,
+      "rssBytes": 110575616,
+      "heapUsedBytes": 18316680,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 177.5,
+      "exitCode": 0,
+      "rssBytes": 179142656,
+      "heapUsedBytes": 18156200,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 68.7,
+      "exitCode": 0,
+      "rssBytes": 99254272,
+      "heapUsedBytes": 14712200,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 251.2,
+      "exitCode": 0,
+      "rssBytes": 188760064,
+      "heapUsedBytes": 17979120,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 175.0,
+      "exitCode": 0,
+      "rssBytes": 112525312,
+      "heapUsedBytes": 17187992,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 187.5,
+      "exitCode": 0,
+      "rssBytes": 181256192,
+      "heapUsedBytes": 15355728,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 103.0,
+      "exitCode": 0,
+      "rssBytes": 101171200,
+      "heapUsedBytes": 16215688,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 241.3,
+      "exitCode": 0,
+      "rssBytes": 184205312,
+      "heapUsedBytes": 17285224,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 128.5,
+      "exitCode": 0,
+      "rssBytes": 110526464,
+      "heapUsedBytes": 18341560,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 177.1,
+      "exitCode": 0,
+      "rssBytes": 179290112,
+      "heapUsedBytes": 18128792,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 68.4,
+      "exitCode": 0,
+      "rssBytes": 99827712,
+      "heapUsedBytes": 14104056,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 280.1,
+      "exitCode": 0,
+      "rssBytes": 188760064,
+      "heapUsedBytes": 17876928,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 209.1,
+      "exitCode": 0,
+      "rssBytes": 112705536,
+      "heapUsedBytes": 17436840,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 199.1,
+      "exitCode": 0,
+      "rssBytes": 182272000,
+      "heapUsedBytes": 15372768,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 72.6,
+      "exitCode": 0,
+      "rssBytes": 100941824,
+      "heapUsedBytes": 15612280,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 230.9,
+      "exitCode": 0,
+      "rssBytes": 188170240,
+      "heapUsedBytes": 17285496,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 133.5,
+      "exitCode": 0,
+      "rssBytes": 110723072,
+      "heapUsedBytes": 18379576,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 176.6,
+      "exitCode": 0,
+      "rssBytes": 179175424,
+      "heapUsedBytes": 18160232,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 68.1,
+      "exitCode": 0,
+      "rssBytes": 99074048,
+      "heapUsedBytes": 14667040,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 254.2,
+      "exitCode": 0,
+      "rssBytes": 188514304,
+      "heapUsedBytes": 17990192,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 178.9,
+      "exitCode": 0,
+      "rssBytes": 112640000,
+      "heapUsedBytes": 17514120,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 186.3,
+      "exitCode": 0,
+      "rssBytes": 181534720,
+      "heapUsedBytes": 15337160,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 72.8,
+      "exitCode": 0,
+      "rssBytes": 101023744,
+      "heapUsedBytes": 15654112,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 229.5,
+      "exitCode": 0,
+      "rssBytes": 188055552,
+      "heapUsedBytes": 17341752,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 131.7,
+      "exitCode": 0,
+      "rssBytes": 110952448,
+      "heapUsedBytes": 18498976,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 177.8,
+      "exitCode": 0,
+      "rssBytes": 179191808,
+      "heapUsedBytes": 18163864,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 68.1,
+      "exitCode": 0,
+      "rssBytes": 99205120,
+      "heapUsedBytes": 14705416,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 254.0,
+      "exitCode": 0,
+      "rssBytes": 188710912,
+      "heapUsedBytes": 17994544,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 214.8,
+      "exitCode": 0,
+      "rssBytes": 113180672,
+      "heapUsedBytes": 17723296,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 214.6,
+      "exitCode": 0,
+      "rssBytes": 182108160,
+      "heapUsedBytes": 15362696,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 75.5,
+      "exitCode": 0,
+      "rssBytes": 100876288,
+      "heapUsedBytes": 15603792,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 239.1,
+      "exitCode": 0,
+      "rssBytes": 187711488,
+      "heapUsedBytes": 17914536,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 132.2,
+      "exitCode": 0,
+      "rssBytes": 110690304,
+      "heapUsedBytes": 18439944,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 181.7,
+      "exitCode": 0,
+      "rssBytes": 179847168,
+      "heapUsedBytes": 18175960,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 75.7,
+      "exitCode": 0,
+      "rssBytes": 99401728,
+      "heapUsedBytes": 14693976,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 295.0,
+      "exitCode": 0,
+      "rssBytes": 190365696,
+      "heapUsedBytes": 18020944,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 228.9,
+      "exitCode": 0,
+      "rssBytes": 113393664,
+      "heapUsedBytes": 17733072,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 199.0,
+      "exitCode": 0,
+      "rssBytes": 182304768,
+      "heapUsedBytes": 15354664,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 73.1,
+      "exitCode": 0,
+      "rssBytes": 100827136,
+      "heapUsedBytes": 15606488,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 242.2,
+      "exitCode": 0,
+      "rssBytes": 188284928,
+      "heapUsedBytes": 17422480,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 141.6,
+      "exitCode": 0,
+      "rssBytes": 110919680,
+      "heapUsedBytes": 18478848,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 175.4,
+      "exitCode": 0,
+      "rssBytes": 179208192,
+      "heapUsedBytes": 18174264,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 67.8,
+      "exitCode": 0,
+      "rssBytes": 99172352,
+      "heapUsedBytes": 14658824,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 253.3,
+      "exitCode": 0,
+      "rssBytes": 188628992,
+      "heapUsedBytes": 17985976,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 177.2,
+      "exitCode": 0,
+      "rssBytes": 112754688,
+      "heapUsedBytes": 17928416,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 186.0,
+      "exitCode": 0,
+      "rssBytes": 181518336,
+      "heapUsedBytes": 15312176,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 72.3,
+      "exitCode": 0,
+      "rssBytes": 101040128,
+      "heapUsedBytes": 15637592,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 232.7,
+      "exitCode": 0,
+      "rssBytes": 188284928,
+      "heapUsedBytes": 17442944,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 131.5,
+      "exitCode": 0,
+      "rssBytes": 111460352,
+      "heapUsedBytes": 17866224,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 182.7,
+      "exitCode": 0,
+      "rssBytes": 179322880,
+      "heapUsedBytes": 18170800,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 70.4,
+      "exitCode": 0,
+      "rssBytes": 99237888,
+      "heapUsedBytes": 14776416,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 284.7,
+      "exitCode": 0,
+      "rssBytes": 189546496,
+      "heapUsedBytes": 18033360,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 289.9,
+      "exitCode": 0,
+      "rssBytes": 112738304,
+      "heapUsedBytes": 18194768,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 203.0,
+      "exitCode": 0,
+      "rssBytes": 181747712,
+      "heapUsedBytes": 15352856,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 86.1,
+      "exitCode": 0,
+      "rssBytes": 100843520,
+      "heapUsedBytes": 15608256,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 281.5,
+      "exitCode": 0,
+      "rssBytes": 188022784,
+      "heapUsedBytes": 17895440,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 144.4,
+      "exitCode": 0,
+      "rssBytes": 110821376,
+      "heapUsedBytes": 18526312,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 181.5,
+      "exitCode": 0,
+      "rssBytes": 179290112,
+      "heapUsedBytes": 18139264,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 69.9,
+      "exitCode": 0,
+      "rssBytes": 99549184,
+      "heapUsedBytes": 14090264,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 270.5,
+      "exitCode": 0,
+      "rssBytes": 189759488,
+      "heapUsedBytes": 17967752,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 235.4,
+      "exitCode": 0,
+      "rssBytes": 113672192,
+      "heapUsedBytes": 15632496,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 208.2,
+      "exitCode": 0,
+      "rssBytes": 182157312,
+      "heapUsedBytes": 15352816,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 77.5,
+      "exitCode": 0,
+      "rssBytes": 100990976,
+      "heapUsedBytes": 15604040,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 239.9,
+      "exitCode": 0,
+      "rssBytes": 187990016,
+      "heapUsedBytes": 17532408,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 149.4,
+      "exitCode": 0,
+      "rssBytes": 110706688,
+      "heapUsedBytes": 15969592,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 187.6,
+      "exitCode": 0,
+      "rssBytes": 179290112,
+      "heapUsedBytes": 18264336,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 72.6,
+      "exitCode": 0,
+      "rssBytes": 99794944,
+      "heapUsedBytes": 14064904,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 348.8,
+      "exitCode": 0,
+      "rssBytes": 190169088,
+      "heapUsedBytes": 18013432,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 258.9,
+      "exitCode": 0,
+      "rssBytes": 111968256,
+      "heapUsedBytes": 16259960,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 189.3,
+      "exitCode": 0,
+      "rssBytes": 181354496,
+      "heapUsedBytes": 15412632,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 88.0,
+      "exitCode": 0,
+      "rssBytes": 100925440,
+      "heapUsedBytes": 15593896,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 326.2,
+      "exitCode": 0,
+      "rssBytes": 188563456,
+      "heapUsedBytes": 17594080,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 163.2,
+      "exitCode": 0,
+      "rssBytes": 111181824,
+      "heapUsedBytes": 16110952,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 194.9,
+      "exitCode": 0,
+      "rssBytes": 179175424,
+      "heapUsedBytes": 18143408,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 77.0,
+      "exitCode": 0,
+      "rssBytes": 99188736,
+      "heapUsedBytes": 14730144,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 282.3,
+      "exitCode": 0,
+      "rssBytes": 189448192,
+      "heapUsedBytes": 17966288,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 215.9,
+      "exitCode": 0,
+      "rssBytes": 113131520,
+      "heapUsedBytes": 18468096,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 196.0,
+      "exitCode": 0,
+      "rssBytes": 181780480,
+      "heapUsedBytes": 15329184,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 75.9,
+      "exitCode": 0,
+      "rssBytes": 101007360,
+      "heapUsedBytes": 15630368,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 242.8,
+      "exitCode": 0,
+      "rssBytes": 188235776,
+      "heapUsedBytes": 17623592,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 142.2,
+      "exitCode": 0,
+      "rssBytes": 110870528,
+      "heapUsedBytes": 16006264,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 185.9,
+      "exitCode": 0,
+      "rssBytes": 179191808,
+      "heapUsedBytes": 18139680,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 73.5,
+      "exitCode": 0,
+      "rssBytes": 99155968,
+      "heapUsedBytes": 14697368,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 274.2,
+      "exitCode": 0,
+      "rssBytes": 188989440,
+      "heapUsedBytes": 18108880,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 233.8,
+      "exitCode": 0,
+      "rssBytes": 112427008,
+      "heapUsedBytes": 15506192,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 215.1,
+      "exitCode": 0,
+      "rssBytes": 182075392,
+      "heapUsedBytes": 15357184,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 76.0,
+      "exitCode": 0,
+      "rssBytes": 100761600,
+      "heapUsedBytes": 15606792,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 255.5,
+      "exitCode": 0,
+      "rssBytes": 188334080,
+      "heapUsedBytes": 17660728,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 139.7,
+      "exitCode": 0,
+      "rssBytes": 110870528,
+      "heapUsedBytes": 16203280,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 188.0,
+      "exitCode": 0,
+      "rssBytes": 179814400,
+      "heapUsedBytes": 18223112,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 74.4,
+      "exitCode": 0,
+      "rssBytes": 99254272,
+      "heapUsedBytes": 14627912,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 270.9,
+      "exitCode": 0,
+      "rssBytes": 189120512,
+      "heapUsedBytes": 17971792,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 204.4,
+      "exitCode": 0,
+      "rssBytes": 112852992,
+      "heapUsedBytes": 16380360,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 196.5,
+      "exitCode": 0,
+      "rssBytes": 181633024,
+      "heapUsedBytes": 15391120,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 85.2,
+      "exitCode": 0,
+      "rssBytes": 100827136,
+      "heapUsedBytes": 16187480,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 261.8,
+      "exitCode": 0,
+      "rssBytes": 188743680,
+      "heapUsedBytes": 17638504,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 153.1,
+      "exitCode": 0,
+      "rssBytes": 110952448,
+      "heapUsedBytes": 16084832,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 217.2,
+      "exitCode": 0,
+      "rssBytes": 179863552,
+      "heapUsedBytes": 18157816,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 89.4,
+      "exitCode": 0,
+      "rssBytes": 100040704,
+      "heapUsedBytes": 14092936,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 612.9,
+      "exitCode": 0,
+      "rssBytes": 191709184,
+      "heapUsedBytes": 17832888,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 408.1,
+      "exitCode": 0,
+      "rssBytes": 112295936,
+      "heapUsedBytes": 17373568,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 406.3,
+      "exitCode": 0,
+      "rssBytes": 181846016,
+      "heapUsedBytes": 15335944,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 129.8,
+      "exitCode": 0,
+      "rssBytes": 100663296,
+      "heapUsedBytes": 15568232,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 262.7,
+      "exitCode": 0,
+      "rssBytes": 188530688,
+      "heapUsedBytes": 17736776,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 172.3,
+      "exitCode": 0,
+      "rssBytes": 110755840,
+      "heapUsedBytes": 16176168,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 192.6,
+      "exitCode": 0,
+      "rssBytes": 179257344,
+      "heapUsedBytes": 18207624,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 83.3,
+      "exitCode": 0,
+      "rssBytes": 99221504,
+      "heapUsedBytes": 14707168,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 303.0,
+      "exitCode": 0,
+      "rssBytes": 189595648,
+      "heapUsedBytes": 18299248,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 217.8,
+      "exitCode": 0,
+      "rssBytes": 112345088,
+      "heapUsedBytes": 17371520,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 207.2,
+      "exitCode": 0,
+      "rssBytes": 181600256,
+      "heapUsedBytes": 15437288,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 85.3,
+      "exitCode": 0,
+      "rssBytes": 101285888,
+      "heapUsedBytes": 15608168,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 262.9,
+      "exitCode": 0,
+      "rssBytes": 187875328,
+      "heapUsedBytes": 17768040,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 139.2,
+      "exitCode": 0,
+      "rssBytes": 110854144,
+      "heapUsedBytes": 18128256,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 184.0,
+      "exitCode": 0,
+      "rssBytes": 179142656,
+      "heapUsedBytes": 18120200,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 73.0,
+      "exitCode": 0,
+      "rssBytes": 99172352,
+      "heapUsedBytes": 14736744,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 265.9,
+      "exitCode": 0,
+      "rssBytes": 189956096,
+      "heapUsedBytes": 18040184,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 199.4,
+      "exitCode": 0,
+      "rssBytes": 112820224,
+      "heapUsedBytes": 15735224,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 204.4,
+      "exitCode": 0,
+      "rssBytes": 181501952,
+      "heapUsedBytes": 15367088,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 74.9,
+      "exitCode": 0,
+      "rssBytes": 101416960,
+      "heapUsedBytes": 15635664,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 241.9,
+      "exitCode": 0,
+      "rssBytes": 188039168,
+      "heapUsedBytes": 18209512,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 138.7,
+      "exitCode": 0,
+      "rssBytes": 110673920,
+      "heapUsedBytes": 16196680,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 183.4,
+      "exitCode": 0,
+      "rssBytes": 179273728,
+      "heapUsedBytes": 18142904,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 87.0,
+      "exitCode": 0,
+      "rssBytes": 99729408,
+      "heapUsedBytes": 14657784,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 283.5,
+      "exitCode": 0,
+      "rssBytes": 189054976,
+      "heapUsedBytes": 18157640,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 218.5,
+      "exitCode": 0,
+      "rssBytes": 112820224,
+      "heapUsedBytes": 15623952,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 199.8,
+      "exitCode": 0,
+      "rssBytes": 181583872,
+      "heapUsedBytes": 15390896,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 77.4,
+      "exitCode": 0,
+      "rssBytes": 100958208,
+      "heapUsedBytes": 15611896,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 240.6,
+      "exitCode": 0,
+      "rssBytes": 188137472,
+      "heapUsedBytes": 17785288,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 136.4,
+      "exitCode": 0,
+      "rssBytes": 110706688,
+      "heapUsedBytes": 16283208,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 182.3,
+      "exitCode": 0,
+      "rssBytes": 179208192,
+      "heapUsedBytes": 18131560,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 70.1,
+      "exitCode": 0,
+      "rssBytes": 99876864,
+      "heapUsedBytes": 14076392,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 285.7,
+      "exitCode": 0,
+      "rssBytes": 188841984,
+      "heapUsedBytes": 18174728,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 194.6,
+      "exitCode": 0,
+      "rssBytes": 113410048,
+      "heapUsedBytes": 16155448,
+      "membersLoaded": 4
+    },
+    {
+      "hook": "SessionStart",
+      "build": "before",
+      "wallMs": 203.2,
+      "exitCode": 0,
+      "rssBytes": 181338112,
+      "heapUsedBytes": 15496432,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "SessionStart",
+      "build": "after",
+      "wallMs": 81.1,
+      "exitCode": 0,
+      "rssBytes": 100745216,
+      "heapUsedBytes": 16216264,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "before",
+      "wallMs": 239.0,
+      "exitCode": 0,
+      "rssBytes": 188301312,
+      "heapUsedBytes": 17832808,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "UserPromptSubmit",
+      "build": "after",
+      "wallMs": 140.5,
+      "exitCode": 0,
+      "rssBytes": 110804992,
+      "heapUsedBytes": 16283224,
+      "membersLoaded": 9
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "before",
+      "wallMs": 183.7,
+      "exitCode": 0,
+      "rssBytes": 179339264,
+      "heapUsedBytes": 18165024,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "PreToolUse",
+      "build": "after",
+      "wallMs": 71.3,
+      "exitCode": 0,
+      "rssBytes": 99090432,
+      "heapUsedBytes": 14685032,
+      "membersLoaded": 1
+    },
+    {
+      "hook": "Stop",
+      "build": "before",
+      "wallMs": 268.0,
+      "exitCode": 0,
+      "rssBytes": 189071360,
+      "heapUsedBytes": 18026304,
+      "membersLoaded": 0
+    },
+    {
+      "hook": "Stop",
+      "build": "after",
+      "wallMs": 191.4,
+      "exitCode": 0,
+      "rssBytes": 112558080,
+      "heapUsedBytes": 17907464,
+      "membersLoaded": 4
+    }
+  ]
+}
