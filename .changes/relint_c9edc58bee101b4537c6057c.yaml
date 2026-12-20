@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c9edc58bee101b4537c6057c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo's pre-commit hook now shows what a gate that let the commit run printed, such as the documents the commit makes suspect; a gate stopped at 2 seconds still shows only its marker line."
