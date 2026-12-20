@@ -242,6 +242,7 @@ describe("denial effect attention (ADR-0761)", () => {
       ruleId: "rule_a",
       title: "Leave ~/orca alone",
       state: "active" as const,
+      scope: { paths: [], roles: [], phases: [], actions: [] },
       enforcement: {
         basedOn: `sha256:${"a".repeat(64)}`,
         points: [{ point: "tool_call" as const, check: "deny path ~/orca" }],

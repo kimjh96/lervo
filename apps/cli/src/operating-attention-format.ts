@@ -135,6 +135,10 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
       ...(item.bytes === null ? [] : [`${item.bytes} bytes`]),
       ...(item.seq === null ? [] : [`at event ${item.seq}`]),
     ].join(" · "),
+  knowledge_stop_unshown: (item) =>
+    `${item.since} to ${item.until} · ${Math.round(item.durationMilliseconds / 60_000)} minutes · never shown`,
+  knowledge_stop_unshown_unreadable: (item) =>
+    `${item.path} · ${item.reason} · unshown stops unknown`,
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8ab5088909bfe5e20d16a8a0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let freshness confirm answer a suspicion the declaration finds before any Stop records it."

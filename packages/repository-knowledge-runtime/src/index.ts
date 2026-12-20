@@ -73,6 +73,7 @@ export {
   listKnowledgeSkills,
   readDeliverableKnowledgeRules,
   readKnowledgeRule,
+  readKnowledgeRuleSetDigest,
   readKnowledgeSkill,
   type DeliverableKnowledgeRules,
   type KnowledgeRuleEntry,

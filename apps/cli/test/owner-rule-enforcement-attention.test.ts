@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import type { KnowledgeRuleEnforcement } from "@lervo/repository-knowledge";
+import type { KnowledgeRuleEnforcement, KnowledgeRuleScope } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -11,6 +11,8 @@ import {
   ownerRuleUnenforcedSummary,
   unreadableStoreCode,
 } from "../src/owner-rule-enforcement-attention.js";
+
+const NO_SCOPE: KnowledgeRuleScope = { paths: [], roles: [], phases: [], actions: [] };
 
 const profile = (extra: Partial<KnowledgeRuleEnforcement>): KnowledgeRuleEnforcement => ({
   basedOn: `sha256:${"a".repeat(64)}`,
@@ -36,29 +38,45 @@ describe("owner_rule_unenforced (ADR-0743)", () => {
           ruleId: "rule_b",
           title: "Watch checks",
           state: "active",
+          scope: NO_SCOPE,
           enforcement: profile({ none: "permission" }),
         },
         {
           ruleId: "rule_c",
           title: "One host",
           state: "active",
+          scope: NO_SCOPE,
           enforcement: profile({ points: [{ point: "review", check: "" }], noMechanism: ["ci"] }),
         },
         {
           ruleId: "rule_d",
           title: "No check yet",
           state: "dormant",
+          scope: NO_SCOPE,
           enforcement: profile({ none: "no_mechanism" }),
         },
         {
           ruleId: "rule_e",
           title: "Language",
           state: "active",
+          scope: NO_SCOPE,
           enforcement: profile({ points: [{ point: "turn_words", check: "" }] }),
         },
-        { ruleId: "rule_f", title: "Retired", state: "retired" },
-        { ruleId: "rule_h", title: "Superseded", state: "superseded" },
-        { ruleId: "rule_g", title: "Undecided", state: "active" },
+        {
+          ruleId: "rule_i",
+          title: "Push with care",
+          state: "active",
+          scope: { ...NO_SCOPE, actions: ["push", "edit"] },
+          enforcement: profile({
+            points: [
+              { point: "review", check: "" },
+              { point: "turn_words", check: "" },
+            ],
+          }),
+        },
+        { ruleId: "rule_f", title: "Retired", state: "retired", scope: NO_SCOPE },
+        { ruleId: "rule_h", title: "Superseded", state: "superseded", scope: NO_SCOPE },
+        { ruleId: "rule_g", title: "Undecided", state: "active", scope: NO_SCOPE },
       ],
       unreadable: ["rule_a"],
     });
@@ -74,12 +92,13 @@ describe("owner_rule_unenforced (ADR-0743)", () => {
           { ruleId: "rule_c", reason: "review_only" },
           { ruleId: "rule_d", reason: "no_mechanism" },
           { ruleId: "rule_g", reason: "no_profile" },
+          { ruleId: "rule_i", reason: "scope_uncovered", uncoveredActions: ["push"] },
         ],
       },
     ]);
-    expect(items[0]!.instruction).toContain("4 owner rules have no machine point");
+    expect(items[0]!.instruction).toContain("5 owner rules have no machine point");
     expect(ownerRuleUnenforcedSummary(items[0]!)).toBe(
-      "rule_a unreadable · rule_c review_only (ci: no_mechanism) · rule_d no_mechanism · rule_g no_profile",
+      "rule_a unreadable · rule_c review_only (ci: no_mechanism) · rule_d no_mechanism · rule_g no_profile · rule_i scope_uncovered (push: no point)",
     );
   });
 
@@ -91,12 +110,14 @@ describe("owner_rule_unenforced (ADR-0743)", () => {
             ruleId: "rule_b",
             title: "Watch checks",
             state: "active",
+            scope: NO_SCOPE,
             enforcement: profile({ none: "policy" }),
           },
           {
             ruleId: "rule_e",
             title: "Language",
             state: "active",
+            scope: NO_SCOPE,
             enforcement: profile({ points: [{ point: "turn_words", check: "" }] }),
           },
         ],

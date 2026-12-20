@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8e7d7caddf8386566f37f724"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Require an owner rule's enforcement profile to cover every action of its scope, and report each uncovered action as scope_uncovered."

@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
+Amended by: [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
@@ -17,13 +18,13 @@ Each area has one cause. None of them is a missing rule, and none is fixed by a 
 
 On 2026-12-18, 303 of 672 turns ended with no verdict, which [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) leaves to the resident. No count treats an unchecked turn as kept; each keeps `unchecked` apart.
 
-**Second cause.** `rule_5a3a21b0` covers `assign`, `edit`, and `review`, but its profile names only `review` and `turn_words`. Nothing checks that every action in a rule's scope has a point.
+**Second cause.** `rule_5a3a21b0`'s scope is `assign`, `edit`, and `review`; its points are `review` and `turn_words`. No check ties each scope action to a point.
 
 ### Agent instructions
 
 **Cause.** An agent's own instructions are never judged, and they never stand next to the line the agent writes.
 
-The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 672 turns on 2026-12-18 had a verdict on an agent instruction. Instructions reach a session only at launch and `SessionStart`. A language break is counted, never held (ADR-0770), and the line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls.
+The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 672 turns on 2026-12-18 had a verdict on an agent instruction. Instructions reach a session only at launch and `SessionStart`. A language break is counted, never held (ADR-0770), and the line check at the next tool call (ADR-0744) has no code. Every confirmed break in this conversation was a progress line between tool calls. Yet 50 of 51 breaks had the rule in full at launch, 0 by ID since the last reset (ADR-0853).
 
 ### Knowledge use
 
@@ -37,12 +38,7 @@ Queries that return sources are `context.selected` with origin `agent_query` ([A
 
 **Cause.** While agents work, a new commit opens a successor obligation about every half hour, and the successor starts again at assessment. It drops every stage its predecessor finished, so no obligation reaches normalization, which has never run.
 
-All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. Overnight, 15 of 17 obligations were superseded before any stage. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. Four findings follow:
-
-- **Back links.** The freshness cycle, the only writer of back links, runs only while convergence is parked, so the 98 back links and 140 unlinked documents wait on it.
-- **The 38-hour stop.** It ended on 2026-12-01. It reads as never shown because the longest stop is taken over all history, and a stop counts as shown only through the current status line.
-- **Memory checks.** They settle nothing: the 66 owner rules, about 59,895 characters, exceed the 24,000-character cap of one check, and a partial set can settle only a contradiction.
-- **Throughput.** Since 12-05, 29 of 35 reviews rejected their batch. Normalization waits for the canonical pass over all 1,267 sources, so its debt cannot fall before then.
+All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. The [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md#convergence) also shows four findings: back links wait on parked convergence; the 38-hour stop that ended on 2026-12-01 reads as never shown; memory checks settle nothing, as 66 owner rules exceed the cap of one check; and normalization debt cannot fall before the canonical pass over all 1,267 sources, while 29 of 35 reviews since 12-05 rejected their batch.
 
 ## Decision
 
@@ -56,7 +52,7 @@ The `rule_compliance_unchecked` attention item gains the age of the oldest turn 
 
 ### 2. A profile covers its rule's scope
 
-`knowledge-rule-enforcement` accepts a profile only when each scope action has a point that acts on it, or a named `no_mechanism` with its reason. The map from scope action to the points that can act on it lives there once, from ADR-0743's table. A refused profile is proposed again with the uncovered action named. `rule_5a3a21b0` then gets a point for `edit`, which is `review`, or a recorded `no_mechanism`.
+`knowledge-rule-enforcement` accepts a profile only when a point, or one in `noMechanism`, acts on each scope action; `none` covers all. Its one map of action to points comes from ADR-0743's table ([delivery](../../../specifications/knowledge/knowledge-store/delivery.md#each-owner-rules-points)). An uncovered Lervo profile is derived again; an owner's is listed as `scope_uncovered`. So `rule_5a3a21b0`'s `review` point covers `edit`.
 
 ### 3. Agent instructions are judged with the owner rules
 
@@ -86,7 +82,7 @@ A carried stage is kept only while every input it names is unchanged. Otherwise 
 
 ### 7. Upkeep that waits on convergence is visible and bounded
 
-- **Back-link repair runs while convergence waits.** Writing back links becomes a step of its own. It runs when the relation web equals `HEAD` and convergence is not running a stage, not only while convergence is parked. Back links are bytes the documents already imply, so the step makes no judgment. `docs:check` refuses a change that adds an `Amends:` header without the back link, or a canonical document linked from nowhere. The counts can then only fall.
+- **Back-link repair runs while convergence waits.** Writing back links becomes a step of its own. It runs when the relation web equals `HEAD` and convergence is not running a stage, not only while convergence is parked. Back links are bytes the documents already imply, so the step makes no judgment. `docs:check` refuses each new missing back link or unlinked canonical document, judged entry by entry against a baseline that only shrinks.
 - **The longest stop is counted over seven days.** It is recorded as shown when any prepared turn during the stop carried a convergence line about it, read from the event stream. A stop that ended unshown becomes one attention item that names its window, and is then marked reported.
 - **The memory canon check is split.** It sends the rules in parts within the cap. A lesson is consistent only when every part says so, and contradicted when any part does. A check deferred on a later part keeps how many parts answered and the split they answered, so the next cycle asks only the rest; a different split starts over. A part's answer may name only that part's rules.
 
