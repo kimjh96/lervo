@@ -23,7 +23,12 @@ export type KnowledgeDeliveryTrigger =
   | { kind: "session_start" }
   | { kind: "prompt" }
   | { kind: "read"; paths: readonly string[] }
-  | { kind: "write"; paths: readonly string[] }
+  /**
+   * `possible`: the call may write and names these paths, since it runs a program whose writes
+   * Lervo does not model (ADR-0860). It selects only the rules for editing; none of its paths was
+   * written.
+   */
+  | { kind: "write"; paths: readonly string[]; possible?: true }
   | { kind: "action"; action: KnowledgeConsequentialAction };
 
 /** Who is acting, when known. Unknown never excludes a rule: a missed rule costs more. */
@@ -83,7 +88,9 @@ function actorMatches(rule: KnowledgeRuleProfile, actor: KnowledgeDeliveryActor)
  * - A prompt without tool hooks selects every rule its role and phase allow: no tool call will.
  * - A read selects the rules for its paths that name no action: a rule that names actions governs
  *   those acts, and the write or action it governs brings it, denied until it is delivered.
- * - A write selects the rules for its paths, and rules for editing without paths.
+ * - A write selects the rules for its paths, and rules for editing without paths. A possible write
+ *   selects only the rules for editing, with or without paths: it may write nothing, and a path
+ *   rule that names no action comes with the read of its paths (ADR-0860).
  * - An action selects the rules that name it, with or without paths, since the hook does not
  *   read what a commit stages.
  * - A rule with no narrower scope applies to every action.
@@ -102,6 +109,8 @@ export function knowledgeScopeMatch(
     return actions.length === 0 && paths.length === 0 ? 0 : null;
   }
   if (actions.length > 0 && (trigger.kind === "read" || !actions.includes("edit"))) return null;
+  if (trigger.kind === "write" && trigger.possible === true && !actions.includes("edit"))
+    return null;
   if (paths.length === 0) return actions.length > 0 ? 1 : 0;
   let best: number | null = null;
   for (const glob of paths)

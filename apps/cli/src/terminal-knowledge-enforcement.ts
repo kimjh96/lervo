@@ -56,7 +56,10 @@ export function withSessionEnforcementState(
   rules: Pick<DeliverableKnowledgeRules, "deliverySetDigest" | "version">,
   triggers: readonly KnowledgeDeliveryTrigger[],
 ): TerminalKnowledgeSession {
-  const written = triggers.flatMap((trigger) => (trigger.kind === "write" ? trigger.paths : []));
+  // A possible write names paths it may never write (ADR-0860), so none of them counts as written.
+  const written = triggers.flatMap((trigger) =>
+    trigger.kind === "write" && trigger.possible !== true ? trigger.paths : [],
+  );
   return {
     ...session,
     ...(session.baseline === undefined
