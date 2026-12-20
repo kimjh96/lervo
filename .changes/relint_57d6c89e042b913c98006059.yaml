@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_57d6c89e042b913c98006059"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "At Stop, a shell command that may write is a point where any path may have been written, not only the words it names, so a rule read after prettier --write . and before the edit is unknown, not read in time."

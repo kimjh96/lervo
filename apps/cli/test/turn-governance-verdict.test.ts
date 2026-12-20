@@ -47,6 +47,8 @@ const mayWrite = (...paths: string[]) => ({
   paths: paths.map((path) => `${checkout}/${path}`),
 });
 const shell = { kind: "unobserved" as const };
+/** A shell command Lervo holds as a possible write: it may have written any path. */
+const anyWrite = { kind: "unbounded_write" as const };
 
 function verdict(input: {
   changedPaths?: string[];
@@ -111,11 +113,9 @@ describe("the turn's governance verdict", () => {
       verdict({ steps: { status: "observed", steps } }).missed;
     // `prettier --write apps/cli/src/upgrade.ts`, then the rules: the command may have made the edit
     // before they were read.
-    expect(missed(shell, mayWrite(CHANGE), read(DECISION), read(SPECIFICATION))).toBeNull();
+    expect(missed(shell, anyWrite, read(DECISION), read(SPECIFICATION))).toBeNull();
     // `git log -- apps/cli/src/upgrade.ts`, then the rules, then a proven edit.
-    expect(
-      missed(shell, mayWrite(CHANGE), read(DECISION), read(SPECIFICATION), wrote(CHANGE)),
-    ).toBeNull();
+    expect(missed(shell, anyWrite, read(DECISION), read(SPECIFICATION), wrote(CHANGE))).toBeNull();
     // A file tool's write with no result mark, then the rules, with no shell call in the turn.
     expect(missed(mayWrite(CHANGE), read(DECISION), read(SPECIFICATION))).toBeNull();
     // Reads before that point are proven early, and a source never read is still proven missed.
@@ -134,6 +134,23 @@ describe("the turn's governance verdict", () => {
       ),
     ).toBeNull();
     expect(missed(mayWrite(OTHER), read(DECISION), read(SPECIFICATION), wrote(CHANGE))).toEqual([]);
+  });
+
+  it("takes a possible write as a point where any path may have been written (pli_ab411afb)", () => {
+    const missed = (...steps: TurnFileStep[]) =>
+      verdict({ steps: { status: "observed", steps } }).missed;
+    // `prettier --write .`, `prettier --write apps/cli/src`, `sed -i '' s/a/b/ apps/cli/src/*.ts`,
+    // or `pnpm format`, then the rules: none names apps/cli/src/upgrade.ts, and each may have
+    // written it before they were read.
+    expect(missed(shell, anyWrite, read(DECISION), read(SPECIFICATION))).toBeNull();
+    expect(missed(shell, anyWrite, read(DECISION), read(SPECIFICATION), wrote(CHANGE))).toBeNull();
+    // Reads before it are proven early, and so are reads before the edit when it comes after.
+    expect(missed(read(DECISION), read(SPECIFICATION), shell, anyWrite, wrote(CHANGE))).toEqual([]);
+    expect(missed(read(DECISION), read(SPECIFICATION), wrote(CHANGE), shell, anyWrite)).toEqual([]);
+    // The first one decides.
+    expect(
+      missed(read(DECISION), anyWrite, read(SPECIFICATION), anyWrite, wrote(CHANGE)),
+    ).toBeNull();
   });
 
   it("lists a proven miss even when another source's read is unknown", () => {
