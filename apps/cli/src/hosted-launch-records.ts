@@ -134,7 +134,7 @@ export async function readHostedLaunchRecords(path: string): Promise<HostedLaunc
   const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
   if (file.status !== "read") return [];
   const records = (file.value as { records?: unknown }).records;
-  return Array.isArray(records) ? records.filter(isHostedLaunchRecord) : [];
+  return Array.isArray(records) ? withoutContinued(records.filter(isHostedLaunchRecord)) : [];
 }
 
 /** The newest record of any session of `agentId`, or null when it has none. */
@@ -186,10 +186,18 @@ async function rewriteRecords(
  * records leave, and no later choice of the agent's session can name it.
  */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
-  await rewriteRecords(path, (records) => [
-    ...records.filter((kept) => !continuedBy(record, kept)),
-    record,
-  ]);
+  await rewriteRecords(path, (records) => withoutContinued([...records, record]));
+}
+
+/**
+ * `records` without those of a session another record continues. Reading applies it too, so a
+ * pair written before rotation dropped the continued record (Lervo 0.102.9 and earlier) never
+ * offers the continued session to a choice.
+ */
+function withoutContinued(records: readonly HostedLaunchRecord[]): HostedLaunchRecord[] {
+  const continuing = records.filter((record) => record.continues !== undefined);
+  if (continuing.length === 0) return [...records];
+  return records.filter((kept) => !continuing.some((record) => continuedBy(record, kept)));
 }
 
 /** Whether `kept` is a record of the session `record` continues, in the same workspace. */

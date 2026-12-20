@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9a3ef81e313153780c6a6238"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A join no longer picks a session that a rotated session already continues when an older Lervo left both launch records."
