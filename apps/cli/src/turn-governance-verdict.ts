@@ -3,9 +3,9 @@
 // names an edited path does not. A governing source is missed when the turn did not read it through
 // a file tool before it first edited the path it names, and made no call before that edit whose
 // reads are unobserved; after such a call, the read is unknown. A point where the turn may have
-// written the path without proof ends the stretch a read is proven early in: a read after it and
-// before the proven edit is unknown, since the edit may already have happened. A pure decision: the
-// caller reads the index, the turn's steps, and its query runs.
+// written the path without proof, or any path, ends the stretch a read is proven early in: a read
+// after it and before the proven edit is unknown, since the edit may already have happened. A pure
+// decision: the caller reads the index, the turn's steps, and its query runs.
 import { resolve } from "node:path";
 
 import { governingDocumentsFor, type GoverningIndex } from "@lervo/repository-knowledge";
@@ -23,8 +23,8 @@ export interface TurnGovernanceVerdict {
   /**
    * Governing sources proven not read before the first edit of a path they name. Null when none is
    * proven missed but some read is unknown: the steps were not read, a call whose reads are
-   * unobserved came before the edit, or the read came after a point where the path may have been
-   * written.
+   * unobserved came before the edit, or the read came after a point where the path, or any path,
+   * may have been written.
    */
   readonly missed: readonly string[] | null;
   readonly query: TurnQueryRuns;
@@ -72,7 +72,8 @@ export function turnGovernanceVerdict(input: {
 /**
  * A governing source the turn edited itself is not missed. An edit no file tool proves, such as one
  * a shell command made, is taken as the turn's last step. A read before the first point where the
- * path may have been written is proven early; a read between that point and the edit is unknown.
+ * path, or any path, may have been written is proven early; a read between that point and the
+ * edit is unknown.
  */
 function missedSources(
   governedBy: ReadonlyMap<string, readonly string[]>,
@@ -84,9 +85,14 @@ function missedSources(
   const firstWrite = new Map<string, number>();
   const firstMayWrite = new Map<string, number>();
   let firstUnobserved = steps.length;
+  let firstUnbounded = steps.length;
   steps.forEach((step, position) => {
     if (step.kind === "unobserved") {
       firstUnobserved = Math.min(firstUnobserved, position);
+      return;
+    }
+    if (step.kind === "unbounded_write") {
+      firstUnbounded = Math.min(firstUnbounded, position);
       return;
     }
     const first = { read: firstRead, write: firstWrite, unproven_write: firstMayWrite }[step.kind];
@@ -99,7 +105,11 @@ function missedSources(
   let unknown = false;
   for (const [path, sources] of governedBy) {
     const edited = firstWrite.get(resolve(checkout, path)) ?? steps.length;
-    const mayHaveEdited = Math.min(edited, firstMayWrite.get(resolve(checkout, path)) ?? edited);
+    const mayHaveEdited = Math.min(
+      edited,
+      firstUnbounded,
+      firstMayWrite.get(resolve(checkout, path)) ?? edited,
+    );
     for (const source of sources) {
       if (changed.has(source)) continue;
       const read = firstRead.get(resolve(checkout, source));

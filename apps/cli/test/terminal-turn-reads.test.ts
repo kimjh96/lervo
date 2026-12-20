@@ -260,7 +260,7 @@ describe("the turn's file steps at Stop", () => {
   });
 
   it("counts a refused shell command as no step, and keeps one that ran and failed", async () => {
-    // The failed command still ran: it may have read anything, and may have written what it names.
+    // The failed command still ran: it may have read anything, and may have written anything.
     const { start, end } = await transcript(
       "",
       [
@@ -282,13 +282,14 @@ describe("the turn's file steps at Stop", () => {
       await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
     ).toEqual({
       status: "observed",
-      steps: [{ kind: "unobserved" }, { kind: "unproven_write", paths: ["/work/repo/false"] }],
+      steps: [{ kind: "unobserved" }, { kind: "unbounded_write" }],
     });
   });
 
   it("never counts a path a shell command names as written: it only may write it (ADR-0860)", async () => {
     // `git log` is neither a plain read nor an action, so the pre-tool hook holds it as a possible
-    // write of the words it names; it ran without error, and still nothing proves it wrote them.
+    // write of the words it names; it ran without error, and still nothing proves it wrote them,
+    // and nothing bounds what it may have written to them.
     const { start, end } = await transcript(
       "",
       called("msg_1", "Bash", { command: "git log -- docs/a.md" }, { content: "commit 1" }),
@@ -297,44 +298,43 @@ describe("the turn's file steps at Stop", () => {
       await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
     ).toEqual({
       status: "observed",
-      steps: [
-        { kind: "unobserved" },
-        {
-          kind: "unproven_write",
-          paths: ["/work/repo/git", "/work/repo/log", "/work/repo/docs/a.md"],
-        },
-      ],
+      steps: [{ kind: "unobserved" }, { kind: "unbounded_write" }],
     });
   });
 
-  it("keeps where a shell command may have written a path, even when it failed (pli_bb129cd6)", async () => {
-    // `prettier --write` may rewrite the file before the rules are read; one that exits non-zero
-    // may still have written it, so the point stays.
-    const { start, end } = await transcript(
-      "",
-      [
-        called(
-          "msg_1",
-          "Bash",
-          { command: "npx prettier --write apps/x.ts" },
-          { content: "Exit code 2", is_error: true },
-        ),
-        called("msg_2", "Read", { file_path: "/work/repo/docs/rules.md" }),
-      ].join(""),
-    );
-    expect(
-      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
-    ).toEqual({
-      status: "observed",
-      steps: [
-        { kind: "unobserved" },
-        {
-          kind: "unproven_write",
-          paths: ["/work/repo/npx", "/work/repo/prettier", "/work/repo/apps/x.ts"],
-        },
-        { kind: "read", paths: ["/work/repo/docs/rules.md"] },
-      ],
-    });
+  it("keeps where a shell command may have written any path, even when it failed (pli_bb129cd6, pli_ab411afb)", async () => {
+    // `prettier --write` may rewrite files before the rules are read, whether it names a file, a
+    // directory, `.`, a glob, or nothing; one that exits non-zero may still have written, so the
+    // point stays.
+    const commands = [
+      "npx prettier --write apps/x.ts",
+      "npx prettier --write apps/cli/src",
+      "npx prettier --write .",
+      "sed -i '' s/a/b/ apps/cli/src/*.ts",
+      "pnpm eslint --fix apps/cli",
+      "git checkout -- apps/cli",
+      "pnpm format",
+    ];
+    for (const command of commands) {
+      const { start, end } = await transcript(
+        "",
+        [
+          called("msg_1", "Bash", { command }, { content: "Exit code 2", is_error: true }),
+          called("msg_2", "Read", { file_path: "/work/repo/docs/rules.md" }),
+        ].join(""),
+      );
+      expect(
+        await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+        command,
+      ).toEqual({
+        status: "observed",
+        steps: [
+          { kind: "unobserved" },
+          { kind: "unbounded_write" },
+          { kind: "read", paths: ["/work/repo/docs/rules.md"] },
+        ],
+      });
+    }
   });
 
   it("observes a turn that read nothing as zero reads, not as unknown", async () => {
