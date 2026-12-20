@@ -84,7 +84,7 @@ it("publishes the declared members privately beside the runtime", async () => {
   }
 });
 
-it.each([
+const damages: ReadonlyArray<readonly [string, (directory: string) => Promise<void>]> = [
   [
     "a changed member",
     (directory: string) => writeFile(resolve(directory, "validator-b.cjs"), "3"),
@@ -107,19 +107,24 @@ it.each([
           (directory: string) => chmod(resolve(directory, "runtime-v2.mjs"), 0o664),
         ],
       ] as const)),
-])("treats a runtime with %s as unavailable and republishes it", async (_, damage) => {
-  const { root, directory } = await published();
-  await damage(directory);
-  expect(await inspectHostTerminalRuntime(root)).toBe("unavailable");
-  await materializeHostTerminalRuntime({
-    store: root,
-    runtimeContent: declaring(members),
-    assets: [],
-    members,
-  });
-  expect(await inspectHostTerminalRuntime(root)).toBe("current");
-  expect((await readTerminalRuntimePointer(root))!.directory).toMatch(/-repair-[a-f0-9]{16}$/u);
-});
+];
+
+it.each(damages)(
+  "treats a runtime with %s as unavailable and republishes it",
+  async (_, damage) => {
+    const { root, directory } = await published();
+    await damage(directory);
+    expect(await inspectHostTerminalRuntime(root)).toBe("unavailable");
+    await materializeHostTerminalRuntime({
+      store: root,
+      runtimeContent: declaring(members),
+      assets: [],
+      members,
+    });
+    expect(await inspectHostTerminalRuntime(root)).toBe("current");
+    expect((await readTerminalRuntimePointer(root))!.directory).toMatch(/-repair-[a-f0-9]{16}$/u);
+  },
+);
 
 it("refuses to publish members the runtime does not declare", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-runtime-members-"));
