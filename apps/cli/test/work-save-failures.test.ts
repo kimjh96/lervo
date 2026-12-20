@@ -143,6 +143,14 @@ describe("the code a line that something was not saved shows (pli_c7cb2628)", ()
     expect(failureCode(outer)).toBe("integrity_failed");
   });
 
+  it("follows three causes deep and no further", () => {
+    const coded = Object.assign(new Error("damaged"), { code: "event_writer_coordinate_invalid" });
+    const wrapped = (cause: Error, times: number): Error =>
+      times === 0 ? cause : wrapped(new Error("save failed", { cause }), times - 1);
+    expect(failureCode(wrapped(coded, 3))).toBe("event_writer_coordinate_invalid");
+    expect(failureCode(wrapped(coded, 4))).toBeNull();
+  });
+
   it("shows no code that could carry a path or words, nor a number, nor a thrown value", () => {
     expect(
       failureCode(Object.assign(new Error("x"), { code: "/Users/someone/.lervo" })),
