@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bb0c5ae33f029bd04aa0e2e9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A reader resting at the top of the loaded conversation stays on their line when the agent adds a reply, instead of moving back by the reply's height."
