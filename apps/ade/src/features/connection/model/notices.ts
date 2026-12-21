@@ -45,6 +45,19 @@ export function waits(notice: Notice): boolean {
   return WAITS.has(notice.kind);
 }
 
+/** What a notice's action does: start the core again, reconnect the session host, or restart. */
+export type NoticeAction = "retryCore" | "reconnect" | "restart";
+
+/**
+ * The action `notice`'s button takes. Try again retries what could not start, read from `of` and
+ * never from the code, which names why and differs by cause; every other action restarts for
+ * updates.
+ */
+export function noticeAction(notice: Notice): NoticeAction {
+  if (notice.kind !== "startFailed") return "restart";
+  return notice.of === "core" ? "retryCore" : "reconnect";
+}
+
 /** What the footer's notices are read from. */
 export interface NoticeSources {
   readonly state: ConnectionState;

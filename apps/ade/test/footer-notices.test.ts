@@ -4,6 +4,7 @@ import {
   footerLine,
   footerNotices,
   type Notice,
+  noticeAction,
   type NoticeSources,
 } from "../src/features/connection/model/notices";
 import {
@@ -174,6 +175,26 @@ describe("the sidebar footer's notices", () => {
     expect(
       footerNotices({ ...quiet, ...app, update: { kind: "available", reason: "host" }, turns: 2 }),
     ).toEqual([{ kind: "updated", stops: 2 }]);
+  });
+});
+
+describe("what a notice's button does (pli_1ba304e2)", () => {
+  it("retries the core for a core that could not start, whatever its code", () => {
+    for (const code of ["core_unavailable", "core_program_not_found", "core_program_denied"])
+      expect(noticeAction({ kind: "startFailed", of: "core", code })).toBe("retryCore");
+  });
+
+  it("reconnects the session host for a session host that could not start", () => {
+    expect(noticeAction({ kind: "startFailed", of: "sessionHost", code: "core_unavailable" })).toBe(
+      "reconnect",
+    );
+  });
+
+  it("restarts for updates from every other notice", () => {
+    expect(noticeAction({ kind: "updated", stops: 0 })).toBe("restart");
+    expect(noticeAction({ kind: "restartFailed", code: "application_restart_failed" })).toBe(
+      "restart",
+    );
   });
 });
 

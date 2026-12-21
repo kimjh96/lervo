@@ -10,6 +10,7 @@ import {
   footerLine,
   footerNotices,
   type Notice,
+  noticeAction,
   waits,
 } from "../model/notices";
 import { restartForUpdates } from "../model/restart";
@@ -62,8 +63,9 @@ export function FooterNotices(props: {
     ? () => (open ? setOpenFor(null) : void loadNoticeDetails().then(() => setOpenFor(top.kind)))
     : undefined;
   const act = (notice: Notice) => {
-    if (notice.kind === "startFailed" && notice.of === "core") retryCore(commands);
-    else if (notice.kind === "startFailed") replacement.reconnect();
+    const action = noticeAction(notice);
+    if (action === "retryCore") retryCore(commands);
+    else if (action === "reconnect") replacement.reconnect();
     else void restartForUpdates(application, replacement);
   };
   // A failure shows at once; any other line stays for its dwell first (ADE motion, rule 2).
