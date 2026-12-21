@@ -57,6 +57,7 @@ export const note = (step, after, { strays, rests }) => {
       // How many painted frames read the row, and the list's writes in the step.
       painted: after.painted,
       wrote: after.wrote,
+      probe: after.probe,
     });
   if (after.rested) rests.push({ step, took: after.took, wrote: after.wrote });
 };

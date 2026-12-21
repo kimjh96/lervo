@@ -171,6 +171,8 @@ export function useConversationList<W extends ShownWindow>(input: {
       instance.scrollElement.scrollTop,
     );
 
+  // Probe for pli_ba4e80e1, never merged: the scene reads the virtualizer only at a step whose row strayed.
+  (globalThis as { __list?: unknown }).__list = virtualizer;
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(count > 0, input.continues, input.arriving);
   return { shown, behind, virtualizer, live, placed, follow };

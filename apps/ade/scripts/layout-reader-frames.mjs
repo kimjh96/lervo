@@ -12,6 +12,7 @@
 /* global document, Element, getComputedStyle, requestAnimationFrame, ResizeObserver, WheelEvent -- handed to the page */
 
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { watchProbe } from "./layout-reader-probe.mjs";
 import { changedParts, watchShapes } from "./layout-row-shape.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
@@ -201,6 +202,7 @@ const watchWrites = (page) =>
  */
 export const turn = async (page, step) => {
   await watchWrites(page);
+  await watchProbe(page);
   await watchShapes(page);
   await watchFrameEnds(page);
   const { shapes, ...read } = await page.evaluate(
@@ -305,8 +307,10 @@ export const turn = async (page, step) => {
       const kept = before !== null && row.isConnected && farthest !== null;
       globalThis.__heldAt =
         row !== null && globalThis.__heldEnd?.row === row ? globalThis.__heldEnd.top : null;
+      const probe = kept ? globalThis.__probe(log, farthest - before - scrolled) : null;
       return {
         kept,
+        probe,
         moved: kept ? farthest - before : null,
         // How many painted frames read the held row in the step.
         painted: ends.length,
