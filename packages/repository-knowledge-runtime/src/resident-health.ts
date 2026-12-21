@@ -71,15 +71,14 @@ async function healthDatabase(root: string, create: boolean): Promise<DatabaseSy
 const RESIDENTS =
   "SELECT r.*, p.presence FROM residents r LEFT JOIN resident_presence p ON p.worker_hash = r.worker_hash";
 
-/** A database no resident of this release wrote yet has no presence table. */
-function presenceTable(db: DatabaseSync): boolean {
+/**
+ * Whether the database has the table. A database no resident of this release wrote yet has no
+ * presence table, and one a writer has just created has no table at all until its schema runs.
+ */
+function hasTable(db: DatabaseSync, name: "residents" | "resident_presence"): boolean {
   return (
     sqliteRow(
-      db
-        .prepare(
-          "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='resident_presence'",
-        )
-        .get(),
+      db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name=?").get(name),
     ) !== undefined
   );
 }
@@ -214,15 +213,18 @@ export async function inspectKnowledgeResidentHealth(
 ): Promise<KnowledgeResidentHealth> {
   const db = await healthDatabase(root, false);
   try {
-    const residents = db
-      ? sqliteRows(
-          db
-            .prepare(
-              `${presenceTable(db) ? RESIDENTS : "SELECT r.* FROM residents r"} WHERE r.state != 'stopped' ORDER BY r.heartbeat DESC`,
-            )
-            .all(),
-        )
-      : [];
+    // A database without the residents table is one its first writer opened and has not yet
+    // given its schema: no resident has written, as when the file is absent (pli_acc9d959).
+    const residents =
+      db && hasTable(db, "residents")
+        ? sqliteRows(
+            db
+              .prepare(
+                `${hasTable(db, "resident_presence") ? RESIDENTS : "SELECT r.* FROM residents r"} WHERE r.state != 'stopped' ORDER BY r.heartbeat DESC`,
+              )
+              .all(),
+          )
+        : [];
     let row: Record<string, unknown> | undefined;
     for (const item of residents)
       if (await rowAlive(item, now.getTime())) {

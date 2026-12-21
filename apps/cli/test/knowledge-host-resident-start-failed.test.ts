@@ -1,10 +1,9 @@
 // The host resident opens a checkout whose writer coordinate is damaged through the real project
 // storage: it holds the checkout under the failure's code instead of listing it as served
 // (pli_a54803de).
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, expect, it, vi } from "vitest";
@@ -23,6 +22,7 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
 
 const { startHostKnowledgeResidents } = await import("../src/knowledge-host-residents.js");
 const { residentStartFailureCode } = await import("../src/knowledge-host-resident-admission.js");
+const { inspectKnowledgeResidentHealth } = await import("@lervo/repository-knowledge-runtime");
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
@@ -32,26 +32,21 @@ afterEach(async () => {
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-async function until(condition: () => boolean) {
+async function until(condition: () => boolean | Promise<boolean>) {
   const deadline = Date.now() + 10_000;
-  while (!condition()) {
+  while (!(await condition())) {
     if (Date.now() > deadline) throw new Error("Timed out waiting for the host resident.");
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
   }
 }
 
-/** The reason the checkout's resident heartbeat reports, or null without one. */
-function healthReason(root: string): string | null {
-  const path = resolve(root, ".lervo/state/knowledge/resident-health.sqlite");
-  if (!existsSync(path)) return null;
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const row = db.prepare("SELECT reason FROM residents WHERE state = 'attention'").get() as
-      { reason: string | null } | undefined;
-    return row?.reason ?? null;
-  } finally {
-    db.close();
-  }
+/**
+ * The reason the checkout's resident reports while it needs attention, or null otherwise, read as
+ * the product reads it: a store its writer has not yet given its tables is no resident (pli_acc9d959).
+ */
+async function healthReason(root: string): Promise<string | null> {
+  const health = await inspectKnowledgeResidentHealth(root);
+  return health.state === "attention" ? health.reason : null;
 }
 
 function hostRepositories(state: string): Array<Record<string, unknown>> {
@@ -103,8 +98,8 @@ it("holds a checkout it cannot open under the failure's code, never as served, u
     };
     await until(() => hostRepositories(state).some((entry) => entry.state === "held"));
     expect(hostRepositories(state)).toEqual([held]);
-    await until(() => healthReason(root) !== null);
-    expect(healthReason(root)).toBe("resident_start_failed");
+    await until(async () => (await healthReason(root)) !== null);
+    expect(await healthReason(root)).toBe("resident_start_failed");
     // The whole error still reaches the failure log for each open; a rescan the newly watched
     // coordinate starts may open it once more.
     const opened = failures.filter((failure) => failure.root === root);
@@ -128,7 +123,7 @@ it("holds a checkout it cannot open under the failure's code, never as served, u
       },
     ]);
     expect(activate).toHaveBeenCalledWith(root);
-    await until(() => healthReason(root) === "event_schema_outdated");
+    await until(async () => (await healthReason(root)) === "event_schema_outdated");
   } finally {
     await stop();
   }
