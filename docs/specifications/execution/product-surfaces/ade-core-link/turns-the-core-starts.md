@@ -125,7 +125,7 @@ A provider's hook starts programs of Lervo's that may serve other agents too. Ea
 
 ## What cannot be saved or read
 
-Each is tried once more. Then the conversation shows it, and nothing is dropped.
+Each is tried once more. Then the conversation shows it, and nothing is dropped. A message left on disk is the exception: each start of the core tries to record it once, so its line follows that one try and its log line says `try=1`, and the next start tries again.
 
 | Line                                      | What could not be saved                                      | What holds meanwhile                                                                         |
 | ----------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
