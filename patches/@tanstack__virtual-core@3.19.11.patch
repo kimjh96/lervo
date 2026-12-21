@@ -1,0 +1,46 @@
+diff --git a/dist/cjs/index.cjs b/dist/cjs/index.cjs
+index e08c978a8870d1560c13e30abc3a818823001f0c..82348147da4fdc00dd37025f3efdad578449cb00 100644
+--- a/dist/cjs/index.cjs
++++ b/dist/cjs/index.cjs
+@@ -621,6 +621,7 @@ class Virtualizer {
+       this.pendingScrollAnchor = null;
+       if (anchor && this.scrollElement && this.options.enabled) {
+         if (anchor.kind === "anchor") {
++          this._clampedAdjustment = this._clampedBy(this.getScrollOffset());
+           if (!this._canWriteScroll()) {
+             this._holdOffset += anchor.delta;
+             this._followOffsetTarget(anchor.delta);
+@@ -628,7 +629,9 @@ class Virtualizer {
+           } else if (isSmoothScroll(this.scrollState) && !utils.approxEqual(
+             this.getScrollOffset() - anchor.delta,
+             this.scrollState.lastTargetOffset
+-          )) ;
++          )) {
++            this._clampedAdjustment = null;
++          }
+           else {
+             this._followOffsetTarget(anchor.delta);
+             this._scrollToOffset(this.getScrollOffset());
+diff --git a/dist/esm/index.js b/dist/esm/index.js
+index abe4b4906a110b39d76eb8926db4af5683acc1d2..fe00380d9a88c2fc2c3ba2a284e54b0b91ad34d1 100644
+--- a/dist/esm/index.js
++++ b/dist/esm/index.js
+@@ -620,6 +620,7 @@ class Virtualizer {
+       this.pendingScrollAnchor = null;
+       if (anchor && this.scrollElement && this.options.enabled) {
+         if (anchor.kind === "anchor") {
++          this._clampedAdjustment = this._clampedBy(this.getScrollOffset());
+           if (!this._canWriteScroll()) {
+             this._holdOffset += anchor.delta;
+             this._followOffsetTarget(anchor.delta);
+@@ -627,7 +628,9 @@ class Virtualizer {
+           } else if (isSmoothScroll(this.scrollState) && !approxEqual(
+             this.getScrollOffset() - anchor.delta,
+             this.scrollState.lastTargetOffset
+-          )) ;
++          )) {
++            this._clampedAdjustment = null;
++          }
+           else {
+             this._followOffsetTarget(anchor.delta);
+             this._scrollToOffset(this.getScrollOffset());
