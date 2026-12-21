@@ -11,7 +11,7 @@ export const watchProbe = (page) =>
   page.evaluate(() => {
     if (globalThis.__probe !== undefined) return;
     // Each frame's end, on the scene's own frame tick (`watchFrameEnds`), after its reader: when,
-    // the held row's top, the scroll, the layout's height, the virtualizer's offset, the end of
+    // the frame count, the held row's top, the scroll, the layout's height, the virtualizer's offset, the end of
     // its last measurement, how many sizes it keeps, and how many rows it watches. The last 16.
     const log = document.querySelector('[role="log"]');
     let scroller = log;
@@ -21,12 +21,68 @@ export const watchProbe = (page) =>
       (element) => element.style.position === "fixed" && element.style.height === "1px",
     );
     const frames = [];
+    // The order of one step's effects: a frame count each animation frame raises, and, in the
+    // order they ran, the scene's reads, each element the virtualizer starts watching (with its
+    // callers), and each size it takes (from which observer delivery, with the scroll around it).
+    // The last 96.
+    let frame = 0;
+    const beat = () => {
+      frame += 1;
+      globalThis.requestAnimationFrame(beat);
+    };
+    globalThis.requestAnimationFrame(beat);
+    const events = [];
+    const note = (event) => {
+      events.push([performance.now(), frame, ...event]);
+      if (events.length > 96) events.shift();
+    };
+    const callers = () =>
+      new Error().stack
+        .split("\n")
+        .slice(3, 6)
+        .map((line) => line.trim().replace(/https?:\/\/[^/]+\/assets\//, ""))
+        .join(" < ");
+    const wrapped = new WeakSet();
+    const batches = new WeakMap();
+    let deliveries = 0;
+    const wrap = (list) => {
+      if (list === undefined || wrapped.has(list)) return;
+      wrapped.add(list);
+      const observe = list.observer.observe;
+      list.observer.observe = (target) => {
+        note(["observe", target.getAttribute?.("data-index") ?? null, callers()]);
+        return observe(target);
+      };
+      const resizeItem = list.resizeItem;
+      list.resizeItem = (index, size) => {
+        const batch = list._resizeBatch;
+        if (batch !== null && !batches.has(batch)) {
+          deliveries += 1;
+          batches.set(batch, deliveries);
+        }
+        const scrolled = scroller.scrollTop;
+        const result = resizeItem(index, size);
+        note([
+          "size",
+          index,
+          size,
+          batch === null ? "attach" : batches.get(batch),
+          scrolled,
+          scroller.scrollTop,
+        ]);
+        return result;
+      };
+    };
     new ResizeObserver(() => {
       const list = globalThis.__list;
+      wrap(list);
       const row = globalThis.__held;
+      const top = row?.isConnected === true ? row.getBoundingClientRect().top : null;
+      note(["read", top, scroller.scrollTop]);
       frames.push([
         performance.now(),
-        row?.isConnected === true ? row.getBoundingClientRect().top : null,
+        frame,
+        top,
         scroller.scrollTop,
         scroller.scrollHeight,
         list?.scrollOffset ?? null,
@@ -55,6 +111,9 @@ export const watchProbe = (page) =>
         frames: frames
           .filter((frame) => frame[0] >= began)
           .map(([at, ...rest]) => [Math.round(at - began), ...rest]),
+        events: events
+          .filter((event) => event[0] >= began)
+          .map(([at, ...rest]) => [Math.round((at - began) * 10) / 10, ...rest]),
         rows: [...log.querySelectorAll("[data-index]")].map((element) => {
           const index = Number(element.getAttribute("data-index"));
           const key = list.options.getItemKey(index);
