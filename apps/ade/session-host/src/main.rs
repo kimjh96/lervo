@@ -5,13 +5,13 @@ use std::process::{ExitCode, Stdio};
 
 use lervo_core_link::CoreLink;
 use lervo_session_host::arguments::{Command, parse};
+use lervo_session_host::login_path::LoginPath;
 use lervo_session_host::paths::Layout;
 use lervo_session_host::serve::{Ended, ServeError, run_following};
 use lervo_session_host::successor::{Following, version_line};
 use lervo_session_transport::handshake::HostIdentity;
 
-const USAGE: &str =
-    "usage: lervo-session-host --version | serve [--state-dir <path>] [--lervo <path>]";
+const USAGE: &str = "usage: lervo-session-host --version | serve [--state-dir <path>] [--lervo <path>] [--without-login-path]";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -24,7 +24,11 @@ fn main() -> ExitCode {
             eprintln!("{USAGE}");
             ExitCode::from(2)
         }
-        Command::Serve { state_dir, lervo } => serve(state_dir, lervo, &arguments),
+        Command::Serve {
+            state_dir,
+            lervo,
+            login_path,
+        } => serve(state_dir, lervo, login_path, &arguments),
     }
 }
 
@@ -41,6 +45,7 @@ fn version() -> String {
 fn serve(
     state_dir: Option<std::path::PathBuf>,
     lervo: Option<String>,
+    login_path: LoginPath,
     arguments: &[String],
 ) -> ExitCode {
     let Some(mut layout) = state_dir.map(Layout::at).or_else(Layout::for_user) else {
@@ -85,6 +90,7 @@ fn serve(
         core,
         identity,
         following,
+        login_path,
         shutdown_signal(),
     ));
     match result {

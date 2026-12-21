@@ -28,8 +28,10 @@ pub struct Layout {
     /// every session host of the OS user sees the same claims whatever its state directory.
     pub claims: PathBuf,
     /// Present while the running session host was started without the login shell's `PATH`, so
-    /// the next shell that reaches it replaces it with one that has it. A successor it hands over
-    /// to inherits its environment, so the mark stays true across a handover.
+    /// the next shell that reaches it replaces it with one that has it. Only the session host that
+    /// holds the lock writes or removes it, before its socket answers, so it always describes the
+    /// session host that answers. A successor it hands over to gets the same arguments and
+    /// environment, so the mark stays true across a handover.
     pub without_login_path: PathBuf,
 }
 

@@ -2,8 +2,9 @@
 //! shell starts it detached and never supervises it after that.
 //!
 //! The session host finds `lervo` and the provider CLIs on the login shell's `PATH`. When the shell
-//! cannot learn it in time, it still starts the session host and marks it, and the next shell that
-//! reaches a marked session host replaces it once the login shell answers (pli_c4f02009).
+//! cannot learn it in time, it still starts the session host and says so, the session host marks
+//! itself once it holds the lock, and the next shell that reaches a marked session host replaces it
+//! once the login shell answers (pli_c4f02009).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -11,6 +12,9 @@ use std::process::Stdio;
 use lervo_session_transport::TransportError;
 
 use crate::login_path::LoginPath;
+
+/// The session host's flag for a start without the login shell's `PATH`.
+const WITHOUT_LOGIN_PATH: &str = "--without-login-path";
 
 /// How to start the session host.
 #[derive(Clone)]
@@ -33,10 +37,9 @@ impl HostProgram {
 
     /// Starts the session host detached from the shell, so it outlives the window. A second
     /// session host finds the lock held and exits at once, so starting one is always safe.
-    /// `mark` records whether it started without the login shell's `PATH`.
-    pub async fn start(&self, mark: &Path) -> Result<(), TransportError> {
+    pub async fn start(&self) -> Result<(), TransportError> {
         let path = self.login_path().await;
-        spawn(&self.executable, path, mark).map_err(TransportError::Io)
+        spawn(&self.executable, path).map_err(TransportError::Io)
     }
 
     /// Ends the session host `process` when `mark` says it started without the login shell's
@@ -63,16 +66,9 @@ impl HostProgram {
     }
 }
 
-/// Starts `executable serve` detached with `path` as its `PATH`, after `mark` says whether it has
-/// one. The mark comes first, so a session host never runs without the login `PATH` unmarked.
-fn spawn(executable: &Path, path: Option<String>, mark: &Path) -> std::io::Result<()> {
-    match &path {
-        Some(_) => match std::fs::remove_file(mark) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        },
-        None => std::fs::write(mark, b"")?,
-    }
+/// Starts `executable serve` detached with `path` as its `PATH`, or with `--without-login-path`
+/// when there is none, so the session host that wins the lock marks itself.
+fn spawn(executable: &Path, path: Option<String>) -> std::io::Result<()> {
     let mut command = std::process::Command::new(executable);
     command
         .arg("serve")
@@ -83,9 +79,10 @@ fn spawn(executable: &Path, path: Option<String>, mark: &Path) -> std::io::Resul
     // that started the shell, ends the session host with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    if let Some(path) = path {
-        command.env("PATH", path);
-    }
+    match path {
+        Some(path) => command.env("PATH", path),
+        None => command.arg(WITHOUT_LOGIN_PATH),
+    };
     command.spawn().map(drop)
 }
 
@@ -116,7 +113,48 @@ pub fn terminate(process: i32) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{replaces, spawn, terminate};
+    use std::path::Path;
+    use std::time::Duration;
+
+    use super::{HostProgram, replaces, spawn, terminate};
+    use crate::login_path::LoginPath;
+
+    fn found() -> Option<String> {
+        Some("/found/bin:/usr/bin:/bin".to_owned())
+    }
+
+    fn missed() -> Option<String> {
+        None
+    }
+
+    /// An executable that writes its arguments and `PATH` to `ran` beside it, and the file it
+    /// writes.
+    #[cfg(unix)]
+    fn recording(directory: &Path) -> std::io::Result<(std::path::PathBuf, std::path::PathBuf)> {
+        use std::os::unix::fs::PermissionsExt;
+        let executable = directory.join("session-host");
+        let ran = directory.join("ran");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\nprintf '%s|%s' \"$*\" \"$PATH\" > '{}.part'\nmv '{0}.part' '{0}'\n",
+                ran.display()
+            ),
+        )?;
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))?;
+        Ok((executable, ran))
+    }
+
+    /// What `recording` wrote once it ran.
+    fn ran(ran: &Path) -> String {
+        for _ in 0..200 {
+            if let Ok(text) = std::fs::read_to_string(ran) {
+                return text;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the session host never ran");
+    }
 
     #[test]
     fn refuses_process_groups_and_itself() {
@@ -140,17 +178,35 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn marks_a_session_host_started_without_the_login_path_and_clears_it_after()
-    -> std::io::Result<()> {
+    fn says_when_it_starts_the_session_host_without_the_login_path() -> std::io::Result<()> {
         let directory = tempfile::tempdir()?;
-        let mark = directory.path().join("session-host.no-login-path");
-        let executable = std::path::Path::new("/usr/bin/true");
-        spawn(executable, None, &mark)?;
-        assert!(mark.exists(), "started without the login PATH");
-        spawn(executable, Some("/usr/bin:/bin".to_owned()), &mark)?;
-        assert!(!mark.exists(), "started with it");
-        spawn(executable, Some("/usr/bin:/bin".to_owned()), &mark)?;
-        assert!(!mark.exists());
+        let (executable, written) = recording(directory.path())?;
+        spawn(&executable, Some("/found/bin:/usr/bin:/bin".to_owned()))?;
+        assert_eq!(ran(&written), "serve|/found/bin:/usr/bin:/bin");
+        std::fs::remove_file(&written)?;
+        spawn(&executable, None)?;
+        assert!(ran(&written).starts_with("serve --without-login-path|"));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn starts_the_session_host_with_the_path_the_login_shell_gave() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let (executable, written) = recording(directory.path())?;
+        let program = HostProgram {
+            executable: executable.clone(),
+            path: LoginPath::asking(found),
+        };
+        tauri::async_runtime::block_on(program.start()).map_err(std::io::Error::other)?;
+        assert_eq!(ran(&written), "serve|/found/bin:/usr/bin:/bin");
+        std::fs::remove_file(&written)?;
+        let program = HostProgram {
+            executable,
+            path: LoginPath::asking(missed),
+        };
+        tauri::async_runtime::block_on(program.start()).map_err(std::io::Error::other)?;
+        assert!(ran(&written).starts_with("serve --without-login-path|"));
         Ok(())
     }
 
@@ -179,6 +235,36 @@ mod tests {
         );
 
         assert!(replaces(&mark, process, Some("/found/bin")));
+        assert_eq!(host.wait()?.signal(), Some(15));
+        Ok(())
+    }
+
+    /// The replacement asks the login shell itself: a marked session host stays while the shell
+    /// still misses, and ends once it answers.
+    #[cfg(unix)]
+    #[test]
+    fn keeps_a_marked_session_host_while_the_login_shell_misses() -> std::io::Result<()> {
+        use std::os::unix::process::ExitStatusExt;
+        let directory = tempfile::tempdir()?;
+        let mark = directory.path().join("session-host.no-login-path");
+        std::fs::write(&mark, b"")?;
+        let mut host = std::process::Command::new("sleep").arg("30").spawn()?;
+        let process = i32::try_from(host.id()).ok();
+        let program = |ask| HostProgram {
+            executable: directory.path().join("unused"),
+            path: LoginPath::asking(ask),
+        };
+
+        let kept = tauri::async_runtime::block_on(
+            program(missed).replace_without_login_path(process, &mark),
+        );
+        assert!(!kept);
+        assert!(host.try_wait()?.is_none(), "no PATH to give: kept");
+
+        let replaced = tauri::async_runtime::block_on(
+            program(found).replace_without_login_path(process, &mark),
+        );
+        assert!(replaced);
         assert_eq!(host.wait()?.signal(), Some(15));
         Ok(())
     }

@@ -17,6 +17,7 @@ use crate::connection;
 use crate::core_errors;
 use crate::diagnostics::{Diagnostics, Field, LOG_FILE_BYTES};
 use crate::host::{Host, Kept};
+use crate::login_path::{self, LoginPath};
 use crate::reports;
 use crate::resident;
 use crate::rooms::RoomWork;
@@ -59,13 +60,14 @@ pub async fn run<C: Core>(
     identity: HostIdentity,
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), ServeError> {
-    run_following(layout, core, identity, None, shutdown)
+    run_following(layout, core, identity, None, LoginPath::Given, shutdown)
         .await
         .map(drop)
 }
 
 /// Serves until `shutdown` completes or the session host hands over to the installed executable it
-/// is `following`. Holds the lock, writes a new token, and binds the socket; at the end it removes
+/// is `following`. Holds the lock, records whether it has the login `PATH`, writes a new token, and
+/// binds the socket; at the end it removes
 /// the socket and the token, and ends every session's provider with what it started before it
 /// returns, which lets go of the lock.
 pub async fn run_following<C: Core>(
@@ -73,6 +75,7 @@ pub async fn run_following<C: Core>(
     core: C,
     identity: HostIdentity,
     following: Option<Following>,
+    login_path: LoginPath,
     shutdown: impl Future<Output = ()>,
 ) -> Result<Ended, ServeError> {
     create_private_directory(&layout.root)?;
@@ -83,6 +86,9 @@ pub async fn run_following<C: Core>(
         .open(&layout.lock)?;
     let mut lock = fd_lock::RwLock::new(lock_file);
     let _held = lock.try_write().map_err(|_| ServeError::AlreadyRunning)?;
+    // Only the lock holder records it, and before the socket answers, so a shell that reaches this
+    // session host reads its own mark (pli_c4f02009).
+    login_path::record(&layout.without_login_path, login_path)?;
 
     let connection_token = Token::generate()?;
     token::write(&layout.token, &connection_token)?;

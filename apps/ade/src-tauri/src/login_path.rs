@@ -38,7 +38,8 @@ impl LoginPath {
         Self::asking(login_path)
     }
 
-    fn asking(ask: fn() -> Option<String>) -> Self {
+    /// Resolving with `ask`, which `resolve` gives the login shell.
+    pub(crate) fn asking(ask: fn() -> Option<String>) -> Self {
         Self {
             lookup: Arc::new(Mutex::new(Lookup::Asking(std::thread::spawn(ask)))),
             ask,

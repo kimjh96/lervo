@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::login_path::LoginPath;
+
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -10,6 +12,8 @@ pub enum Command {
         state_dir: Option<PathBuf>,
         /// The `lervo` executable that runs the resident process; `lervo` on `PATH` by default.
         lervo: Option<String>,
+        /// `--without-login-path`: the shell could not give it the login shell's `PATH`.
+        login_path: LoginPath,
     },
     Usage,
 }
@@ -23,17 +27,27 @@ pub fn parse(arguments: &[String]) -> Command {
 }
 
 fn serve_options(options: &[String]) -> Command {
-    let (mut state_dir, mut lervo) = (None, None);
-    for pair in options.chunks(2) {
-        match pair {
-            [flag, value] if flag == "--state-dir" && state_dir.is_none() => {
-                state_dir = Some(PathBuf::from(value));
+    read_serve(options).unwrap_or(Command::Usage)
+}
+
+fn read_serve(options: &[String]) -> Option<Command> {
+    let (mut state_dir, mut lervo, mut login_path) = (None, None, LoginPath::Given);
+    let mut rest = options.iter();
+    while let Some(flag) = rest.next() {
+        match flag.as_str() {
+            "--state-dir" if state_dir.is_none() => state_dir = Some(PathBuf::from(rest.next()?)),
+            "--lervo" if lervo.is_none() => lervo = Some(rest.next()?.clone()),
+            "--without-login-path" if login_path == LoginPath::Given => {
+                login_path = LoginPath::Missing;
             }
-            [flag, value] if flag == "--lervo" && lervo.is_none() => lervo = Some(value.clone()),
-            _ => return Command::Usage,
+            _ => return None,
         }
     }
-    Command::Serve { state_dir, lervo }
+    Some(Command::Serve {
+        state_dir,
+        lervo,
+        login_path,
+    })
 }
 
 #[cfg(test)]
@@ -41,6 +55,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{Command, parse};
+    use crate::login_path::LoginPath;
 
     fn arguments(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
@@ -53,7 +68,8 @@ mod tests {
             parse(&arguments(&["serve"])),
             Command::Serve {
                 state_dir: None,
-                lervo: None
+                lervo: None,
+                login_path: LoginPath::Given
             }
         );
         assert_eq!(
@@ -66,7 +82,21 @@ mod tests {
             ])),
             Command::Serve {
                 state_dir: Some(PathBuf::from("/tmp/host")),
-                lervo: Some("/opt/lervo".to_owned())
+                lervo: Some("/opt/lervo".to_owned()),
+                login_path: LoginPath::Given
+            }
+        );
+        assert_eq!(
+            parse(&arguments(&[
+                "serve",
+                "--without-login-path",
+                "--state-dir",
+                "/tmp/host"
+            ])),
+            Command::Serve {
+                state_dir: Some(PathBuf::from("/tmp/host")),
+                lervo: None,
+                login_path: LoginPath::Missing
             }
         );
     }
@@ -77,6 +107,8 @@ mod tests {
             &[][..],
             &["serve", "--state-dir"],
             &["serve", "--lervo", "a", "--lervo", "b"],
+            &["serve", "--without-login-path", "--without-login-path"],
+            &["serve", "--without-login-path", "yes"],
             &["--version", "extra"],
             &["run"],
         ] {
