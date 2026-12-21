@@ -24,7 +24,7 @@ export const watchProbe = (page) =>
     // The order of one step's effects: a frame count each animation frame raises, and, in the
     // order they ran, the scene's reads, each element the virtualizer starts watching (with its
     // callers), and each size it takes (from which observer delivery, with the scroll around it).
-    // The last 96.
+    // The last 400.
     let frame = 0;
     const beat = () => {
       frame += 1;
@@ -34,7 +34,7 @@ export const watchProbe = (page) =>
     const events = [];
     const note = (event) => {
       events.push([performance.now(), frame, ...event]);
-      if (events.length > 96) events.shift();
+      if (events.length > 400) events.shift();
     };
     const callers = () =>
       new Error().stack
@@ -62,6 +62,10 @@ export const watchProbe = (page) =>
         },
       });
     }
+    // Each relative scroll the list writes (`writesTheChange`), with the scroll before it and its callers.
+    const scrollBy = scroller.scrollBy.bind(scroller);
+    scroller.scrollBy = (options, before = scroller.scrollTop) =>
+      note(["write", options?.top, before, (scrollBy(options), scroller.scrollTop), callers()]);
     const wrapped = new WeakSet();
     const batches = new WeakMap();
     let deliveries = 0;
@@ -116,6 +120,8 @@ export const watchProbe = (page) =>
       const list = globalThis.__list;
       if (list === undefined || Math.abs(stray) < 2) return null;
       return {
+        at: Math.round((performance.now() - began) * 10) / 10,
+        frame,
         holdOffset: list._holdOffset,
         reportedOverscroll: list._reportedOverscroll,
         pendingScrollAnchor: list.pendingScrollAnchor ?? null,

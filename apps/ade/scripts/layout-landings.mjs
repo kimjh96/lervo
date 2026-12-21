@@ -116,6 +116,7 @@ const openAsPageLands = (page, when = "moving") =>
       const lineBefore = button.getBoundingClientRect().top;
       const bottomBefore = row.getBoundingClientRect().bottom;
       const end = globalThis.__layout.earlierEnd();
+      const began = performance.now(); // Probe for pli_ba4e80e1, never merged.
       button.click();
       const frame = () => new Promise((done) => requestAnimationFrame(done));
       if (when === "settled") {
@@ -149,6 +150,7 @@ const openAsPageLands = (page, when = "moving") =>
       await new Promise((done) => requestAnimationFrame(done));
       globalThis.__heldAt = row.isConnected ? row.getBoundingClientRect().top : null;
       return {
+        probe: globalThis.__probe?.(log, button.getBoundingClientRect().top - lineBefore, began),
         landed,
         moved: globalThis.__layout.earlierEnd() !== end,
         expanded: button.getAttribute("aria-expanded"),
@@ -308,7 +310,7 @@ const openWhileLanding = async (page, when) => {
   ])
     assert.ok(
       moved !== null && Math.abs(moved) < STILL_PX,
-      `the ${what} moved ${String(moved)} px as a later page landed below it`,
+      `the ${what} moved ${String(moved)} px as a later page landed below it: ${JSON.stringify(opened.probe)}`,
     );
   assert.deepEqual(
     found.strays.slice(0, 12),
