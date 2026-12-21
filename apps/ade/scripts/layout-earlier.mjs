@@ -12,13 +12,12 @@
 // platform, not the view. The wheel event still goes first, as a real wheel's does, so the view
 // reads the reader's own scroll.
 //
-// While the reader scrolls, the list writes no scroll position of its own (pli_40fa7ee0): on macOS
-// the scrolling thread owns the position during a wheel or trackpad scroll, so a write from the
-// page lands a frame late or over the reader's next step, which the reader sees as stutter. The
-// browser keeps the reader's place itself; each step counts the writes that are not the reader's
-// and came before the scroll rested. A step whose frame comes later than the rest, as on a loaded
-// CI runner, is a reader who stopped: what waited lands inside it, and only the row they hold
-// judges that landing (pli_c053a5bb).
+// While the reader scrolls, the list writes the scroll only by the change of a row below them, as a
+// relative write, so the position the browser's scrolling thread moved is kept (pli_750bd8c7). Each
+// step judges the row the reader holds in every frame the browser paints, and keeps the list's
+// writes as evidence: a write is no failure by itself, a row the reader sees move is one. A step
+// whose frame comes later than the rest, as on a loaded CI runner, is a reader who stopped: what
+// waited lands inside it, and only the row they hold judges that landing (pli_c053a5bb).
 // An agent works at the live end all the while, so what changes below the reader waits for the
 // scroll to rest and then lands without moving the row the reader holds. A later page lands below
 // the reader while they scroll, with a long turn whose line it closes and a notice it ends, and
@@ -28,8 +27,8 @@
 // #1678).
 // Last, the reader reads a little above the live end in short bursts, resting between them, while
 // the agent's reply streams below: each rest lets the reply's text land and start to flow in at its
-// pace, and the reader's next burst must hold that pace too, or the reply grows below them and the
-// list writes over their scroll (pli_293eb314).
+// pace, and the reader's next burst must hold that pace too, or the reply grows below them and
+// moves the rows they read (pli_293eb314).
 //
 // A second check reads up to the window's start, where the list asks for the earlier page, and
 // rests there while the read gets no answer; the read then fails. Its line must show whole in the
@@ -69,13 +68,18 @@ const BURST_REST_MS = REST_MS + 20;
 
 /**
  * Reads a little above the live end in bursts while the agent's reply streams below the reader,
- * resting between them, and notes each step whose held row strayed or that the list wrote in. The
+ * resting between them, and notes each step whose held row strayed in a painted frame. The
  * reader first rests at the live end, where what waited out their scroll down lands and the list
- * follows the reply, which moves the rows by the reply's growth, not by their scroll.
+ * follows the reply, which moves the rows by the reply's growth, not by their scroll. The agent's
+ * next reply arrives in the task of the reader's first step up, before the scroll's event: a list
+ * that learned the reader left the live end only from that event landed the reply as at the end
+ * and moved the row they held 20 px against their 60 px step (CI run 50502034679, where the
+ * stream's own pace met that step in one of 20 runs; pli_750bd8c7).
  */
 const nearTheEnd = async (page) => {
-  const found = { strays: [], writes: [], rests: [] };
+  const found = { strays: [], rests: [] };
   await page.waitForTimeout(REST_READ_MS);
+  await page.evaluate(() => globalThis.__layout.earlierArriveWithStep());
   let steps = 0;
   for (; steps < NEAR_STEPS; steps += 1) note(steps, await turn(page, STEP_PX), found);
   for (let burst = 0; burst < BURSTS; burst += 1) {
@@ -89,7 +93,12 @@ const nearTheEnd = async (page) => {
   return { ...found, steps };
 };
 
-/** Where a reader resting at the window's start stands: the first row whose top is in the view. */
+/**
+ * Where a reader resting at the window's start stands: the first row whose top is in the view. The
+ * page keeps that row's element: a row's index counts from the newest row, so each item that lands
+ * at the live end renumbers it, and an index read later finds the row below it (71 px lower on a
+ * loaded CI runner, where the row itself never moved; pli_750bd8c7).
+ */
 const restingAtStart = (page) =>
   page.evaluate(() => {
     const log = document.querySelector('[role="log"]');
@@ -97,6 +106,7 @@ const restingAtStart = (page) =>
     const row = [...log.querySelectorAll("[data-index]")].find(
       (shown) => shown.getBoundingClientRect().top >= view.top,
     );
+    globalThis.__resting = row ?? null;
     return {
       index: row?.getAttribute("data-index") ?? null,
       top: row === undefined ? null : row.getBoundingClientRect().top - view.top,
@@ -124,26 +134,21 @@ export const earlierChecks = {
         [],
         `the held row strayed from the scroll in ${String(strays.length)} of ${String(result.steps)} steps`,
       );
-      assert.deepEqual(
-        result.writes.slice(0, 12),
-        [],
-        `the list wrote its own scroll position in ${String(result.writes.length)} of ${String(result.steps)} steps`,
-      );
       const rest = await rested(page, REST_READ_MS);
       assert.ok(
         rest.moved !== null && Math.abs(rest.moved) < RESTED_PX,
         `the held row moved ${String(rest.moved)} px while the reader rested: ${JSON.stringify(rest)}`,
       );
-      // Every earlier page the reader read past the bound dropped the window's newest items, which
-      // wait in later pages, and no row they read moved for it (pli_3245e595).
+      // While the reader reads back, the window keeps every earlier page they read, past its
+      // bound, so nothing dropped below them moves their rows; it drops back to the bound once
+      // they stand at the live end (conversation scroll, "What still moves", 6; pli_750bd8c7).
       const bound = await page.evaluate(() => ({
         most: globalThis.__layout.earlierMostItems(),
         limit: globalThis.__layout.windowItems().most,
-        holdsLiveEnd: globalThis.__layout.earlierHoldsLiveEnd(),
       }));
       assert.ok(
-        bound.most > 0 && bound.most <= bound.limit && !bound.holdsLiveEnd,
-        `the window held more items than its bound while the reader read back: ${JSON.stringify(bound)}`,
+        bound.most > bound.limit,
+        `the window dropped items while the reader read back past its bound: ${JSON.stringify(bound)}`,
       );
       // A reconnect that missed more than a page leaves later pages to read down through, past the
       // ones the bound left.
@@ -172,11 +177,6 @@ export const earlierChecks = {
         `scrolling down, the held row strayed from the scroll in ${String(down.strays.length)} of ${String(down.steps)} steps`,
       );
       assert.deepEqual(
-        down.writes.slice(0, 12),
-        [],
-        `scrolling down, the list wrote its own scroll position in ${String(down.writes.length)} of ${String(down.steps)} steps`,
-      );
-      assert.deepEqual(
         strayed.slice(0, 4),
         [],
         `the held row moved in ${String(strayed.length)} of ${String(down.landings.length)} later pages landing below the reader, after a line opened (${JSON.stringify(down.opened)}): ${JSON.stringify(strayed.slice(0, 4))}`,
@@ -184,9 +184,9 @@ export const earlierChecks = {
       const near = await nearTheEnd(page);
       scrolledEnough("above the streaming reply", near);
       assert.deepEqual(
-        { strays: near.strays.slice(0, 12), writes: near.writes.slice(0, 12) },
-        { strays: [], writes: [] },
-        `above the streaming reply, the held row strayed from the scroll in ${String(near.strays.length)} and the list wrote its own scroll position in ${String(near.writes.length)} of ${String(near.steps)} steps`,
+        near.strays.slice(0, 12),
+        [],
+        `above the streaming reply, the held row strayed from the scroll in ${String(near.strays.length)} of ${String(near.steps)} steps`,
       );
     },
   "an earlier page that fails while the reader rests at the window's start shows its line in view and moves no row":
@@ -224,10 +224,10 @@ export const earlierChecks = {
         "no earlier read waited to fail",
       );
       await page.waitForTimeout(REST_READ_MS);
-      const shown = await page.evaluate((index) => {
+      const shown = await page.evaluate(() => {
         const log = document.querySelector('[role="log"]');
         const view = log.getBoundingClientRect();
-        const row = log.querySelector(`[data-index="${index}"]`);
+        const row = globalThis.__resting?.isConnected === true ? globalThis.__resting : null;
         const line = log.querySelector('[role="alert"]');
         const box = line?.getBoundingClientRect();
         const hit =
@@ -243,7 +243,7 @@ export const earlierChecks = {
           viewHeight: view.height,
           hit: hit !== null && line.contains(hit),
         };
-      }, resting.index);
+      });
       const { line } = shown;
       assert.ok(
         line !== null &&

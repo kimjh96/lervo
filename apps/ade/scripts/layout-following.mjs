@@ -1,5 +1,6 @@
 // The layout check's lines opened in place (ADE motion, "Disclosure"; pli_7de46136). The list
-// lays out from its end and writes no scroll for a row that changes size (pli_3350f6cc), and a
+// lays out from its end and writes no scroll for a row in view that changes size (pli_3350f6cc,
+// pli_750bd8c7: only a row below the view's bottom edge is kept by a write), and a
 // line's details open above it (pli_2ca6971b), so the line the person presses stays where it was
 // pressed: its details move only the rows above it, at the live end as in the middle. Writing the
 // scroll to keep the line's top moved the reader off their line in their own wheel (preview
@@ -22,7 +23,7 @@ const READER_STEP_PX = 120;
 
 /**
  * Presses the tool line `which` ("last" or "middle" of those fully shown, or "same" as before),
- * after scrolling the list to `where` ("end" or "middle"), and reads every frame until
+ * after scrolling the list to `where` ("end", "middle", or "top"), and reads every frame until
  * `WATCH_MS` has passed: the line's top, the height of the space above it, and how far the list
  * is from its end. With `append`, a reply arrives at the end while the space moves; with
  * `step`, the reader scrolls up by that many pixels then.
@@ -37,9 +38,9 @@ const press = (page, where, which, append = false, step = 0) =>
       const frame = () => new Promise((done) => requestAnimationFrame(done));
       // A list that lays out from its end scrolls up from zero, its end's position, to below zero.
       const reversed = getComputedStyle(scroller).flexDirection === "column-reverse";
-      if (where === "middle") {
-        scroller.scrollTop =
-          ((reversed ? -1 : 1) * (scroller.scrollHeight - scroller.clientHeight)) / 2;
+      if (where === "middle" || where === "top") {
+        const far = (reversed ? -1 : 1) * (scroller.scrollHeight - scroller.clientHeight);
+        scroller.scrollTop = where === "top" ? far : far / 2;
         for (let wait = 0; wait < 20; wait += 1) await frame();
       }
       const view = scroller.getBoundingClientRect();
@@ -118,8 +119,8 @@ const growAboveMiddle = (page) =>
         const box = row.getBoundingClientRect();
         return box.bottom > view.top && box.top < view.bottom;
       });
-      // The row at the middle is the one the reader reads: the list holds it and every row below
-      // it while they read back (`holdsRow`), so a reply above it grows, and one across it waits.
+      // The row at the middle is the one the reader reads: the layout keeps it while a row above
+      // it grows, and the virtualizer's adjustment keeps it while a row below it is measured.
       const read = rows.find((row) => {
         const box = row.getBoundingClientRect();
         return box.top <= middle && box.bottom > middle;
@@ -227,8 +228,20 @@ export const followingChecks = {
     assertLineStays("closed in the middle", await press(page, "stay", "same"), false);
   },
 
-  // The reader may scroll while a line's space opens. The list writes nothing, so their step stays
-  // whole: a write that kept the line wrote over the step (Bora on #1678).
+  // At the top of the loaded rows the reader stands at the virtualizer's end, since the list counts
+  // from the live end: its end anchor moved the pressed line by the details' height there, 264 px
+  // in a 900 px view (Orin on #1876 at c3e464181).
+  "a line opened or closed at the top of the loaded rows stays where it was pressed": async (
+    page,
+  ) => {
+    await showConversation(page);
+    assertLineStays("opened at the top", await press(page, "top", "last"), true);
+    await page.waitForTimeout(300);
+    assertLineStays("closed at the top", await press(page, "stay", "same"), false);
+  },
+
+  // The reader may scroll while a line's space opens. The list writes nothing for a row in view, so
+  // their step stays whole: a write that kept the line wrote over the step (Bora on #1678).
   "a reader who scrolls while a line opens keeps their step": async (page) => {
     await showConversation(page);
     const { before, frames, expanded } = await press(
@@ -254,8 +267,7 @@ export const followingChecks = {
   // the row at its middle, where the reader reads: kept at the view's top, a row that grew between
   // the top and the middle moved every row the reader read below it, by the growth (real window,
   // page keys, 2026-12-15; Bora on #1687 at ad30bab38). The row nearest the middle by its top could
-  // stand below it, and the reply grown above that row then crossed the middle, which the list
-  // holds for the reader: it grew 0 px (CI at fce821ea1).
+  // stand below it, and the reply grown above that row then crossed the middle (CI at fce821ea1).
   "a row that grows above the reader's middle row leaves that row where it stands": async (
     page,
   ) => {

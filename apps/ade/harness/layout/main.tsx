@@ -271,6 +271,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       earlier: (opened?: number) => void;
       windowItems: () => { page: number; most: number };
       earlierDelta: () => void;
+      earlierArriveWithStep: () => void;
       earlierReconnect: () => void;
       earlierHoldsStart: () => boolean;
       earlierMostItems: () => number;
@@ -314,6 +315,7 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   },
   windowItems: () => ({ page: PAGE_ITEMS, most: MAX_WINDOW_ITEMS }),
   earlierDelta: () => earlierScene?.delta(),
+  earlierArriveWithStep: () => earlierScene?.arriveWithStep(),
   earlierReconnect: () => earlierScene?.reconnect(),
   earlierHoldsStart: () => earlierScene?.holdsStart() ?? false,
   earlierMostItems: () => earlierScene?.mostItems() ?? 0,

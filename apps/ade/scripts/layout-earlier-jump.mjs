@@ -6,7 +6,8 @@
 /* global document -- handed to the page */
 import assert from "node:assert/strict";
 
-import { readBackAndReconnect, REST_READ_MS, rested, turn } from "./layout-reader-frames.mjs";
+import { readBackAndReconnect } from "./layout-read-back.mjs";
+import { REST_READ_MS, rested, turn } from "./layout-reader-frames.mjs";
 import {
   RESTED_PX,
   scrolledEnough,
@@ -35,27 +36,44 @@ const atTheEnd = (page) =>
 /**
  * Turns the wheel down from where the reader rests until the window holds the live end, resting
  * where the list shows no more below them so the later page waiting there lands, and notes each
- * step whose held row strayed or that the list wrote in, and each rest that moved the row.
+ * step whose held row strayed in a painted frame, and each rest that moved the row. `reached` is
+ * the loop's own reading of the window: the harness agent adds a reply about once a second, and
+ * while the reader reads back a full window that reply lands as a later page again (window.ts
+ * `atLiveEnd`), so a second read after the loop can find the live end gone. That second read
+ * failed the scene in CI run 50489001878 at 8c46d6c9b after the loop had seen the live end.
+ *
+ * The steps' bound counts from each later page that lands, as `scrollDown`'s does
+ * (pli_c053a5bb): how far the live end stands below the reader is the platform's text layout, and
+ * each rest that waits for a page is a step. Counted from the first step, the reader on Linux CI
+ * spent all 2,400 steps 92,337 px from the start, and the window held the live end in the read of
+ * that last step (run 50769265526 at 695a69797).
  */
 const readDownToTheLiveEnd = async (page) => {
-  const found = { strays: [], writes: [], rests: [] };
+  const found = { strays: [], rests: [] };
   const moves = [];
   let steps = 0;
+  // The step a later page last landed in, and how many had landed before the step.
+  let landed = 0;
+  let pages = null;
   let last = null;
+  let reached = false;
   for (
     ;
-    steps < STEPS && !(await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()));
+    steps - landed < STEPS &&
+    !(reached = await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()));
     steps += 1
   ) {
     last = await turn(page, -STEP_PX);
     note(steps, last, found);
+    if (pages !== null && last.laterLanded !== pages) landed = steps;
+    pages = last.laterLanded;
     if (Math.abs(last.scrolled) < STILL_PX) {
       const rest = await rested(page, REST_READ_MS);
       if (rest.moved === null || Math.abs(rest.moved) >= RESTED_PX)
         moves.push({ step: steps, rest });
     }
   }
-  return { ...found, moves, steps, last };
+  return { ...found, moves, steps, last, reached };
 };
 
 /** The checks; each opens the layout page itself. */
@@ -98,7 +116,7 @@ export const earlierJumpChecks = {
           `the view is not at the live end ${when}: ${JSON.stringify({ waiting, landed, following })}`,
         );
     },
-  "a jump to the latest whose newest page fails shows its code and writes nothing when the reader scrolls to the live end":
+  "a jump to the latest whose newest page fails shows its code and moves no row when the reader scrolls to the live end":
     async (page) => {
       // A jump whose newest page failed stayed and waited, following, so the later page the reader
       // scrolled to that brought the live end landed the jump under their moving hand (Bora on
@@ -136,18 +154,14 @@ export const earlierJumpChecks = {
       const down = await readDownToTheLiveEnd(page);
       scrolledEnough("scrolling down after the failed jump", down);
       assert.ok(
-        await page.evaluate(() => globalThis.__layout.earlierHoldsLiveEnd()),
+        down.reached,
         `the reader never brought the live end into the window: ${JSON.stringify({ steps: down.steps, last: down.last })}`,
       );
       const rest = await rested(page, REST_READ_MS);
       assert.deepEqual(
-        {
-          strays: down.strays.slice(0, 12),
-          writes: down.writes.slice(0, 12),
-          moves: down.moves.slice(0, 4),
-        },
-        { strays: [], writes: [], moves: [] },
-        `after the failed jump, the held row strayed in ${String(down.strays.length)}, the list wrote its own scroll position in ${String(down.writes.length)} of ${String(down.steps)} steps, and ${String(down.moves.length)} rests moved it`,
+        { strays: down.strays.slice(0, 12), moves: down.moves.slice(0, 4) },
+        { strays: [], moves: [] },
+        `after the failed jump, the held row strayed in ${String(down.strays.length)} of ${String(down.steps)} steps, and ${String(down.moves.length)} rests moved it`,
       );
       assert.ok(
         rest.moved !== null && Math.abs(rest.moved) < RESTED_PX,
