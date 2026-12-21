@@ -8,12 +8,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   baseNoticeMessages,
+  codedNoticeSentences,
   noticeMessages,
   type NoticeSentence,
   startNoticeMessages,
   unknownSeverity,
   workInactiveSentences,
-  workTurnUnrecordedSentences,
 } from "../src/features/conversation/view/notice-sentences";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
 import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider";
@@ -34,7 +34,7 @@ const NOT_SENTENCES = new Set([
 const sentences: readonly NoticeSentence[] = [
   ...Object.values(noticeMessages),
   ...Object.values(workInactiveSentences),
-  ...Object.values(workTurnUnrecordedSentences),
+  ...Object.values(codedNoticeSentences).flatMap(({ coded, uncoded }) => [coded, uncoded]),
   ...Object.values(startNoticeMessages),
   ...Object.values(baseNoticeMessages),
 ];
@@ -75,8 +75,10 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
     const severity = (code: string) => noticeMessages[code]?.severity;
     expect(severity("core_decoding_slow")).toBe("info");
     expect(severity("work_turn_late")).toBe("info");
-    expect(workTurnUnrecordedSentences.coded.severity).toBe("warning");
-    expect(workTurnUnrecordedSentences.uncoded.severity).toBe("warning");
+    for (const { coded, uncoded } of Object.values(codedNoticeSentences)) {
+      expect(coded.severity).toBe("warning");
+      expect(uncoded.severity).toBe("warning");
+    }
     expect(severity("work_message_unsure")).toBe("warning");
     expect(severity("message_not_given")).toBe("failure");
     expect(workInactiveSentences.upgrading.severity).toBe("info");
@@ -105,6 +107,35 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
     const uncoded = render(notice("work_turn_unrecorded"));
     expect(uncoded).toContain('data-severity="warning"');
     expect(uncoded).toContain("Lervo could not record that this turn ended, and no code says why.");
+  });
+
+  it.each([
+    ["owner_words_unsaved", "could not keep it to learn your rules from (ENOSPC)"],
+    ["work_call_unrecorded", "Lervo could not record that (ENOSPC)"],
+    ["work_message_unrecorded", "Lervo could not record your message yet (ENOSPC)"],
+    ["work_stop_unsaved", "Lervo could not save your stop yet (ENOSPC)"],
+  ])(
+    "shows the core's code in %s's words, and says when none came (pli_13092416)",
+    (code, words) => {
+      const coded = render(notice(code, { code: "ENOSPC" }));
+      expect(coded).toContain('data-severity="warning"');
+      expect(coded).toContain(words);
+      expect(coded).not.toContain("no code says why");
+      const uncoded = render(notice(code));
+      expect(uncoded).toContain('data-severity="warning"');
+      expect(uncoded).toContain(", and no code says why");
+      expect(uncoded).not.toContain("{code}");
+    },
+  );
+
+  it("knows a coded and an uncoded sentence for every notice that something was not saved", () => {
+    expect(Object.keys(codedNoticeSentences).sort()).toEqual([
+      "owner_words_unsaved",
+      "work_call_unrecorded",
+      "work_message_unrecorded",
+      "work_stop_unsaved",
+      "work_turn_unrecorded",
+    ]);
   });
 
   it("shows a code it does not know as a warning, never quieter than a known problem", () => {

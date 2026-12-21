@@ -11,6 +11,7 @@ import type { WorkArrival } from "./work-arrivals.js";
 import type { WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
 import { WorkPassing } from "./work-link-pass.js";
 import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
+import { failureShown } from "./work-save-failures.js";
 import { callOf } from "./work-room-deliveries.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
 import { UnjudgedEnds } from "./work-session-ends.js";
@@ -118,7 +119,10 @@ export class WorkLink {
           text: beginning(text),
           message: messageOfItem(itemId),
         }),
-      unrecorded: ({ sessionId }) => ports.notice(sessionId, "work_message_unrecorded"),
+      unrecorded: ({ sessionId }, error) => {
+        ports.failed?.("work_message_unrecorded", 1, error);
+        ports.notice(sessionId, "work_message_unrecorded", failureShown(error));
+      },
     });
   }
 

@@ -3589,7 +3589,21 @@
   "notice.owner_words_unsaved": [
     {
       "type": 0,
-      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from. If it sets a rule, say that rule again."
+      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). If it sets a rule, say that rule again."
+    }
+  ],
+  "notice.owner_words_unsaved.uncoded": [
+    {
+      "type": 0,
+      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from, and no code says why. If it sets a rule, say that rule again."
     }
   ],
   "notice.provider_turn_failed": [
@@ -3689,7 +3703,21 @@
   "notice.work_call_unrecorded": [
     {
       "type": 0,
-      "value": "The agent started its work, but Lervo could not record that. If the same work starts again, press Stop."
+      "value": "The agent started its work, but Lervo could not record that ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). If the same work starts again, press Stop."
+    }
+  ],
+  "notice.work_call_unrecorded.uncoded": [
+    {
+      "type": 0,
+      "value": "The agent started its work, but Lervo could not record that, and no code says why. If the same work starts again, press Stop."
     }
   ],
   "notice.work_inactive.failed": [
@@ -3773,7 +3801,21 @@
   "notice.work_message_unrecorded": [
     {
       "type": 0,
-      "value": "Lervo could not record your message yet and tries again when it next starts. If waiting work does not continue, send another message."
+      "value": "Lervo could not record your message yet ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ") and tries again when it next starts. If waiting work does not continue, send another message."
+    }
+  ],
+  "notice.work_message_unrecorded.uncoded": [
+    {
+      "type": 0,
+      "value": "Lervo could not record your message yet, and no code says why. It tries again when it next starts. If waiting work does not continue, send another message."
     }
   ],
   "notice.work_message_unsure": [
@@ -3791,7 +3833,21 @@
   "notice.work_stop_unsaved": [
     {
       "type": 0,
-      "value": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
+      "value": "Lervo could not save your stop yet ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ") and tries again when it reconnects. No new work starts for this agent until you send a message."
+    }
+  ],
+  "notice.work_stop_unsaved.uncoded": [
+    {
+      "type": 0,
+      "value": "Lervo could not save your stop yet, and no code says why. It tries again when it reconnects. No new work starts for this agent until you send a message."
     }
   ],
   "notice.work_turn_late": [

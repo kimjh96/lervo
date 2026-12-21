@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fc6ad786cfd08e5f7f747109"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Each unsaved-work line in the conversation now shows the failure's fixed code, or says that no code says why, instead of only the turn-end line doing so."
