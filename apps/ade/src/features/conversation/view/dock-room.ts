@@ -1,7 +1,4 @@
-import { type RefObject, useLayoutEffect } from "react";
-
-/** The custom property the end room's height reads (`Conversation.module.css`, `.endRoom`). */
-const DOCK_ROOM = "--dock-room";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
 /**
  * Keeps the room the list keeps below its last item for `dock` as `frame`'s `--dock-room`. At the
@@ -20,12 +17,16 @@ export function useDockRoom(
   frame: RefObject<HTMLElement | null>,
   live: boolean,
 ): void {
+  // Whether the room was written once, so the first layout has it wherever the view opens.
+  const written = useRef(false);
   useLayoutEffect(() => {
     const box = dock.current;
     const target = frame.current;
     if (box === null || target === null) return;
-    const keep = () => target.style.setProperty(DOCK_ROOM, `${String(box.offsetHeight)}px`);
-    if (live || target.style.getPropertyValue(DOCK_ROOM) === "") keep();
+    // The end room's height reads it (`Conversation.module.css`, `.endRoom`).
+    const keep = () => target.style.setProperty("--dock-room", `${String(box.offsetHeight)}px`);
+    if (live || !written.current) keep();
+    written.current = true;
     if (!live) return;
     const observer = new ResizeObserver(keep);
     // The room is the border box the observer watches, as `offsetHeight` reads it.
