@@ -10,9 +10,6 @@ overrides:
   "@typescript-eslint/types": 8.67.0
   fast-uri: 3.1.5
 
-patchedDependencies:
-  "@tanstack/virtual-core@3.19.11": patches/@tanstack__virtual-core@3.19.11.patch
-
 peerDependencyRules:
   allowedVersions:
     # eslint-plugin-jsx-a11y 6.10.2 declares ESLint 9 at most; a probe lint on ESLint 10 confirmed

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5124275ec561bd4b22403ae7"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation list is laid out as the owner's reference chat list lays out its own, on the same virtual list version, with every scroll correction added since removed."

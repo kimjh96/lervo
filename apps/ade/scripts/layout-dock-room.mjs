@@ -3,7 +3,7 @@
 // grew: the room once followed the dock's height a frame late, since a resize observer set state,
 // and the newest row slid under the card behind it. Away from the live end the room holds, so the
 // dock's growth moves no row the reader holds. Replies keep arriving below that reader, and the
-// list keeps their place by whole-pixel writes (`scroll-stand.ts`), so the held row may stray by
+// list keeps no place for them, so the held row may stray by
 // the fraction those writes leave, under `STILL_PX`; the dock's growth alone would move it by
 // `GROW_PX` a frame.
 //

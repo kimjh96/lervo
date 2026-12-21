@@ -48,12 +48,10 @@
   display: none;
 }
 
-/* The virtual list: as tall as its boxes in the flow, the earlier line, the rows with the room of
-   the rows not mounted as their padding, and the room under the newest row, so the room the dock
-   takes changes the layout in the frame it changed, before the list counts it (pli_ba4e80e1). Its
-   rows stand at its end like the scroller's. Its children stand in reading order, so the eye,
-   assistive technology, and the focus meet them in one order. A conversation shorter than its view
-   starts at the top. */
+/* The virtual list, laid out as the owner's reference lays out its own: the earlier line, then a
+   box as tall as the whole list (`.rowsBox`) with the mounted rows at its end. Its children stand
+   in reading order, so the eye, assistive technology, and the focus meet them in one order. A
+   conversation shorter than its view starts at the top. */
 .list {
   position: relative;
   display: flex;
@@ -65,11 +63,21 @@
   margin-block-end: auto;
 }
 
-/* The room under the newest row, which the dock covers (`useDockRoom`); the virtual list counts it
-   as its start padding, so the end it scrolls to lies on the dock. */
+/* The room under the newest row, which the dock covers (`useDockRoom`). It is measured only and
+   takes no room in the flow: the virtual list counts it as its start padding, so the end it
+   scrolls to lies on the dock. */
 .endRoom {
-  flex: none;
+  position: absolute;
+  inset-block-end: 0;
   block-size: calc(var(--dock-room) + var(--space-20));
+  visibility: hidden;
+}
+
+.rowsBox {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-end;
 }
 
 .rows {
@@ -79,8 +87,7 @@
 }
 
 /* Why the earlier page could not be read stands above the first row, with the room between
-   messages under it; its height is the room the rows start below, which the virtual list counts as
-   its end padding. Its "Try again" follows the sentence on the same line, in its type. */
+   messages under it. Its "Try again" follows the sentence on the same line, in its type. */
 .earlier {
   flex: none;
   font-size: var(--type-meta-size);

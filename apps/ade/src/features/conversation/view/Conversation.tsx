@@ -35,7 +35,6 @@ import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import { useDockRoom } from "./dock-room";
-import { unmountedRoom } from "./unmounted-room";
 import { useEndRow, useOver } from "./shown-rows";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
@@ -206,8 +205,6 @@ export function Conversation(props: {
   const roomArrived = useRoomStore((store) => store.arrived);
   const frame = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
-  const earlier = useRef<HTMLDivElement>(null);
-  const earlierHeight = useBoxHeight(earlier);
   const endRoomBox = useRef<HTMLDivElement>(null);
   const endRoom = useBoxHeight(endRoomBox);
   const over = useOver(window.items);
@@ -216,7 +213,6 @@ export function Conversation(props: {
     window,
     over,
     endRoom,
-    startRoom: earlierHeight,
     continues: props.continues === true,
     arriving: useContext(Arriving),
     onLoadEarlier: () => props.onLoadEarlier(),
@@ -252,46 +248,41 @@ export function Conversation(props: {
           tabIndex={0}
         >
           <div className={styles.list} data-placed={placed ?? undefined}>
-            <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
-            {/* The rows lie in the flow in reading order, newest at the bottom, so assistive
-                technology and the focus read them as the eye does; the padding above and under
-                them stands for the earlier and newer rows not mounted. */}
-            <div
-              className={styles.rows}
-              style={unmountedRoom({
-                total: virtualizer.getTotalSize(),
-                paddingStart: virtualizer.options.paddingStart,
-                paddingEnd: virtualizer.options.paddingEnd,
-                newest: rows[0]?.start,
-                earliest: rows.at(-1)?.end,
-              })}
-            >
-              <ListPaces value={paces}>
-                {[...rows].reverse().map((row) => {
-                  const at = shown.length - 1 - row.index;
-                  const item = shown[at];
-                  if (item === undefined) return null;
-                  return (
-                    <ConversationRow
-                      key={row.key}
-                      item={item}
-                      at={row.index}
-                      measure={virtualizer.measureElement}
-                      marks={rowMarks(window.items, at + behind, over)}
-                      last={item.itemId === end}
-                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                      room={room}
-                      over={over}
-                      history={window.items[0]?.itemId}
-                      queued={queued.has(item.itemId)}
-                      leads={at === 0 && !window.hasEarlier}
-                      lead={props.lead}
-                    />
-                  );
-                })}
-              </ListPaces>
+            <EarlierFailureLine window={window} onRetry={props.onRetryEarlier} />
+            {/* As in the reference, a box as tall as the whole list holds the mounted rows at
+                its end, lifted by where the newest mounted row starts; the room above them stands
+                for the earlier rows not mounted. The rows lie in reading order, newest at the
+                bottom, so assistive technology and the focus read them as the eye does. */}
+            <div className={styles.rowsBox} style={{ blockSize: virtualizer.getTotalSize() }}>
+              <div className={styles.rows} style={{ paddingBlockEnd: rows[0]?.start ?? 0 }}>
+                <ListPaces value={paces}>
+                  {[...rows].reverse().map((row) => {
+                    const at = shown.length - 1 - row.index;
+                    const item = shown[at];
+                    if (item === undefined) return null;
+                    return (
+                      <ConversationRow
+                        key={row.key}
+                        item={item}
+                        at={row.index}
+                        measure={virtualizer.measureElement}
+                        marks={rowMarks(window.items, at + behind, over)}
+                        last={item.itemId === end}
+                        arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                        room={room}
+                        over={over}
+                        history={window.items[0]?.itemId}
+                        queued={queued.has(item.itemId)}
+                        leads={at === 0 && !window.hasEarlier}
+                        lead={props.lead}
+                      />
+                    );
+                  })}
+                </ListPaces>
+              </div>
             </div>
-            <div ref={endRoomBox} className={styles.endRoom} />
+            {/* Measured only: the list counts this room as its start padding. */}
+            <div ref={endRoomBox} className={styles.endRoom} aria-hidden="true" />
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
