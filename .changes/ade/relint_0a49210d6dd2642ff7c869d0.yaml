@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0a49210d6dd2642ff7c869d0"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The unrecorded-turn notice shows the core's fixed code beside its words, or says that no code says why."
