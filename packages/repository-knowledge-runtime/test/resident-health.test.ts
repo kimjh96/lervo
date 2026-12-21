@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { chmod, mkdtemp, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
@@ -56,6 +56,37 @@ it("reads a database its first writer has opened but not yet given its schema as
     });
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("never throws while a checkout's first heartbeat creates the store (pli_6ebfac7a)", async () => {
+  const parent = await mkdtemp(resolve(tmpdir(), "lervo-resident-health-race-"));
+  try {
+    // The writer awaits between opening the file and creating its tables, so reads started
+    // with the first write meet the file before its schema.
+    const reads = await Promise.allSettled(
+      Array.from({ length: 50 }, async (_, index) => {
+        const root = resolve(parent, String(index));
+        await mkdir(root);
+        const write = recordKnowledgeResidentHealth({
+          repositoryRoot: root,
+          workerId: "w",
+          state: "stopped",
+        });
+        const read = await Promise.allSettled(
+          Array.from({ length: 4 }, () => inspectKnowledgeResidentHealth(root)),
+        );
+        await write;
+        return read;
+      }),
+    );
+    const failures = reads
+      .flatMap((result) => (result.status === "fulfilled" ? result.value : [result]))
+      .filter((result) => result.status === "rejected")
+      .map((result) => String((result as PromiseRejectedResult).reason));
+    expect(failures).toEqual([]);
+  } finally {
+    await rm(parent, { recursive: true, force: true });
   }
 });
 
