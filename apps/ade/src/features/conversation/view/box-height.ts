@@ -1,4 +1,5 @@
 import { type RefObject, useLayoutEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 /**
  * The height of `box`, such as the dock, whose height follows the reply's text. It is measured
@@ -13,8 +14,7 @@ export function useBoxHeight(box: RefObject<HTMLElement | null>): number {
     if (element === null) return;
     const measure = () => setHeight(element.offsetHeight);
     measure();
-    // Experiment for pli_ba4e80e1, never merged: no React commit inside the ResizeObserver step.
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => flushSync(measure));
     observer.observe(element);
     return () => observer.disconnect();
   }, [box]);
