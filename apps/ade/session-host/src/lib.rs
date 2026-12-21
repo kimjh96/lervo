@@ -15,6 +15,7 @@ mod index;
 mod index_damage;
 mod items;
 mod lifecycle;
+pub mod login_path;
 mod messages;
 mod native;
 mod notices;

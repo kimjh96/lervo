@@ -16,8 +16,9 @@ use lervo_session_core::ports::{
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
+use lervo_session_host::login_path::LoginPath;
 use lervo_session_host::paths::Layout;
-use lervo_session_host::serve::{ServeError, run};
+use lervo_session_host::serve::{ServeError, run, run_following};
 use lervo_session_protocol::codec::{MessageCodec, encode};
 use lervo_session_protocol::{
     ClientMessage, ConversationItem, HostMessage, SessionStatusMessageStatus,
@@ -1353,6 +1354,80 @@ async fn lets_only_one_session_host_run_per_state_directory() {
     let (layout, stop, serving) = started(state.clone()).await;
     let second = run(&layout, FakeCore::default(), identity(), async {}).await;
     assert!(matches!(second, Err(ServeError::AlreadyRunning)));
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// Serves `layout` with `login_path` until the returned sender fires, once its socket answers.
+async fn serving_with(layout: &Layout, login_path: LoginPath) -> (oneshot::Sender<()>, Serving) {
+    let (stop, stopped) = oneshot::channel::<()>();
+    let serving = {
+        let layout = layout.clone();
+        tokio::spawn(async move {
+            run_following(
+                &layout,
+                FakeCore::default(),
+                identity(),
+                None,
+                login_path,
+                async {
+                    let _ = stopped.await;
+                },
+            )
+            .await
+            .map(drop)
+        })
+    };
+    for _ in 0..200 {
+        if layout.token.exists() && UnixStream::connect(&layout.socket).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    (stop, serving)
+}
+
+/// The mark names the session host that answers: a start that loses the lock leaves it as the
+/// running one wrote it, so it neither marks a host with the login `PATH` nor clears one without
+/// it (pli_c4f02009).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_session_host_holding_the_lock_marks_whether_it_has_the_login_path() {
+    let directory = tempfile::tempdir().unwrap();
+    let layout = Layout::at(directory.path().join("host"));
+    let mark = layout.without_login_path.clone();
+
+    let (stop, serving) = serving_with(&layout, LoginPath::Missing).await;
+    assert!(mark.exists(), "started without the login PATH");
+    let losing = run_following(
+        &layout,
+        FakeCore::default(),
+        identity(),
+        None,
+        LoginPath::Given,
+        async {},
+    )
+    .await;
+    assert!(matches!(losing, Err(ServeError::AlreadyRunning)));
+    assert!(
+        mark.exists(),
+        "a start that lost the lock keeps the running one's mark"
+    );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+
+    let (stop, serving) = serving_with(&layout, LoginPath::Given).await;
+    assert!(!mark.exists(), "started with it");
+    let losing = run_following(
+        &layout,
+        FakeCore::default(),
+        identity(),
+        None,
+        LoginPath::Missing,
+        async {},
+    )
+    .await;
+    assert!(matches!(losing, Err(ServeError::AlreadyRunning)));
+    assert!(!mark.exists(), "a start that lost the lock marks nothing");
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
