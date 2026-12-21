@@ -450,6 +450,24 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     ]);
   });
 
+  it("shows the code of why a held end could not be saved at its command's end, and none without one (pli_c7cb2628)", () => {
+    const shown: unknown[] = [];
+    const ports = residentRoomPorts(
+      () => undefined,
+      () => undefined,
+      (sessionId, code, parameters) => shown.push([sessionId, code, parameters]),
+    );
+    const cause = Object.assign(new Error("/repository secret detail"), {
+      code: "event_writer_coordinate_invalid",
+    });
+    ports.unrecorded("ses_held", new Error("secret detail", { cause }));
+    ports.unrecorded("ses_held", new Error("secret detail"));
+    expect(shown).toEqual([
+      ["ses_held", "work_turn_unrecorded", { code: "event_writer_coordinate_invalid" }],
+      ["ses_held", "work_turn_unrecorded", undefined],
+    ]);
+  });
+
   it("logs in the resident a turn end whose commits or pushed heads could not be read (pli_9fdc9c26)", () => {
     const reported: string[] = [];
     const ports = residentRoomPorts(

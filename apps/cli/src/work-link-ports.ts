@@ -91,9 +91,11 @@ export type WorkNotice =
 /**
  * What a line shows: the beginning of a message of the owner's with its number, by which the same
  * message is one line however often it is told, why a repository's records are not active, or the
- * backed names of a turn, each as `<agent ID> <item ID>`.
+ * backed names of a turn, each as `<agent ID> <item ID>`, or the fixed code of why something could
+ * not be saved.
  */
 export type NoticeShown =
   | { readonly text: string; readonly message: string }
   | { readonly reason: string }
+  | { readonly code: string }
   | (Readonly<Record<`mention${number}`, string>> & { readonly turn?: "true" });

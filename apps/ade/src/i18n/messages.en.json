@@ -1724,8 +1724,12 @@
     "description": "The core took longer than its bound to record what an agent's turn end does to the work records, so its answer went without them. The end is still recorded in order, and its names and next steps follow then; an end that cannot be recorded shows notice.work_turn_unrecorded. Shown once per stretch of late ends in a conversation."
   },
   "notice.work_turn_unrecorded": {
-    "defaultMessage": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent.",
-    "description": "The core could not record what an agent's turn end does to the work records."
+    "defaultMessage": "Lervo could not record that this turn ended ({code}), so work that waits for it may not start. If nothing starts, write to the agent.",
+    "description": "The core could not record what an agent's turn end does to the work records; {code} is the core's fixed code for why, such as event_writer_coordinate_invalid."
+  },
+  "notice.work_turn_unrecorded.uncoded": {
+    "defaultMessage": "Lervo could not record that this turn ended, and no code says why. Work that waits for it may not start. If nothing starts, write to the agent.",
+    "description": "The same as notice.work_turn_unrecorded, from a core whose failure carried no code, or a core from before the code was sent."
   },
   "notice.workspace_base.base_unresolved": {
     "defaultMessage": "This work started from the checked-out commit, because the repository names no default branch.",

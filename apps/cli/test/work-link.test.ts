@@ -37,6 +37,8 @@ function link(
     ownerError?: Error;
     /** How often an end cannot be saved. */
     endFails?: number;
+    /** What an end that cannot be saved throws; a plain error without a code when left out. */
+    endError?: Error;
     /** How often the conversation cannot be read. */
     contextFails?: number;
     /** How often the records cannot be read as the app asks for the turns the core starts. */
@@ -75,6 +77,8 @@ function link(
   let reportFails = options.reportFails ?? 0;
   let firstSaved = options.firstSaved;
   const notices: string[] = [];
+  /** What each notice showed, in the order of `notices`. */
+  const noticesShown: unknown[] = [];
   const failures: string[] = [];
   const turnMessages: (readonly string[])[] = [];
   const turnAnswers: (readonly string[])[] = [];
@@ -112,7 +116,7 @@ function link(
       await saving;
       if (endFails > 0) {
         endFails -= 1;
-        throw new Error("the store cannot be written");
+        throw options.endError ?? new Error("the store cannot be written");
       }
       did.push(
         `ended ${sessionId} ${end.kind} ${text ?? "-"} ${background ? "background" : "done"}`,
@@ -177,7 +181,10 @@ function link(
       timers.push(timer);
       return () => timers.splice(timers.indexOf(timer), 1);
     },
-    notice: (sessionId, code) => notices.push(`${sessionId} ${code}`),
+    notice: (sessionId, code, shown) => {
+      notices.push(`${sessionId} ${code}`);
+      noticesShown.push(shown);
+    },
     failed: (code, tries, error) =>
       failures.push(`${code} ${tries} ${error instanceof Error ? error.message : "?"}`),
     newItemId: () => "pli_1",
@@ -199,6 +206,7 @@ function link(
     did,
     reportSteps,
     notices,
+    noticesShown,
     failures,
     turnMessages,
     turnAnswers,
@@ -483,6 +491,19 @@ describe("what cannot be read or saved (ADR-0700)", () => {
     expect(await twice.end("juno", [{ kind: "normal" }], [said("x"), finished])).toEqual([]);
     expect(twice.notices).toEqual(["juno work_turn_unrecorded"]);
     expect(twice.made.runs("juno")).toBe(false);
+  });
+
+  it("shows the code of why an end could not be saved, and none when the error has none (pli_c7cb2628)", async () => {
+    const cause = Object.assign(new Error("the format file is damaged"), {
+      code: "event_writer_coordinate_invalid",
+    });
+    const coded = link({ endFails: 2, endError: new Error("save failed", { cause }) });
+    await coded.end("juno", [{ kind: "normal" }], [said("x"), finished]);
+    expect(coded.notices).toEqual(["juno work_turn_unrecorded"]);
+    expect(coded.noticesShown).toEqual([{ code: "event_writer_coordinate_invalid" }]);
+    const uncoded = link({ endFails: 2 });
+    await uncoded.end("juno", [{ kind: "normal" }], [said("x"), finished]);
+    expect(uncoded.noticesShown).toEqual([undefined]);
   });
 
   it("logs why an end could not be saved, each try (pli_6e2c6336)", async () => {
