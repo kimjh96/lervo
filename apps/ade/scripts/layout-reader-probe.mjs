@@ -6,7 +6,7 @@
  * the virtualizer keeps for that key, its start, and whether the virtualizer watches this element
  * under that key.
  */
-/* global document, getComputedStyle, ResizeObserver -- handed to the page */
+/* global document, getComputedStyle, HTMLElement, ResizeObserver -- handed to the page */
 export const watchProbe = (page) =>
   page.evaluate(() => {
     if (globalThis.__probe !== undefined) return;
@@ -42,6 +42,26 @@ export const watchProbe = (page) =>
         .slice(3, 40)
         .map((line) => line.trim().replace(/https?:\/\/[^/]+\/assets\//, ""))
         .join(" < ");
+    // Each height the list's measured boxes give (`useBoxHeight` reads `offsetHeight`): the
+    // earlier line above the rows, the room under them, and the dock beside the log.
+    const list = log.firstElementChild;
+    const boxes = [
+      ["earlier", list?.firstElementChild],
+      ["endRoom", list?.lastElementChild],
+      ["dock", log.nextElementSibling],
+    ];
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight").get;
+    for (const [name, box] of boxes) {
+      if (box === null || box === undefined) continue;
+      Object.defineProperty(box, "offsetHeight", {
+        configurable: true,
+        get() {
+          const value = height.call(this);
+          note(["box", name, value]);
+          return value;
+        },
+      });
+    }
     const wrapped = new WeakSet();
     const batches = new WeakMap();
     let deliveries = 0;
