@@ -6,10 +6,37 @@
  * the virtualizer keeps for that key, its start, and whether the virtualizer watches this element
  * under that key.
  */
+/* global document, getComputedStyle, ResizeObserver -- handed to the page */
 export const watchProbe = (page) =>
   page.evaluate(() => {
     if (globalThis.__probe !== undefined) return;
-    globalThis.__probe = (log, stray) => {
+    // Each frame's end, on the scene's own frame tick (`watchFrameEnds`), after its reader: when,
+    // the held row's top, the scroll, the layout's height, the virtualizer's offset, the end of
+    // its last measurement, how many sizes it keeps, and how many rows it watches. The last 16.
+    const log = document.querySelector('[role="log"]');
+    let scroller = log;
+    while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    const tick = [...document.body.children].find(
+      (element) => element.style.position === "fixed" && element.style.height === "1px",
+    );
+    const frames = [];
+    new ResizeObserver(() => {
+      const list = globalThis.__list;
+      const row = globalThis.__held;
+      frames.push([
+        performance.now(),
+        row?.isConnected === true ? row.getBoundingClientRect().top : null,
+        scroller.scrollTop,
+        scroller.scrollHeight,
+        list?.scrollOffset ?? null,
+        list?.measurementsCache.at(-1)?.end ?? null,
+        list?.itemSizeCache.size ?? null,
+        list?.elementsCache.size ?? null,
+      ]);
+      if (frames.length > 16) frames.shift();
+    }).observe(tick);
+    globalThis.__probe = (log, stray, began) => {
       const list = globalThis.__list;
       if (list === undefined || Math.abs(stray) < 2) return null;
       return {
@@ -25,6 +52,9 @@ export const watchProbe = (page) =>
         isScrolling: list.isScrolling,
         scrollOffset: list.scrollOffset,
         count: list.options.count,
+        frames: frames
+          .filter((frame) => frame[0] >= began)
+          .map(([at, ...rest]) => [Math.round(at - began), ...rest]),
         rows: [...log.querySelectorAll("[data-index]")].map((element) => {
           const index = Number(element.getAttribute("data-index"));
           const key = list.options.getItemKey(index);

@@ -202,9 +202,9 @@ const watchWrites = (page) =>
  */
 export const turn = async (page, step) => {
   await watchWrites(page);
-  await watchProbe(page);
   await watchShapes(page);
   await watchFrameEnds(page);
+  await watchProbe(page);
   const { shapes, ...read } = await page.evaluate(
     async ({ by, rest }) => {
       const log = document.querySelector('[role="log"]');
@@ -307,7 +307,7 @@ export const turn = async (page, step) => {
       const kept = before !== null && row.isConnected && farthest !== null;
       globalThis.__heldAt =
         row !== null && globalThis.__heldEnd?.row === row ? globalThis.__heldEnd.top : null;
-      const probe = kept ? globalThis.__probe(log, farthest - before - scrolled) : null;
+      const probe = kept ? globalThis.__probe(log, farthest - before - scrolled, began) : null;
       return {
         kept,
         probe,
