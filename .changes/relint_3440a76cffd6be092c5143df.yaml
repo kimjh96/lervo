@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3440a76cffd6be092c5143df"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A Git hook gate whose decision the knowledge store refused to record keeps the check in the checkout, and the next Lervo call there records it as decided instead of leaving no trace."

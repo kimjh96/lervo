@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_db9da68f43dd4c4c179eb5e3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "At Stop, a shell command that may write a path or an unmarked file write leaves a point where that path may have been written, so a rule read after it and before the proven edit is unknown, not read in time."
