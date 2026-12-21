@@ -168,10 +168,9 @@ async function verifyConsumerCommands(consumerRoot, expectedVersion, eventContra
   assert.deepEqual(report.eventReader, {
     schemaVersion: 1,
     capability: "event_reader",
-    readableEventSchemaVersions: [
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27, 28,
-    ],
+    // The packed CLI must read exactly the versions its event contract declares; a hand-kept copy
+    // fell behind when schema 29 landed and failed the release smoke (#1970).
+    readableEventSchemaVersions: [...eventContract.readableEventSchemaVersions],
   });
 
   const initialized = await runConsumerCli(consumerRoot, [
