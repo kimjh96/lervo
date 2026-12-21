@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9cb2906944352fc9b3cbd2b3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A checkout the knowledge host resident could not open, activate, or start is held with reason resident_start_failed and its failure code, instead of being listed as served or left out of host status."

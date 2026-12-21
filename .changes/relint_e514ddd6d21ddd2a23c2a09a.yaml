@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e514ddd6d21ddd2a23c2a09a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Every unsaved-work notice now passes the failure's fixed code when it carries one: a message left on disk that the next core cannot record, and owner words that cannot be kept for their rules, also log why each time."

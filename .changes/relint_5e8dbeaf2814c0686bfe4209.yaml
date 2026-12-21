@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5e8dbeaf2814c0686bfe4209"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Record why an action check let its action run unchecked, and finish a check that missed its deadline: Git hooks hand the gate a claim link, the gate records its late result, and event schema 29 carries the cause, check ID, and late outcome."

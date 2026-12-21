@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_be6d2de1e1a896c2c4c67e33"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Turn governance counts only the canon a turn selected, and counts turns that changed canon-named paths without a query apart."
