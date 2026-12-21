@@ -19,6 +19,7 @@ import type { DeliverySenders, LastWorked } from "./room-link.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import type { TurnPlace, WorkLink } from "./work-link.js";
 import { WorkNotices } from "./work-notices.js";
+import { failureShown, saveFailureLine } from "./work-save-failures.js";
 
 /** What a `decoder.send` names. */
 export interface SentIds {
@@ -83,8 +84,8 @@ export class CoreLinkWork {
   ): Promise<boolean> {
     const known = await pass();
     if (messageId.startsWith("msg_") && this.handlers.settleOwnerWords !== undefined)
-      await this.handlers.settleOwnerWords({ messageId, outcome }).catch(() => {
-        if (sessionId !== null) this.notices.add(sessionId, "owner_words_unsaved", undefined);
+      await this.handlers.settleOwnerWords({ messageId, outcome }).catch((error: unknown) => {
+        this.wordsUnsaved(sessionId, error);
       });
     return known;
   }
@@ -153,7 +154,17 @@ export class CoreLinkWork {
     if (sessionId === undefined || messageId === undefined) return null;
     const words = { sessionId, messageId, text, question, pressedAtMs };
     const kept = this.handlers.keepOwnerWords?.(words);
-    return kept?.catch(() => this.notices.add(sessionId, "owner_words_unsaved", undefined)) ?? null;
+    return kept?.catch((error: unknown) => this.wordsUnsaved(sessionId, error)) ?? null;
+  }
+
+  /**
+   * The owner's words were not kept for their rules, after the second try (`owner-words.ts`): the
+   * log says why, and the conversation shows the failure's fixed code when it carries one. Before
+   * this the error was dropped, and the line said only that they were not kept (pli_13092416).
+   */
+  private wordsUnsaved(sessionId: string | null, error: unknown): void {
+    this.handlers.report?.(saveFailureLine("owner_words_unsaved", 2, error));
+    if (sessionId !== null) this.notices.add(sessionId, "owner_words_unsaved", failureShown(error));
   }
 
   /** The whole of a message of which nobody knows whether its agent got it. */

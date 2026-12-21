@@ -36,8 +36,8 @@ async function serve(
   notices = false,
   /** Settles when the owner's words are kept. */
   kept: Promise<void> | null = null,
-  /** The owner's words cannot be kept for a rule. */
-  wordsFail = false,
+  /** The owner's words cannot be kept for a rule; an error is what keeping them throws. */
+  wordsFail: boolean | Error = false,
   /** Settles when a turn's end is written to the records. */
   recorded: Promise<void> | null = null,
   /** What the server wrote, as it writes it. */
@@ -137,11 +137,11 @@ async function serve(
       return work;
     },
     keepOwnerWords: async (words: object) => {
-      if (wordsFail) throw new Error("the disk is full");
+      if (wordsFail) throw wordsFail instanceof Error ? wordsFail : new Error("the disk is full");
       kept_.push(words);
     },
     settleOwnerWords: async (message: object) => {
-      if (wordsFail) throw new Error("the disk is full");
+      if (wordsFail) throw wordsFail instanceof Error ? wordsFail : new Error("the disk is full");
       settled.push(message);
     },
   } as unknown as CoreLinkHandlers;
@@ -363,6 +363,37 @@ describe("the core link and work records (ADR-0700)", () => {
         expect.objectContaining({ sessionId: "s1", code: "owner_words_unsaved", parameters: {} }),
       ],
     });
+  });
+
+  it("shows and logs why the owner's words were not kept, where they are kept and settled (pli_13092416)", async () => {
+    const message = `msg_${"a".repeat(24)}`;
+    const full = Object.assign(new Error("save failed", { cause: new Error("no space") }), {
+      code: "ENOSPC",
+    });
+    const report = { kind: "turns.report", sessionId: "s1", deliveryId: message };
+    const { written, logged } = await serve(
+      [
+        { kind: "turns.watch", running: [], unknown: [], notices: true },
+        { kind: "decoder.send", decoderId: "d1", text: "Please do this.", messageId: message },
+        { ...report, outcome: "written" },
+      ],
+      [],
+      false,
+      null,
+      full,
+    );
+    const shown = written
+      .filter(({ kind }) => kind === "core.notices")
+      .flatMap(({ notices }) => notices as { code: string; parameters: object }[])
+      .filter(({ code }) => code === "owner_words_unsaved");
+    expect(shown.map(({ parameters }) => parameters)).toEqual([
+      { code: "ENOSPC" },
+      { code: "ENOSPC" },
+    ]);
+    expect(logged.filter((line) => line.includes("owner_words_unsaved"))).toEqual([
+      'work_save_failed notice=owner_words_unsaved try=2 error=Error:ENOSPC "save failed" cause=Error "no space"',
+      'work_save_failed notice=owner_words_unsaved try=2 error=Error:ENOSPC "save failed" cause=Error "no space"',
+    ]);
   });
 
   it("says of each numbered message whether its agent got it, and of no other turn", async () => {

@@ -46,6 +46,12 @@ class Host {
   /** Whether Lervo can read the provider's transcript. */
   readable = true;
   readonly shown: string[] = [];
+  /** What each notice of no message carries, in the order of `shown`. */
+  readonly carried: unknown[] = [];
+  /** Each `failed` line: the notice, the try, and the error's message. */
+  readonly failures: string[] = [];
+  /** What a failing write throws; a plain error without a code when null. */
+  writeError: Error | null = null;
   /** What the conversation shows: the same message is one line. */
   readonly lines = new Map<string, string>();
   readonly reports: string[] = [];
@@ -68,7 +74,7 @@ class Host {
     decide: Parameters<WorkRoomPorts["move"]>[1],
     providerSessionDigest: string | null | undefined,
   ) {
-    if (this.write === "fails") throw new Error("busy");
+    if (this.write === "fails") throw this.writeError ?? new Error("busy");
     if (this.write === "inactive") throw new WorkRecordsInactiveError();
     if (this.write === "hangs") return new Promise<never>(() => undefined);
     const move = decide(this.ledger);
@@ -128,9 +134,13 @@ class Host {
       now: () => (this.now += 1_000),
       schedule: () => () => undefined,
       watchRecords: async () => () => undefined,
+      failed: (code, tries, error) =>
+        this.failures.push(`${code} ${tries} ${error instanceof Error ? error.message : "?"}`),
       notice: (_session, code, shown) => {
-        if (shown === undefined || !("message" in shown)) this.shown.push(code);
-        else {
+        if (shown === undefined || !("message" in shown)) {
+          this.shown.push(code);
+          this.carried.push(shown);
+        } else {
           this.shown.push(`${code}: ${shown.text}`);
           this.lines.set(shown.message, shown.text);
         }
@@ -954,6 +964,28 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
     expect(host.records).toEqual([]);
     return link;
   }
+
+  it("shows and logs why one left on disk could not be recorded at the next start, and when no code says why (pli_13092416)", async () => {
+    for (const [error, carried, line] of [
+      [
+        Object.assign(new Error("database is locked"), { code: "work_store_busy" }),
+        { code: "work_store_busy" },
+        "work_message_unrecorded 1 database is locked",
+      ],
+      [null, undefined, "work_message_unrecorded 1 busy"],
+    ] as const) {
+      const host = await Host.make();
+      await unrecorded(host);
+      const before = host.failures.length;
+      host.writeError = error;
+      host.transcript.add("please do this");
+      await host.restart();
+      expect(host.shown).toEqual(["work_message_unrecorded", "work_message_unrecorded"]);
+      expect(host.carried.at(-1)).toEqual(carried);
+      expect(host.failures.slice(before)).toEqual([line]);
+      expect(await host.kept()).toEqual(["please do this"]);
+    }
+  });
 
   it("stays on disk when the same core hears that it was given, and is recorded at the next start", async () => {
     const host = await Host.make();

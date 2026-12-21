@@ -125,7 +125,7 @@ A provider's hook starts programs of Lervo's that may serve other agents too. Ea
 
 ## What cannot be saved or read
 
-Each is tried once more. Then the conversation shows it, and nothing is dropped.
+Each is tried once more. Then the conversation shows it, and nothing is dropped. A message left on disk is the exception: each start of the core tries to record it once, so its line follows that one try and its log line says `try=1`, and the next start tries again.
 
 | Line                                      | What could not be saved                                      | What holds meanwhile                                                                         |
 | ----------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
@@ -133,7 +133,10 @@ Each is tried once more. Then the conversation shows it, and nothing is dropped.
 | `work_message_unrecorded`                 | The record of the owner's message                            | The words stay on disk, and the next core records them                                       |
 | `work_call_unrecorded`                    | That an agent was given its work                             | The session host's own list says that it was                                                 |
 | `work_turn_unrecorded`                    | What a turn's end does to the records                        | The turn counts as given and not ended; the next core gives the work once more               |
+| `owner_words_unsaved`                     | The owner's words, held or settled for their rules           | The agent still gets the message; the owner says a rule in it again                          |
 | `work_inactive`, with `reason` when known | Anything: the repository has no work records yet             | Once in a conversation; each start of the core tries to upgrade it                           |
+
+Each of these lines but `work_inactive` carries the failure's fixed code as its `code` parameter: the first `code` along the error and its causes, at most 3 deep, that is an identifier. The ADE shows it beside the line's words. A failure that carries no such code, or a line from a core before this, sends none, and the ADE says that no code says why. Each failed try is logged as `work_save_failed notice=<code> try=<n> error=...` ([names](../../../knowledge/work-records/names.md), "Failure meaning"). `work_turn_unrecorded` did so first (pli_c7cb2628). Until pli_13092416 the other lines showed no code, a message left on disk that the next core could not record sent no error with its line, and `owner_words_unsaved` dropped its error, so neither the line nor the log said why. The session host's own `stop_unsaved` and `stop_unkept` carry no code: they say that the core gave no answer, so no error of the core exists to name.
 
 A session without an agent's conversation has no records. That is only a readable answer: where the launch records or the list of repositories cannot be read, the conversation is unreadable, and not none.
 

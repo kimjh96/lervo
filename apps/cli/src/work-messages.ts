@@ -26,7 +26,8 @@ export interface OwnerMessagePorts {
   given(arrival: WorkArrival): Promise<boolean | null>;
   /** Nobody knows whether its agent got it. */
   unsure(arrival: WorkArrival): void;
-  unrecorded(arrival: WorkArrival): void;
+  /** Its record could not be written, for `error`; it stays on disk for the next start. */
+  unrecorded(arrival: WorkArrival, error: unknown): void;
 }
 
 /** The records of this repository are not active: there are none to write, now or later. */
@@ -240,7 +241,7 @@ export class OwnerMessages {
   private async notRecorded(arrival: WorkArrival, error: unknown): Promise<void> {
     if (isInactive(error)) return this.dropped(arrival);
     this.unrecorded(arrival);
-    this.ports.unrecorded(arrival);
+    this.ports.unrecorded(arrival, error);
   }
 
   /**
