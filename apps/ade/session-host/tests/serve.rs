@@ -3938,7 +3938,8 @@ async fn tells_watching_connections_whether_the_core_could_be_reached() {
     let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
     let mut client = Client::connect(&layout).await;
     client.send(json!({"kind": "sessions.watch"})).await;
-    for (call, unreachable) in [(CoreCall::Unreachable, true), (CoreCall::Reached, false)] {
+    let not_found = CoreCall::Unreachable(Some("core_program_not_found"));
+    for (call, unreachable) in [(not_found, true), (CoreCall::Reached, false)] {
         tokio::time::sleep(Duration::from_millis(100)).await;
         says(&calls, call).await;
         loop {
@@ -3946,6 +3947,8 @@ async fn tells_watching_connections_whether_the_core_could_be_reached() {
                 assert_eq!(notice.code.as_str(), "core_unreachable");
                 let parameters = serde_json::to_value(&notice.parameters).unwrap();
                 assert_eq!(parameters["unreachable"], json!(unreachable));
+                let reason = unreachable.then(|| json!("core_program_not_found"));
+                assert_eq!(parameters.get("reason").cloned(), reason);
                 break;
             }
         }

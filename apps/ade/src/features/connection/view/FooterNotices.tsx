@@ -5,12 +5,12 @@ import { Presence } from "@lervo/ui";
 import { useApplication, useApplicationCommands, useHostReplacement } from "../../../ports";
 import { retryCore } from "../model/core";
 import {
-  CORE_FAILED_CODE,
   counts,
   type FooterLine,
   footerLine,
   footerNotices,
   type Notice,
+  noticeAction,
   waits,
 } from "../model/notices";
 import { restartForUpdates } from "../model/restart";
@@ -37,17 +37,15 @@ export function FooterNotices(props: {
   const state = useConnectionStore((store) => store.state);
   const update = useConnectionStore((store) => store.update);
   const appUpdate = useConnectionStore((store) => store.appUpdate);
-  const coreUnreachable = useConnectionStore((store) => store.coreUnreachable);
+  const coreFailure = useConnectionStore((store) => store.coreFailure);
   const commands = useApplicationCommands();
   const application = useApplication();
   const replacement = useHostReplacement();
   const line = useAfterWait(
     useMemo(
       () =>
-        footerLine(
-          footerNotices({ state, update, appUpdate, knowledgeEmpty, coreUnreachable, turns }),
-        ),
-      [state, update, appUpdate, knowledgeEmpty, coreUnreachable, turns],
+        footerLine(footerNotices({ state, update, appUpdate, knowledgeEmpty, coreFailure, turns })),
+      [state, update, appUpdate, knowledgeEmpty, coreFailure, turns],
     ),
   );
   useSettledRestart(update.kind === "restarted");
@@ -65,8 +63,9 @@ export function FooterNotices(props: {
     ? () => (open ? setOpenFor(null) : void loadNoticeDetails().then(() => setOpenFor(top.kind)))
     : undefined;
   const act = (notice: Notice) => {
-    if (notice.kind === "startFailed" && notice.code === CORE_FAILED_CODE) retryCore(commands);
-    else if (notice.kind === "startFailed") replacement.reconnect();
+    const action = noticeAction(notice);
+    if (action === "retryCore") retryCore(commands);
+    else if (action === "reconnect") replacement.reconnect();
     else void restartForUpdates(application, replacement);
   };
   // A failure shows at once; any other line stays for its dwell first (ADE motion, rule 2).

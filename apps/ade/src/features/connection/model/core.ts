@@ -1,12 +1,21 @@
-import type { HostMessage } from "@lervo/session-host-contract";
+import { codeSchema, type HostMessage } from "@lervo/session-host-contract";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
+import { CORE_FAILED_CODE } from "./notices";
 import { useConnectionStore } from "./store";
 
-/** What the session host's `notice` says about reaching its core, or `undefined` for any other. */
-export function coreUnreachableIn(message: HostMessage): boolean | undefined {
+const CODE = new RegExp(codeSchema.pattern, "u");
+
+/**
+ * What the session host's `notice` says about reaching its core, or `undefined` for any other:
+ * null while reached, or the code that tells why not. A session host that names no reason, or
+ * one that is not a code, is shown with `core_unavailable`.
+ */
+export function coreFailureIn(message: HostMessage): string | null | undefined {
   if (message.kind !== "notice" || message.code !== "core_unreachable") return undefined;
-  return message.parameters["unreachable"] === true;
+  if (message.parameters["unreachable"] !== true) return null;
+  const reason = message.parameters["reason"];
+  return typeof reason === "string" && CODE.test(reason) ? reason : CORE_FAILED_CODE;
 }
 
 /**
@@ -16,11 +25,11 @@ export function coreUnreachableIn(message: HostMessage): boolean | undefined {
 export function bindCoreReach(host: Pick<SessionHost, "onMessage" | "onState">): () => void {
   const unbind = [
     host.onMessage((message) => {
-      const coreUnreachable = coreUnreachableIn(message);
-      if (coreUnreachable !== undefined) useConnectionStore.setState({ coreUnreachable });
+      const coreFailure = coreFailureIn(message);
+      if (coreFailure !== undefined) useConnectionStore.setState({ coreFailure });
     }),
     host.onState((state) => {
-      if (state !== "connected") useConnectionStore.setState({ coreUnreachable: false });
+      if (state !== "connected") useConnectionStore.setState({ coreFailure: null });
     }),
   ];
   return () => {

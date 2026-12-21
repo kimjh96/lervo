@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e020ab0209272389b6fdaba9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A resident core that cannot be started now writes its cause to the session host's diagnostics log as core.not_started, and the sidebar's Lervo could not start detail names that code, such as core_program_not_found, instead of only core_unavailable."

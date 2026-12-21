@@ -138,7 +138,9 @@ impl LinkDecoder {
                 Err(LinkError::Replaced | LinkError::Unavailable) => {}
                 // A process that is only slow would open the decoder unrouted if asked again
                 // without the session's ID, so the request fails instead.
-                Err(error @ LinkError::Timeout) => return Err(failures::from_link(&error)),
+                Err(error @ (LinkError::Timeout | LinkError::NotStarted(_))) => {
+                    return Err(failures::from_link(&error));
+                }
             }
         }
         let (response, generation) = self

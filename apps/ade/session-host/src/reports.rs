@@ -1,6 +1,7 @@
 //! What the core reports for the diagnostics log (session-host protocol, "Privacy and failure"):
 //! a stream decoder that opened without routing its conversation, one routed again, one that
-//! moved to another process inside a turn, and a resident process that ended. Each entry holds identifiers, numbers, and codes, never message
+//! moved to another process inside a turn, a resident process that could not be started, and one
+//! that ended. Each entry holds identifiers, numbers, and codes, never message
 //! text.
 
 use lervo_session_core::ports::{CoreReport, CoreReports};
@@ -68,6 +69,29 @@ fn record(diagnostics: &Diagnostics, report: &CoreReport) {
                 ("waiting", Field::Number(*waiting)),
             ],
         ),
+        CoreReport::CoreNotStarted {
+            generation,
+            program,
+            cause,
+        } => {
+            // The log keeps no path: only the program's name, and whether the session host
+            // looked it up on its `PATH` rather than running it from a path it was given.
+            let path = std::path::Path::new(program);
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            let looked_up = path.components().count() == 1;
+            diagnostics.record(
+                "core.not_started",
+                &[
+                    ("generation", Field::Number(*generation)),
+                    ("program", Field::Code(name)),
+                    ("onPath", Field::Number(u64::from(looked_up))),
+                    ("cause", Field::Code(cause)),
+                ],
+            );
+        }
         CoreReport::CoreExited {
             pid,
             generation,
@@ -163,6 +187,36 @@ mod tests {
         assert!(entries[1].get("pid").is_none() && entries[1].get("exitCode").is_none());
         assert_eq!(entries[1]["signal"], 9);
         assert_eq!(entries[1]["cause"], "killed");
+        Ok(())
+    }
+
+    #[test]
+    fn logs_why_a_resident_process_could_not_be_started_without_its_path() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("diagnostics.log");
+        let reports = into_log(Diagnostics::open(path.clone(), 64 * 1024));
+        reports(CoreReport::CoreNotStarted {
+            generation: 1,
+            program: "lervo".to_owned(),
+            cause: "core_program_not_found",
+        });
+        reports(CoreReport::CoreNotStarted {
+            generation: 2,
+            program: "/Users/someone/.local/bin/lervo".to_owned(),
+            cause: "core_program_denied",
+        });
+        let entries = written(&path, 2);
+        assert_eq!(entries.len(), 2, "{entries:?}");
+        assert_eq!(entries[0]["event"], "core.not_started");
+        assert_eq!(entries[0]["generation"], 1);
+        assert_eq!(entries[0]["program"], "lervo");
+        assert_eq!(entries[0]["onPath"], 1);
+        assert_eq!(entries[0]["cause"], "core_program_not_found");
+        assert_eq!(entries[1]["program"], "lervo");
+        assert_eq!(entries[1]["onPath"], 0);
+        assert_eq!(entries[1]["cause"], "core_program_denied");
+        let text = std::fs::read_to_string(&path)?;
+        assert!(!text.contains("someone"), "{text}");
         Ok(())
     }
 

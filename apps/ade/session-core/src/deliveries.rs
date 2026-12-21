@@ -54,8 +54,9 @@ pub enum CoreCall {
     Reported(String),
     /// A line for a conversation.
     Notice(ConversationNotice),
-    /// The core was tried and could not be reached.
-    Unreachable,
+    /// The core was tried and could not be reached, with the session host's code for why when
+    /// it has one, such as `core_program_not_found` for a core that could not be started.
+    Unreachable(Option<&'static str>),
     /// The process that sends turns ended, so nothing starts one until the core is reached.
     Lost,
 }

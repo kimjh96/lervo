@@ -64,7 +64,15 @@
   "connection.notice.startFailed.core": [
     {
       "type": 0,
-      "value": "Waiting work cannot start until Lervo starts."
+      "value": "Waiting work cannot start until Lervo starts ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
     }
   ],
   "connection.notice.startFailed.detail": [
