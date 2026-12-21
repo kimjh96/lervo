@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4cc8c6932a2385cd643af495"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn end the core could not record now passes the failure's fixed code, such as event_writer_coordinate_invalid, with its notice."
