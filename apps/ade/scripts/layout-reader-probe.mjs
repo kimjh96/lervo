@@ -39,7 +39,7 @@ export const watchProbe = (page) =>
     const callers = () =>
       new Error().stack
         .split("\n")
-        .slice(3, 6)
+        .slice(3, 40)
         .map((line) => line.trim().replace(/https?:\/\/[^/]+\/assets\//, ""))
         .join(" < ");
     const wrapped = new WeakSet();
