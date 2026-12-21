@@ -1,6 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
-  type CSSProperties,
   type ReactNode,
   useCallback,
   useContext,
@@ -36,6 +35,7 @@ import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import { useDockRoom } from "./dock-room";
+import { unmountedRoom } from "./unmounted-room";
 import { useEndRow, useOver } from "./shown-rows";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
@@ -204,8 +204,8 @@ export function Conversation(props: {
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
+  const frame = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
-  const dockHeight = useBoxHeight(dock);
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const endRoomBox = useRef<HTMLDivElement>(null);
@@ -223,7 +223,7 @@ export function Conversation(props: {
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
-  const dockRoom = useDockRoom(dockHeight, live);
+  useDockRoom(dock, frame, live);
   const end = useEndRow(shown, over, window.hasLater);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
@@ -240,7 +240,7 @@ export function Conversation(props: {
 
   return (
     <Questions view={questions}>
-      <div className={styles.frame} style={{ "--dock-room": `${dockRoom}px` } as CSSProperties}>
+      <div ref={frame} className={styles.frame}>
         <div
           ref={scroller}
           className={styles.scroller}
@@ -251,18 +251,20 @@ export function Conversation(props: {
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
         >
-          <div
-            className={styles.list}
-            data-placed={placed ?? undefined}
-            style={{ blockSize: virtualizer.getTotalSize() }}
-          >
+          <div className={styles.list} data-placed={placed ?? undefined}>
             <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
             {/* The rows lie in the flow in reading order, newest at the bottom, so assistive
-                technology and the focus read them as the eye does; the padding under them stands
-                for the newer rows not mounted. */}
+                technology and the focus read them as the eye does; the padding above and under
+                them stands for the earlier and newer rows not mounted. */}
             <div
               className={styles.rows}
-              style={{ paddingBlockEnd: (rows[0]?.start ?? endRoom) - endRoom }}
+              style={unmountedRoom({
+                total: virtualizer.getTotalSize(),
+                paddingStart: virtualizer.options.paddingStart,
+                paddingEnd: virtualizer.options.paddingEnd,
+                newest: rows[0]?.start,
+                earliest: rows.at(-1)?.end,
+              })}
             >
               <ListPaces value={paces}>
                 {[...rows].reverse().map((row) => {

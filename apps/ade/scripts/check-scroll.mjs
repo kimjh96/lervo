@@ -4,10 +4,12 @@
 // from a window short of the live end lands there (`layout-earlier-jump.mjs`), the jump to the latest
 // leaves once the view is live (`layout-jump-leaves.mjs`), no later page that lands moves a row
 // they hold (`layout-landings.mjs`), the live end follows the agent's reply
-// (`layout-live-end.mjs`). It runs apart from `check-layout.mjs`, on its own CI runner, since
+// (`layout-live-end.mjs`), and its end sits on the dock as the dock grows
+// (`layout-dock-room.mjs`). It runs apart from `check-layout.mjs`, on its own CI runner, since
 // these scenes alone take minutes. `check-layout.mjs` says how to install WebKit.
 //
 //   node scripts/check-scroll.mjs
+import { dockRoomChecks } from "./layout-dock-room.mjs";
 import { earlierChecks } from "./layout-earlier.mjs";
 import { earlierJumpChecks } from "./layout-earlier-jump.mjs";
 import { jumpLeavesChecks } from "./layout-jump-leaves.mjs";
@@ -21,4 +23,5 @@ await runLayoutChecks({
   ...jumpLeavesChecks,
   ...landingChecks,
   ...liveEndChecks,
+  ...dockRoomChecks,
 });
