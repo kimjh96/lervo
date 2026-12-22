@@ -157,15 +157,20 @@ describe("opening a store another connection is writing (pli_a46381fb)", () => {
   );
 
   it.each([
-    ["an index is missing", "DROP INDEX events_type_seq;", projectId],
-    ["it belongs to another project", "", "prj_other_project"],
-  ])("leaves the judgment to the locked path when %s", async (_, sql, openedAs) => {
+    ["an index is missing", "DROP INDEX events_type_seq;", {}],
+    ["it belongs to another project", "", { projectId: "prj_other_project" }],
+    [
+      "it lacks the report storage it is opened with",
+      "",
+      { reportStorage: "sqlite_v1" as const, writableEventSchemaVersion: 6 as const },
+    ],
+  ])("leaves the judgment to the locked path when %s", async (_, sql, openedWith) => {
     const path = await pathForStore();
     (await SQLiteEventStore.open({ path, projectId })).close();
     edit(path, sql);
     await whileLocked(path, async () => {
       await expect(
-        SQLiteEventStore.open({ path, projectId: openedAs, busyTimeoutMs: 0 }),
+        SQLiteEventStore.open({ path, projectId, busyTimeoutMs: 0, ...openedWith }),
       ).rejects.toThrow(/locked/);
     });
   });
