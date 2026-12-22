@@ -18,6 +18,14 @@ describe("the owner's message a work record comes from", () => {
     expect(room.record(first).origin).toBe(second);
   });
 
+  it("names a message recorded after the owner stopped the agent on the record it joins", () => {
+    const room = new Room();
+    const first = room.owner(yuna);
+    const late = room.newId();
+    room.apply(ownerWroteAgain(room, late, "stop"));
+    expect(room.record(first).origin).toBe(late);
+  });
+
   it("goes on from the turn's record, through a hand-over and a step", () => {
     const room = new Room();
     const owner = room.owner(yuna);
@@ -107,12 +115,13 @@ describe("the owner's message a work record comes from", () => {
   });
 });
 
-function ownerWroteAgain(room: Room, itemId: string) {
+function ownerWroteAgain(room: Room, itemId: string, later?: "stop") {
   return ownerWrote(room.ledger, {
     agent: yuna,
     itemId,
     title: "Owner message",
     startsTurn: true,
     now: at,
+    ...(later === undefined ? {} : { later }),
   });
 }

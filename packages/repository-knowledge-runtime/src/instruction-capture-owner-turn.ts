@@ -208,6 +208,16 @@ export interface OwnerWordsReading {
   readonly unaddressed: number;
 }
 
+/**
+ * The text cut to at most `room` code units, never inside a surrogate pair: a lone surrogate is no
+ * character, and a reader that decodes strictly, as the app's core link does, refuses the line.
+ */
+function cutBetweenCharacters(text: string, room: number): string {
+  const cut = text.slice(0, room);
+  const last = cut.charCodeAt(cut.length - 1);
+  return cut.length < text.length && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
 /** Gathers kept turns newest first within the per-turn and total bounds. */
 class OwnerWordsGathered {
   private readonly turns: OwnerWordsTurn[] = [];
@@ -222,7 +232,12 @@ class OwnerWordsGathered {
       this.beyondBound += 1;
       return;
     }
-    const words = turn.turn.slice(0, room);
+    const words = cutBetweenCharacters(turn.turn, room);
+    // The room left holds only half of the turn's first character: none of it fits.
+    if (words.length === 0 && turn.turn.length > 0) {
+      this.beyondBound += 1;
+      return;
+    }
     this.total += words.length;
     this.turns.push({
       messageId: turn.messageId ?? null,

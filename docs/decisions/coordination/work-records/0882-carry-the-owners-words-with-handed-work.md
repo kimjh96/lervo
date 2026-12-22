@@ -23,7 +23,7 @@ The owner's numbered messages are already kept, privately, in `owner-turns` (192
 
 **A call shows the owner's words, read from the private store.** For the record and each result it shows, a call names the distinct origins, the called record's first, at most three (`MAXIMUM_ORIGINS_SHOWN`), and says how many more it leaves out. For each one it reads the kept message by its number, then what the owner wrote before it to the same agent, newest first:
 
-- each message at most 2,000 characters (`MAXIMUM_OWNER_WORDS_PER_TURN`), all of them at most 8,000 (`MAXIMUM_OWNER_WORDS_TOTAL`), and each cut says how many characters it left out;
+- each message at most 2,000 characters (`MAXIMUM_OWNER_WORDS_PER_TURN`), all of them at most 8,000 (`MAXIMUM_OWNER_WORDS_TOTAL`), and each cut falls between characters, never inside a surrogate pair such as an emoji, since a half pair makes the core link refuse the line, and says how many characters it left out;
 - the block says how many kept turns it did not show: beyond the bound, kept files that did not read, and turns kept before this change that name no agent;
 - the words come before the results, so an agent reads the purpose before it reads what came back.
 
@@ -59,7 +59,7 @@ No model call. The resident core reads the store when it makes a call, never in 
 
 - `packages/repository-knowledge-runtime/test/work-record-store.test.ts`: a store that writes 30 keeps the origin of the owner's record and of the work under it; a store that writes 29 writes both without it.
 - `packages/repository-knowledge/test/work-record-origin.test.ts`: the owner's record names its newest message; work assigned under it, handed on, and given as a step keeps it; a parent's origin comes before the turn's.
-- `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: the reading by agent and time, the bounds, a file that does not read, a store that does not list, the seven days, and the reading from one message.
+- `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: the reading by agent and time, the bounds, a cut at an emoji under either bound, a file that does not read, a store that does not list, the seven days, and the reading from one message.
 - `apps/cli/test/work-origin-words.test.ts`: which origins a call shows, the text, each unknown code, and the reading of a store that holds no message or does not list.
 - `apps/cli/test/work-room.test.ts` ("the owner's words a call carries"): a call handed on twice shows the words to each agent and above the result it gives back; a call with no reader says `owner_words_unread`; work no owner's message started shows nothing.
 - Installed: in lervo and axli, work from an owner's message handed on twice shows the receiving agent the owner's words, and the result shows them beside it.
