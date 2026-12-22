@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b21e1a28f4314a6bc7023312"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Starting a conversation no longer fails now and then with EEXIST while its worktree's cache is being prepared"
