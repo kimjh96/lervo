@@ -1,29 +1,30 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { fromEndOf } from "../src/platform/measure/reading";
+import { fromEndOf, fromStart } from "../src/platform/measure/reading";
 
-/** A log whose list is translated by `translate`, scrolled to `scrollTop`. */
-function log(translate: string, scrollTop: number): HTMLElement {
-  vi.stubGlobal("getComputedStyle", () => ({ translate }));
-  return { firstElementChild: {}, scrollTop } as unknown as HTMLElement;
+/** A log `scrollHeight` tall in all, `clientHeight` tall in view, scrolled to `scrollTop`. */
+function log(scrollHeight: number, clientHeight: number, scrollTop: number): HTMLElement {
+  return { scrollHeight, clientHeight, scrollTop } as unknown as HTMLElement;
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
+describe("fromEndOf", () => {
+  it("stands at the end once the scroll reaches the bottom of its range", () => {
+    expect(fromEndOf(log(1000, 400, 600))).toBe(0);
+  });
+
+  it("counts how far above the bottom of its range the log stands", () => {
+    expect(fromEndOf(log(1000, 400, 480))).toBe(120);
+    expect(fromEndOf(log(1000, 400, 0))).toBe(600);
+  });
+
+  it("counts a bounce past the end as below it, so a read down stops there", () => {
+    expect(fromEndOf(log(1000, 400, 612))).toBe(-12);
+  });
 });
 
-describe("fromEndOf", () => {
-  it("counts from zero when the list is not drawn past its end", () => {
-    expect(fromEndOf(log("none", -120))).toBe(120);
-    expect(fromEndOf(log("none", 0))).toBe(0);
-  });
-
-  it("counts from the end the list is drawn past, not from zero", () => {
-    expect(fromEndOf(log("0px 40px", 12))).toBe(28);
-    expect(fromEndOf(log("0px 40px", -8))).toBe(48);
-  });
-
-  it("stands at the end once the scroll reaches the list drawn past it", () => {
-    expect(fromEndOf(log("0px 40px", 40))).toBe(0);
+describe("fromStart", () => {
+  it("counts from scroll zero, where the list starts", () => {
+    expect(fromStart(log(1000, 400, 0))).toBe(0);
+    expect(fromStart(log(1000, 400, 480))).toBe(480);
   });
 });
