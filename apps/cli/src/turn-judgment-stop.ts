@@ -11,6 +11,7 @@ import { SQLITE_FILE_LOCK_WAIT_MS } from "@lervo/sqlite-connection";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   judgedTurnEntry,
+  recordedJudgmentAsk,
   turnJudgmentScope,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
@@ -302,7 +303,19 @@ export async function judgeWholeTurn(
     read,
   };
   const bound = await ports.openAsk(input.provider, deadline);
-  const result = await judgeTurnRange(job, input.provider, input.executionRoot, ports, bound.ask);
+  const ask = recordedJudgmentAsk({
+    root: input.evidenceRoot,
+    ask: bound.ask,
+    call: {
+      source: "turn_end",
+      ...bound.judge,
+      sessionDigest: entry.sessionDigest,
+      turnKey: entry.turnKey,
+      wordsEnd: null,
+    },
+    now: ports.now,
+  });
+  const result = await judgeTurnRange(job, input.provider, input.executionRoot, ports, ask);
   const own = judgedTurnEntry(entry, job.rules, result, bound.judge, ports.now());
   let written = false;
   const reason = await recordAndHold(

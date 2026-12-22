@@ -41,6 +41,16 @@ export function describeKnowledgeTurnMessagesContract(
       ).toEqual(lines.map((line) => line + 2));
     });
 
+    it("tells when each line of an agent's entry was recorded, never going back (ADR-0877)", () => {
+      const times = reading.turnMessages!(transcript.lines).map((entry) =>
+        reading.lineTime!(transcript.lines[entry.line]!),
+      );
+      expect(times.every((time) => Number.isSafeInteger(time))).toBe(true);
+      expect(times).toEqual([...times].sort((left, right) => left! - right!));
+      expect(reading.lineTime!("{not json")).toBeNull();
+      expect(reading.lineTime!("")).toBeNull();
+    });
+
     it("reads nothing from lines that do not parse, and nothing from no lines", () => {
       expect(reading.turnMessages!(["{not json", ""])).toEqual([]);
       expect(reading.turnMessages!([])).toEqual([]);

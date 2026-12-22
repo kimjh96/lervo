@@ -1,6 +1,6 @@
 // ADR-0738, "The decision, in code": what a turn's judgment and its checks count. A violation
-// counts only when the rule is one the judgment was given, its quote appears in the message or
-// action it names, and the independent check agrees. Nothing here reads a word of the turn to
+// counts only when the rule is one the judgment was given, its quote appears in the message,
+// action, or record it names, and the independent check agrees. Nothing here reads a word of the turn to
 // decide; the quote is only looked up in the text it claims to come from.
 import type {
   OwnerRuleTurnAnswer,
@@ -25,26 +25,33 @@ export interface OwnerRuleTurnSuspect {
   kind: OwnerRuleTurnItemKind;
   index: number;
   quote: string;
-  /** The whole message or action the quote comes from, which the check reads alone. */
+  /** The whole message, action, or record the quote comes from, which the check reads alone. */
   text: string;
 }
 
+/** What of a turn a violation may name. */
+type OwnerRuleTurnItems = Pick<OwnerRuleTurnEvidence, "messages" | "actions" | "records">;
+
+/** The whole text a violation's quote comes from; a record's is its title, then its done-when. */
 function itemText(
-  evidence: Pick<OwnerRuleTurnEvidence, "messages" | "actions">,
+  evidence: OwnerRuleTurnItems,
   kind: OwnerRuleTurnItemKind,
   index: number,
 ): string | undefined {
-  return (kind === "message" ? evidence.messages : evidence.actions)[index];
+  if (kind === "message") return evidence.messages[index];
+  if (kind === "action") return evidence.actions[index];
+  const record = evidence.records[index];
+  return record === undefined ? undefined : `${record.title}\n${record.doneWhen}`;
 }
 
 /**
- * The violations worth a check: of a rule the judgment was given, naming a message or action the
- * turn has, whose quote appears in it whole. A promise without a record counts only in the last
+ * The violations worth a check: of a rule the judgment was given, naming a message, action, or
+ * record the turn has, whose quote appears in it whole. A promise without a record counts only in the last
  * message (ADR-0747). Every other named violation counts as none.
  */
 export function ownerRuleTurnSuspects(input: {
   rules: readonly OwnerRuleTurnSubject[];
-  evidence: Pick<OwnerRuleTurnEvidence, "messages" | "actions">;
+  evidence: OwnerRuleTurnItems;
   answers: readonly OwnerRuleTurnAnswer[];
 }): OwnerRuleTurnSuspect[] {
   const suspects: OwnerRuleTurnSuspect[] = [];
@@ -77,9 +84,9 @@ export interface OwnerRuleTurnConfirmed {
 
 /**
  * Each given rule's result, and the confirmed violations. `verdicts` answers `suspects` in order:
- * the check's verdict, or null for a check that did not finish. A rule is broken once in a message
- * or action however many of its parts the judgment quotes, so a confirmed violation is one for
- * each rule, message, or action, with the first quote its check confirmed.
+ * the check's verdict, or null for a check that did not finish. A rule is broken once in a message,
+ * action, or record however many of its parts the judgment quotes, so a confirmed violation is one for
+ * each rule and item, with the first quote its check confirmed.
  */
 export function decideOwnerRuleTurn(input: {
   rules: readonly OwnerRuleTurnSubject[];

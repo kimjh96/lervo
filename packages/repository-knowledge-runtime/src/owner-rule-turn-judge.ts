@@ -20,6 +20,7 @@ import {
   type OwnerRuleTurnRuleDecision,
   type OwnerRuleTurnSubject,
 } from "@lervo/repository-knowledge";
+import type { ProviderJsonUsage } from "@lervo/repository-knowledge-compiler";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
 import type { TurnEvidencePlaces } from "./owner-rule-turn-evidence.js";
@@ -29,9 +30,14 @@ import type {
   TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
 
-/** A call's answer, or why there is none. */
+/**
+ * A call's answer, or why there is none. `usage` is what the provider reported for the call, null
+ * when it reported none, and absent where the caller's own ledger records it, as the resident's
+ * does. `notCalled` marks a call whose time was over before the provider was called.
+ */
 export type OwnerRuleTurnCallAnswer =
-  { status: "answered"; value: unknown } | { status: "failed"; reason: "call_failed" | "timeout" };
+  | { status: "answered"; value: unknown; usage?: ProviderJsonUsage | null }
+  | { status: "failed"; reason: "call_failed" | "timeout"; notCalled?: true };
 
 /** Runs one no-capability call in a fresh session, so the check never sees the judgment's. */
 export type OwnerRuleTurnAsk = (call: {
@@ -128,7 +134,7 @@ export async function judgeOwnerRuleTurn(input: {
     ]),
   );
   const placeOf = (violation: (typeof decision.confirmed)[number]) => {
-    const at = places?.[violation.kind === "message" ? "messages" : "actions"][violation.index];
+    const at = places?.[`${violation.kind}s` as const][violation.index];
     return typeof at === "number" ? { at } : {};
   };
   return {
@@ -162,7 +168,7 @@ export interface TurnRangeJudgment {
  * violation an earlier judgment of the turn confirmed stays, with its rule's `violated` result,
  * whatever this judgment answers for that rule: an independent check confirmed it, and judging the
  * same words again does not undo that. So a held turn judged again never loses the violation it was
- * held for. What this judgment confirms is added once for each message or action: the quote is the
+ * held for. What this judgment confirms is added once for each message, action, or record: the quote is the
  * part of it the model chose, and may differ between judgments of the same words.
  */
 export function judgedTurnEntry(
@@ -205,7 +211,7 @@ export function judgedTurnEntry(
   }));
   // Every judgment of a turn reads the same stretch, from the start to the end its entry records:
   // a judgment reads the last TURN_TRANSCRIPT_BYTES before the end, so a position names the same
-  // message or action in each only while the end stays the same.
+  // message, action, or record in each only while the end stays the same.
   const violationKey = (violation: TurnJudgmentEntry["violations"][number]) =>
     `${violation.ruleId}\0${violation.kind}\0${violation.index}`;
   const kept = new Set(entry.violations.map(violationKey));

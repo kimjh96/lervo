@@ -203,6 +203,27 @@ pub fn measure_opaque(
         .map_err(|_| "measure_opaque_failed".to_owned())
 }
 
+/// Gives the window the smallest size its configuration lets a person drag it to, for a scene that
+/// reads a layout at its narrowest.
+#[tauri::command]
+pub fn measure_smallest(
+    state: tauri::State<'_, Option<Measurement>>,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    state.inner().as_ref().ok_or("measurement_off")?;
+    let smallest = window
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|configured| configured.label == window.label())
+        .and_then(|configured| Some((configured.min_width?, configured.min_height?)));
+    let (width, height) = smallest.ok_or("measure_smallest_unset")?;
+    window
+        .set_size(tauri::LogicalSize::new(width, height))
+        .map_err(|_| "measure_smallest_failed".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Measurement, PRIVATE_STORE, room_literal, room_title, scenario_name, store_name};
