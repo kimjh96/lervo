@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -72,27 +72,59 @@ describe("concept publication lint", () => {
     expect(read.issues).toContainEqual({ path: "docs/knowledge/index.md", severity: "error" });
   });
 
-  it("keeps an absent document an error when a generation is current or still holds its units", async () => {
-    const root = await mkdtemp(resolve(tmpdir(), "lervo-concept-publication-"));
-    roots.push(root);
-    const severity = async (
+  describe("one concept", () => {
+    const publication = async (
+      root: string,
       snapshot: { currentUnits: Set<string>; materialized: boolean },
-      ownership: "user" | "lervo_generated" = "user",
+      concept: Partial<Parameters<typeof lintConceptPublication>[0]["concept"]> = {},
     ) =>
       (
         await lintConceptPublication({
           root,
           file: "concept.yaml",
-          concept: { ownership, path: DOCUMENT, sourceUnitVersionIds: ["uv_a"] },
+          concept: {
+            ownership: "user",
+            path: DOCUMENT,
+            sourceUnitVersionIds: ["uv_a"],
+            ...concept,
+          },
           snapshot,
         })
       )?.severity;
-    expect(await severity({ currentUnits: new Set(), materialized: false })).toBe("warning");
-    expect(await severity({ currentUnits: new Set(), materialized: true })).toBe("error");
-    expect(await severity({ currentUnits: new Set(["uv_a"]), materialized: false })).toBe("error");
-    // A generated page is Lervo's own output, whatever happened to the documents it lists.
-    expect(
-      await severity({ currentUnits: new Set(), materialized: false }, "lervo_generated"),
-    ).toBe("error");
+    const emptyRoot = async () => {
+      const root = await mkdtemp(resolve(tmpdir(), "lervo-concept-publication-"));
+      roots.push(root);
+      return root;
+    };
+    const older = { currentUnits: new Set<string>(), materialized: false };
+
+    it("keeps an absent document an error when a generation is current or still holds its units", async () => {
+      const root = await emptyRoot();
+      expect(await publication(root, older)).toBe("warning");
+      expect(await publication(root, { ...older, materialized: true })).toBe("error");
+      expect(await publication(root, { ...older, currentUnits: new Set(["uv_a"]) })).toBe("error");
+      // A generated page is Lervo's own output, whatever happened to the documents it lists.
+      expect(await publication(root, older, { ownership: "lervo_generated" })).toBe("error");
+    });
+
+    it("keeps an absent document an error when its concept names no unit", async () => {
+      // Without a unit nothing shows that the document left the snapshot.
+      expect(await publication(await emptyRoot(), older, { sourceUnitVersionIds: [] })).toBe(
+        "error",
+      );
+    });
+
+    it("does not take a symlink in the document's place for the document", async () => {
+      const root = await emptyRoot();
+      const current = { currentUnits: new Set(["uv_a"]), materialized: true };
+      await mkdir(resolve(root, "docs/adr"), { recursive: true });
+      await writeFile(resolve(root, "elsewhere.md"), "# Elsewhere\n");
+      await symlink(resolve(root, "elsewhere.md"), resolve(root, DOCUMENT));
+      expect(await publication(root, current)).toBe("error");
+
+      await rm(resolve(root, DOCUMENT));
+      await writeFile(resolve(root, DOCUMENT), "# Decision\n");
+      expect(await publication(root, current)).toBeUndefined();
+    });
   });
 });
