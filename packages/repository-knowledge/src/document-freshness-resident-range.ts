@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import type { DocumentFreshnessUncheckedChange } from "./document-freshness-suspicion-store.js";
 
 /**
