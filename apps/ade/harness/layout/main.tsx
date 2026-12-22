@@ -4,7 +4,8 @@
 // sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
 // speaker (`speakers.tsx`), the launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
-// (`mentions.tsx`), and the conversation header over a core that refuses to remove (`removal.tsx`).
+// (`mentions.tsx`), the conversation header over a core that refuses to remove (`removal.tsx`), and the folders a
+// removal left (`left-folders.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -37,6 +38,7 @@ import {
   marksUnfold,
   marksWorking,
 } from "./marks";
+import { leftFolders } from "./left-folders";
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
 import { refuse, removal } from "./removal";
@@ -99,8 +101,11 @@ function backgroundOf(count: number, command: string) {
 
 await withMessages("conversation", () => Promise.resolve());
 await withMessages("workspace-header", () => Promise.resolve());
+await withMessages("removal-notes", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 startMotionsOnTheirFrame(document);
+/** The left folders a person opened since they were last shown. */
+const openedFolders: string[] = [];
 const root = createRoot(document.getElementById("root")!);
 // Every agent the scenes name is on the team, so the line shows their marks as the app does.
 useAgentStore.setState({
@@ -270,6 +275,8 @@ function notice(): void {
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
       refuse: () => void;
+      leftFolders: (paths: readonly string[], unread?: Parameters<typeof leftFolders>[3]) => void;
+      openedFolders: string[];
     };
   }
 ).__layout = {
@@ -290,4 +297,9 @@ function notice(): void {
   mentions: () => mentions(root, intl),
   removal: (code, held) => removal(root, intl, code, held),
   refuse,
+  leftFolders: (paths, unread = []) => {
+    openedFolders.length = 0;
+    leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
+  },
+  openedFolders,
 };

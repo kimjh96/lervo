@@ -4,7 +4,15 @@
 // the page shows, which the script checks before it keeps a frame.
 
 import { startScreen, type Report } from "./page";
-import { removalRefused } from "./removal-refused";
+import {
+  folderLeft,
+  foldersUnread,
+  HOLDS_ONLY_COPY,
+  PARTLY_REMOVED,
+  removalRefused,
+  UNREADABLE,
+  type WindowSize,
+} from "./removal";
 
 /** The appearance the page shows, as the window's own appearance gives it to the stylesheet. */
 const appearance = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -15,18 +23,35 @@ async function start(): Promise<Report> {
   return { appearance: appearance() };
 }
 
-/** The header after a refused removal, in the window as it opens or at its smallest. */
-const refused = (size: "opened" | "smallest") => async (): Promise<Report> => ({
-  ...(await removalRefused(size)),
+/** A scene that reports what it staged and the appearance it shows in. */
+const shown = (scene: () => Promise<Report>) => async (): Promise<Report> => ({
+  ...(await scene()),
   appearance: appearance(),
 });
+
+/** One scene in light and dark, in the window as it opens and at its smallest. */
+function everyWindow(
+  name: string,
+  scene: (size: WindowSize) => Promise<Report>,
+): Record<string, () => Promise<Report>> {
+  const opened = shown(() => scene("opened"));
+  const smallest = shown(() => scene("smallest"));
+  return {
+    [`${name}-light`]: opened,
+    [`${name}-dark`]: opened,
+    [`${name}-smallest-light`]: smallest,
+    [`${name}-smallest-dark`]: smallest,
+  };
+}
 
 /** Each capture scene, by the scenario name the shell's window opens with. */
 export const captureScenes: Record<string, () => Promise<Report>> = {
   "start-light": start,
   "start-dark": start,
-  "removal-refused-light": refused("opened"),
-  "removal-refused-dark": refused("opened"),
-  "removal-refused-smallest-light": refused("smallest"),
-  "removal-refused-smallest-dark": refused("smallest"),
+  ...everyWindow("removal-refused", (size) => removalRefused(HOLDS_ONLY_COPY, size)),
+  ...everyWindow("partly-removed", (size) => removalRefused(PARTLY_REMOVED, size)),
+  ...everyWindow("folder-left", folderLeft),
+  ...everyWindow("removal-unread", (size) => removalRefused(UNREADABLE, size)),
+  ...everyWindow("folders-unread", (size) => foldersUnread(size)),
+  ...everyWindow("members-unknown", (size) => foldersUnread(size, true)),
 };
