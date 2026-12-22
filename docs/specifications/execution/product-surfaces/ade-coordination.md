@@ -426,7 +426,7 @@ How slice 1 reconciles:
   2. moves each generation record that is not `removed` to `recovery_required` and then `removed`, both with the reason `conversation_retired`, on the host's proof that the checkout and its Git metadata are gone;
   3. deletes the changes files of records that are now `removed`.
 
-  Retiring finds the worktree by the launch's branch and, when no worktree has that branch checked out, as after a branch switch or a detached `HEAD`, by the path the newest generation record names among Git's registered worktrees. A checkout still on disk or still registered that neither finds refuses with `workspace_worktree_unresolved` and releases nothing; once its directory is gone, retiring releases. Retiring removes the worktree first, so a retire that cannot remove it releases nothing, and a worktree removed by force after its changes were kept elsewhere releases as any other. Each step is idempotent, and a retire that stopped after the worktree is gone finishes when it runs again.
+  Retiring finds the worktree at the path Lervo made for the launch's branch, also after a branch switch or a detached `HEAD`. When none is there and the newest generation record names another registered worktree, that one may be somebody's own: retiring names it, removes nothing, and refuses with `workspace_worktree_unresolved`. A checkout still on disk or still registered that neither finds refuses with `workspace_worktree_unresolved` and releases nothing; once its directory is gone, retiring releases. Retiring removes the worktree first, so a retire that cannot remove it releases nothing, and a worktree removed by force after its changes were kept elsewhere releases as any other. Each step is idempotent, and a retire that stopped after the worktree is gone finishes when it runs again.
 
   Retiring runs whatever the gate says (under "Delivery"). It first looks, read-only, for the conversation's generation 1 record by its derived ID; a conversation without one, or a repository without a coordination home, reads and changes nothing more. The cancellation binds the conversation's lead: a lease another agent holds is left to expire.
 
@@ -522,6 +522,9 @@ The [craft rules](ade-craft.md) apply: finished work shows nothing, and only wha
 | `seal_superseded`                 | The head no longer descends from the requested head. Nothing was sealed.                                               |
 | `workspace_integration_pending`   | Retire refused while a sealed generation waits for integration. Nothing changed.                                       |
 | `workspace_worktree_unresolved`   | Retire found the conversation's checkout still on disk or registered, but not as its worktree. Nothing changed.        |
+| `workspace_partly_removed`        | Something stopped an owner's removal after a folder went. Details say what and why; `workspace.left` names what stays. |
+| `worktrees_unreadable`            | Git or a folder could not be read, so which worktrees stand is unknown. Retire removed nothing.                        |
+| `workspace_members_unknown`       | `workspace.left`: a member's record is, or may be, gone. Details name the folders found; others are unknown.           |
 | `verification_unconfigured`       | The project configures no suite. Sealed changes wait for integration.                                                  |
 | `publication_diverged`            | The remote batch branch moved. Lervo pushed nothing and never force-pushes.                                            |
 | `publication_credentials_missing` | No remote or no signed-in forge client. Integration goes on locally; the pull request waits.                           |

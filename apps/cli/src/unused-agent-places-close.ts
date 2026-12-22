@@ -1,7 +1,6 @@
 // Closing the places agents left (ADR-0869): once each time the resident core starts, over every
 // registered repository, by the rules a finished conversation closes by. Nothing looks by the clock.
 import { realpath } from "node:fs/promises";
-import { basename } from "node:path";
 
 import { listConversationCheckouts } from "@lervo/agent-workforce";
 import {
@@ -17,10 +16,10 @@ import {
   isHostedLaunchRecord,
   readHostedLaunchFile,
 } from "./hosted-launch-records.js";
-import { closeUnusedPlace, HOSTED_BRANCH, type UnusedPlace } from "./hosted-workspace-retire.js";
+import { closeUnusedPlace, type UnusedPlace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
+import { madeWorktrees } from "./made-worktrees.js";
 import { unusedPlaces, type UnusedPlaces } from "./unused-agent-places.js";
-import { workspacePathFor } from "./workspace-start.js";
 import { listWorktrees } from "./workspace-start-effects.js";
 import { worktreesIn } from "./workspace-worktree.js";
 
@@ -41,7 +40,7 @@ export interface UnusedPlaceOutcome {
   readonly kept: number;
   /** Taken up again before it closed. */
   readonly used: number;
-  /** Worktrees nothing says whose they were. */
+  /** Worktrees nothing says whose they were, or whose launch record may have been lost. */
   readonly unowned: number;
   /** Projects whose places could not be read, so nothing of them was closed. */
   readonly unread: number;
@@ -96,13 +95,7 @@ async function findUnusedPlaces(projectId: string, root: string): Promise<Unused
   const branches = records.filter((own) => own.projectId === projectId).map((own) => own.branch);
   for (const [branch, worktree] of await worktreesIn(listing, root, branches))
     worktreeOf.set(branch, await real(worktree));
-  const made = new Map<string, string>();
-  for (const listed of listing.paths) {
-    const branch = `lervo/${basename(listed)}`;
-    const worktree = await real(listed);
-    if (HOSTED_BRANCH.test(branch) && (await real(workspacePathFor(root, branch))) === worktree)
-      made.set(worktree, branch);
-  }
+  const made = await madeWorktrees(listing, root);
   const checkouts = await Promise.all(
     (await listConversationCheckouts(root)).map(async (checkout) => ({
       ...checkout,
@@ -110,10 +103,12 @@ async function findUnusedPlaces(projectId: string, root: string): Promise<Unused
     })),
   );
   const evictions = await hostedLaunchEvictions(path);
+  if (evictions === null) throw new Error("The notes of records that left could not be read.");
   const ledger = await readWork(root);
   return unusedPlaces({
     projectId,
     records,
+    recordsSince: file.since,
     evicted: new Set(evictions.flatMap((note) => [note.workspaceId, note.conversationId])),
     checkouts,
     worktreeOf,

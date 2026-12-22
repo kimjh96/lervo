@@ -7,6 +7,7 @@ import {
 } from "./knowledge-host-service-config.js";
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
+import { residentLogConditions } from "./resident-log-conditions.js";
 import { knowledgeHostLogPath } from "./knowledge-host-service.js";
 import {
   residentLogStamper,
@@ -15,7 +16,8 @@ import {
 } from "./resident-log-stamp.js";
 import { keepServiceLogBounded } from "./service-log-bound.js";
 import { readCliPackageVersion } from "./version-command.js";
-import { homedir } from "node:os";
+import { residentActivity } from "@lervo/repository-knowledge-runtime";
+import { homedir, loadavg } from "node:os";
 
 const hostUsage =
   "Usage: lervo knowledge worker --watch --host [--provider <claude|codex>] [--config <absolute-path>]\n";
@@ -31,7 +33,11 @@ export async function runHostKnowledgeResidentsCommand(
   args: readonly string[],
   io: { stdout(message: string): void; stderr(message: string): void },
   /** Who and when each log line names; the process's own time, pid and CLI version by default. */
-  options: { stamp?: () => ResidentLogStamp } = {},
+  options: {
+    stamp?: () => ResidentLogStamp;
+    /** The host's load averages each cycle and failure line reads; `os.loadavg` by default. */
+    readLoad?: () => readonly number[];
+  } = {},
 ): Promise<number> {
   // The managed service appends every line, a refused start included, to the host log; launchd
   // restarts a refused start, so each refusal names its own time, process and version too.
@@ -68,7 +74,11 @@ export async function runHostKnowledgeResidentsCommand(
     launch === "service" && process.platform === "darwin"
       ? keepServiceLogBounded(knowledgeHostLogPath(homedir()))
       : () => undefined;
+  const activity = residentActivity();
+  const conditions = () =>
+    residentLogConditions({ readLoad: options.readLoad ?? loadavg, readCycles: activity.read });
   const stop = startHostKnowledgeResidents({
+    activity,
     provider: fallback,
     launch,
     onCycle: (root, result, cost) =>
@@ -79,9 +89,11 @@ export async function runHostKnowledgeResidentsCommand(
           result,
           cost,
           readMemory: () => process.memoryUsage(),
+          conditions: conditions(),
         }),
       ),
-    onFailure: (root, error) => io.stderr(knowledgeWorkerFailureLine(error, root, stamp())),
+    onFailure: (root, error, subject) =>
+      io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject)),
   });
   try {
     await asCliResident("knowledge_host_worker", untilTerminated);

@@ -199,7 +199,7 @@ export async function terminalWorkContext(
       ...(ownerHeld.length === 0
         ? []
         : [
-            "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return`, or `lervo work drop`:",
+            "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return --reason <text>`, or `lervo work drop`:",
             ...lines(ownerHeld, ownerHint),
           ]),
     ],

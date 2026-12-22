@@ -14,6 +14,7 @@ const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
   session_stop_timeout: { id: "workspace.retire.failed.session_stop_timeout" },
   workspace_integration_pending: { id: "workspace.retire.failed.workspace_integration_pending" },
   workspace_worktree_unresolved: { id: "workspace.retire.failed.workspace_worktree_unresolved" },
+  workspace_partly_removed: { id: "workspace.retire.failed.workspace_partly_removed" },
   application_timeout: { id: "workspace.retire.failed.application_timeout" },
   application_unavailable: { id: "workspace.retire.failed.application_unavailable" },
 };

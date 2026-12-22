@@ -20,7 +20,7 @@ import {
   type HealthFreshnessCycleSource,
 } from "./repository-health-freshness.js";
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
-import { unknownHealthMeasure } from "./repository-health-measure.js";
+import { residentStateStopped, unknownHealthMeasure } from "./repository-health-measure.js";
 import type { LinkWebSummary } from "./link-web-projection.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
 import type { TurnGovernanceSummary } from "./turn-governance.js";
@@ -123,7 +123,7 @@ function ownerElsewhereConvergence(
     )
   )
     return unknownHealthMeasure("owner_resident_state_unrecorded", source);
-  const stopped = ["attention", "waiting", "stopped"].includes(peer.residentState!);
+  const stopped = residentStateStopped(peer.residentState);
   return observed(
     {
       state: "owner_elsewhere",
@@ -167,7 +167,7 @@ function convergence(
     resident.status !== "healthy" ||
     resident.state === "waiting" ||
     resident.state === "attention";
-  const open = !input.history?.complete
+  const open = !input.history?.stagesComplete
     ? []
     : recordedConvergenceStops(input.history, now).filter(
         (stop) => stop.until === null && (status.reason === null || stop.reason === status.reason),
@@ -203,7 +203,7 @@ function convergence(
 function longestStop(
   input: HealthProjectionSources,
 ): RepositoryHealthProjectionV1["measures"]["longestStop"] {
-  if (input.history === null || !input.history.complete)
+  if (input.history === null || !input.history.stagesComplete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
   const longest = longestRecentStop(input.history, input.now);
   if (longest === null && convergence(input).status !== "within_target")
@@ -223,7 +223,9 @@ function longestStop(
   );
   if (longest !== null && longest.reporting === null) {
     result.coverage = "partial";
-    result.reason = "attention_appearance_unrecorded";
+    result.reason = input.history.activityComplete
+      ? "attention_appearance_unrecorded"
+      : "event_history_unavailable_or_bounded";
   }
   return result;
 }
@@ -264,28 +266,24 @@ function deferred(
 }
 
 function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["measures"]["find"] {
-  if (input.history === null || !input.history.complete)
+  if (input.history === null || !input.history.activityComplete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
   const start = input.now.getTime() - 7 * DAY;
-  const events = input.history.events.filter(
+  const events = input.history.activity.filter(
     (e) => Date.parse(e.occurredAt) <= input.now.getTime(),
   );
   const lastInjectedAt =
     events.filter((e) => e.type === "context.injected").at(-1)?.occurredAt ?? null;
   const window = events.filter((e) => Date.parse(e.occurredAt) >= start);
-  const turns = window
-    .filter((e) => e.type === "terminal.turn.observed")
-    .map((e) => e.payload as { selectedCount?: unknown; pathMentionCount?: unknown });
-  const counted = (value: unknown) =>
-    Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0;
+  const turns = window.filter((e) => e.type === "terminal.turn.observed");
   const value = {
     windowStart: new Date(start).toISOString(),
     lastInjectedAt,
     referencedCount: window.filter((e) => e.type === "context.referenced").length,
     terminalPreparedCount: window.filter((e) => e.type === "terminal.context.prepared").length,
     turnCount: turns.length,
-    selectedTurnCount: turns.filter((turn) => counted(turn.selectedCount) > 0).length,
-    pathMentionCount: turns.reduce((sum, turn) => sum + counted(turn.pathMentionCount), 0),
+    selectedTurnCount: turns.filter((turn) => turn.selectedCount > 0).length,
+    pathMentionCount: turns.reduce((sum, turn) => sum + turn.pathMentionCount, 0),
     replay: input.findReplay ?? null,
     ...(input.governance == null ? {} : input.governance),
   };
@@ -318,19 +316,26 @@ function brokenLinks(
   const measure = observed(
     {
       count: web.brokenCount,
-      missingBacklinkCount: web.missingBacklinkCount,
+      ...(web.missingBacklinkCount === null
+        ? {}
+        : { missingBacklinkCount: web.missingBacklinkCount }),
       orphanCount: web.orphanCount,
     },
     web.observedAt,
     DAY,
     [LINK_WEB],
-    web.brokenCount > 0 || web.missingBacklinkCount > 0,
+    web.brokenCount > 0 || web.missingBacklinkCount !== 0,
     input.now,
   );
   // A document past the extraction bound may hide links, so counts are a lower bound.
   if ((web.truncatedCount ?? 0) > 0 && measure.value !== null) {
     measure.coverage = "partial";
     measure.reason = "link_extraction_bounded";
+  }
+  // Amendments nobody could count are unknown, so the measure stays a gap and names why.
+  if (web.missingBacklinkCount === null && measure.value !== null) {
+    measure.coverage = "partial";
+    measure.reason = "relation_web_stale";
   }
   return measure;
 }

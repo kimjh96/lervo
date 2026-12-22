@@ -21,6 +21,9 @@ We counted on the owner's Mac on 2026-12-22, reading only. Of 47 worktrees Lervo
 4. **It rests a day first.** A place prepared, or whose coordination record changed, within 24 hours stays.
 5. **It closes as a finished conversation does.** The same looks come first, the same things leave it standing, and the same 30 days bring it back. Whether it is still unused is asked again right before it goes. The conversation it belongs to, and that conversation's work, do not change.
 6. **What cannot be told is left and counted.** A worktree with no record of whose it was stays. The core's log counts it, with the places closed, left, taken up again, waiting past 32 per start, and the projects whose records did not read.
+   - **A missing record counts as gone only while the records are whole.** A launch-record file whose content does not read is set aside with its bytes, and the file a write begins in its place, or in place of a missing one, says since when it is kept. A worktree whose conversation began before that may have had a record, so it stays and is counted, for as long as it stands. _(Added 2026-12-23: Lervo 0.105.3 wrote over such a file at the next launch, and the start after that closed the worktrees of open conversations.)_
+   - **What still reads goes on, and the owner is told.** The records in such a file that read by themselves are taken back at once, so their conversations stay listed. What was lost beside them is unknown, so each is marked as [ADR-0884](workspace-folders/0884-look-at-every-folder-before-an-owners-removal-takes-the-first.md) marks a conversation that lost a member's record, and removing it never claims to know every folder. Two records that damage joined into one are not taken back when a key repeats, nor is one whose place in the text is inside another object, such as a record that lost the line opening its nested object. A join that repeats no key and stands in the list as a record does, or a field that is gone whole, is not detected. The newest 8 set-aside files stay, and an attention item names them until the owner removes them. _(Added 2026-12-23.)_
+   - **A write keeps the records it does not know.** Another version of Lervo wrote them. While there is one, or while the notes of records that left for the bound do not read, nothing is closed.
 7. **A close finds a worktree by its own path first.** Another worktree may have the branch checked out by then. The branch then stays, and the place still counts as closed.
 
 ## Consequences
@@ -29,4 +32,8 @@ We counted on the owner's Mac on 2026-12-22, reading only. Of 47 worktrees Lervo
 - An agent's earlier session in a place that closed cannot be continued there until the restore command brings the worktree back.
 - A branch whose commits no default branch holds stays, as in every close.
 - A place that is left is in the owner's list with its reason, as a folder no agent works in, and is tried again at the next start. The list never calls its conversation finished.
+- After a launch-record file did not read, the worktrees from before it that no record names any more take up disk until someone removes them. We preferred that to closing a conversation the owner has open.
+- Two cases can still close the worktree of an open conversation after a launch-record file did not read. We accept both for now:
+  - The Mac's clock stood far back when the new file began. Its date is then earlier than the open conversations, so they read as begun while the records were whole.
+  - An older version of Lervo wrote the file afterwards. It drops the date, so a missing record counts as gone again.
 - A worktree nothing names is not removed by Lervo. On the day above there was one.

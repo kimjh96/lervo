@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { defaultRepositoryRegistryPath, registerRepository } from "@lervo/repository-registry";
@@ -25,6 +24,8 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
 }));
 
 const { startHostKnowledgeResidents } = await import("../src/knowledge-host-residents.js");
+const { inspectKnowledgeResidentHealth, residentActivity } =
+  await import("@lervo/repository-knowledge-runtime");
 const { holdProcessPresence } = await import("@lervo/project-storage");
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
@@ -39,22 +40,14 @@ afterEach(async () => {
 });
 
 /** The reason the checkout's private resident heartbeat reports, or null without one. */
-function healthReason(root: string): string | null {
-  const path = resolve(root, ".lervo/state/knowledge/resident-health.sqlite");
-  if (!existsSync(path)) return null;
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const row = db.prepare("SELECT reason FROM residents WHERE state = 'attention'").get() as
-      { reason: string | null } | undefined;
-    return row?.reason ?? null;
-  } finally {
-    db.close();
-  }
+async function healthReason(root: string): Promise<string | null> {
+  const health = await inspectKnowledgeResidentHealth(root);
+  return health.state === "attention" ? health.reason : null;
 }
 
-async function until(condition: () => boolean) {
+async function until(condition: () => boolean | Promise<boolean>) {
   const deadline = Date.now() + 10_000;
-  while (!condition()) {
+  while (!(await condition())) {
     if (Date.now() > deadline) throw new Error("Timed out waiting for host residents.");
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
   }
@@ -114,6 +107,23 @@ it("activates an outdated local writer and then starts the resident", async () =
   }
 });
 
+it("gives each resident the activity the host counts its cycles in", async () => {
+  const { delegated } = await delegatedHost();
+  ports.open.mockResolvedValue({ ...delegated.storage, close: async () => undefined });
+  const activity = residentActivity();
+  const stop = startHostKnowledgeResidents({
+    provider: null,
+    activity,
+    onFailure: () => undefined,
+  });
+  try {
+    await until(() => ports.start.mock.calls.length >= 1);
+    expect(ports.start).toHaveBeenCalledWith(expect.objectContaining({ activity }));
+  } finally {
+    await stop();
+  }
+});
+
 it("holds a checkout whose activation is blocked, with a visible reason, instead of skipping it", async () => {
   const { delegated, state, root } = await delegatedHost();
   ports.open.mockResolvedValue({
@@ -144,8 +154,8 @@ it("holds a checkout whose activation is blocked, with a visible reason, instead
         detail: "terminal_hook_reader_stale",
       },
     ]);
-    await until(() => failures.length > 0 || healthReason(delegated.root) !== null);
-    expect(healthReason(delegated.root)).toBe("event_schema_outdated");
+    await until(async () => failures.length > 0 || (await healthReason(delegated.root)) !== null);
+    expect(await healthReason(delegated.root)).toBe("event_schema_outdated");
   } finally {
     await stop();
   }
@@ -223,10 +233,10 @@ it("starts one resident per delegated registered checkout and none for unenrolle
       repositoryRoot: root,
     });
   ports.open.mockResolvedValue({ ...delegated.storage, close: async () => undefined });
-  const failures: unknown[] = [];
+  const failures: unknown[][] = [];
   const stop = startHostKnowledgeResidents({
     provider: null,
-    onFailure: (_root, error) => failures.push(error),
+    onFailure: (...failure) => failures.push(failure),
   });
   try {
     await until(() => ports.start.mock.calls.length >= 1);
@@ -237,6 +247,13 @@ it("starts one resident per delegated registered checkout and none for unenrolle
       expect.objectContaining({ provider: "claude", continuity: expect.anything() }),
     );
     expect(failures).toEqual([]);
+    // The resident says what failed, and the host passes it on with the checkout.
+    const [started] = ports.start.mock.calls[0] as unknown as [
+      { onFailure: (error: unknown, subject?: string) => void },
+    ];
+    const refreshError = new Error("Git timed out");
+    started.onFailure(refreshError, "health_refresh");
+    expect(failures).toEqual([[delegated.root, refreshError, "health_refresh"]]);
   } finally {
     await stop();
   }

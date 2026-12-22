@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
+import type { ResidentActivity } from "@lervo/repository-knowledge-runtime";
 
 import { runHostKnowledgeResidentsCommand } from "../src/knowledge-host-resident-command.js";
 import { runKnowledgeWorkerCommand } from "../src/knowledge-worker-command.js";
@@ -17,12 +18,16 @@ vi.mock("../src/cli-resident-record.js", () => ({
 }));
 vi.mock("../src/knowledge-host-residents.js", () => ({
   startHostKnowledgeResidents: (input: {
+    activity: ResidentActivity;
     onCycle: (root: string, result: unknown, cost: unknown) => void;
-    onFailure: (root: string, error: unknown) => void;
+    onFailure: (root: string, error: unknown, subject?: string) => void;
   }) => {
     resident.whileRunning = async () => {
       input.onCycle("/work/repo", { status: "processed" }, { gitProcesses: 1 });
       input.onFailure("/work/repo", new RepositoryKnowledgeError("source_bytes_changed", "x"));
+      await input.activity.cycle(async () =>
+        input.onFailure("/work/repo", { code: "git_ignored_paths_unavailable" }, "health_refresh"),
+      );
     };
     return async () => {};
   },
@@ -42,18 +47,22 @@ vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@lervo/repository-knowledge-runtime")>()),
   localBaseKeeper: () => async () => {},
   startAutonomousKnowledgeWorker: (input: {
+    activity: ResidentActivity;
     onCycle: (result: unknown) => void;
-    onFailure: (error: unknown) => void;
+    onFailure: (error: unknown, subject?: string) => void;
   }) => {
     resident.whileRunning = async () => {
       input.onCycle({ status: "processed" });
       input.onFailure(new RepositoryKnowledgeError("source_bytes_changed", "x"));
+      await input.activity.cycle(async () =>
+        input.onFailure({ code: "git_ignored_paths_unavailable" }, "health_refresh"),
+      );
     };
     return async () => {};
   },
 }));
 
-const times = ["2026-12-19T00:00:01.000Z", "2026-12-19T00:00:02.000Z"];
+const times = ["2026-12-19T00:00:01.000Z", "2026-12-19T00:00:02.000Z", "2026-12-19T00:00:03.000Z"];
 
 function captured() {
   const io = { cwd: "/work/repo", out: [] as string[], err: [] as string[] };
@@ -66,6 +75,8 @@ function captured() {
     },
   };
 }
+
+const readLoad = () => [24.5, 20, 18];
 
 function stamper() {
   let call = 0;
@@ -116,7 +127,7 @@ describe("host resident command (knowledge-host.log)", () => {
   it("stamps every cycle line and failure line with time, pid and CLI version", async () => {
     const { io, port } = captured();
     await expect(
-      runHostKnowledgeResidentsCommand(["--watch"], port, { stamp: stamper() }),
+      runHostKnowledgeResidentsCommand(["--watch"], port, { stamp: stamper(), readLoad }),
     ).resolves.toBe(0);
     expect(io.out).toHaveLength(1);
     expect(JSON.parse(io.out[0]!)).toMatchObject({
@@ -125,9 +136,11 @@ describe("host resident command (knowledge-host.log)", () => {
       cliVersion: "0.103.0",
       repositoryRoot: "/work/repo",
       result: { status: "processed" },
+      conditions: { loadAverage: 24.5, cycles: { running: 0, waiting: 0 } },
     });
     expect(io.err).toEqual([
-      `${times[1]} pid 4242 lervo 0.103.0 Knowledge convergence failed in /work/repo: source_bytes_changed (x)\n`,
+      `${times[1]} pid 4242 lervo 0.103.0 Knowledge convergence failed in /work/repo: source_bytes_changed (x) [load 24.5, cycles running 0, waiting 0]\n`,
+      `${times[2]} pid 4242 lervo 0.103.0 Repository health refresh failed in /work/repo: git_ignored_paths_unavailable [load 24.5, cycles running 1, waiting 0]\n`,
     ]);
   });
 
@@ -161,13 +174,17 @@ describe("repository resident command (knowledge worker --watch)", () => {
   it("stamps every cycle line and failure line with time, pid and CLI version", async () => {
     const { io, port } = captured();
     await expect(
-      runKnowledgeWorkerCommand(["--watch", "--provider", "codex"], port, { stamp: stamper() }),
+      runKnowledgeWorkerCommand(["--watch", "--provider", "codex"], port, {
+        stamp: stamper(),
+        readLoad,
+      }),
     ).resolves.toBe(0);
     expect(io.out.map((line) => JSON.parse(line))).toEqual([
       { at: times[0], pid: 4242, cliVersion: "0.103.0", result: { status: "processed" } },
     ]);
     expect(io.err).toEqual([
-      `${times[1]} pid 4242 lervo 0.103.0 Knowledge convergence failed in /work/repo: source_bytes_changed (x)\n`,
+      `${times[1]} pid 4242 lervo 0.103.0 Knowledge convergence failed in /work/repo: source_bytes_changed (x) [load 24.5, cycles running 0, waiting 0]\n`,
+      `${times[2]} pid 4242 lervo 0.103.0 Repository health refresh failed in /work/repo: git_ignored_paths_unavailable [load 24.5, cycles running 1, waiting 0]\n`,
     ]);
   });
 

@@ -2,6 +2,8 @@ import {
   assignWork,
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
+  handWait,
+  heldWait,
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
@@ -51,7 +53,7 @@ class Host {
   /** What one write costs on this host's clock, and how many writes fail. */
   moveMs = 0;
   failing = 0;
-  private ms = Date.parse(START);
+  ms = Date.parse(START);
   private next = 1;
   readonly room = new WorkRoom({
     roots: async () => [...this.ledgers.keys()],
@@ -117,6 +119,25 @@ class Host {
     if (!move.ok) throw new Error(move.code);
     this.fold(root, move.events);
     return itemId;
+  }
+
+  /** Haru's work in "/a", handed a wait until `until`. */
+  waiting(until: string): string {
+    const itemId = this.assign("/a", "haru");
+    const move = handWait(this.ledgers.get("/a")!, {
+      itemId,
+      agent: agent("haru"),
+      on: "time",
+      now: START,
+      until,
+    });
+    if (!move.ok) throw new Error(move.code);
+    this.fold("/a", move.events);
+    return itemId;
+  }
+
+  waits(itemId: string): boolean {
+    return heldWait(this.ledgers.get("/a")!, itemId) !== null;
   }
 
   /** The call's turn was written to its session and runs. */
@@ -200,6 +221,68 @@ describe("a look in parts (ADR-0873)", () => {
       if (over !== null) break;
     }
     expect(agents(await host.room.due())).toEqual(["agt_haru"]);
+  });
+});
+
+describe("when records next move, as a look in parts reads it (pli_a39b02bf)", () => {
+  const DEADLINE = "2026-12-22T09:10:00.000Z";
+  const LATER = "2026-12-22T09:30:00.000Z";
+  const rest = async (look: ReturnType<WorkRoom["look"]>) => {
+    for (;;) {
+      const { over } = await look.next();
+      if (over !== null) return over.nextAt;
+    }
+  };
+
+  it("answers a deadline that passed between a repository's two parts, and the next look ends it", async () => {
+    const host = new Host();
+    const work = host.waiting(DEADLINE);
+    host.ms = Date.parse(DEADLINE) - 5;
+    const look = host.room.look();
+    await look.next();
+    host.ms = Date.parse(DEADLINE) + 5;
+    expect(await rest(look)).toBe(DEADLINE);
+    expect(host.waits(work)).toBe(true);
+    expect(await rest(host.room.look())).toBeNull();
+    expect(host.waits(work)).toBe(false);
+  });
+
+  it("answers a deadline that passed while the first part wrote the end of another wait", async () => {
+    const host = new Host();
+    const ended = host.waiting("2026-12-22T09:05:00.000Z");
+    const work = host.waiting(DEADLINE);
+    host.ms = Date.parse(DEADLINE) - 5;
+    host.moveMs = 10;
+    expect(await rest(host.room.look())).toBe(DEADLINE);
+    expect(host.waits(ended)).toBe(false);
+    expect(host.waits(work)).toBe(true);
+    expect(await rest(host.room.look())).toBeNull();
+    expect(host.waits(work)).toBe(false);
+  });
+
+  it("answers it too for a repository whose cut-off turns are not settled", async () => {
+    const host = new Host();
+    host.waiting(DEADLINE);
+    await host.room.cutOff(NONE);
+    host.locked.add("/a");
+    host.ms = Date.parse(DEADLINE) - 5;
+    const look = host.room.look();
+    await look.next();
+    host.locked.clear();
+    host.ms = Date.parse(DEADLINE) + 5;
+    expect(await rest(look)).toBe(DEADLINE);
+  });
+
+  it("arms nothing for a deadline whose end could not be written, and still the one after it", async () => {
+    const host = new Host();
+    const work = host.waiting(DEADLINE);
+    host.ms = Date.parse(DEADLINE) + 5;
+    host.failing = 1;
+    expect(await rest(host.room.look())).toBeNull();
+    expect(host.waits(work)).toBe(true);
+    host.waiting(LATER);
+    host.failing = 1;
+    expect(await rest(host.room.look())).toBe(LATER);
   });
 });
 

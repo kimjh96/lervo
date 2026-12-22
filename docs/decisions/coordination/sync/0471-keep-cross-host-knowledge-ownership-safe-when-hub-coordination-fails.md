@@ -31,7 +31,7 @@ The 2026-10-06 rollout of CLI 0.20.0 exposed these gaps:
 ### Observability
 
 - Host resident status gains `scan`: `startedAt`, `completedAt`, and the `repositoryRoot` the running scan is admitting. A scan started more than ten minutes ago without completion is stalled. Doctor reports `host_resident_scan_stalled` (attention) with the restart command; the 60-second heartbeat continues proving the process is alive.
-- Each host resident failure line names its checkout: `Knowledge convergence failed in <repository root>: <code>`. A scan failure belonging to no checkout reads `Host knowledge resident scan failed: <code>`.
+- Each host resident failure line names its checkout: `Knowledge convergence failed in <repository root>: <code>`. A scan failure belonging to no checkout reads `Host knowledge resident scan failed: <code>`. A failed health refresh now has its own text, `Repository health refresh failed in <repository root>: <code>`; see [the failure line](../../../specs/background-knowledge-convergence/runtime/cli-wrappers/watch-and-cleanup.md).
 
 ### Doctor
 

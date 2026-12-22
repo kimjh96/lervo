@@ -68,11 +68,15 @@ export async function hasConversationWorkspaceRecords(
   );
 }
 
-/** Where a conversation's live generation works, and when its record last changed. */
+/**
+ * Where a conversation's live generation works, when that generation's record last changed, and
+ * when the conversation's first recorded generation was made.
+ */
 export interface ConversationCheckout {
   readonly conversationId: string;
   readonly path: string;
   readonly updatedAt: string;
+  readonly startedAt: string;
 }
 
 /**
@@ -84,11 +88,25 @@ export async function listConversationCheckouts(
 ): Promise<ConversationCheckout[]> {
   const home = await inspectRepositoryCoordinationHome(repositoryRoot).catch(() => null);
   if (home === null) return [];
-  return (await listWorkspaces(repositoryRoot)).flatMap(
-    ({ conversationId, ownerWorkspacePath: path, state, updatedAt }) =>
+  const workspaces = await listWorkspaces(repositoryRoot);
+  const started = new Map<string, string>();
+  for (const { conversationId, createdAt } of workspaces) {
+    if (conversationId === undefined) continue;
+    const first = started.get(conversationId);
+    if (first === undefined || createdAt < first) started.set(conversationId, createdAt);
+  }
+  return workspaces.flatMap(
+    ({ conversationId, ownerWorkspacePath: path, state, createdAt, updatedAt }) =>
       conversationId === undefined || path === undefined || state === "removed"
         ? []
-        : [{ conversationId, path, updatedAt }],
+        : [
+            {
+              conversationId,
+              path,
+              updatedAt,
+              startedAt: started.get(conversationId) ?? createdAt,
+            },
+          ],
   );
 }
 

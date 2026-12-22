@@ -134,7 +134,10 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
   it("raises a lesson two agents of a role hold to the role, named in the notice with its undo", async () => {
     const storage = await project();
     const first = await remember(storage, lesson(noel, "build/hook-bundle", "turn-1"));
-    const second = await remember(storage, lesson(haru, "runtime/bundle-check", "turn-2"));
+    const second = await remember(
+      storage,
+      lesson(haru, "runtime/bundle-check", "turn-2", { pathsFrom: "answered_turn" }),
+    );
     // A result never rises, even on the same subject.
     await remember(
       storage,
@@ -181,6 +184,8 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
       kind: "feedback",
       rise: { role: "core-engineer", shape: "procedure" },
       source: { origin: "rise" },
+      // One source holds without its paths, so the lesson does too.
+      pathsFrom: "answered_turn",
     });
     expect(new Set(risen?.entry.rise?.sources)).toEqual(new Set([first.itemId, second.itemId]));
     expect(agentMemoryReaches(risen!.entry, haru, "core-engineer")).toBe(true);

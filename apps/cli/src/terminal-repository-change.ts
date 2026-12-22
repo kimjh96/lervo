@@ -1,4 +1,5 @@
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
+import type { RepositorySnapshot } from "@lervo/orchestrator";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   appendRepositoryChange,
@@ -16,6 +17,7 @@ import type {
 } from "./terminal-hook-contract.js";
 import { lifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
 import { readPreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
+import { turnAuthoredFiles, type TurnEnd } from "./terminal-turn-authored-files.js";
 
 /**
  * The durable background-knowledge source for a changed terminal turn (ADR-0433). It needs the
@@ -67,14 +69,40 @@ export async function plannedTerminalRepositoryChange(input: {
 }
 
 /**
- * The paths a turn changed in `root`, from the snapshot prepared at its prompt to the checkout's
- * bytes now: added, removed, or rehashed files. Empty when nothing changed or the prepared
- * snapshot is gone.
+ * The paths a turn itself changed in `root` between two snapshots: added, removed, or rehashed, by
+ * the rule declarations use (`turnAuthoredFiles`). Bytes a branch switch or a merge of older work
+ * brought in are not the turn's, though the repository change above still covers them. `end` is
+ * given for a turn judged after it ended.
+ */
+export async function turnChangedPaths(input: {
+  root: string;
+  before: RepositorySnapshot;
+  after: RepositorySnapshot;
+  turnStartedAt: Date;
+  end?: TurnEnd;
+}): Promise<string[]> {
+  const { before, after } = input;
+  const files = await turnAuthoredFiles({
+    root: input.root,
+    preparedHead: Object.values(before.commits ?? {})[0] ?? null,
+    turnStartedAt: input.turnStartedAt,
+    beforeFiles: before.files,
+    afterFiles: after.files,
+    ...(input.end === undefined ? {} : { end: input.end }),
+  });
+  const paths = new Set([...Object.keys(before.files), ...Object.keys(files)]);
+  return [...paths].filter((path) => before.files[path] !== files[path]).sort();
+}
+
+/**
+ * The paths the turn ending now changed since the snapshot prepared at its prompt
+ * (`turnChangedPaths`). Empty when nothing changed or the prepared snapshot is gone.
  */
 export async function changedTerminalPaths(
   root: string,
   contextPayload: Record<string, unknown>,
   lifecycle: TerminalLifecycleInspection,
+  turnStartedAt: Date,
 ): Promise<string[]> {
   if (!lifecycle.repositoryChange.changed || typeof contextPayload.observationId !== "string")
     return [];
@@ -84,8 +112,7 @@ export async function changedTerminalPaths(
   // the next turn's edits.
   const after =
     lifecycleRepositorySnapshot(lifecycle, root) ?? (await captureTerminalRepositorySnapshot(root));
-  const paths = new Set([...Object.keys(before.files), ...Object.keys(after.files)]);
-  return [...paths].filter((path) => before.files[path] !== after.files[path]).sort();
+  return turnChangedPaths({ root, before, after, turnStartedAt });
 }
 
 /** Appends the planned change with the observed turn's coordinates in the Stop transaction. */

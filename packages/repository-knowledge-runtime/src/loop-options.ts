@@ -3,11 +3,18 @@ import type { ProcessCostMeasurement } from "@lervo/repository-knowledge";
 
 import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
+import type { ResidentActivity } from "./resident-activity.js";
 import type { runAutonomousKnowledgeWorker } from "./worker.js";
 
 export type AutonomousKnowledgeWorkerResult = Awaited<
   ReturnType<typeof runAutonomousKnowledgeWorker>
 >;
+
+/**
+ * What a resident's failure belongs to. A `health_refresh` failure leaves the convergence result as
+ * it was: the refresh only redraws read-only projections, and the resident offers it again.
+ */
+export type ResidentFailureSubject = "convergence" | "health_refresh";
 
 /** What a resident is composed from; see startAutonomousKnowledgeWorker. */
 export interface AutonomousKnowledgeWorkerInput {
@@ -31,7 +38,10 @@ export interface AutonomousKnowledgeWorkerInput {
    */
   refreshHealth?: () => Promise<void>;
   projectionMaximumAgeMilliseconds?: number;
-  onFailure: (error: unknown) => void;
+  /** An absent subject is `convergence`. */
+  onFailure: (error: unknown, subject?: ResidentFailureSubject) => void;
+  /** Counts this resident's cycles with those of every resident that shares it; own by default. */
+  activity?: ResidentActivity;
   intervalMilliseconds?: number;
   reconcileCeilingMilliseconds?: number;
   /** ADR-0466 owner fence; absent keeps the legacy single-host resident. */

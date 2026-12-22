@@ -10,6 +10,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "apps/cli/src/hosted-launch-records.ts",
+      "contentHash": "sha256:033dcfcab01e5401638b7b5970ddec99018e9d434f6098a51be4a2a2df3a4656",
+      "responsibility": "The host's file of launch records: its record shape, its one strict reader, its locked writes, and the questions read from it.",
+      "rationale": "Every write reads the whole file strictly, keeps what it does not know, and marks continued sessions by the same rule the reads filter by, so the readers and the writes share one record shape and one definition of a session's record. Which records the bound keeps, the notes of the records that leave, setting an unread file aside, and finding the whole objects in its text are separate modules.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/cli/src/managed-deliberation.ts",
       "contentHash": "sha256:a46b1dc939a9c3c0ef44ac1f69e9412620568b16c8d639133172d9acc0214bce",
       "responsibility": "Managed deliberation execution orchestration",
@@ -88,9 +95,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:b983970cc1b20a2b7db845b0dfa4d245d9797cdebc981da1ab74498de715ac11",
+      "contentHash": "sha256:6f612e045958fc01c36d221d3c96f99a88c489fd9973f7e72ab8a2f27cb847df",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', the knowledge stops', and the work items live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, the launch records', sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', the knowledge stops', and the work items live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -179,16 +186,16 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:163084cff12301f3894a14fded8105822cce6c533a7188ff2ef496e693498eca",
+      "contentHash": "sha256:bf8482a6c252c89df7dea4dc63eec60dc8628f67aa4d4b03b3761e01197fbfc3",
       "responsibility": "Provider instruction bridge lifecycle",
-      "rationale": "Profile resolution, registry binding, structural refresh, plan creation, and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module reads no concept, so a held one binds only its digest part. No independent policy, provider, or persistence concern is added.",
+      "rationale": "Profile resolution, registry binding, structural refresh, plan creation, its wait on migration (ADR-0872), and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module reads no concept, so a held one binds only its digest part. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:6c11993fc68cd5837ce1aa53b8ad42f9643d15e8c35ed0ea28f876d11396d6de",
+      "contentHash": "sha256:867916712573a95d647e0d98f1a6e4f74fe8498102fdb5c89c4c766c1356099e",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Query behavior, safe publication access, and document drift findings were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
+      "rationale": "Query behavior, safe publication access, drift findings, and absent publications were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
       "disposition": "cohesive"
     },
     {
@@ -200,7 +207,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:853b2a5b97812d3c5c3cb93e4ef11384a6e714c1783cb02f228f013193d36565",
+      "contentHash": "sha256:cac71ec1a00936e2e53b57f8ad9a6a1cc795cd1c9c19c6cf95dd16416d6b8530",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, why a scan is incomplete, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), stored or unstored preparation caches (ADR-0831, ADR-0837, ADR-0839), and a cached scan's unit identity (ADR-0842). No runtime decisions or effects; those stay in their owners.",
       "disposition": "cohesive"

@@ -161,9 +161,10 @@ export async function captureRepositorySnapshotWithCache(input: {
   });
   // Without a previous list, Git's unavailability still rejects before traversal.
   if (previousIgnored === undefined) await freshIgnored;
-  const head = await headRead;
+  let head: string | undefined;
   let nextEntries = new Map<string, CachedSnapshotEntry>();
   try {
+    head = await headRead;
     checkDeadline();
     const rootStats = await lstat(root).catch(() => null);
     if (rootStats === null || !rootStats.isDirectory() || rootStats.isSymbolicLink())
@@ -200,8 +201,6 @@ export async function captureRepositorySnapshotWithCache(input: {
    * Visits a directory's entries and subdirectories concurrently, and returns its files in the
    * order a depth-first walk in sorted name order records them, so a capture's result does not
    * depend on which stat finished first.
-   */
-  /**
    * `directory` is absolute and `prefix` its repository path ("" at the root). Paths are joined as
    * strings: resolving and relativizing every entry cost about 30 ms per capture of this
    * repository, a fifth of the walk.

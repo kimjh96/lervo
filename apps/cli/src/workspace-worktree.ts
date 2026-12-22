@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 import { CommandFailure } from "./command-error-output.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { workspacePathFor } from "./workspace-start.js";
-import { listWorktrees, type WorktreeListing } from "./workspace-start-effects.js";
+import { listWorktreesOrNone, type WorktreeListing } from "./workspace-start-effects.js";
 
 /** A path as the file system resolves it, or as written when nothing stands there. */
 const real = (path: string): Promise<string> => realpath(path).catch(() => path);
@@ -56,7 +56,7 @@ export async function worktreeOfRecord(
   repositoryRoot: string,
   record: { readonly branch: string },
 ): Promise<string | null> {
-  return worktreeIn(await listWorktrees(repositoryRoot), repositoryRoot, record.branch);
+  return worktreeIn(await listWorktreesOrNone(repositoryRoot), repositoryRoot, record.branch);
 }
 
 /**

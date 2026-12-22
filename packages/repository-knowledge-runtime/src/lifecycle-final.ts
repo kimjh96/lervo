@@ -15,19 +15,17 @@ import {
   type ParkedConvergenceSource,
 } from "./convergence-parking.js";
 import {
-  lifecyclePlanParked,
   lifecyclePlanRejection,
   parkedLifecycleCurrencyReasons,
   parkLifecyclePlan,
 } from "./lifecycle-plan-parking.js";
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
+import { nextLifecyclePlan } from "./lifecycle-next-plan.js";
 import { convergenceAssessmentSources } from "./assessment-scope.js";
 import {
   canonicalJson,
   sha256,
-  createKnowledgeMigrationPlan,
   applyKnowledgeMigrationPlan,
-  createKnowledgeInstructionBridgePlan,
   applyKnowledgeInstructionBridgePlan,
   inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
@@ -80,24 +78,7 @@ export async function verifyConvergenceLifecycle(
   // Publication and instruction bridges bind HEAD, so they are planned only after this commit.
   const committed = await commitSettledOutputsAtBoundary(context, state, "lifecycle_verification");
   if (committed !== null) return committed;
-  const bridge = await createKnowledgeInstructionBridgePlan({
-    repositoryRoot: root,
-    provider: "claude",
-  });
-  const migration = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
-  // ADR-0485: a parked exact bridge plan yields to the remaining lifecycle work.
-  const parkedPlans = mergeParkedSources(
-    await carriedParkedSources(context.storage, state),
-    obligationParkedSources(state),
-  );
-  const bridgePending =
-    bridge.status !== "current" &&
-    !lifecyclePlanParked(parkedPlans, "instruction_bridge", sha256(canonicalJson(bridge)));
-  const plan = bridgePending
-    ? bridge
-    : migration.operations.some((operation) => operation.action !== "unchanged")
-      ? migration
-      : null;
+  const plan = await nextLifecyclePlan(context, state);
   if (plan) {
     const bridgePlan = "profile" in plan;
     const paths = plan.operations

@@ -245,6 +245,22 @@ function safeBridgeStructuralOperations(
   return structural.operations;
 }
 
+/**
+ * A bridge binds the canonical entrypoint's exact bytes. While structural migration still creates
+ * that entrypoint there are no bytes to bind, so the bridge waits (`null`) and is planned from the
+ * snapshot the migration leaves (ADR-0872).
+ */
+export async function planInstructionBridgeAfterMigration(
+  migration: Pick<KnowledgeMigrationPlan, "operations">,
+  input: Parameters<typeof createKnowledgeInstructionBridgePlan>[0],
+): Promise<KnowledgeInstructionBridgePlan | null> {
+  const { canonicalPath } = instructionBridgeProfile(input.provider);
+  const awaitsCanonical = migration.operations.some(
+    (operation) => operation.path === canonicalPath && operation.action === "create",
+  );
+  return awaitsCanonical ? null : createKnowledgeInstructionBridgePlan(input);
+}
+
 export async function createKnowledgeInstructionBridgePlan(input: {
   repositoryRoot: string;
   provider: InstructionBridgeProvider;

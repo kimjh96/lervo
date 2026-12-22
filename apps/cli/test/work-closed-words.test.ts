@@ -36,6 +36,7 @@ const LATER_AT = "2026-12-22T04:00:00.000Z";
 const LAST_AT = "2026-12-22T05:00:00.000Z";
 const WORK = `pli_${"a".repeat(24)}`;
 const NAME_QUESTION = `pli_${"c".repeat(24)}`;
+const WAITING_WORK = `pli_${"d".repeat(24)}`;
 const QUESTION = `pli_${"b".repeat(24)}`;
 const ASKING = "Should the parser take A or B? A keeps old files readable.";
 const agent = (name: string, workspaceId: string): WorkAgent => ({
@@ -315,6 +316,31 @@ describe("what was said before a conversation closed (ADR-0879)", () => {
     expect(text).toContain(`To ${NAME_QUESTION} "Which name?":\nName it Parser2.`);
     expect(text).toContain(`Noel asked ${QUESTION}`);
     expect(text).toContain(`Noel asked ${NAME_QUESTION}`);
+  });
+
+  it("names the question for an agent that waited for another agent's question", async () => {
+    const before = asked();
+    const waiting = apply(
+      before,
+      assignWork(before, {
+        itemId: WAITING_WORK,
+        by: yuna,
+        to: eren,
+        parentId: null,
+        title: "Ship the parser",
+        doneWhen: "it is shipped",
+        after: [QUESTION],
+        now: ASKED_AT,
+      }),
+      ASKED_AT,
+    );
+    const ledger = await answered(waiting);
+    expect(await callText(ledger, WAITING_WORK, eren)).toContain(
+      `Answer from Yuna:\nTo ${QUESTION} "A or B?":\nTake A.`,
+    );
+    const asker = await callText(ledger, WORK, noelBelow);
+    expect(asker).toContain("Answer from Yuna:\nTake A.");
+    expect(asker).not.toContain(`To ${QUESTION}`);
   });
 
   it("is not said again when Lervo moves work that went on after the first move", async () => {

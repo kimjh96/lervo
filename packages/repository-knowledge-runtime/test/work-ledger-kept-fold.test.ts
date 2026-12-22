@@ -29,7 +29,7 @@ import {
   type WorkLedgerEvent,
   type WorkMove,
 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readWorkLedgerFoldNote } from "../src/work-ledger-fold-file.js";
 import { KEPT_HEAD_READABLE_MS, WorkLedgerFoldRows } from "../src/work-ledger-fold-rows.js";
@@ -563,6 +563,88 @@ it("keeps nothing under the write lock or beside a store it may not write", () =
   expect(keptHead(data)).toBeNull();
   readWorkLedger({ ...store(data, 1_200), readOnly: true }, new WorkLedgerRead());
   expect(keptHead(data)).toBeNull();
+});
+
+it("keeps through a read that began on a store it could only read (pli_dfa45aad)", () => {
+  // A context server shares one read per store between its handles. One whose first handle was
+  // read-only kept its rows open for reading, so every later keep was refused as SQLITE_READONLY
+  // and the owner was asked to make a writable folder writable.
+  const data = dataDirectory();
+  const events = history(21, 1_500);
+  new WorkLedgerRead().keep(store(data, events.slice(0, 200)));
+  const read = new WorkLedgerRead();
+  const earlier = read.of({ ...store(data, events.slice(0, 200)), readOnly: true });
+  expect(events.length).toBeGreaterThan(200 + PAGE);
+  expect(contents(read.of(store(data, events)))).toEqual(
+    contents(foldWorkLedger(events, EMPTY_WORK_LEDGER)),
+  );
+  expect(readWorkLedgerFoldNote(data)).toBeNull();
+  expect(keptHead(data)?.seq).toBe(events.length);
+  // A ledger given before the keep still looks its rows up.
+  expect(contents(earlier)).toEqual(
+    contents(foldWorkLedger(events.slice(0, 200), EMPTY_WORK_LEDGER)),
+  );
+});
+
+it.each([
+  { start: "rows open for reading", kept: true },
+  { start: "no rows to open", kept: false },
+])("opens the rows once for writing over many keeps, from $start (pli_ab4d59f6)", ({ kept }) => {
+  const data = dataDirectory();
+  const events = history(21, 1_500);
+  if (kept) new WorkLedgerRead().keep(store(data, events.slice(0, 200)));
+  const opened = vi.spyOn(WorkLedgerFoldRows, "open");
+  try {
+    const read = new WorkLedgerRead();
+    read.of({ ...store(data, events.slice(0, 200)), readOnly: true });
+    for (let count = 201; count <= 220; count++)
+      expect(read.keep(store(data, events.slice(0, count))).fold).toBe("kept");
+    expect(opened.mock.calls.map(([, options]) => options.readOnly)).toEqual([true, false]);
+  } finally {
+    opened.mockRestore();
+  }
+});
+
+it("opens no more rows for keeps through a handle that may only read (pli_ab4d59f6)", () => {
+  const data = dataDirectory();
+  const events = history(21, 1_500);
+  new WorkLedgerRead().keep(store(data, events.slice(0, 200)));
+  const opened = vi.spyOn(WorkLedgerFoldRows, "open");
+  try {
+    const read = new WorkLedgerRead();
+    for (let count = 201; count <= 220; count++)
+      expect(
+        read.keep({ ...store(data, events.slice(0, count)), readOnly: true }).fold,
+      ).toMatchObject({ reason: "unwritable", code: "SQLITE_READONLY" });
+    expect(opened).toHaveBeenCalledTimes(1);
+  } finally {
+    opened.mockRestore();
+  }
+  expect(keptHead(data)?.seq).toBe(200);
+});
+
+it("reads on from the rows it had when they may not be opened for writing", () => {
+  const data = dataDirectory();
+  const events = history(21, 1_500);
+  new WorkLedgerRead().keep(store(data, events.slice(0, 200)));
+  // Opening for writing removes a fold no code uses, which this folder refuses.
+  const unused = join(data, "work-ledger", `fold-${"1".repeat(64)}.sqlite`);
+  writeFileSync(unused, "");
+  utimesSync(unused, 0, 0);
+  let now = Date.now();
+  const read = new WorkLedgerRead(() => now);
+  read.of({ ...store(data, events.slice(0, 200)), readOnly: true });
+  chmodSync(join(data, "work-ledger"), 0o500);
+  read.of(store(data, events));
+  expect(readWorkLedgerFoldNote(data)).toMatchObject({ reason: "unwritable", code: "EACCES" });
+  // The next adoption still starts from the kept head, not from the store's first event.
+  now += KEPT_HEAD_READABLE_MS;
+  const listed: number[] = [];
+  read.of({ ...store(data, events, listed), readOnly: true });
+  expect(listed[0]).toBe(200);
+  chmodSync(join(data, "work-ledger"), 0o700);
+  expect(read.keep(store(data, events)).fold).toBe("kept");
+  expect(readWorkLedgerFoldNote(data)).toBeNull();
 });
 
 it("reads from no head another code kept, and keeps its own in its place", () => {

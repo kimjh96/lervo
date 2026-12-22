@@ -155,7 +155,7 @@ describe("document drift lint", () => {
       status: "observed",
       evaluated: 4,
       current: 1,
-      stale: 3,
+      verificationDue: 3,
       unknown: 0,
     });
     expect(lint.valid).toBe(true);
@@ -172,7 +172,7 @@ describe("document drift lint", () => {
         "# Engine run\n\nMeasured `v2/argo_v2/live/engine.py`. See [the run](missing-run.json).\n",
     });
     const lint = await lintRepositoryKnowledge(root, { documentStaleness: "evaluate" });
-    expect(lint.documentStaleness).toMatchObject({ status: "observed", stale: 4 });
+    expect(lint.documentStaleness).toMatchObject({ status: "observed", verificationDue: 4 });
     expect(codes(lint.issues, "document_stale").map((issue) => issue.path)).toEqual([
       "AGENTS.md",
       "README.md",

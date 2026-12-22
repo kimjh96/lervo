@@ -20,6 +20,7 @@ export * from "./cited-section-attention.js";
 export * from "./long-owner-turns-attention.js";
 export * from "./owner-rule-denial-effect-attention.js";
 export * from "./conversation-cleanup-attention.js";
+export * from "./launch-records-attention.js";
 export * from "./knowledge-stop-attention.js";
 export * from "./work-attention.js";
 export * from "./heavy-check-attention.js";

@@ -1,14 +1,20 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
+
+import { hostedLaunchEvictionsPath } from "../src/hosted-launch-evictions.js";
 import {
+  HOSTED_LAUNCH_FILE_BYTES,
   HOSTED_LAUNCH_RECORD_LIMIT,
   type HostedLaunchRecord,
   latestHostedLaunch,
   latestHostedLaunchOfAgent,
+  markHostedWorkspaceRetired,
+  readHostedLaunchRecords,
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import {
@@ -16,9 +22,17 @@ import {
   roomSessionRecords,
   roomSessionsByAgent,
   memberWorkspacesOf,
+  membersForgotten,
   conversationsLedBy,
 } from "../src/hosted-launch-conversations.js";
+import { SET_ASIDE_FILE_LIMIT, setAsideFiles, unreadFile } from "../src/hosted-launch-set-aside.js";
+import { launchRecordsAttentionItems } from "../src/launch-records-attention.js";
 import { resolveHostedSessionAdapter } from "../src/hosted-session-adapters.js";
+
+vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/repository-knowledge-runtime")>();
+  return { ...actual, readPrivateJsonFile: vi.fn(actual.readPrivateJsonFile) };
+});
 
 const roots: string[] = [];
 
@@ -231,6 +245,320 @@ describe("a session that continues another (ADR-0821)", () => {
       "session-3",
     ]);
     expect(await sessions()).toEqual(["mira-rotated"]);
+  });
+});
+
+describe("a write over launch records it cannot read or does not know", () => {
+  const recordsPath = async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-hosted-unread-"));
+    roots.push(root);
+    return resolve(root, "hosted-launches.json");
+  };
+  const written = async (path: string) =>
+    JSON.parse(await readFile(path, "utf8")) as { since?: string; records: unknown[] };
+
+  it("moves a file that does not read aside with its bytes, and says when the new one began", async () => {
+    const path = await recordsPath();
+    const torn = '{"schemaVersion":1,"records":[{"workspaceId":"wsp_open"';
+    await writeFile(path, torn, { mode: 0o600 });
+    await recordHostedLaunch(path, record(1));
+    const { since, records } = await written(path);
+    expect(records).toEqual([record(1)]);
+    expect(Date.parse(since ?? "")).not.toBeNaN();
+    const aside = (await readdir(resolve(path, ".."))).filter((name) => name.includes(".unread-"));
+    expect(aside).toHaveLength(1);
+    expect(await readFile(resolve(path, "..", aside[0]!), "utf8")).toBe(torn);
+    await recordHostedLaunch(path, record(2));
+    expect((await written(path)).since).toBe(since);
+  });
+
+  it("goes on from the file, and moves nothing, when only the first read of it failed", async () => {
+    const path = await recordsPath();
+    await recordHostedLaunch(path, record(1));
+    const { since } = await written(path);
+    vi.mocked(readPrivateJsonFile).mockResolvedValueOnce({ status: "invalid" });
+    await recordHostedLaunch(path, record(2));
+    expect(await written(path)).toEqual({
+      schemaVersion: 1,
+      since,
+      records: [record(1), record(2)],
+    });
+    expect(await readdir(resolve(path, ".."))).not.toContainEqual(
+      expect.stringContaining(".unread-"),
+    );
+  });
+
+  it("leaves notes of records that left as they are when they do not read", async () => {
+    const path = await recordsPath();
+    const full = Array.from({ length: HOSTED_LAUNCH_RECORD_LIMIT }, (_value, index) =>
+      record(index),
+    );
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, records: full }), { mode: 0o600 });
+    const notes = hostedLaunchEvictionsPath(path);
+    await writeFile(notes, '{"evictions":[', { mode: 0o600 });
+    await recordHostedLaunch(path, record(HOSTED_LAUNCH_RECORD_LIMIT));
+    // The oldest conversation's record left, which is what a note would have said.
+    expect((await written(path)).records).toEqual([
+      ...full.slice(1),
+      record(HOSTED_LAUNCH_RECORD_LIMIT),
+    ]);
+    expect(await readFile(notes, "utf8")).toBe('{"evictions":[');
+  });
+
+  it("keeps an entry of an unknown shape as it is, in its place and past the bound", async () => {
+    const path = await recordsPath();
+    const unknown = { ...record(2), access: "review", later: { field: 1 } };
+    await writeFile(
+      path,
+      JSON.stringify({ schemaVersion: 1, records: [record(1), unknown, record(3)] }),
+      { mode: 0o600 },
+    );
+    const at = "2026-12-22T12:00:00.000Z";
+    await markHostedWorkspaceRetired(path, record(1).workspaceId, at);
+    expect((await written(path)).records).toEqual([
+      { ...record(1), retiredAt: at },
+      unknown,
+      record(3),
+    ]);
+    for (let index = 4; index < HOSTED_LAUNCH_RECORD_LIMIT + 6; index += 1)
+      await recordHostedLaunch(path, record(index));
+    const { since, records } = await written(path);
+    expect(since).toBeUndefined();
+    expect(records).toContainEqual(unknown);
+    expect(records).toHaveLength(HOSTED_LAUNCH_RECORD_LIMIT + 1);
+  });
+
+  it("keeps a record the bound marked, beside an entry of an unknown shape", async () => {
+    const path = await recordsPath();
+    const at = "2026-12-22T12:00:00.000Z";
+    const lead = { ...record(1), retiredAt: at };
+    const member = { ...record(2), room: lead.workspaceId, retiredAt: at };
+    const unknown = { ...record(3), access: "review" };
+    const others = Array.from({ length: HOSTED_LAUNCH_RECORD_LIMIT - 2 }, (_value, index) =>
+      record(index + 10),
+    );
+    await writeFile(
+      path,
+      JSON.stringify({ schemaVersion: 1, records: [member, unknown, lead, ...others] }),
+      { mode: 0o600 },
+    );
+    const added = record(1_000);
+    await recordHostedLaunch(path, added);
+    expect((await written(path)).records).toEqual([
+      unknown,
+      { ...lead, membersForgotten: true },
+      ...others,
+      added,
+    ]);
+  });
+
+  it("refuses with a code, and moves nothing, when the bytes cannot be read at all", async () => {
+    const path = await recordsPath();
+    await mkdir(path);
+    await expect(recordHostedLaunch(path, record(1))).rejects.toMatchObject({
+      code: "launch_records_unreadable",
+      details: { cause: "EISDIR" },
+    });
+    expect(await readdir(resolve(path, ".."))).not.toContainEqual(
+      expect.stringContaining(".unread-"),
+    );
+    expect((await stat(path)).isDirectory()).toBe(true);
+  });
+});
+
+describe("the records of a file that does not read as a whole", () => {
+  const lead = record(1);
+  const member = { ...record(2), room: lead.workspaceId };
+  const tornFile = async (records: readonly unknown[], damage: (text: string) => string) => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-hosted-torn-"));
+    roots.push(root);
+    const path = resolve(root, "hosted-launches.json");
+    const text = `${JSON.stringify({ schemaVersion: 1, records }, null, 2)}\n`;
+    await writeFile(path, damage(text), { mode: 0o600 });
+    return path;
+  };
+  const cutLast = (text: string) => text.slice(0, text.lastIndexOf('"preparedAt"'));
+  const sessions = async (path: string) =>
+    (await readHostedLaunchRecords(path)).map(({ sessionId }) => sessionId);
+
+  it.each([
+    ["cut short", cutLast, ["session-1", "session-2"]],
+    [
+      "damaged in the middle, a quote lost",
+      (text: string) => text.replace('"session-2"', '"session-2'),
+      ["session-1", "session-3"],
+    ],
+    [
+      "past the size a reader takes",
+      (text: string) => text + " ".repeat(HOSTED_LAUNCH_FILE_BYTES),
+      ["session-1", "session-2", "session-3"],
+    ],
+  ])("stay listed before and after the next write when it is %s", async (_how, damage, whole) => {
+    const path = await tornFile([lead, member, record(3)], damage);
+    expect(await sessions(path)).toEqual(whole);
+    await recordHostedLaunch(path, record(4));
+    expect(await sessions(path)).toEqual([...whole, "session-4"]);
+    expect(await setAsideFiles(path)).toHaveLength(1);
+  });
+
+  it("say that their conversation may have had other members, and later ones do not", async () => {
+    const path = await tornFile([lead, member, record(3)], cutLast);
+    expect(await membersForgotten(path, lead.workspaceId)).toBe(true);
+    await recordHostedLaunch(path, record(4));
+    await recordHostedLaunch(path, { ...record(5), room: lead.workspaceId });
+    expect(await membersForgotten(path, lead.workspaceId)).toBe(true);
+    expect(await membersForgotten(path, record(4).workspaceId)).toBe(false);
+  });
+
+  it("come back from a full file", async () => {
+    const full = Array.from({ length: HOSTED_LAUNCH_RECORD_LIMIT }, (_value, index) =>
+      record(index),
+    );
+    const path = await tornFile(full, cutLast);
+    expect(await sessions(path)).toHaveLength(HOSTED_LAUNCH_RECORD_LIMIT - 1);
+  });
+
+  it("leave out one joined from the front of a record and the back of another", async () => {
+    const ended = { ...record(2), retiredAt: "2026-12-01" };
+    const path = await tornFile([lead, ended, record(3), record(5)], (text) => {
+      const front = text.indexOf('"argumentDigest"');
+      return cutLast(text.slice(0, front) + text.slice(text.indexOf('"provider"', front)));
+    });
+    expect(await sessions(path)).toEqual(["session-3"]);
+    await recordHostedLaunch(path, record(4));
+    expect(await sessions(path)).toEqual(["session-3", "session-4"]);
+  });
+
+  describe("leave out one that lost the line opening its nested object", () => {
+    const base = { commit: "c", source: "local" as const, upstream: null, notice: null };
+    const loseOpening = (text: string) => text.replace(/ *"base": \{\n/u, "");
+
+    it.each([
+      ["a member's, which would read as a conversation", { room: lead.workspaceId }],
+      ["a removed one, which would read as open", { retiredAt: "2026-12-01" }],
+      ["one whose nested object is its last field", {}],
+    ])("%s", async (_which, later) => {
+      const damaged = { ...record(2), base, ...later };
+      const path = await tornFile([lead, damaged, { ...record(3), base }], loseOpening);
+      expect(await sessions(path)).toEqual(["session-1", "session-3"]);
+      await recordHostedLaunch(path, record(4));
+      expect(await sessions(path)).toEqual(["session-1", "session-3", "session-4"]);
+    });
+  });
+
+  it("leave out one that begins inside another's nested object", async () => {
+    const based = { ...lead, base: { commit: "c", source: "local", upstream: null, notice: null } };
+    const path = await tornFile([based, record(2), record(3)], (text) => {
+      const inside = text.indexOf("{", text.indexOf('"base"')) + 1;
+      return text.slice(0, inside) + text.slice(text.indexOf("{", inside) + 1);
+    });
+    expect(await sessions(path)).toEqual(["session-3"]);
+  });
+
+  it("keep one whose nested object and strings hold colons", async () => {
+    const based = {
+      ...lead,
+      branch: "lervo/a: b",
+      terminalHooks: { events: ["Stop: {x}"], via: "cli" as const },
+    };
+    const path = await tornFile([based, record(2)], cutLast);
+    expect(await sessions(path)).toEqual(["session-1"]);
+  });
+
+  it("list a continued session again when the session that took its place is lost", async () => {
+    const own = (index: number, extra: Partial<HostedLaunchRecord> = {}) => ({
+      ...record(index, lead.workspaceId),
+      agentId: "agt_sena",
+      ...extra,
+    });
+    const path = await tornFile([own(1, { continuedBy: "session-2" }), own(2)], cutLast);
+    expect(await sessions(path)).toEqual(["session-1"]);
+    await recordHostedLaunch(path, record(4));
+    expect(await sessions(path)).toEqual(["session-1", "session-4"]);
+  });
+
+  it("keep a continued session hidden only while a later session of the agent there came back", async () => {
+    const own = (index: number, extra: Partial<HostedLaunchRecord> = {}) => ({
+      ...record(index, lead.workspaceId),
+      agentId: "agt_sena",
+      ...extra,
+    });
+    const chain = [
+      own(1, { continuedBy: "session-2" }),
+      own(2, { continuedBy: "session-3" }),
+      own(3),
+    ];
+    const last = await tornFile([...chain, record(4)], cutLast);
+    expect(await sessions(last)).toEqual(["session-3"]);
+    const middle = await tornFile([...chain, record(4)], (text) =>
+      text.replace('"session-2",\n      "provider"', '"session-2,\n      "provider"'),
+    );
+    expect(await sessions(middle)).toEqual(["session-3", "session-4"]);
+    // An earlier session of the agent took no one's place either.
+    const earlier = await tornFile([own(1), own(2, { continuedBy: "session-3" }), own(3)], cutLast);
+    expect(await sessions(earlier)).toEqual(["session-1", "session-2"]);
+    // Another agent's later session in the workspace takes no one's place.
+    const other = await tornFile(
+      [own(1, { continuedBy: "session-2" }), own(3, { agentId: "agt_mira" }), own(2)],
+      cutLast,
+    );
+    expect(await sessions(other)).toEqual(["session-1", "session-3"]);
+  });
+
+  it.each([
+    ["with other access", { access: "read" as const }],
+    ["in another room", { room: "wsp_other" }],
+  ])("list a continued session again when only a session %s came back", async (_how, extra) => {
+    const own = (index: number, more: Partial<HostedLaunchRecord> = {}) => ({
+      ...record(index, lead.workspaceId),
+      agentId: "agt_sena",
+      ...more,
+    });
+    const path = await tornFile(
+      [own(1, { continuedBy: "session-2" }), own(3, extra), own(2)],
+      cutLast,
+    );
+    expect(await sessions(path)).toEqual(["session-1", "session-3"]);
+  });
+
+  it("are in both places until the write replaces them, so a process may end in between", async () => {
+    const path = await tornFile([lead, member], cutLast);
+    const torn = await readFile(path, "utf8");
+    await (await unreadFile(path)).setAside();
+    expect(await readFile(path, "utf8")).toBe(torn);
+    const [kept] = await setAsideFiles(path);
+    expect(await readFile(kept!.path, "utf8")).toBe(torn);
+  });
+
+  it("leave at most the bound of kept files, the oldest going first", async () => {
+    const path = await tornFile([lead], cutLast);
+    await recordHostedLaunch(path, record(2));
+    const [first] = await setAsideFiles(path);
+    for (let index = 0; index < SET_ASIDE_FILE_LIMIT; index += 1) {
+      await writeFile(path, `{"torn":${index}`);
+      await recordHostedLaunch(path, record(3));
+    }
+    const kept = await setAsideFiles(path);
+    expect(kept).toHaveLength(SET_ASIDE_FILE_LIMIT);
+    expect(kept.map((file) => file.path)).not.toContain(first!.path);
+    expect(await readFile(kept.at(-1)!.path, "utf8")).toBe(`{"torn":${SET_ASIDE_FILE_LIMIT - 1}`);
+  });
+
+  it("are told to the owner with a code while a kept file is there", async () => {
+    const path = await tornFile([lead], cutLast);
+    expect(launchRecordsAttentionItems(await setAsideFiles(path))).toEqual([]);
+    await recordHostedLaunch(path, record(2));
+    const files = await setAsideFiles(path);
+    expect(launchRecordsAttentionItems(files)).toEqual([
+      expect.objectContaining({
+        kind: "launch_records_set_aside",
+        paths: [files[0]!.path],
+        requiresUserAction: true,
+        blocking: false,
+      }),
+    ]);
+    await rm(files[0]!.path);
+    expect(launchRecordsAttentionItems(await setAsideFiles(path))).toEqual([]);
   });
 });
 

@@ -70,7 +70,7 @@ async function cycle(input: {
     repositoryRoot: "/work/repo",
     previous: input.previous,
     now: () => input.now ?? NOW,
-    observe: () => {
+    observe: async () => {
       if (input.observeFails) throw new Error("git unavailable");
       return {
         fingerprint: input.fingerprint ?? FINGERPRINT,
@@ -485,7 +485,7 @@ describe("local due times read after the cycle (ADR-0727)", () => {
       repositoryRoot: "/work/repo",
       previous: null,
       now: () => clock.shift() ?? NOW + 10_000,
-      observe: () => ({
+      observe: async () => ({
         fingerprint: FINGERPRINT,
         sourceDigest: FINGERPRINT,
         earliestAvailableAt: input.observedDue,
