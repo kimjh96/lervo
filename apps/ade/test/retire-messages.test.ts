@@ -35,9 +35,18 @@ describe("what removing a workspace says when the core refuses", () => {
     );
   });
 
+  it("says that nothing was removed when the folders could not be read, and what to check", () => {
+    expect(say("workspace.retire.failed.worktrees_unreadable")).toBe(
+      "Lervo could not read this workspace&#x27;s folders, so it removed nothing. Make sure the project&#x27;s disk is connected and readable, then try again. (worktrees_unreadable)",
+    );
+  });
+
   it("says what to do when a change waits for integration or the checkout moved", () => {
     expect(say("workspace.retire.failed.workspace_integration_pending")).toBe(
       "A change from this workspace is waiting to be integrated. Remove it after it integrates.",
+    );
+    expect(say("workspace.retire.failed.workspace_partly_removed")).toBe(
+      "Lervo removed some of this workspace&#x27;s folders and could not remove the rest. Try again. (workspace_partly_removed)",
     );
     expect(say("workspace.retire.failed.workspace_worktree_unresolved")).toBe(
       "This workspace&#x27;s folder was moved or switched to another branch. Remove that folder, then try again.",

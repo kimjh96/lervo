@@ -51,7 +51,9 @@ function literal(path: string): string {
  * earlier edit, or one on a parallel line of history, saw none of the later change and leaves the
  * suspicion standing. A suspicion with any reason that names no path (a removed command) is
  * compared with every other path. A Git read that fails throws, so the caller records the range
- * as unchecked.
+ * as unchecked. The commit Lervo assembled for the knowledge store view (`assembledCommit`) sets a
+ * document over the history at once, whenever its text was written, so it is no edit that saw the
+ * change; the document's last edit in the history itself decides.
  */
 export async function updatedAfterSuspicion(input: {
   git: ResidentGit;
@@ -59,13 +61,18 @@ export async function updatedAfterSuspicion(input: {
   head: string;
   suspicion: DocumentFreshnessSuspicion;
   packages: PackageDirectories;
+  assembledCommit: string | null;
 }): Promise<boolean> {
   const { git, base, head, suspicion } = input;
   const document = suspicion.documentPath;
-  const edit = (
-    await git(["rev-list", "--topo-order", "-1", `${base}..${head}`, "--", literal(document)])
-  ).trim();
-  if (edit === "") return false;
+  const edits = await git([
+    ...["rev-list", "--topo-order", "-2", `${base}..${head}`, "--"],
+    literal(document),
+  ]);
+  const edit = edits
+    .split("\n")
+    .find((commit) => commit !== "" && commit !== input.assembledCommit);
+  if (edit === undefined) return false;
   const named = suspicionTriggerPaths(suspicion, input.packages);
   const triggers =
     named === null ? [":(top)", `:(exclude,literal)${document}`] : named.map(literal);

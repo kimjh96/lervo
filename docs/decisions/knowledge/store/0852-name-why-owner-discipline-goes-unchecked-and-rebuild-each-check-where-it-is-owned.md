@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
-Amended by: [ADR-0874](0874-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (section 5 reads), [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records)
+Amended by: [ADR-0874](0874-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (section 5 reads), [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records), [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (why lessons miss)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
@@ -33,6 +33,10 @@ The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 
 Queries that return sources are `context.selected` with origin `agent_query` ([ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md)); queries that return nothing or run out of budget leave no record. `loaded` was `not_run` in 933 of 933 turns, and `referenced` was 0 in 942 of 942. Turn governance (ADR-0552) counts every canonical document that names an edited path, so it fired on 51 of the 55 recorded turns on 2026-12-18; the other 4 had no governing document.
 
 **Find.** A query returned the edited canonical document in 6 of 9 turns, and 26 of the 63 governing documents a blind reviewer named for 24 turns, all among the 60 on `main` at query time ([Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md)). The phrase branch, weighted 3, adds raw term counts, so 4 documents over 100 KB sit in 91 to 103 of 128 results; without it, 49 of the 60 rank in the top 20, against 34. Preference counts the named paths a document governs, up to `apps/` and `packages/`, so their conventions take the first five places. A named document never prefers itself, and none of the 37 misses names a path its turn edited.
+
+### Lessons
+
+**Cause.** A review's reason reached its author once and became no entry, so no later edit of its files brought it. ADR-0885 has the measurements and the fix.
 
 ### Canonical upkeep
 

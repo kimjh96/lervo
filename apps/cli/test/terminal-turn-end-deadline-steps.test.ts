@@ -34,12 +34,11 @@ vi.mock("node:fs/promises", async (original) => {
   };
   return { ...real, lstat, default: { ...real, lstat } };
 });
-vi.mock("node:child_process", async (original) => {
-  const real = await original<typeof import("node:child_process")>();
+/** Counts the Git commands a step runs through one of the two owners of `execFile`. */
+const countingGit = vi.hoisted(() => async (real: typeof import("node:child_process").execFile) => {
   const { promisify } = await import("node:util");
-  const run = promisify(real.execFile);
-  const execFile = (...args: unknown[]) =>
-    (real.execFile as (...forwarded: unknown[]) => unknown)(...args);
+  const run = promisify(real);
+  const execFile = (...args: unknown[]) => (real as (...forwarded: unknown[]) => unknown)(...args);
   Object.assign(execFile, {
     [promisify.custom]: (file: string, argv: string[], options: object) => {
       if (!git.on || file !== "git") return run(file, argv, options);
@@ -53,7 +52,15 @@ vi.mock("node:child_process", async (original) => {
       return Object.assign(counted, { child: running.child });
     },
   });
-  return { ...real, execFile };
+  return execFile;
+});
+vi.mock("node:child_process", async (original) => {
+  const real = await original<typeof import("node:child_process")>();
+  return { ...real, execFile: await countingGit(real.execFile) };
+});
+vi.mock("@lervo/bounded-process", async (original) => {
+  const real = await original<typeof import("@lervo/bounded-process")>();
+  return { ...real, execFile: await countingGit(real.execFile) };
 });
 
 const { refreshRelationWeb } =

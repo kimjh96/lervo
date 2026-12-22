@@ -1,11 +1,12 @@
-import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_FLATNESS,
   AGENT_MEMORY_JUDGED_WEEKS,
+  AGENT_MEMORY_REPEAT_LOOK_BACK_MS,
   AGENT_MEMORY_REPORT_MINIMUM,
   AGENT_MEMORY_SELECTION_P95_MICROSECONDS,
   AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED,
@@ -25,6 +26,7 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 const execute = promisify(execFile);
+const HOUR_MS = 60 * 60 * 1000;
 
 export const agentMemoryReportUsage =
   "  lervo agent memory report --since <time> [--until <time>] [--root <path>] [--json]";
@@ -170,8 +172,8 @@ export function formatAgentMemoryReport(report: AgentMemoryReport): string {
     )}.`,
     `- The same paths before their lessons: ${corrected(corrections.beforeLesson)}.`,
     `- Without a lesson: ${corrected(corrections.withoutLesson)}; reported beside the rate with a lesson, so a fall that is not memory's shows in both.`,
-    `- Repeated on a path where the same worker was corrected before: ${corrections.repeated.repeated} of ${corrections.repeated.corrected} corrected works (${percent(repeated.share)}); ${judged(
-      `target at most half the baseline's ${percent(repeated.baselineShare)} (${percent(repeated.target)}), from ${baseline.repeated.repeated} of ${baseline.repeated.corrected} in ${baseline.since} to ${baseline.until}`,
+    `- Repeated within ${AGENT_MEMORY_REPEAT_LOOK_BACK_MS / HOUR_MS} hours on files the same worker was corrected on: ${percent(repeated.share)} of a corrected work's files on average, at least one file in ${corrections.repeated.repeated} of ${corrections.repeated.corrected} corrected works; ${judged(
+      `target at most half the baseline's ${percent(repeated.baselineShare)} (${percent(repeated.target)}), from ${baseline.repeated.corrected} corrected works in ${baseline.since} to ${baseline.until}`,
       repeated.verdict,
       `fewer than ${minimum} corrected works`,
       `fewer than ${minimum} corrected works in the baseline window`,

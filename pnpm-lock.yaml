@@ -159,6 +159,9 @@ importers:
       '@lervo/application-contract':
         specifier: workspace:*
         version: link:../../packages/application-contract
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../../packages/bounded-process
       '@lervo/capabilities':
         specifier: workspace:*
         version: link:../../packages/capabilities
@@ -333,6 +336,9 @@ importers:
       '@lervo/application-contract':
         specifier: workspace:*
         version: link:../../packages/application-contract
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../../packages/bounded-process
       '@lervo/cas':
         specifier: workspace:*
         version: link:../../packages/cas
@@ -460,6 +466,9 @@ importers:
       '@lervo/adapter-contract':
         specifier: workspace:*
         version: link:../adapter-contract
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -529,6 +538,8 @@ importers:
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
+
+  packages/bounded-process: {}
 
   packages/capabilities:
     dependencies:
@@ -848,6 +859,9 @@ importers:
 
   packages/environment-adapter-tailscale:
     dependencies:
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/environment':
         specifier: workspace:*
         version: link:../environment
@@ -953,6 +967,9 @@ importers:
       '@lervo/application-contract':
         specifier: workspace:*
         version: link:../application-contract
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/context':
         specifier: workspace:*
         version: link:../context
@@ -1020,6 +1037,9 @@ importers:
 
   packages/project-storage:
     dependencies:
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/cas':
         specifier: workspace:*
         version: link:../cas
@@ -1095,6 +1115,9 @@ importers:
       '@babel/parser':
         specifier: 7.29.8
         version: 7.29.8
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/context':
         specifier: workspace:*
         version: link:../context
@@ -1183,6 +1206,9 @@ importers:
       '@lervo/agent-workforce':
         specifier: workspace:*
         version: link:../agent-workforce
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/context':
         specifier: workspace:*
         version: link:../context

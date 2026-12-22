@@ -161,8 +161,10 @@ async function setup() {
     latestLaunch: (workspaceId) => latestHostedLaunch(records, workspaceId),
     sessionsOf: async () => [],
     membersOf: async () => [],
+    membersForgotten: async () => false,
     repositoryRoot: async () => root,
     worktreeOf: async (_root, branch) => (branch === "lervo/sub-abcdef" ? worktree : null),
+    worktreesElsewhere: async () => [],
     inUse: async () => false,
     hasChanges: async (path) => git(path, "status", "--porcelain") !== "",
     keepChanges: async () => {
@@ -234,8 +236,10 @@ const KILLED = `
     latestLaunch: (id) => latestHostedLaunch(records, id),
     sessionsOf: async () => [],
     membersOf: async () => [],
+    membersForgotten: async () => false,
     repositoryRoot: async () => root,
     worktreeOf: async () => worktree,
+    worktreesElsewhere: async () => [],
     inUse: async () => false,
     hasChanges: async () => false,
     removeWorktree: async () => {

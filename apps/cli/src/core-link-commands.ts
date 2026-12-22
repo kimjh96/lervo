@@ -129,6 +129,8 @@ export function commandAnswer(
       return optional(handlers.roomAnswers, arguments_, "This core holds no rooms.");
     case "work.read":
       return optional(handlers.readWork, arguments_, "This core keeps no work records.");
+    case "attention.read":
+      return optional(handlers.readAttention, arguments_, "This core reports no attention.");
     case "workspace.retire":
       // An invalid ID fails this request alone, never the link.
       return {
@@ -139,6 +141,14 @@ export function commandAnswer(
             finished: arguments_.finished === true,
           }),
       };
+    case "workspace.left": {
+      const left = handlers.leftWorktrees;
+      return optional(
+        left && ((args) => left(workspaceIdArgument(args))),
+        arguments_,
+        "This core names no left folders.",
+      );
+    }
     case "workspace.restore": {
       // A new workspace and session; the retired session never resumes.
       const restore = handlers.restoreWorkspace;

@@ -1,6 +1,6 @@
 export const readableEventSchemaVersions = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  28, 29, 30,
+  28, 29, 30, 31,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -94,3 +94,9 @@ export const actionCheckCauseEventSchemaVersion = 29 as const;
  * without its origin, so a release that reads 29 or less never moves a record it cannot write.
  */
 export const workOriginEventSchemaVersion = 30 as const;
+/**
+ * The writer version whose `knowledge.delivery.recorded` lists every rule the answer carried with
+ * its form, the rules for every reply included, the kinds of calls it answered, and when the
+ * session's context was last emptied (ADR-0853).
+ */
+export const ruleDeliveryFormEventSchemaVersion = 31 as const;

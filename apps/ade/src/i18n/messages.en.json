@@ -2127,6 +2127,34 @@
     "defaultMessage": "Dismiss",
     "description": "Hides the notice about removed changes; the copy stays in the repository."
   },
+  "start.leftFolders": {
+    "defaultMessage": "{count, plural, one {Lervo left this folder because it is outside Lervo's workspaces folder.} other {Lervo left these folders because they are outside Lervo's workspaces folder.}}",
+    "description": "Under the start card after a workspace was removed while a folder with its branch or its name stands where Lervo makes none; the folders are shown under it, and each opens in Finder."
+  },
+  "start.leftFolders.dismiss": {
+    "defaultMessage": "Dismiss",
+    "description": "Closes the note that names the folders Lervo left, or the one that says they are not known."
+  },
+  "start.unreadFolders": {
+    "defaultMessage": "Lervo could not check whether a removal left folders on disk ({code}).",
+    "description": "Under the start card after a removal that failed or whose answer was lost, when reading the folders it left failed too; code is the core's or the transport's, such as application_timeout."
+  },
+  "start.unreadFolders.again": {
+    "defaultMessage": "Check again",
+    "description": "Asks once more which folders the removal left; shown only when asking again can succeed."
+  },
+  "start.unreadFolders.checking": {
+    "defaultMessage": "Checking for left folders",
+    "description": "While Lervo reads which folders a removal left."
+  },
+  "start.unreadFolders.workspace_members_unknown": {
+    "defaultMessage": "A removal may have left agents' folders on disk, but Lervo no longer has the records that name them. To look for them, run git worktree list in the project. ({code})",
+    "description": "Under the start card when the record of an agent's folder in the removed conversation is gone, so whether that folder was left is unknown and asking again cannot tell. git worktree list is a command and stays as it is; code is workspace_members_unknown."
+  },
+  "start.unreadFolders.worktrees_unreadable": {
+    "defaultMessage": "A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again. ({code})",
+    "description": "Under the start card when Git or a folder could not be read, so which folders a removal left is unknown; Check again stands beside it. code is worktrees_unreadable."
+  },
   "start.question": {
     "defaultMessage": "What should Lervo do?",
     "description": "The start screen heading."
@@ -2190,6 +2218,18 @@
   "workspace.retire.failed.workspace_in_use": {
     "defaultMessage": "A process still runs in this workspace. Stop it and try again.",
     "description": "Removing refused because a process works in the workspace's folder."
+  },
+  "workspace.retire.failed.work_not_handed_on": {
+    "defaultMessage": "Lervo removed this workspace but could not hand its work on. Remove it again to retry. (work_not_handed_on)",
+    "description": "The workspace's folder is gone, but passing the conversation's open work to where it goes next failed. Removing it again tries that once more. The code in parentheses stays as it is."
+  },
+  "workspace.retire.failed.workspace_partly_removed": {
+    "defaultMessage": "Lervo removed some of this workspace's folders and could not remove the rest. Try again. (workspace_partly_removed)",
+    "description": "Removing a workspace whose agents have folders of their own stopped after at least one folder was removed. Trying again removes the rest or names what stops it. The code in parentheses stays as it is."
+  },
+  "workspace.retire.failed.worktrees_unreadable": {
+    "defaultMessage": "Lervo could not read this workspace's folders, so it removed nothing. Make sure the project's disk is connected and readable, then try again. (worktrees_unreadable)",
+    "description": "Removing refused before anything was removed because Git or one of the workspace's folders could not be read. The code in parentheses stays as it is."
   },
   "workspace.retire.failed.workspace_worktree_unresolved": {
     "defaultMessage": "This workspace's folder was moved or switched to another branch. Remove that folder, then try again.",
@@ -2498,5 +2538,121 @@
   "projects.addFailed": {
     "defaultMessage": "Lervo could not add the project ({code}).",
     "description": "One line under the project switcher when adding a project it started failed, or its Clone Repository or New Project window could not load; {code} is the stable failure code."
+  },
+  "connection.notice.attention.git_index_lock_stale": {
+    "defaultMessage": "A Git lock blocks commits",
+    "description": "Sidebar footer notice, with a caret: an old, empty Git index lock file blocks commits in the project's repository. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.agent_memory_unattributed": {
+    "defaultMessage": "Lervo could not save agent memory",
+    "description": "Sidebar footer notice, with a caret: Lervo could not read its launch records, so it saves and recalls no agent memory. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.launch_records_set_aside": {
+    "defaultMessage": "Lervo could not list its data folder",
+    "description": "Sidebar footer notice, with a caret: Lervo's data folder on this computer does not list, so whether it kept a damaged record there is not known. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.workspace_worktree_foreign": {
+    "defaultMessage": "Lervo could not use a workspace folder",
+    "description": "Sidebar footer notice, with a caret: a workspace's folder exists, but the project's repository does not list it as a worktree. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.cli_resident_stale": {
+    "defaultMessage": "A background program is outdated",
+    "description": "Sidebar footer notice, with a caret: a program Lervo keeps running in the background still runs the version from before an upgrade. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.session_block_unsupported": {
+    "defaultMessage": "An agent program is too old",
+    "description": "Sidebar footer notice, with a caret: the installed command line program of an agent provider is too old to take Lervo's rules. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.turn_judgments_unreadable": {
+    "defaultMessage": "Lervo could not check owner rules",
+    "description": "Sidebar footer notice, with a caret: the record of the checks against the owner's rules does not read. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.denial_effects_unaudited": {
+    "defaultMessage": "Lervo could not check refused actions",
+    "description": "Sidebar footer notice, with a caret: the record of actions the owner's rules refuse does not read. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.conversation_cleanup_degraded": {
+    "defaultMessage": "Lervo could not close finished work",
+    "description": "Sidebar footer notice, with a caret: the record of closed conversations does not read, so no finished conversation closes. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.work_records_unavailable": {
+    "defaultMessage": "Lervo could not read work records",
+    "description": "Sidebar footer notice, with a caret: the project's work records do not read, so no agent is called for work. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.work_ledger_fold_unkept": {
+    "defaultMessage": "Lervo could not save its work summary",
+    "description": "Sidebar footer notice, with a caret: Lervo could not write the summary that keeps work commands fast. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.knowledge_convergence_owner": {
+    "defaultMessage": "A retired Hub holds the knowledge",
+    "description": "Sidebar footer notice, with a caret: a hand-written file still names the retired Hub as the one that saves knowledge. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.other": {
+    "defaultMessage": "Lervo needs you",
+    "description": "Sidebar footer notice, with a caret: a problem only a person can solve that this version of the application has no sentence for. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.attention.git_index_lock_stale.detail": {
+    "defaultMessage": "Lervo sees no Git command running, but another program may use the lock. Close every editor, container, and computer that uses this repository, then delete <mono>{path}</mono> ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. path is the lock file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.agent_memory_unattributed.detail": {
+    "defaultMessage": "If your account cannot open <mono>{path}</mono>, make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. path is the file of launch records; its permissions or its content may be why it does not read. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.launch_records_set_aside.detail": {
+    "defaultMessage": "Make <mono>{path}</mono> readable for your account ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. path is the folder. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.workspace_worktree_foreign.detail": {
+    "defaultMessage": "Git does not list <mono>{path}</mono> as a worktree. Save what it holds, then move it away ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. path is the workspace's folder. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.cli_resident_stale.detail": {
+    "defaultMessage": "Run <mono>{command}</mono> to restart <mono>{name}</mono> ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. command restarts the background program; name is the program. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.cli_resident_stale.terminal.detail": {
+    "defaultMessage": "Stop <mono>{name}</mono> with Ctrl-C in its terminal, then run <mono>{command}</mono> again ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. The program runs in a terminal the person opened; name is the program and command starts it. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.session_block_unsupported.detail": {
+    "defaultMessage": "<mono>{name}</mono> starts without Lervo's rules. Update it ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. name is the provider's program and its version. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.repair.detail": {
+    "defaultMessage": "Repair <mono>{path}</mono> or move it aside ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. Under a record that does not read; path is its file. Lervo starts a new one when it is gone. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.turn_judgments_unreadable.newer.detail": {
+    "defaultMessage": "A newer Lervo may have written <mono>{path}</mono>. Run <mono>{command}</mono> to update this one. If this stays, repair the file; do not move it aside ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. path is the record, which a newer Lervo wrote or which is damaged; moving it aside would drop what a newer one wrote. command upgrades Lervo on this computer. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.conversation_cleanup_degraded.detail": {
+    "defaultMessage": "Move <mono>{path}</mono> aside, but keep it: it can bring closed conversations back ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. path is the record's file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.work_records_unavailable.detail": {
+    "defaultMessage": "Agents start no work in <mono>{path}</mono>. Ask an agent to look at it ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. path is the repository. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.work_ledger_fold_unkept.detail": {
+    "defaultMessage": "Let Lervo write the <mono>work-ledger</mono> folder in its data folder ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. The folder's permissions refused Lervo. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.knowledge_convergence_owner.detail": {
+    "defaultMessage": "Lervo saves no knowledge until you delete <mono>{path}</mono> ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. path is the hand-written file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.other.detail": {
+    "defaultMessage": "Run <mono>lervo application attention</mono> to see what to do ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. Under \"Lervo needs you\". <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attentionUnread": {
+    "defaultMessage": "Lervo could not check for problems",
+    "description": "Sidebar footer notice, with a caret: whether something needs the person is not known, because one or more checks failed. It wraps onto a second line when it doesn't fit; never an ellipsis."
+  },
+  "connection.notice.attentionUnread.detail": {
+    "defaultMessage": "Whether something needs you is not known. Lervo checks again on its own ({codes}).",
+    "description": "The opened detail under \"Lervo could not check for problems\"; codes is the list of the checks that failed."
   }
 }

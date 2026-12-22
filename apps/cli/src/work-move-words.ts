@@ -1,7 +1,12 @@
 // A move's own words, kept per record apart from its turn's words: a problem's reason
-// (pli_58e7f215) and an answer (pli_d1c21572). Each is kept with every record the move changed, at
+// (pli_58e7f215), a returned result's (ADR-0895), and an answer (pli_d1c21572). Each is kept with every record the move changed, at
 // the revision the move left it, and the call to that record's worker carries it once.
-import { sameParty, type WorkAgent, type WorkMove } from "@lervo/repository-knowledge";
+import {
+  sameParty,
+  type WorkAgent,
+  type WorkCause,
+  type WorkMove,
+} from "@lervo/repository-knowledge";
 
 import { keepWorkWords, workWordsDirectory, type WorkExchange } from "./work-words-store.js";
 
@@ -21,8 +26,12 @@ export interface MoveWordsInput {
 export async function keepMoveWords(
   itemIds: readonly string[],
   input: MoveWordsInput,
-  kind: "reason" | "answer",
-  text: string,
+  words: {
+    readonly kind: "reason" | "answer";
+    readonly text: string;
+    /** Why the words were given; the change's own cause when left out. */
+    readonly cause?: WorkCause;
+  },
   environment: NodeJS.ProcessEnv,
 ): Promise<string | null> {
   const { move, by, at } = input;
@@ -38,11 +47,11 @@ export async function keepMoveWords(
       if (change === undefined) return null;
       return {
         revision: change.record.revision,
-        cause: kind === "reason" ? "problem" : change.cause,
+        cause: words.cause ?? change.cause,
         by: { agentId: by.agentId, workspaceId: by.workspaceId },
         at,
-        text,
-        [kind]: true,
+        text: words.text,
+        [words.kind]: true,
       };
     },
     workWordsDirectory(environment),

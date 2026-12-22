@@ -26,9 +26,12 @@ this path never recovers state. The existing compact
 
 The health reader reads at most 64 KiB, validates schema and repository revision,
 and checks per-source timestamps. It also reads the bounded resident heartbeat
-projection: at most 64 rows. A fresh heartbeat with the same recorded resident
-state preserves convergence through the resident's 15-minute reconcile ceiling;
-missing, stale, future or changed hosting yields unknown. This read proves
+projection: at most 64 rows. A running resident preserves convergence through
+the resident's 15-minute reconcile ceiling when it is stopped (`attention`,
+`waiting` or `stopped`) exactly when the recorded resident was. `idle`, `running`
+and `busy` alternate every cycle, so a change among them keeps the measure.
+A resident that stopped or recovered since the projection, or missing, stale or
+future hosting, yields unknown ([ADR-0811](../../../decisions/execution/applications/0811-keep-convergence-while-the-resident-only-changes-activity.md)). This read proves
 hosting only and cannot renew the maintenance observation. No health read scans
 events, invokes providers or lint, or repairs state.
 
@@ -69,10 +72,11 @@ There is no event, history directory or append-only collection.
   with reason `owner_resident_<state>`. A missing, older-than-90-minute, or future
   owner observation is unknown with `owner_observation_missing_or_stale`; a local
   record never substitutes for it ([ADR-0548](../../../decisions/execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md)).
-- **Longest stop:** bounded stage history closes an episode on recorded progress
-  or resolution. Future events cannot open or close an episode. The measure
-  names the longest stop that was still open at some point in the last seven
-  days, so a long stop that ended does not leave health once it recovers
+- **Longest stop:** the stop ledger, folded from every stage record, closes an
+  episode on recorded progress or resolution. Future events cannot open or close
+  an episode until the clock reaches them. The measure names the longest stop that
+  was still open at some point in the last seven days, so a long stop that ended
+  does not leave health once it recovers
   ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)).
   Stop duration does not establish reporting. Whether the stop was shown is read
   from `terminal.context.prepared` events: the first one inside the stop that
@@ -80,15 +84,20 @@ There is no event, history directory or append-only collection.
   shown, and a stop with no such turn reports its whole duration as unreported.
   A stop that started before the eight-day activity window, or a prepared turn
   inside it written below schema 27, keeps both null with
-  `attention_appearance_unrecorded` and renders `reporting unknown`.
+  `attention_appearance_unrecorded` and renders `reporting unknown`. Activity that
+  was not all read keeps both null too, with `event_history_unavailable_or_bounded`,
+  while the stop itself keeps its value.
 - **Freshness:** current-HEAD staleness evaluation and cycle summary are independent.
-  Evaluation carries nullable stale/evaluated/unevaluated/unknown counts plus
+  Evaluation carries nullable verificationDue/evaluated/unevaluated/unknown counts plus
   `evaluationObservedAt` and `evaluationValidUntil`. Cycle carries nullable
   stale/safety/review/refreshed/blocked fields, first safety path, `cycleObservedAt`
   and `cycleValidUntil`. The reader expires each portion independently. Missing,
   changed-HEAD or stale evaluation preserves a valid cycle summary, and vice
   versa. The aggregate is partial when one portion is unknown and wholly unknown
   only when both are unknown. A cycle never supplies an evaluated denominator.
+  Since [ADR-0887](../../../decisions/knowledge/documents/freshness/0887-compare-trees-in-the-resident-check.md),
+  `stale` is the cycle's findings, equal to `cycleStale`; `verificationDue` counts the
+  documents, records included, whose last verification no longer covers HEAD.
   Since [ADR-0716](../../../decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md),
   the staleness evaluation no longer decides a gap, because the stage acts on the
   suspicion queue instead. The cycle adds `suspicionQueue`: findings, unchecked
@@ -129,9 +138,12 @@ checked); see lervo knowledge convergence status.`
   ([ADR-0880](../../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md));
   when it cannot refresh, only that count is unknown and coverage is partial.
   This measure never invokes lint.
-- **Find:** the reader keeps whole stage history and only eight days of per-turn
-  activity, retaining at most 10,000 events from at most 250,000 scanned; overflow
-  or failed reads are unknown. It establishes recorded last injection, seven-day
+- **Find:** the reader folds every stage record into a stop ledger of open stops
+  and every stop that closed in the last eight days, and keeps every per-turn activity record of the
+  last eight days in a reduced form. Each part has its own completeness, and
+  Find reads only the activity's. A full read pages activity back from the head
+  until a whole page is older than the window, so the 250,000-event scan bound follows the window,
+  not the store's age; overflow or failed reads are unknown ([ADR-0804](../../../decisions/execution/grounding/0804-bound-health-history-by-stages-and-the-activity-window.md)). It establishes recorded last injection, seven-day
   reference/preparation counts, and terminal turns with selected documents and
   path citations. Either managed injection with references or terminal selection
   with citations proves Find ([ADR-0550](../../../decisions/execution/grounding/0550-measure-find-on-terminal-turns-and-replay-past-changes.md)).

@@ -2,9 +2,9 @@
 // acknowledgement gate lets the commit run, and the provider pre-tool hook runs it for `git commit`
 // where Lervo installed no `pre-commit` hook, such as a user-owned one (owner rule
 // `rule_9e8793dd`). It never holds a commit: the agent reads the notice in its command output.
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import {
   checkDocumentFreshnessAtCommit,
   documentFreshnessUncheckedNotice,

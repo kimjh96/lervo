@@ -38,6 +38,28 @@ const itemId = { type: "string", pattern: "^[a-z]+_[a-f0-9]{24}$" } as const;
  * more names only this many, so its record still satisfies the contract.
  */
 export const KNOWLEDGE_EVENT_ITEM_LIMIT = 256;
+/**
+ * How a delivered answer carried one rule (ADR-0853): its whole text, its title, its ID named for
+ * space, or only its share of a count.
+ */
+export const KNOWLEDGE_RULE_FORMS = ["full", "title", "id", "counted"] as const;
+export type KnowledgeRuleForm = (typeof KNOWLEDGE_RULE_FORMS)[number];
+/** What a call a delivery answered does; `unknown` is one Lervo could not classify (ADR-0853). */
+export const KNOWLEDGE_CALL_KINDS = [
+  "read",
+  "write",
+  "possible_write",
+  "commit",
+  "push",
+  "merge",
+  "claim",
+  "pull_request",
+  "review",
+  "release",
+  "assign",
+  "unknown",
+] as const;
+export type KnowledgeCallKind = (typeof KNOWLEDGE_CALL_KINDS)[number];
 const itemIds = {
   type: "array",
   maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
@@ -274,11 +296,43 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
       },
       required: ["wallMicroseconds", "cpuMicroseconds"],
     },
+    /**
+     * From schema 31 (ADR-0853): every rule the answer carried, the rules for every reply included,
+     * with the form the model got: its whole text, its title, its ID named for space, or only its
+     * share of a count. A record without the list says nothing of forms: they are unknown.
+     */
+    ruleForms: {
+      type: "array",
+      maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: { ruleId: itemId, form: { enum: KNOWLEDGE_RULE_FORMS } },
+        required: ["ruleId", "form"],
+      },
+    },
+    /**
+     * From schema 31: what the calls this answer was for do, each kind once, in the order the tool
+     * call's statements first show it: a read, a write, a write the call may make (ADR-0860), an
+     * action (ADR-0729), or `unknown` for one Lervo could not classify.
+     */
+    callKinds: {
+      type: "array",
+      maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
+      items: { enum: KNOWLEDGE_CALL_KINDS },
+    },
+    /**
+     * From schema 31: when the session's context was last emptied before this delivery, as far as
+     * Lervo knows. A delivery made earlier than it is no longer in the context, unless a launch's
+     * system prompt carries it. Absent when no emptying is known.
+     */
+    contextStartedAt: occurredAt,
     occurredAt,
   },
   // Schema 20 requires both and schema 19, as 0.76.0 shipped it, has neither
   // (`knowledgeStoreBeforeV20`, `knowledgeStoreFromV20`). The memory fields are schema 21's
   // (`knowledgeStoreBeforeV21`), and the memory measures 24's (`knowledgeStoreBeforeV24`).
+  // The rule forms, call kinds, and context start are schema 31's (`knowledgeStoreBeforeV31`).
   [
     "adapter",
     "decision",
@@ -287,6 +341,9 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     "omittedMemory",
     "memoryCharacters",
     "memorySelection",
+    "ruleForms",
+    "callKinds",
+    "contextStartedAt",
   ],
 );
 

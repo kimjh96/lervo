@@ -93,6 +93,7 @@ export async function enforceAndTell(
           loadedRuleIds: told.shownRuleIds,
           selectedRuleIds: told.shownRuleIds,
           omittedRules: [],
+          ruleForms: told.shownRuleIds.map((ruleId) => ({ ruleId, form: "full" as const })),
           outputCharacters: told.text.length,
         });
   const texts = told === null ? [] : [told.text];

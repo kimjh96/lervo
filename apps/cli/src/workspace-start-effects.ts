@@ -178,35 +178,54 @@ export interface WorktreeListing {
   readonly paths: Set<string>;
 }
 
-/** The repository's worktrees, from one `git worktree list`. */
+/** Whether a worktree is there could not be read, which never reads as there being none. */
+export function worktreesUnreadable(path: string, cause: unknown): CommandFailure {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  return new CommandFailure(
+    "worktrees_unreadable",
+    `Lervo could not read which worktrees stand at or belong to ${path}, so what is there is unknown. Make it readable, then retry.`,
+    { path, reason },
+  );
+}
+
+/**
+ * The repository's worktrees, from one `git worktree list`. Fails with `worktrees_unreadable` when
+ * Git cannot list them.
+ */
 export async function listWorktrees(root: string): Promise<WorktreeListing> {
+  const listing = await git(root, ["worktree", "list", "--porcelain"]).catch((error: unknown) => {
+    throw worktreesUnreadable(root, error);
+  });
   const byBranch = new Map<string, string>();
   const paths = new Set<string>();
-  try {
-    const listing = await git(root, ["worktree", "list", "--porcelain"]);
-    let path: string | null = null;
-    for (const line of listing.split("\n")) {
-      if (line.startsWith("worktree ")) {
-        path = resolve(line.slice("worktree ".length));
-        paths.add(path);
-      }
-      const branch = line.startsWith("branch refs/heads/")
-        ? line.slice("branch refs/heads/".length)
-        : null;
-      if (branch !== null && path !== null) byBranch.set(branch, path);
+  let path: string | null = null;
+  for (const line of listing.split("\n")) {
+    if (line.startsWith("worktree ")) {
+      path = resolve(line.slice("worktree ".length));
+      paths.add(path);
     }
-  } catch {
-    // A repository Git cannot read lists no worktrees.
+    const branch = line.startsWith("branch refs/heads/")
+      ? line.slice("branch refs/heads/".length)
+      : null;
+    if (branch !== null && path !== null) byBranch.set(branch, path);
   }
   return { byBranch, paths };
 }
 
-/** Each checked-out branch's worktree, from one `git worktree list`. */
-export async function worktreesByBranch(root: string): Promise<Map<string, string>> {
-  return (await listWorktrees(root)).byBranch;
+/**
+ * The repository's worktrees, or none when Git cannot list them: only for a view that lists what
+ * it can. Whatever removes a worktree, or says that none is there, asks `listWorktrees`.
+ */
+export async function listWorktreesOrNone(root: string): Promise<WorktreeListing> {
+  return listWorktrees(root).catch(() => ({ byBranch: new Map(), paths: new Set() }));
 }
 
-/** The worktree that has `branch` checked out, or null. */
+/** Each checked-out branch's worktree, or none when Git cannot list them. */
+export async function worktreesByBranch(root: string): Promise<Map<string, string>> {
+  return (await listWorktreesOrNone(root)).byBranch;
+}
+
+/** The worktree that has `branch` checked out, or null; fails as `listWorktrees` does. */
 export async function worktreeOfBranch(root: string, branch: string): Promise<string | null> {
-  return (await worktreesByBranch(root)).get(branch) ?? null;
+  return (await listWorktrees(root)).byBranch.get(branch) ?? null;
 }

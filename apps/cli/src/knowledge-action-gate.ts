@@ -1,9 +1,9 @@
 // The acknowledgement gate's orchestration (ADR-0687, delivery, "Enforcement points"), shared by
 // the provider pre-tool hook, Lervo's Git hooks, and the claim command: core decides, this module
 // reads what the decision needs, tells the pending change, and records the check.
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   composeKnowledgeChange,

@@ -6,6 +6,7 @@ import type { EventEnvelope } from "@lervo/schemas";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { withPrivateFileLock } from "../src/private-file-lock.js";
+import { readHealthEventHistory } from "../src/repository-health-events.js";
 
 import {
   readUnshownStopAttention,
@@ -49,6 +50,13 @@ const stops = [
   stage(4, "2026-10-29T00:00:00Z", "two", "current"),
 ];
 
+/** The history a read of a store holding `stored` yields. */
+const read = (stored: EventEnvelope[]) =>
+  readHealthEventHistory(
+    { list: ({ afterSeq = 0 } = {}) => stored.filter((item) => item.seq > afterSeq) },
+    now,
+  );
+
 async function root(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "lervo-unshown-stop-"));
   roots.push(directory);
@@ -57,10 +65,7 @@ async function root(): Promise<string> {
 
 describe("knowledge stops that ended unshown (ADR-0852 decision 7)", () => {
   it("raises one item naming the window of an ended stop no turn carried, and none on a second read", async () => {
-    const history = {
-      complete: true,
-      events: [...stops, turn(5, "2026-10-28T03:00:00Z", 27, false)],
-    };
+    const history = read([...stops, turn(5, "2026-10-28T03:00:00Z", 27, false)]);
     const found = unshownEndedStops(history, now);
     expect(found).toEqual([
       { since: "2026-10-28T00:00:00.000Z", until: "2026-10-29T00:00:00.000Z" },
@@ -89,7 +94,7 @@ describe("knowledge stops that ended unshown (ADR-0852 decision 7)", () => {
   });
 
   it("leaves a window shown only to the background projection waiting for an owner-facing read", async () => {
-    const history = { complete: true, events: stops };
+    const history = read(stops);
     const directory = await root();
     await recordUnshownStops(directory, unshownEndedStops(history, now), now);
     expect(await readUnshownStopAttention(directory, now, false)).toHaveLength(1);
@@ -98,22 +103,42 @@ describe("knowledge stops that ended unshown (ADR-0852 decision 7)", () => {
   });
 
   it("raises none for a stop that was shown, is still open, or whose showing is unknown", () => {
-    const shown = { complete: true, events: [...stops, turn(5, "2026-10-28T03:00:00Z", 27, true)] };
+    const shown = read([...stops, turn(5, "2026-10-28T03:00:00Z", 27, true)]);
     expect(unshownEndedStops(shown, now)).toEqual([]);
     // A turn below schema 27 before any shown one could not say whether it carried the line.
-    const unknown = {
-      complete: true,
-      events: [...stops, turn(5, "2026-10-28T03:00:00Z", 26, false)],
-    };
+    const unknown = read([...stops, turn(5, "2026-10-28T03:00:00Z", 26, false)]);
     expect(unshownEndedStops(unknown, now)).toEqual([]);
-    // Over an incomplete history a window is unknown, never unshown.
-    expect(unshownEndedStops({ complete: false, events: stops }, now)).toEqual([]);
+    // Over a history with either part incomplete a window is unknown, never unshown.
+    expect(unshownEndedStops({ ...read(stops), stagesComplete: false }, now)).toEqual([]);
+    expect(unshownEndedStops({ ...read(stops), activityComplete: false }, now)).toEqual([]);
     // A window still open has not ended.
-    expect(unshownEndedStops({ complete: true, events: stops.slice(0, 3) }, now)).toEqual([]);
+    expect(unshownEndedStops(read(stops.slice(0, 3)), now)).toEqual([]);
+  });
+
+  // Orin on #1623: the full read ended at the turn stored late and reported this shown stop to the owner.
+  it("raises none for a shown stop when a turn dated before the window was stored after it", () => {
+    const stored = [
+      stage(1, "2026-10-22T01:00:00Z", "one"),
+      turn(2, "2026-10-22T02:00:00Z", 27, true),
+      turn(3, "2026-10-21T23:00:00Z", 27, false),
+      turn(4, "2026-10-23T00:00:00Z", 27, false),
+      stage(5, "2026-10-23T12:00:00Z", "one", "current"),
+    ];
+    const history = readHealthEventHistory(
+      {
+        list: ({ afterSeq = 0, types } = {}) =>
+          stored.filter((item) => item.seq > afterSeq && types?.includes(item.type)),
+        listNewestFirst: ({ types, beforeSeq = Number.MAX_SAFE_INTEGER }) =>
+          stored.filter((item) => item.seq < beforeSeq && types.includes(item.type)).reverse(),
+      },
+      now,
+    );
+    expect(history.stops.closed).toHaveLength(1);
+    expect(unshownEndedStops(history, now)).toEqual([]);
   });
 
   it("drops windows that ended more than seven days ago from the file", async () => {
-    const history = { complete: true, events: stops };
+    const history = read(stops);
     const directory = await root();
     await recordUnshownStops(directory, unshownEndedStops(history, now), now);
     const later = new Date("2026-11-06T00:00:01Z");

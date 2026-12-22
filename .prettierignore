@@ -723,8 +723,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0207-transactional-repository-node-apply-and-readiness.md
 # sha256:86dbe748beb13a750a56f727057fd6dfc04634538694b966d662102e042afd8d
 /docs/decisions/operations/services/0214-bounded-repository-upgrade-orchestration.md
-# sha256:e766f46b2c34d951b5467f4abd899f2e1c3316c24ea47128a6c5e342a2731476
-/docs/decisions/operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md
 # sha256:ed660de1ef55c5be8fa9ad038c52476b7e290c4bca44dc464e991892ad79d9bb
 /docs/decisions/operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md
 # sha256:9bc04b99d7e7e5c45173c2cce85c1ff2c8eceb284109969eb5502a297d7f7013
@@ -2247,8 +2245,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/operations-and-recovery/hub-and-remote-execution.md
 # sha256:cc71f0a847c907900241210e5f5c4964e3a6a2272d17cb151dfe085959af4894
 /docs/specifications/execution/operations-and-recovery/required-verification.md
-# sha256:abc4f6732fc0019266de268489e3b2dda077c0ace187779e9964582a92c12d82
-/docs/specifications/execution/operations-and-recovery/workforce-state.md
 # sha256:8946403da6655584c1a102aee58ee2105590eda2d4a56bd161a35fb02fe0dc58
 /docs/specifications/execution/outcome-supervision.md
 # sha256:d532395e8b4f95e3466eb75e81fc412b7669dfbea92a2e227b911d1f222a3466
@@ -2730,14 +2726,8 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/review-evidence-and-assignments.md
 # sha256:203bf89fc161cda299105d5f8291e5c6e0f5172f337e3cd16c6d6a43ab3baff6
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission.md
-# sha256:d83dcb7eb83b8f54fe4a1d79456f81f9a404cff44418c40f198a80b6a3f301b0
-/docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md
 # sha256:9916b4b9f92867c9d63b6db6674e5a9b8db0aeecefc3f9ac65463aa5c909fb3e
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle.md
-# sha256:9b2a81b2ac37ac73700700b2701970514b030aafd12a83df70512e0db47c6bfc
-/docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/fence-and-scheduling.md
-# sha256:bd23601a6c2d214ac7c3d2911791a271c763fa73cd4e402eded386f9c9499795
-/docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/observation-and-cache.md
 # sha256:5090f394fda09f943768ccee29f196c76eeeeea289652d7093fa93ff68a8ff08
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/settlement-and-verification.md
 # sha256:de02f37cabe826dfd1e6cfe6aaade094aca5cfaa6a604dd7048bb8e07c9478b3
@@ -2800,8 +2790,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-compilation.md
 # sha256:0cc92f4952171b6642058cf5c2f7979e3a541a26e1c464af9195890100c93a20
 /docs/specs/repository-knowledge-compilation/document-drift.md
-# sha256:2c7c4a1e6454a395dfaaa37d9afc3798197e38d4041afd36c1381b6fef2be417
-/docs/specs/repository-knowledge-compilation/document-drift/drift-findings.md
 # sha256:9b90541ce019112605dec4f1c746a74231e0ea7534f08d22b1be2b567577ff19
 /docs/specs/repository-knowledge-compilation/document-drift/historical-documents.md
 # sha256:98081fffb00e822420013578c2f1d0807d309720c45197c44f0782328e21f1c3
@@ -2842,8 +2830,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/branch-repair-and-layout-migration.md
 # sha256:7d7e3af478eb78af8745f97ad2eb43e46687df202ebe08e4f1aa32d7f18a5f51
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/canonical-sources-and-projections.md
-# sha256:3fbaa5ec2ca2221b2c6659e8dfb05d66d67fe5ab40724765ca7c239039c6c88d
-/docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/ordered-stage-convergence.md
 # sha256:5f39482ce2d22a66be3dd65432cc4840894fa047f01654b91e88d2f4890ce6ed
 /docs/specs/repository-knowledge-lifecycle-convergence/rewrite-ownership.md
 # sha256:4ee6f449ce97236d66a98d1c700d538dc193116bc9c745c1d1b4db99be205b46

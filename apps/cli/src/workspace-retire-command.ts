@@ -24,15 +24,22 @@ export async function runWorkspaceRetireCommand(args: string[], io: CliIo): Prom
     discardChanges: values["discard-changes"] === true,
   });
   if (values.json) io.stdout(`${JSON.stringify(result, null, 2)}\n`);
-  else
+  else {
     io.stdout(
       `Retired ${result.workspaceId}: worktree ${result.worktree}, branch ${result.branch}${
-        result.branch === "kept" ? " (it holds commits the default branch lacks)" : ""
+        result.branch === "kept"
+          ? " (it holds commits the default branch lacks, or a folder has it checked out)"
+          : ""
       }${
         result.keptChanges === undefined
           ? ""
           : `; its changes are kept at ${result.keptChanges.ref} for 14 days, and \`${result.keptChanges.restore}\` brings them back`
       }.\n`,
     );
+    for (const left of result.leftWorktrees ?? [])
+      io.stdout(
+        `Left ${left.path}: it is not where Lervo makes the worktree of ${left.workspaceId}, so it stays. Remove it yourself if you no longer need it.\n`,
+      );
+  }
   return 0;
 }

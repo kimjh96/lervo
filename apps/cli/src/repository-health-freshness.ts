@@ -53,7 +53,8 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     current(v.cycleObservedAt, now) &&
     (v.cycleValidUntil === null || Date.parse(v.cycleValidUntil) >= now.getTime());
   if (!evaluation) {
-    v.stale = v.evaluated = v.unevaluated = v.unknown = null;
+    v.evaluated = v.unevaluated = v.unknown = null;
+    if (v.verificationDue !== undefined) v.verificationDue = null;
     if (v.lifecycle !== undefined) v.lifecycle = null;
     v.evaluationObservedAt = v.evaluationValidUntil = null;
   }
@@ -61,7 +62,7 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     v.evaluationValidUntil = new Date(Date.parse(v.evaluationObservedAt!) + DAY).toISOString();
   if (cycle) v.cycleValidUntil = new Date(Date.parse(v.cycleObservedAt!) + DAY).toISOString();
   if (!cycle) {
-    v.cycleStale = v.safety = v.awaitingReview = v.refreshed = null;
+    v.stale = v.cycleStale = v.safety = v.awaitingReview = v.refreshed = null;
     v.firstSafetyPath = v.blocked = null;
     if (v.debt !== undefined) v.debt = null;
     if (v.suspicionQueue !== undefined) v.suspicionQueue = null;
@@ -172,7 +173,9 @@ export function projectHealthFreshness(input: HealthProjectionSources): Measure 
     {
       ...unknownHealthMeasure("freshness_sources_missing_or_stale", SOURCES),
       value: {
-        stale: evaluation?.counts.stale ?? null,
+        // ADR-0887: only the stage's findings are stale; the evaluation counts verification due.
+        stale: cycle?.summary.staleCount ?? null,
+        verificationDue: evaluation?.counts.stale ?? null,
         evaluated: evaluation?.counts.evaluated ?? null,
         unevaluated: evaluation?.counts.unevaluated ?? null,
         unknown: evaluation?.counts.unknown ?? null,

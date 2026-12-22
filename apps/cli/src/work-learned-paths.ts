@@ -2,12 +2,12 @@
 // the command names, or the paths the agent gives with `--learned-path`. A given path that is a
 // directory in the checkout is written as one, with a trailing slash, so the subject Lervo names
 // from it is that directory and not its parent (pli_9d9575ab).
-import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { AGENT_MEMORY_LIST_LIMIT } from "@lervo/repository-knowledge";
+import { execFile } from "@lervo/bounded-process";
+import { lessonPaths } from "@lervo/repository-knowledge";
 
 const run = promisify(execFile);
 
@@ -40,24 +40,6 @@ export async function givenPaths(
       return directory ? `${path}/` : path;
     }),
   );
-}
-
-/** Paths a lesson is about, at most the entry's bound: a larger change names its directories. */
-export function lessonPaths(paths: readonly string[]): string[] {
-  let named = [...new Set(paths)];
-  while (named.length > AGENT_MEMORY_LIST_LIMIT) {
-    const up = [
-      ...new Set(
-        named.map((path) => {
-          const parts = path.replace(/\/+$/u, "").split("/");
-          return parts.length <= 1 ? "./" : `${parts.slice(0, -1).join("/")}/`;
-        }),
-      ),
-    ];
-    if (up.length === named.length && up.every((path, at) => path === named[at])) break;
-    named = up;
-  }
-  return named.slice(0, AGENT_MEMORY_LIST_LIMIT);
 }
 
 /** The paths of a lesson: those given, else the named commit's files, within the entry's bound. */

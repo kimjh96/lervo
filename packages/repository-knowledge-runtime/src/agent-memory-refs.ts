@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 
+import { execFile } from "@lervo/bounded-process";
 import {
   AGENT_MEMORY_WAIT_EVENTS,
   type AgentMemoryEvidence,

@@ -247,7 +247,7 @@ export async function runResidentCycle(input: {
   repositoryRoot: string;
   previous: ResidentCycleState | null;
   now: () => number;
-  observe: () => ConvergenceSourceFingerprint;
+  observe: () => Promise<ConvergenceSourceFingerprint>;
   runFull: () => Promise<WorkerResult>;
   /**
    * ADR-0727: the local time-based due moment, read again once the full cycle ends. A cycle can
@@ -265,7 +265,7 @@ export async function runResidentCycle(input: {
   const startedAt = input.now();
   let observed: ConvergenceSourceFingerprint | null;
   try {
-    observed = input.observe();
+    observed = await input.observe();
   } catch {
     // Any unreadable fence input forfeits the skip; the full cycle reports the real failure.
     observed = null;

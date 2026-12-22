@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -59,6 +59,134 @@ it("reads no commit from an unborn branch and from a plain directory", async () 
   git(unborn, "init", "--quiet", "-b", "main");
   expect(await repositorySnapshotGitHead(unborn)).toBeUndefined();
   expect(await repositorySnapshotGitHead(await directory())).toBeUndefined();
+});
+
+/** A repository with one commit on `main`, in Git's `files` or `reftable` ref store. */
+async function committed(refFormat: "files" | "reftable" = "files", root?: string) {
+  const at = root ?? (await directory());
+  git(at, "init", "--quiet", "-b", "main", `--ref-format=${refFormat}`);
+  git(at, "commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "a");
+  return at;
+}
+
+/** Every way a HEAD file is damaged: text Git cannot parse, a file nobody can read, or none. */
+const HEAD_DAMAGE: Record<string, (head: string) => Promise<void>> = {
+  "is not a ref": (head) => writeFile(head, "garbage\n"),
+  "is empty": (head) => writeFile(head, ""),
+  "names a ref outside refs": (head) => writeFile(head, "ref: ../outside\n"),
+  "has a commit and more text": (head) => writeFile(head, `${"a".repeat(40)}zz\n`),
+  "cannot be opened": (head) => chmod(head, 0),
+  "is a directory": async (head) => {
+    await rm(head);
+    await mkdir(head);
+  },
+  "is gone": (head) => rm(head),
+};
+
+it.each(Object.keys(HEAD_DAMAGE))(
+  "rejects a repository whose HEAD %s, also inside another repository",
+  async (damage) => {
+    const alone = await committed();
+    // Git would walk up from this one and answer with the outer repository's commit.
+    const nested = resolve(await committed(), "nested");
+    await mkdir(nested);
+    await committed("files", nested);
+    for (const root of [alone, nested]) {
+      await HEAD_DAMAGE[damage]!(resolve(root, ".git", "HEAD"));
+      await expect(repositorySnapshotGitHead(root)).rejects.toMatchObject({
+        code: "repository_snapshot_failed",
+        message: expect.stringMatching(/^Git (?:reads no repository|could not read HEAD)/u),
+      });
+    }
+  },
+);
+
+it("rejects a damaged repository reached through a symbolic link", async () => {
+  const outer = await committed();
+  const nested = resolve(outer, "nested");
+  await mkdir(nested);
+  await committed("files", nested);
+  await rm(resolve(nested, ".git", "HEAD"));
+  const link = resolve(await directory(), "link");
+  await symlink(nested, link);
+  await expect(repositorySnapshotGitHead(link)).rejects.toMatchObject({
+    message: "Git reads no repository at a root that has a .git entry.",
+  });
+});
+
+it("reads the outer repository's commit from a directory without its own .git", async () => {
+  const root = await committed();
+  await mkdir(resolve(root, "sub"));
+  expect(await repositorySnapshotGitHead(resolve(root, "sub"))).toBe(
+    git(root, "rev-parse", "HEAD"),
+  );
+});
+
+it("reads every HEAD spelling Git reads", async () => {
+  const root = await committed();
+  const head = resolve(root, ".git", "HEAD");
+  const commit = git(root, "rev-parse", "HEAD");
+  for (const text of [commit.toUpperCase(), "ref:refs/heads/main", "ref:\trefs/heads/main"]) {
+    await writeFile(head, `${text}\n`);
+    expect(await repositorySnapshotGitHead(root)).toBe(commit);
+  }
+});
+
+it("rejects an unreadable branch ref instead of answering its older packed commit", async () => {
+  const root = await committed();
+  git(root, "pack-refs", "--all");
+  git(root, "commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "b");
+  await chmod(resolve(root, ".git", "refs", "heads", "main"), 0);
+  await expect(repositorySnapshotGitHead(root)).rejects.toMatchObject({
+    message: "Git could not read HEAD or the ref it names.",
+  });
+});
+
+it.each(["garbage\n", ""])("rejects a branch ref Git cannot read (%j)", async (content) => {
+  const root = await committed();
+  await writeFile(resolve(root, ".git", "refs", "heads", "main"), content);
+  await expect(repositorySnapshotGitHead(root)).rejects.toMatchObject({
+    message: "Git could not read HEAD or the ref it names.",
+  });
+});
+
+it("rejects a damaged reftable store and reads no commit from an unborn one", async () => {
+  const unborn = await directory();
+  git(unborn, "init", "--quiet", "-b", "main", "--ref-format=reftable");
+  expect(await repositorySnapshotGitHead(unborn)).toBeUndefined();
+  const root = await committed("reftable");
+  expect(await repositorySnapshotGitHead(root)).toBe(git(root, "rev-parse", "HEAD"));
+  const tables = resolve(root, ".git", "reftable");
+  for (const name of await readdir(tables))
+    if (name.endsWith(".ref")) {
+      await chmod(resolve(tables, name), 0o644);
+      await writeFile(resolve(tables, name), "x");
+    }
+  await expect(repositorySnapshotGitHead(root)).rejects.toMatchObject({
+    message: "Git could not read HEAD or the ref it names.",
+  });
+});
+
+it("reads a plain directory as one without a commit when the shell's language is not English", async () => {
+  // A translated Git writes this sentence in the shell's language unless LC_ALL is C.
+  await gitFirstRuns('[ "$LC_ALL" = C ] || { echo "fatal: translated" >&2; exit 128; }');
+  vi.stubEnv("LC_ALL", "ko_KR.UTF-8");
+  expect(await repositorySnapshotGitHead(await directory())).toBeUndefined();
+});
+
+it("rejects when Git is stopped while it tells an unborn branch from a damaged one", async () => {
+  const unborn = await directory();
+  git(unborn, "init", "--quiet", "-b", "main");
+  await gitFirstRuns('case "$*" in *symbolic-ref*) kill -KILL $$;; esac');
+  await expect(repositorySnapshotGitHead(unborn)).rejects.toMatchObject({
+    message: "git symbolic-ref --quiet HEAD gave no answer (SIGKILL).",
+  });
+});
+
+it("cannot tell a branch whose ref file was lost from an unborn one", async () => {
+  const root = await committed();
+  await rm(resolve(root, ".git", "refs", "heads", "main"));
+  expect(await repositorySnapshotGitHead(root)).toBeUndefined();
 });
 
 it("keeps the HEAD Git gave while this process was blocked past the limit", async () => {

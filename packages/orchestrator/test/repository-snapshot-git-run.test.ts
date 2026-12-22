@@ -56,7 +56,7 @@ it("never returns output it had to cut as an answer", async () => {
   blockUntilGitEnded(marked);
   await expect(answer).rejects.toMatchObject({
     killed: true,
-    message: "Git output was cut at its limit",
+    message: "git output was cut at its limit",
   });
 });
 
@@ -66,6 +66,13 @@ it("does not wait for a process that keeps only the error output open", async ()
   blockUntilGitEnded(marked);
   await expect(answer).rejects.toMatchObject({ killed: true });
 }, 15_000);
+
+it("stops Git at once when the deadline has already passed", async () => {
+  const { env } = await gitThat("exec sleep 30");
+  await expect(runSnapshotGit([], { limitMs: 0, maxBuffer: 4096, env })).rejects.toMatchObject({
+    killed: true,
+  });
+});
 
 it("passes on Git's own failure and a caller's abort", async () => {
   const { env } = await gitThat("echo no >&2\nexit 128");

@@ -31,6 +31,7 @@ import {
   verificationMayHaveSettled,
   verifiedSinceBaseChange,
 } from "../lib/ci-main-moved.mjs";
+import { holdSummary } from "../lib/ci-main-moved-holds.mjs";
 import { baseChanges } from "../lib/ci-main-moved-base-changes.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
@@ -213,6 +214,105 @@ describe("what a push to main changed", () => {
       affectedPullRequests({ changed: ["docs/y.md"], pullRequests: [pullRequests[0]] }),
       [],
     );
+  });
+});
+
+describe("a push that changed only list entries (ADR-0889)", () => {
+  const fixture = resolve(import.meta.dirname, "fixtures/main-moved-list-pushes.json");
+  const ignore = ".prettierignore";
+  const baseline = "scripts/quality/function-length-baseline.json";
+  const base64 = (text) => ({
+    encoding: "base64",
+    content: Buffer.from(text).toString("base64").replace(/.{60}/gu, "$&\n"),
+  });
+
+  async function replay(merged, { contents = {}, extraChanged = [], open } = {}) {
+    const { pushes } = JSON.parse(await readFile(fixture, "utf8"));
+    const recorded = pushes.find((candidate) => candidate.merged === merged);
+    const { before, after } = recorded.push;
+    const pullRequests = open ?? recorded.open;
+    const routes = holdRoutes({
+      before,
+      after,
+      compare: {
+        status: "ahead",
+        files: [...recorded.changed, ...extraChanged].map((filename) => ({ filename })),
+      },
+      open: pullRequests.map(({ number }) => ({
+        number,
+        head: { sha: String(number).padStart(40, "0") },
+      })),
+      files: Object.fromEntries(pullRequests.map(({ number, files }) => [number, files])),
+    });
+    for (const [path, texts] of Object.entries(recorded.lists))
+      for (const side of ["before", "after"])
+        routes[`GET repos/${repository}/contents/${path}?ref=${recorded.push[side]}`] = base64(
+          texts[side],
+        );
+    for (const [path, answer] of Object.entries(contents))
+      routes[`GET repos/${repository}/contents/${path}?ref=${after}`] = answer;
+    const { api, calls } = fakeApi(routes);
+    const outcomes = await hold({ api, repository, before, after, runUrl, log: quiet });
+    const held = Object.fromEntries(outcomes.map(({ number, reason }) => [number, reason]));
+    return { held, calls, lists: recorded.lists };
+  }
+
+  it("replays 531b43b47: holds the pull requests that share a path, not every one", async () => {
+    const { held } = await replay(2011);
+    assert.deepEqual(held, { 2026: "same_path", 2032: "same_path", 2041: "same_path" });
+  });
+
+  it("replays 9d2c36f62: #2026, which had passed six shards, keeps its pass", async () => {
+    const { held, calls } = await replay(2030);
+    assert.deepEqual(held, { 2041: "same_path" });
+    assert.equal(calls.filter(({ path }) => path.includes("/check-runs")).length > 0, true);
+    assert.equal(writesOf(calls).filter((call) => call.endsWith("/rerun")).length, 1);
+  });
+
+  it("holds a pull request that changed a path only a list entry names, or a file below it", () => {
+    const pullRequest = { number: 7, head: otherHead, files: ["docs/a/b.md", "docs/ab.md"] };
+    const select = (entry) =>
+      affectedPullRequests({
+        changed: [ignore],
+        listed: new Map([[ignore, [entry]]]),
+        pullRequests: [pullRequest],
+      });
+    const affected = [{ ...pullRequest, reason: "listed_path", overlap: ["docs/a/b.md"] }];
+    assert.deepEqual(select("docs/a/b.md"), affected);
+    assert.deepEqual(select("docs/a"), affected);
+    assert.deepEqual(select("docs/other.md"), []);
+    assert.match(holdSummary(affected[0], head1391), /list says about paths.*- `docs\/a\/b\.md`/su);
+  });
+
+  it("holds every pull request when a list changed beyond its entries or cannot be read", async () => {
+    const all = { 2026: "shared_input", 2031: "shared_input", 2032: "shared_input" };
+    const every = { ...all, 2041: "shared_input" };
+    const { lists } = await replay(2030);
+    const cases = {
+      "another ignore line": { [ignore]: base64(`dist/\n${lists[ignore].after}`) },
+      "another limit": { [baseline]: base64(lists[baseline].after.replace("150", "140")) },
+      "content GitHub leaves out": { [ignore]: { encoding: "none", content: "" } },
+      "a refused read": {
+        [baseline]: () => {
+          throw new GitHubCallError("HTTP 404", 404);
+        },
+      },
+    };
+    for (const [name, contents] of Object.entries(cases))
+      assert.deepEqual((await replay(2030, { contents })).held, every, name);
+  });
+
+  it("reads no list when another shared input changed, and stops on a spent budget", async () => {
+    const { held, calls } = await replay(2030, { extraChanged: ["package.json"] });
+    assert.deepEqual(new Set(Object.values(held)), new Set(["shared_input"]));
+    assert.equal(
+      calls.some(({ path }) => path.includes("/contents/")),
+      false,
+    );
+    const spent = () => {
+      throw new BudgetSpentError("github_budget_spent");
+    };
+    await assert.rejects(replay(2030, { contents: { [ignore]: spent } }), BudgetSpentError);
   });
 });
 
@@ -719,6 +819,62 @@ describe("holding on a push", () => {
     assert.equal(posted("/check-runs")[0].body.output.text, holdText(501));
   });
 
+  it("does not rerun an ended run while a base-change run verifies the head (#2069)", async () => {
+    // 2026-12-22T21:48:02Z: the push of 36d83b244 reran 51143073043 while 51157959794, a base
+    // change of the same head, was running; the shared concurrency group cancelled it.
+    for (const status of ["queued", "in_progress"]) {
+      const { outcomes, posted } = await holdWith({
+        run: prRun({ id: 51143073043, conclusion: "cancelled" }),
+        baseChangeRuns: [prRun({ id: 51157959794, status, conclusion: null })],
+      });
+      assert.equal(outcomes[0].outcome, "sweep");
+      assert.deepEqual(posted("/rerun"), []);
+      assert.equal(posted("/check-runs")[0].body.output.text, holdText(51143073043));
+    }
+    const ended = await holdWith({
+      run: prRun({ id: 51143073043, conclusion: "cancelled" }),
+      baseChangeRuns: [prRun({ id: 51157959794, conclusion: "cancelled" })],
+    });
+    assert.equal(ended.outcomes[0].outcome, "rerun");
+    assert.equal(ended.posted("/rerun").length, 1);
+  });
+
+  it("holds every affected head when one head's other runs cannot be read", async () => {
+    // One failed read used to end the push's holds, and both heads' older passes admitted the
+    // merge (Orin, #2092).
+    for (const failure of [
+      new GitHubCallError("HTTP 502", 502),
+      new BudgetSpentError("github_budget_spent"),
+    ]) {
+      const { outcomes, posted } = await holdWith({
+        open: [
+          { number: 7, head: { sha: head1391 } },
+          { number: 8, head: { sha: otherHead } },
+        ],
+        routes: {
+          [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: ({
+            path,
+          }) => {
+            if (path.includes(head1391)) throw failure;
+            return { workflow_runs: [] };
+          },
+        },
+      });
+      assert.deepEqual(
+        outcomes.map(({ number, outcome }) => [number, outcome]),
+        [
+          [7, "sweep"],
+          [8, "rerun"],
+        ],
+      );
+      assert.equal(posted("/rerun").length, 1);
+      assert.deepEqual(
+        posted("/check-runs").map(({ body }) => body.head_sha),
+        [head1391, otherHead],
+      );
+    }
+  });
+
   it("leaves a refused rerun to the sweep", async () => {
     const { outcomes, posted } = await holdWith({
       routes: {
@@ -1083,6 +1239,7 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
           {
             head_sha: head1765,
             event: "pull_request",
+            status: "completed",
             conclusion: "skipped",
             created_at: "2026-12-17T22:10:00Z",
           },
@@ -1526,6 +1683,10 @@ describe("sweeping the open heads", () => {
       [`GET repos/${repository}/actions/runs/501`]: () => runs[Math.min(index++, runs.length - 1)],
       [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: holds },
       [`POST repos/${repository}/actions/runs/501/rerun`]: null,
+      [`GET repos/${repository}/actions/workflows/code-quality.yml/runs`]: { workflow_runs: [] },
+      [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: {
+        workflow_runs: [],
+      },
       ...routes,
     });
     const sleeps = [];
@@ -1602,6 +1763,29 @@ describe("sweeping the open heads", () => {
       },
     });
     assert.deepEqual(await gone.run(), [{ number: 7, outcome: "no_run" }]);
+  });
+
+  it("does not rerun a named run while the head's other verification goes on (#2069)", async () => {
+    // 2026-12-22T21:07:19Z: a sweep reran 51157959794 while 51143073043 ran on the same head, and
+    // the shared concurrency group cancelled 51143073043 before its verdict.
+    const workflows = ["code-quality.yml", "code-quality-base-change.yml"];
+    for (const [index, active] of workflows.entries()) {
+      const beside = (run) =>
+        sweepWith({
+          runs: [endedRun({ path: `.github/workflows/${workflows[1 - index]}` })],
+          routes: {
+            [`GET repos/${repository}/actions/workflows/${active}/runs`]: { workflow_runs: [run] },
+          },
+        });
+      for (const status of ["queued", "in_progress"]) {
+        const waits = beside(prRun({ id: 502, status, conclusion: null }));
+        assert.deepEqual(await waits.run(), [{ number: 7, outcome: "running" }]);
+        assert.deepEqual(posts(waits.calls), []);
+        assert.deepEqual(waits.sleeps, []);
+      }
+      const ended = beside(prRun({ id: 502, conclusion: "cancelled" }));
+      assert.deepEqual(await ended.run(), [{ number: 7, outcome: "rerun" }]);
+    }
   });
 
   it("finds the run of a hold opened before holds named their run", async () => {

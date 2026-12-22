@@ -40,7 +40,7 @@ export interface UnusedPlaceOutcome {
   readonly kept: number;
   /** Taken up again before it closed. */
   readonly used: number;
-  /** Worktrees nothing says whose they were. */
+  /** Worktrees nothing says whose they were, or whose launch record may have been lost. */
   readonly unowned: number;
   /** Projects whose places could not be read, so nothing of them was closed. */
   readonly unread: number;
@@ -103,10 +103,12 @@ async function findUnusedPlaces(projectId: string, root: string): Promise<Unused
     })),
   );
   const evictions = await hostedLaunchEvictions(path);
+  if (evictions === null) throw new Error("The notes of records that left could not be read.");
   const ledger = await readWork(root);
   return unusedPlaces({
     projectId,
     records,
+    recordsSince: file.since,
     evicted: new Set(evictions.flatMap((note) => [note.workspaceId, note.conversationId])),
     checkouts,
     worktreeOf,

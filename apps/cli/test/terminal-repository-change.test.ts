@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -12,6 +12,7 @@ import { writePreparedRepositorySnapshot } from "../src/terminal-prepared-snapsh
 import {
   changedTerminalPaths,
   plannedTerminalRepositoryChange,
+  turnChangedPaths,
 } from "../src/terminal-repository-change.js";
 import type { TerminalLifecycleInspection } from "../src/terminal-hook-contract.js";
 
@@ -170,7 +171,16 @@ async function gitTurn() {
     rememberLifecycleRepositorySnapshot(lifecycle, root, after);
     return changedTerminalPaths(root, { observationId }, lifecycle, turnStartedAt);
   };
-  return { git, write, end };
+  /** Ends the turn now and returns how a later reader judges it. */
+  const endForLater = async () => {
+    const after = await captureRepositorySnapshot(root);
+    const at = new Date();
+    // The next turn's commits fall in a later whole second of the reflog.
+    await new Promise((done) => setTimeout(done, 1100));
+    const head = Object.values(after.commits ?? {})[0] ?? null;
+    return () => turnChangedPaths({ root, before, after, turnStartedAt, end: { head, at } });
+  };
+  return { root, git, write, end, endForLater };
 }
 
 it("counts no path a branch switch alone changed as the turn's (pli_c670f2c3)", async () => {
@@ -261,4 +271,65 @@ it("counts no file of an older branch the turn rebased and pulled back from main
   git("rebase", "-q", "main");
   mergedElsewhere(git, "--no-ff", "--no-edit");
   expect(await end()).toEqual([]);
+});
+
+it("judges an ended turn by its own end, not by what the next turn did since", async () => {
+  const { git, write, endForLater } = await gitTurn();
+  git("checkout", "-q", "other");
+  await write("src/new.ts", "export const added = 1;\n");
+  await write("src/empty.ts", "");
+  const judge = await endForLater();
+  // The next turn edits a file the switch brought in, commits, and removes this turn's file.
+  await write("src/other.ts", "export const other = 3;\n");
+  await write("src/a.ts", "export const a = 9;\n");
+  git("rm", "-q", "--cached", "--ignore-unmatch", "src/new.ts");
+  git("commit", "-q", "-am", "the next turn's commit");
+  git("clean", "-q", "-f", "src");
+  git("checkout", "-q", "main");
+  expect(await judge()).toEqual(["src/empty.ts", "src/new.ts"]);
+});
+
+it("keeps an ended turn's own commit after the next turn moved on", async () => {
+  const { git, write, endForLater } = await gitTurn();
+  await write("src/a.ts", "export const a = 2;\n");
+  git("commit", "-q", "-am", "the turn's commit");
+  git("merge", "-q", "--no-edit", "other");
+  const judge = await endForLater();
+  git("reset", "-q", "--hard", "HEAD~1");
+  expect(await judge()).toEqual(["src/a.ts"]);
+});
+
+it("reads a symbolic link and a deletion in an earlier commit as the snapshot does", async () => {
+  const { root, git, endForLater } = await gitTurn();
+  // A branch from before the turn, as its commit date says, replaces one file by a link.
+  const old = {
+    GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z",
+    GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z",
+  };
+  await symlink("a.ts", resolve(root, "src/link.ts"));
+  git("add", "src/link.ts");
+  git("rm", "-q", "src/other.ts");
+  const tree = git("write-tree").trim();
+  const commit = execFileSync(
+    "git",
+    [
+      "-C",
+      root,
+      "-c",
+      "user.name=T",
+      "-c",
+      "user.email=t@lervo.invalid",
+      "commit-tree",
+      tree,
+      "-p",
+      "main",
+      "-m",
+      "links",
+    ],
+    { encoding: "utf8", env: { ...process.env, ...old } },
+  ).trim();
+  git("reset", "-q", "--hard", commit);
+  const judge = await endForLater();
+  git("checkout", "-q", "main");
+  expect(await judge()).toEqual([]);
 });

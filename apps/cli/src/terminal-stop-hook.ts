@@ -305,7 +305,7 @@ async function recordStopObservation({
   await timing.measure("turn_governance", () =>
     recordTurnGovernance({
       root,
-      session: input.providerSessionId,
+      session: coordinates.providerSessionDigest,
       turnKey: expectation.contextEventId,
       changedPaths: observation.changedPaths,
       selectedPaths: observation.consultedPaths,

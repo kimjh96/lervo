@@ -2,7 +2,7 @@
 // points"): a Lervo Git hook before a commit or push, or the claim command before it writes. The
 // checkout finds its store and session state through its Lervo workspace binding; the session is
 // the one the command's environment names. What earlier gates left in the checkout for the next
-// call to record is recorded first (knowledge-gate-marker-replay.ts).
+// call to record is recorded just before this check's own record (knowledge-gate-marker-replay.ts).
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
@@ -71,6 +71,13 @@ export async function checkKnowledgeAction(input: {
   versionVerification?: KnowledgeVersionVerification;
   /** The Git hook's claim on this check's result; a check without one always owns it. */
   claim?: CheckClaim;
+  /**
+   * Runs once the action is let run, in time or late, and before this call writes to the store,
+   * the records earlier gates left included: a write waits for the store's one writer, and nothing
+   * the hook's wait bounds may wait behind it. The writes follow, also when the hook has stopped
+   * waiting. It must not reject.
+   */
+  beforeRecord?: () => Promise<void>;
 }): Promise<KnowledgeGateCheck> {
   // Settled once, as soon as the check decides and before it records or writes, so the hook acts on
   // the decision at its deadline and a check never records twice. Every path settles, so a claim
@@ -80,9 +87,10 @@ export async function checkKnowledgeAction(input: {
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(input.workingDirectory);
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
   try {
-    const replayFailure = await replayGateMarkers(storage, executionRoot);
     if (!knowledgeStoreWritable(storage)) {
       await lateCheck(ALLOWED);
+      await input.beforeRecord?.();
+      const replayFailure = await replayGateMarkers(storage, executionRoot);
       return { outcome: "inactive", reason: null, recorded: false, kept: null, replayFailure };
     }
     const found = await knowledgeCommandIdentity(input.environment);
@@ -90,6 +98,8 @@ export async function checkKnowledgeAction(input: {
       // Finished, in time or late, the check records why it could not decide under the hook's
       // check ID, so a reader counts it as finished, not as one that never did (ADR-0855).
       const late = await lateCheck(ALLOWED);
+      await input.beforeRecord?.();
+      const replayFailure = await replayGateMarkers(storage, executionRoot);
       const place = await recordOrKeepCheck(
         storage,
         executionRoot,
@@ -144,6 +154,8 @@ export async function checkKnowledgeAction(input: {
         identity.providerSessionId,
         gated.session,
       );
+    if (late !== null || gated.decision.outcome !== "held") await input.beforeRecord?.();
+    const replayFailure = await replayGateMarkers(storage, executionRoot);
     // The hook may already have acted on the decision, so a record the store refuses is kept for
     // the next Lervo call, in time or late, with the decision and who made it (pli_6de1981d).
     const place = await recordOrKeepCheck(

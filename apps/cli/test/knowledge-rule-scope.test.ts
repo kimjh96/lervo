@@ -67,7 +67,10 @@ function provider(calls: string[]): (rule: { ruleId: string }) => KnowledgeRuleS
     async ({ stage }) => {
       calls.push(`${rule.ruleId.slice(5, 8)}:${stage}`);
       if (stage === "check")
-        return { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } };
+        return {
+          status: "answered",
+          value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+        };
       const everyReply = rule.ruleId === koreanId;
       return {
         status: "answered",
@@ -186,7 +189,12 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       call.stage === "check"
         ? {
             status: "answered",
-            value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+            value: {
+              schemaVersion: 1,
+              verdict: "disagree",
+              reasonIds: ["misses_governed_work"],
+              missedPaths: [],
+            },
           }
         : provider([])(rule)(call);
     expect(await cycle(root, disagree)).toMatchObject({ derived: 0, unsure: 2 });
@@ -339,7 +347,12 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
         call.stage === "check"
           ? {
               status: "answered",
-              value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+              value: {
+                schemaVersion: 1,
+                verdict: "disagree",
+                reasonIds: ["misses_governed_work"],
+                missedPaths: [],
+              },
             }
           : provider(calls)(rule)(call);
     await cycle(root, disagree([]));
@@ -387,7 +400,12 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
         call.stage === "check"
           ? {
               status: "answered",
-              value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+              value: {
+                schemaVersion: 1,
+                verdict: "disagree",
+                reasonIds: ["misses_governed_work"],
+                missedPaths: [],
+              },
             }
           : provider(calls)(rule)(call);
     await cycle(root, disagree([]));
@@ -471,7 +489,12 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
         calls.push("aaa:check");
         return {
           status: "answered",
-          value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+          value: {
+            schemaVersion: 1,
+            verdict: "disagree",
+            reasonIds: ["misses_governed_work"],
+            missedPaths: [],
+          },
         };
       }
       if (rule.ruleId !== koreanId || call.stage !== "derive") return provider(calls)(rule)(call);

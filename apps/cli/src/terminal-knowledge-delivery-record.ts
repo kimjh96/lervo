@@ -13,6 +13,7 @@ import {
 import {
   knowledgeStoreWritable,
   recordKnowledgeDelivery,
+  ruleDeliveryFormWritable,
   type DeliverableKnowledgeRules,
   type KnowledgeDeliveryRecord,
 } from "@lervo/repository-knowledge-runtime";
@@ -38,6 +39,8 @@ export type TerminalDeliveryRecord = Pick<
   | "outputCharacters"
   | "memory"
   | "memoryCharacters"
+  | "ruleForms"
+  | "callKinds"
 > & {
   session: TerminalKnowledgeSession;
   /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
@@ -52,7 +55,10 @@ export type TerminalDeliveryRecord = Pick<
 };
 
 /**
- * Records one delivery that selected rules or memory while the hook still answers with it, keeps
+ * Records one delivery that selected rules or memory, or, where the forms can be recorded
+ * (ADR-0853), one that carried the rules for every reply or answers the start of an emptied
+ * context, so the emptying is on record even when nothing was given. Records only while the hook
+ * still answers with it, names when the context was last emptied, keeps
  * each loaded rule file's text where a later change can show it, and queues a context delivery to
  * observe. A deny reason is not context the hook
  * adds, so only context deliveries wait to be observed. A recorded delivery carries the memory
@@ -82,11 +88,12 @@ export function knowledgeDeliveryRecorder(
           () => 0,
         );
   return async ({ session, observedMemory = [], transcriptOffset: at, observe, ...delivery }) => {
-    if (
-      !answering() ||
-      (delivery.selectedRuleIds.length === 0 &&
-        (delivery.memory?.selectedMemoryIds.length ?? 0) === 0)
-    )
+    const { contextStartedAt } = session;
+    const selected =
+      delivery.selectedRuleIds.length + (delivery.memory?.selectedMemoryIds.length ?? 0) > 0;
+    const formsAlone =
+      (delivery.ruleForms?.length ?? 0) > 0 || contextStartedAt === input.now.toISOString();
+    if (!answering() || !(selected || (formsAlone && ruleDeliveryFormWritable(storage))))
       return session;
     await retainDeliveredRuleTexts(storage, rules, delivery.loadedRuleIds).catch(() => undefined);
     const memorySelection = meter?.take();
@@ -96,6 +103,7 @@ export function knowledgeDeliveryRecorder(
         {
           ...delivery,
           ...(memorySelection === undefined ? {} : { memorySelection }),
+          ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
           sessionDigest: sha256(input.providerSessionId),
           agentId: input.agentId,
           adapter: input.provider,
@@ -124,7 +132,10 @@ export function knowledgeDeliveryRecorder(
   };
 }
 
-/** What one call's selection records, or null when it chose no rule and no memory. */
+/**
+ * What one call's selection records, or null when it chose no rule and no memory. A session start
+ * that chose nothing still has one, since it may be where the context was emptied (ADR-0853).
+ */
 export function selectionRecord(
   call: TerminalKnowledgeCall,
   selection: ReturnType<typeof selectKnowledgeDelivery>,
@@ -133,13 +144,15 @@ export function selectionRecord(
   memoryText: string,
 ): Omit<TerminalDeliveryRecord, "session"> | null {
   const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
-  if (selection.selectedRuleIds.length === 0 && !memoryChosen) return null;
+  if (selection.selectedRuleIds.length === 0 && !memoryChosen && call.kind !== "session_start")
+    return null;
   return {
     trigger: call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
     decision: selection.decision === "deny" ? "deny" : "context",
     selectedRuleIds: selection.selectedRuleIds,
     loadedRuleIds: selection.loadedRuleIds,
     omittedRules: selection.omittedRules,
+    ruleForms: selection.ruleForms,
     outputCharacters: selection.text.length + memoryText.length,
     observedMemory: observedMemoryOf(remembered, memory),
     ...(remembered === null || !memoryChosen

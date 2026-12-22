@@ -20,7 +20,7 @@ function corrections(overrides: Partial<AgentMemoryCorrections> = {}): AgentMemo
     withLesson: rate(0, 0),
     beforeLesson: rate(0, 0),
     withoutLesson: rate(0, 0),
-    repeated: { corrected: 0, repeated: 0 },
+    repeated: { corrected: 0, repeated: 0, fileShare: null },
     ...overrides,
   };
 }
@@ -32,7 +32,7 @@ const use = (loaded: number, used: number, loadedUnacknowledged = 0): KnowledgeU
   loadedUnacknowledged,
 });
 
-const baselineRepeated = { corrected: 121, repeated: 82 };
+const baselineRepeated = { corrected: 110, repeated: 53, fileShare: 0.2 };
 
 // The delivery and store targets have their own tests; these windows carry none of their data.
 const deliveries = {
@@ -57,19 +57,19 @@ describe("agent memory report targets (ADR-0726)", () => {
     expect(targets.unusedAgents).toEqual({ received: 0, agents: [], verdict: "too_few" });
   });
 
-  it("judges repeated corrections against half the baseline window's share", () => {
-    const judge = (corrected: number, repeated: number, baseline = baselineRepeated) =>
+  it("judges repeated corrections against half the baseline window's file share", () => {
+    const judge = (corrected: number, fileShare: number, baseline = baselineRepeated) =>
       judgeAgentMemoryTargets({
-        corrections: corrections({ repeated: { corrected, repeated } }),
+        corrections: corrections({ repeated: { corrected, repeated: corrected, fileShare } }),
         baselineRepeated: baseline,
         ...deliveries,
         byReceiver: {},
       }).repeated;
-    // 82 of 121 is 67.8%, so the target is 33.9%.
-    expect(judge(30, 10)).toMatchObject({ verdict: "met", target: 82 / 121 / 2 });
-    expect(judge(67, 51)).toMatchObject({ verdict: "missed", share: 51 / 67 });
+    // Every work repeats on some file here: only the share of files is judged.
+    expect(judge(30, 0.1)).toMatchObject({ verdict: "met", share: 0.1, target: 0.1 });
+    expect(judge(30, 0.11)).toMatchObject({ verdict: "missed", share: 0.11, baselineShare: 0.2 });
     expect(judge(29, 0).verdict).toBe("too_few");
-    expect(judge(30, 10, { corrected: 29, repeated: 20 }).verdict).toBe("no_baseline");
+    expect(judge(30, 0.1, { ...baselineRepeated, corrected: 29 }).verdict).toBe("no_baseline");
   });
 
   it("judges corrections with a lesson only over enough works and against a rate before", () => {

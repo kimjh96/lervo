@@ -21,6 +21,7 @@ import {
   staleWorkstreamEntryCount,
 } from "./terminal-compact-format.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
+import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { formatLearnedNotice } from "./learned-notice-format.js";
 import { pendingTurnGovernance, readTurnGovernance } from "./turn-governance.js";
@@ -330,7 +331,8 @@ function sessionTurnGovernance(
   return session === undefined
     ? Promise.resolve(null)
     : readTurnGovernance(input.root).then(
-        (state) => pendingTurnGovernance(state, session),
+        (state) =>
+          pendingTurnGovernance(state, terminalProviderSessionDigest(input.provider, session)),
         () => null,
       );
 }

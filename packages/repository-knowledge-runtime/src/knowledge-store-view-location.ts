@@ -80,6 +80,13 @@ export async function knowledgeStoreViewOf(
   return (await readKnowledgeStoreViewRegistration(location)) === null ? null : location;
 }
 
+/** The commit Lervo assembled for the view `root` lies in, or `null` for any other root. */
+export async function knowledgeStoreViewBaseOf(root: string): Promise<string | null> {
+  const location = await knowledgeStoreViewOf(root);
+  if (location === null) return null;
+  return (await readKnowledgeStoreViewRegistration(location))?.baseCommit ?? null;
+}
+
 export class KnowledgeStoreViewRootError extends Error {
   readonly code = "knowledge_store_view_root";
 

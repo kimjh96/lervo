@@ -5,7 +5,10 @@ import {
 } from "../src/repository-snapshot-git-ignored.js";
 
 const ports = vi.hoisted(() => ({ execute: vi.fn() }));
-vi.mock("../src/repository-snapshot-git-run.js", () => ({ runSnapshotGit: ports.execute }));
+vi.mock("../src/repository-snapshot-git-run.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/repository-snapshot-git-run.js")>()),
+  runSnapshotGit: ports.execute,
+}));
 beforeEach(() => vi.resetAllMocks());
 
 describe("Git ignored-path availability", () => {

@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 // @ts-expect-error The repository format-ownership check is plain ESM.
 import * as formatOwnership from "../../../scripts/quality/lib/format-ownership.mjs";
+// @ts-expect-error The repository frozen-list reader is plain ESM.
+import * as frozenFormatList from "../../../scripts/quality/lib/frozen-format-list.mjs";
 
 import { lintKnowledgeAuthorityAgreement } from "../src/knowledge-authority-agreement.js";
 import { readKnowledgeAliases } from "../src/knowledge-store-migration-aliases.js";
@@ -367,7 +369,7 @@ describe("knowledge store migration", () => {
       await formatOwnership.frozenFormatListProblems(
         checkout,
         async () => changed,
-        async () => formatOwnership.frozenFormatPathsIn(base),
+        async () => frozenFormatList.frozenFormatPathsIn(base),
       ),
     ).toEqual([]);
   });

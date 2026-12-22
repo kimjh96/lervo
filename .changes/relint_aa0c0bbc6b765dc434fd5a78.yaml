@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_aa0c0bbc6b765dc434fd5a78"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "When an agent receives the answer to a question another agent asked, the message now names that question."

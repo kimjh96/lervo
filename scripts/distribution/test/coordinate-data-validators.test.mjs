@@ -6,7 +6,7 @@ function schema() {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     oneOf: [
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27, 28, 29, 30,
+      27, 28, 29, 30, 31,
     ].map((version) => ({
       type: "object",
       required: ["selectedEventSchemaVersion"],
@@ -51,7 +51,7 @@ it("refuses a branch set unless required discriminator values prove exclusivity"
   }
 });
 
-it("compiles every selected writer discriminator through schema 30", () => {
+it("compiles every selected writer discriminator through schema 31", () => {
   const ids = coordinateDataValidatorIds({ addSchema() {} }, schema());
   expect(Object.keys(ids)).toEqual([
     "v1",
@@ -84,5 +84,6 @@ it("compiles every selected writer discriminator through schema 30", () => {
     "v28",
     "v29",
     "v30",
+    "v31",
   ]);
 });

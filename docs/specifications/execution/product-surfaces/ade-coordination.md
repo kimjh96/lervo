@@ -522,6 +522,9 @@ The [craft rules](ade-craft.md) apply: finished work shows nothing, and only wha
 | `seal_superseded`                 | The head no longer descends from the requested head. Nothing was sealed.                                               |
 | `workspace_integration_pending`   | Retire refused while a sealed generation waits for integration. Nothing changed.                                       |
 | `workspace_worktree_unresolved`   | Retire found the conversation's checkout still on disk or registered, but not as its worktree. Nothing changed.        |
+| `workspace_partly_removed`        | Something stopped an owner's removal after a folder went. Details say what and why; `workspace.left` names what stays. |
+| `worktrees_unreadable`            | Git or a folder could not be read, so which worktrees stand is unknown. Retire removed nothing.                        |
+| `workspace_members_unknown`       | `workspace.left`: a member's record is, or may be, gone. Details name the folders found; others are unknown.           |
 | `verification_unconfigured`       | The project configures no suite. Sealed changes wait for integration.                                                  |
 | `publication_diverged`            | The remote batch branch moved. Lervo pushed nothing and never force-pushes.                                            |
 | `publication_credentials_missing` | No remote or no signed-in forge client. Integration goes on locally; the pull request waits.                           |

@@ -3,6 +3,7 @@
 import {
   actionCheckCauseEventSchemaVersion,
   memoryDeliveryMeasureEventSchemaVersion,
+  ruleDeliveryFormEventSchemaVersion,
   turnRulesCheckedEventSchemaVersion,
 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
@@ -43,6 +44,13 @@ export const MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION = memoryDeliveryMeasur
  * carries them is written at 29 once a repository's writer selects 29; below it, without them.
  */
 export const ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION = actionCheckCauseEventSchemaVersion;
+
+/**
+ * The form each rule of an answer arrived in and the kind of each call it answered (ADR-0853) are
+ * schema 31's only addition. A delivery that carries them is written at 31 once a repository's
+ * writer selects 31; below it, without them, and one that would carry nothing else is not written.
+ */
+export const RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION = ruleDeliveryFormEventSchemaVersion;
 
 export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
@@ -93,6 +101,11 @@ export function memoryDeliveryMeasureWritable(storage: KnowledgeStoreStorage): b
 /** Whether this repository's writer records a failed-open check's cause and token (schema 29). */
 export function actionCheckCauseWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION;
+}
+
+/** Whether this repository's writer records rule forms and call kinds (schema 31) yet. */
+export function ruleDeliveryFormWritable(storage: KnowledgeStoreStorage): boolean {
+  return (storage.writableEventSchemaVersion ?? 1) >= RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION;
 }
 
 /** The schema the store's events are written at: 21 once the writer selects it, else 20. */

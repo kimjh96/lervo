@@ -33,6 +33,7 @@ import {
   roomRouteResultSchema,
   roomSessionSchema,
 } from "./application-room-results.js";
+import { attentionReadResultSchema } from "./application-attention-results.js";
 import { workReadResultSchema } from "./application-work-results.js";
 import {
   providerCapabilitiesSchema,
@@ -42,6 +43,7 @@ import {
   repositorySummarySchema,
   workspaceListResultSchema,
   workspaceRetireResultSchema,
+  workspaceLeftResultSchema,
   workspaceRestoreResultSchema,
   workspaceRenameResultSchema,
   workspacePinResultSchema,
@@ -121,6 +123,7 @@ const coreLinkDefinitions: readonly (readonly [string, object])[] = [
     providerSummarySchema,
     providerListResultSchema,
     workspaceRetireResultSchema,
+    workspaceLeftResultSchema,
     workspaceRestoreResultSchema,
     workspaceRenameResultSchema,
     workspacePinResultSchema,
@@ -152,6 +155,7 @@ const coreLinkDefinitions: readonly (readonly [string, object])[] = [
     roomAnswersResultSchema,
     roomRouteResultSchema,
     workReadResultSchema,
+    attentionReadResultSchema,
   ].map((schema) => [schema.title, schema] as const),
   ...[
     ...coreLinkRequestSchemas,

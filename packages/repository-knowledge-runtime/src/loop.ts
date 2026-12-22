@@ -6,6 +6,7 @@ import { coalescedRefresh } from "./resident-projection-refresh.js";
 import { residentCycleHealth } from "./resident-cycle-health.js";
 import type { KnowledgeResidentState } from "./resident-health.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
+import { residentActivity, type ResidentActivity } from "./resident-activity.js";
 import { residentFingerprint } from "./resident-fingerprint.js";
 import { residentLocalWakeAt } from "./resident-local-wake.js";
 import { startResidentRetention } from "./resident-retention.js";
@@ -55,6 +56,23 @@ function residentObservers(
   };
 }
 
+/** Asks for the host's one full-cycle admission; the cycle counts as waiting until the answer. */
+function admitFullCycle(
+  input: AutonomousKnowledgeWorkerInput,
+  activity: ResidentActivity,
+  signal: AbortSignal,
+  onWait: () => void,
+) {
+  return activity.admission(() =>
+    acquireFullCycleAdmission({
+      repositoryRoot: input.storage.paths.repositoryRoot,
+      signal,
+      ...(input.admissionDirectory === undefined ? {} : { directory: input.admissionDirectory }),
+      onWait,
+    }),
+  );
+}
+
 /**
  * The standalone host needs no Hub. Startup, event and repository wakeups, and an adaptive
  * reconciliation timer share one owner; an unchanged change fence skips the full cycle.
@@ -63,6 +81,7 @@ export function startAutonomousKnowledgeWorker(
   input: AutonomousKnowledgeWorkerInput,
 ): () => Promise<void> {
   const { base, ceiling } = residentCadence(input);
+  const activity = input.activity ?? residentActivity();
   const root = input.storage.paths.repositoryRoot;
   const wakeOffset = residentWakeOffset(input.storage.manifest.projectId);
   const controller = new AbortController();
@@ -116,12 +135,9 @@ export function startAutonomousKnowledgeWorker(
     const owned = new AbortController();
     ownedCycle = owned;
     const cycleSignal = AbortSignal.any([signal, owned.signal]);
-    const admission = await acquireFullCycleAdmission({
-      repositoryRoot: root,
-      signal: cycleSignal,
-      ...(input.admissionDirectory === undefined ? {} : { directory: input.admissionDirectory }),
-      onWait: () => report("busy", "knowledge_cycle_admission_wait"),
-    });
+    const admission = await admitFullCycle(input, activity, cycleSignal, () =>
+      report("busy", "knowledge_cycle_admission_wait"),
+    );
     try {
       if (health.state() !== "running") report("running", null);
       return await runAutonomousKnowledgeWorker({
@@ -249,7 +265,7 @@ export function startAutonomousKnowledgeWorker(
   const trigger = residentCycleTrigger({
     signal,
     debounceMilliseconds: input.wakeDebounceMilliseconds ?? 30_000,
-    run: runCycle,
+    run: () => activity.cycle(runCycle),
     onWake: () => {
       woken = true;
       failureStreak = 0;

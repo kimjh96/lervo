@@ -7,12 +7,12 @@ import {
   relationWebTaxonomy,
 } from "@lervo/repository-knowledge";
 
-/** A Markdown document larger than this is not read at Stop; its names wait for the index. */
+/** A Markdown document larger than this is not read here; its names wait for the index. */
 const MAXIMUM_DOCUMENT_BYTES = 512 * 1024;
 
 /**
  * ADR-0862: the code paths a document this turn wrote names, which the governing index, rebuilt
- * only after tracked Markdown changes, cannot know at this Stop. A document counts when its current
+ * only after tracked Markdown changes, cannot know yet. A document counts when its current
  * bytes govern by the index's own rule (`documentGovernsNow`) and the relation web reads it,
  * whether or not the index has read it yet; it names a path as the full repository path in inline code, or as a Markdown link that
  * resolves to it. A document that cannot be read, or a checkout whose layout cannot be read, names

@@ -84,6 +84,17 @@ export const eventWriterCoordinateSchema = {
     {
       type: "object",
       properties: {
+        schemaVersion: { type: "integer", const: 30 },
+        projectId: projectIdSchema,
+        selectedEventSchemaVersion: { type: "integer", const: 31 },
+        activationEvidence: activationValueSchema,
+      },
+      required: ["schemaVersion", "projectId", "selectedEventSchemaVersion", "activationEvidence"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
         schemaVersion: { type: "integer", const: 29 },
         projectId: projectIdSchema,
         selectedEventSchemaVersion: { type: "integer", const: 30 },

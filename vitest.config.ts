@@ -64,6 +64,7 @@ export default defineConfig({
       "@lervo/interaction": fromRoot("./packages/interaction/src/index.ts"),
       "@lervo/interaction-sqlite": fromRoot("./packages/interaction-sqlite/src/index.ts"),
       "@lervo/knowledge-graph": fromRoot("./packages/knowledge-graph/src/index.ts"),
+      "@lervo/bounded-process": fromRoot("./packages/bounded-process/src/index.ts"),
       "@lervo/sqlite-connection": fromRoot("./packages/sqlite-connection/src/index.ts"),
       "@lervo/node-runtime": fromRoot("./apps/node-runtime/src/index.ts"),
       "@lervo/orchestrator": fromRoot("./packages/orchestrator/src/index.ts"),

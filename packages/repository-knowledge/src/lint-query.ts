@@ -5,6 +5,7 @@ import { loadDecisionTaxonomy, loadProjectManifest } from "@lervo/project";
 import { parseManagedMarkdownBlocks } from "@lervo/documents";
 import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
+import { lintConceptPublication } from "./concept-publication-lint.js";
 import { sha256, stableId } from "./integrity.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
@@ -602,27 +603,15 @@ export async function lintRepositoryKnowledge(
         message: `${concept.path} conflicts with ${existing}.`,
       });
     } else claimedPaths.set(concept.path, concept.conceptId);
-    const publication = safePublicationPath(root, concept.path);
-    if (publication === null) {
-      issues.push({
-        code: "publication_outside_repository",
-        severity: "error",
-        path: stored.file,
-        message: `${concept.path} escapes the repository.`,
-      });
-      continue;
-    }
-    try {
-      const stats = await lstat(publication);
-      if (!stats.isFile() || stats.isSymbolicLink()) throw new Error();
-    } catch {
-      issues.push({
-        code: "publication_missing",
-        severity: "error",
-        path: concept.path,
-        message: "The concept publication does not exist as a regular file.",
-      });
-    }
+    const publication = await lintConceptPublication({
+      root,
+      file: stored.file,
+      concept,
+      snapshot: { currentUnits: currentUnitVersions, materialized: currentManifest !== undefined },
+    });
+    if (publication !== null) issues.push(publication);
+    // Nothing else is judged for a path outside the repository.
+    if (publication?.code === "publication_outside_repository") continue;
     const stale = concept.sourceUnitVersionIds.filter((id) => !currentUnitVersions.has(id));
     if (stale.length > 0) {
       issues.push({

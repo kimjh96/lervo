@@ -49,7 +49,7 @@ export {
 export type { AgentMemoryCycleResult } from "./agent-memory-cycle.js";
 export {
   recordWorkMemory,
-  workMemoryEntry,
+  workMemoryEntries,
   type WorkMemoryAgent,
   type WorkMemoryChange,
 } from "./agent-memory-from-work.js";

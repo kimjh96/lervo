@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_365945b0145eea5b1ab721cd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Check every document whose code changed since the last check, even when main moved in between, and show one meaning of stale documents."

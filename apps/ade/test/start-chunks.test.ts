@@ -7,7 +7,7 @@ import type { HireMenuProps } from "../src/features/agents/view/HireMenu";
 import type { Adapters, Application } from "../src/ports";
 import { everyMessage } from "./every-message";
 
-// The start screen's own chunks (pli_a94c365f): the first-run welcome, the kept-changes notice,
+// The start screen's own chunks (pli_a94c365f): the first-run welcome, the removal notes,
 // and the hire menu. A chunk whose request was cut off must leave a failed state that the place
 // it opens shows, never a rejection nobody handles and a place that stays blank.
 
@@ -58,7 +58,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   afterEach(() => {
     process.off("unhandledRejection", keep);
     vi.doUnmock("../src/features/start/view/FirstRunWelcome");
-    vi.doUnmock("../src/features/start/view/KeptChangesNotice");
+    vi.doUnmock("../src/features/start/view/RemovalNotes");
     vi.doUnmock("../src/features/agents/view/HireMenu");
     vi.doUnmock("../src/features/workspaces");
     vi.doUnmock("react");
@@ -89,23 +89,31 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(settled).toBe(true);
   });
 
-  it("shows the kept-changes notice's failure only while there is something to say", async () => {
-    cutOff("../src/features/start/view/KeptChangesNotice");
-    // The store's server snapshot is its initial state, so the notice's two readers stand in for
-    // it: whether there is something to say is all the loader reads.
+  it("shows the removal notes' failure only while there is something to say", async () => {
+    cutOff("../src/features/start/view/RemovalNotes");
+    // A store's server snapshot is its initial state, so the notes' readers stand in for it:
+    // whether there is something to say is all the loader reads.
     const kept = { restore: null as string | null, uncertain: false, failure: null };
+    const left = { paths: [] as string[], unread: [] as object[] };
     vi.doMock("../src/features/workspaces", () => ({
+      useLeftFolders: <T>(select: (state: typeof left) => T) => select(left),
       useKeptChanges: <T>(select: (state: typeof kept) => T) => select(kept),
       keptNotice: (state: typeof kept) => (state.restore === null ? null : {}),
     }));
-    const notice = await import("../src/features/start/view/LazyKeptChangesNotice");
-    notice.preloadKeptChangesNotice();
+    const notes = await import("../src/features/start/view/LazyRemovalNotes");
+    notes.preloadRemovalNotes();
     await settle();
 
     expect(unhandled).toEqual([]);
-    expect(await text(notice.KeptChangesNotice)).toBe("");
+    expect(await text(notes.RemovalNotes)).toBe("");
     kept.restore = "git stash apply kept";
-    expect(await text(notice.KeptChangesNotice)).toBe(FAILED_TEXT);
+    expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
+    kept.restore = null;
+    left.unread = [{}];
+    expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
+    left.unread = [];
+    left.paths = ["/work/web-fix"];
+    expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
   });
 
   it("leaves no rejection behind when the hire menu's chunk was cut off", async () => {

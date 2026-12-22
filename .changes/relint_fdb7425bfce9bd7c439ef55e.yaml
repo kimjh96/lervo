@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fdb7425bfce9bd7c439ef55e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge convergence runs several stages in one turn: its 30 seconds start at the first stage, and clearing a superseded request no longer takes the turn."

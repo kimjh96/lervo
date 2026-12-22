@@ -33,6 +33,10 @@ routes:
     path: knowledge/store
     priority: 98
     description: "Where Lervo knowledge lives outside the repository: the Lervo store, its single writer and versions, delivery of changes to working agents, and migration out of repositories."
+  - id: knowledge.store.agent-memory
+    path: knowledge/store/agent-memory
+    priority: 97
+    description: "What becomes an agent's own memory from its work and from the reviews that send it back, and when a later session of that agent is given it."
   - id: knowledge.store.call-acts
     path: knowledge/store/call-acts
     priority: 97
@@ -53,6 +57,10 @@ routes:
     path: knowledge/maintenance/admission
     priority: 98
     description: "When a resident's cycle may claim maintenance work: which stage it claims only while the turn has a provider call, what stays queued instead of settling as waiting, and which kind of work gets an open foreground share."
+  - id: knowledge.maintenance.cycle-observation
+    path: knowledge/maintenance/cycle-observation
+    priority: 98
+    description: "How a resident cycle reads the repository: how its change fence and source captures run Git and read files, and what they may hold up while they run."
   - id: knowledge.maintenance.wakes
     path: knowledge/maintenance/wakes
     priority: 98
@@ -145,6 +153,10 @@ routes:
     path: coordination/deliberation
     priority: 84
     description: "Scope carried from the legacy title terms: deliberation."
+  - id: coordination.work-records.workspace-folders
+    path: coordination/work-records/workspace-folders
+    priority: 86
+    description: "What becomes of the folders Lervo makes for conversations: what an owner's removal looks at, takes, and leaves, and what is bounded while a folder rests."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85

@@ -24,9 +24,9 @@ import { loadHistoricalAcceptanceByAuthority } from "./historical-acceptance.js"
 import { repositoryObservationRetention } from "./repository-observation-retention.js";
 import { observeUnlessUpgradeWaits, type UpgradePreemptionSource } from "./upgrade-preemption.js";
 
-function repositoryFence(root: string): string {
+async function repositoryFence(root: string): Promise<string> {
   try {
-    return convergenceRepositoryDigest(root);
+    return await convergenceRepositoryDigest(root);
   } catch (error) {
     if (error instanceof KnowledgeConvergenceRuntimeError) throw error;
     throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_unavailable", {
@@ -45,8 +45,9 @@ async function observeConvergenceRepository(
   signal: AbortSignal,
   openingFence?: string,
 ) {
-  // A caller's fence, observed synchronously right before this call, is that same opening.
-  const fence = openingFence ?? repositoryFence(root);
+  // A caller's fence, observed right before this call, is that same opening. A change that lands
+  // while the fence itself is read differs from the closing fence, so it is captured again.
+  const fence = openingFence ?? (await repositoryFence(root));
   const { manifest, policy, scan } = await scanCompleteConfiguredRepositoryKnowledge(root, {
     signal,
   });
@@ -56,10 +57,8 @@ async function observeConvergenceRepository(
     canonicalJson({ contract: "background-knowledge-convergence-v1", policy }),
   );
   // The obligations are the closing changed paths that the capture's snapshot hash binds.
-  const { capture: after, changedPaths: afterChanged } = captureConvergenceSourcesWithChangedPaths(
-    root,
-    policyHash,
-  );
+  const { capture: after, changedPaths: afterChanged } =
+    await captureConvergenceSourcesWithChangedPaths(root, policyHash);
   signal.throwIfAborted();
   const [normalization, currency, candidates] = await Promise.all([
     inspectConfiguredDocumentNormalization({ repositoryRoot: root, preparedScan: scan }),
@@ -67,7 +66,7 @@ async function observeConvergenceRepository(
     listCanonicalizationCandidates(root),
   ]);
   // One complete byte capture; the cheap repository fence proves nothing moved around it.
-  if (repositoryFence(root) !== fence)
+  if ((await repositoryFence(root)) !== fence)
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
   // ADR-0715: a resident keeps this observation across cycles, so it keeps only what discovery
   // reads from the scan, each source's classification and reason, never the scanned contents.
@@ -299,7 +298,7 @@ export function cycleScopedConvergenceDiscovery(
     let repositoryKey: string | null;
     let digest: string | undefined;
     try {
-      digest = convergenceRepositoryDigest(root);
+      digest = await convergenceRepositoryDigest(root);
       repositoryKey = `${digest}:${materialization()}`;
     } catch {
       repositoryKey = null;
