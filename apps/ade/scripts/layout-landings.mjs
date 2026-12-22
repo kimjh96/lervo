@@ -90,7 +90,7 @@ const closedLineInView = (page) =>
  * Opens the closed line nearest the view's middle and lands the later page that waits: while the
  * line's space moves (`moving`), or in the frame its space settled, after the line let go of its
  * edge and before the view judged where the line left the end (`settled`; Bora on #1678). Reads
- * how far the line and the bottom of its row moved once both settled.
+ * how far the line and the top of its row moved once both settled.
  */
 const openAsPageLands = (page, when = "moving") =>
   page.evaluate(
@@ -111,10 +111,11 @@ const openAsPageLands = (page, when = "moving") =>
       if (button === null) return null;
       const row = button.closest("[data-index]");
       globalThis.__held = row;
-      // Details open above the pressed line, so the row grows up from its bottom: the line and
-      // the rows below it hold, and the row's top moves by the details' height (76dec7ccb).
+      // Details open under the pressed line again (25f7233bd), so the row grows down from its
+      // top: the line and the rows above it hold, and the row's bottom moves by the details'
+      // height, 100.25 px in both scenes once the window kept later pages whole (2026-12-22).
       const lineBefore = button.getBoundingClientRect().top;
-      const bottomBefore = row.getBoundingClientRect().bottom;
+      const topBefore = row.getBoundingClientRect().top;
       const end = globalThis.__layout.earlierEnd();
       button.click();
       const frame = () => new Promise((done) => requestAnimationFrame(done));
@@ -153,7 +154,7 @@ const openAsPageLands = (page, when = "moving") =>
         moved: globalThis.__layout.earlierEnd() !== end,
         expanded: button.getAttribute("aria-expanded"),
         lineMoved: button.isConnected ? button.getBoundingClientRect().top - lineBefore : null,
-        bottomMoved: row.isConnected ? row.getBoundingClientRect().bottom - bottomBefore : null,
+        topMoved: row.isConnected ? row.getBoundingClientRect().top - topBefore : null,
       };
     },
     { wait: REST_READ_MS, when },
@@ -302,7 +303,7 @@ const openWhileLanding = async (page, when) => {
   );
   for (const [what, moved] of [
     ["opened line", opened.lineMoved],
-    ["bottom of the opened line's row", opened.bottomMoved],
+    ["top of the opened line's row", opened.topMoved],
   ])
     assert.ok(
       moved !== null && Math.abs(moved) < STILL_PX,
