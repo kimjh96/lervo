@@ -11,7 +11,11 @@ import {
   type OwnerWork,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
-import { readWorkLedger, readWorkLedgerFoldNote } from "@lervo/repository-knowledge-runtime";
+import {
+  readWorkLedger,
+  readWorkLedgerFoldNote,
+  readWorkLedgerWithin,
+} from "@lervo/repository-knowledge-runtime";
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
@@ -49,7 +53,7 @@ function unkeptFold(root: string, dataDirectory: string): UnkeptWorkLedgerFold |
 }
 
 /** Why the records of a repository cannot be used, and why its fold was not kept. */
-async function unavailable(root: string): Promise<{
+export async function unavailableWork(root: string): Promise<{
   readonly records: UnavailableWorkRecords | null;
   readonly fold: UnkeptWorkLedgerFold | null;
 }> {
@@ -61,7 +65,8 @@ async function unavailable(root: string): Promise<{
           records: { path: root, reason: "inactive", code: await notRaised(root) },
           fold: null,
         };
-      readWorkLedger(storage);
+      // Without a kept fold this reads every work event, so the core answers others between pages.
+      await readWorkLedgerWithin(storage, Number.POSITIVE_INFINITY);
       return { records: null, fold: unkeptFold(root, storage.paths.data) };
     } finally {
       await storage.close();
@@ -122,7 +127,9 @@ export async function readWorkAttention(
   ) => Promise<DefaultBranchReading> = onDefaultBranch,
 ): Promise<Required<WorkAttention>> {
   const roots = await listRegisteredRepositories(registryPath).catch(() => []);
-  const found = await Promise.all(roots.map(({ repositoryRoot }) => unavailable(repositoryRoot)));
+  const found = await Promise.all(
+    roots.map(({ repositoryRoot }) => unavailableWork(repositoryRoot)),
+  );
   let work: readonly OwnerWork[] = [];
   try {
     const ledger = readWorkLedger(storage);
