@@ -85,3 +85,18 @@ it("keeps the full digest for an owner and for a host without an ownership verdi
   expect(await sourceDigest(false)).toBe(nonOwnerRepositoryDigest(f.root));
   expect(await sourceDigest(false)).not.toBe(full);
 });
+
+it("falls back to the full digest when a non-owner cannot read the Git metadata directly (ADR-0599)", async () => {
+  const f = await fixture(true);
+  fixtures.push(f);
+  // Git finds this directory from the parent; the direct read looks for it only in the root.
+  await rename(resolve(f.root, ".git"), resolve(f.directory, ".git"));
+  await execute("git", ["-C", f.root, "config", "core.worktree", f.root]);
+  expect(() => nonOwnerRepositoryDigest(f.root)).toThrow(/ENOENT/u);
+  const observed = await convergenceSourceFingerprint({
+    repositoryRoot: f.root,
+    events: f.events,
+    owner: false,
+  });
+  expect(observed.sourceDigest).toBe(await convergenceRepositoryDigest(f.root));
+});
