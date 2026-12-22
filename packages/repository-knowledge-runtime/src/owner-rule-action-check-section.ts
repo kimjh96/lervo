@@ -8,12 +8,10 @@ import {
   type OwnerRuleActionCheckRow,
 } from "./owner-rule-action-checks.js";
 import type { ActionCheckScan } from "./owner-rule-action-check-reads.js";
+import { dayScanFailure, ownerRuleDayScanStart } from "./owner-rule-day-scan-start.js";
 import type { TurnJudgmentEntry } from "./owner-rule-turn-judgment-entry.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** How many earlier days' reports may name where the scan starts; past them it reads the store from its start. */
-export const ACTION_CHECK_SCAN_START_DAYS = 7;
 
 /** The day's action checks as a report states them. */
 export type OwnerRuleActionCheckSection =
@@ -42,35 +40,6 @@ export function actionCheckWindow(day: string): { from: string; to: string } {
   };
 }
 
-/**
- * Where the scan of `day` may start: after the newest record an earlier report's scan saw, when
- * that scan read before the window began. Every record of the window was appended at or after its
- * own time, so after that record. The margin of a second pair window covers the scan's own time.
- */
-async function scanStart(
-  day: string,
-  earlierReport: (day: string) => Promise<EarlierActionCheckReport | null>,
-): Promise<number> {
-  const before = Date.parse(actionCheckWindow(day).from) - ACTION_CHECK_PAIR_WINDOW_MS;
-  const start = Date.parse(`${day}T00:00:00.000Z`);
-  let afterSeq = 0;
-  for (let back = 1; back <= ACTION_CHECK_SCAN_START_DAYS; back += 1) {
-    const earlier = new Date(start - back * DAY_MS).toISOString().slice(0, 10);
-    const report = await earlierReport(earlier).catch(() => null);
-    const checks = report?.actionChecks;
-    if (checks?.status !== "read" || checks.throughSeq === null) continue;
-    if (Date.parse(report!.readAt) < before) afterSeq = Math.max(afterSeq, checks.throughSeq);
-  }
-  return afterSeq;
-}
-
-/** The failure's code, or its name: never its message, which may carry a path. */
-function failureReason(error: unknown): string {
-  const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code === "string" && code !== "") return code;
-  return error instanceof Error ? error.name : "unknown";
-}
-
 /** The day's action checks per agent, or why the store could not be read. */
 export async function ownerRuleActionCheckSection(input: {
   day: string;
@@ -83,7 +52,14 @@ export async function ownerRuleActionCheckSection(input: {
   for (const entry of input.entries)
     if (entry.agentId !== null) agents.set(entry.sessionDigest, entry.agentId);
   try {
-    const afterSeq = await scanStart(input.day, input.earlierReport);
+    // The margin of a second pair window covers the scan's own time.
+    const before = Date.parse(actionCheckWindow(input.day).from) - ACTION_CHECK_PAIR_WINDOW_MS;
+    const afterSeq = await ownerRuleDayScanStart(input.day, before, async (day) => {
+      const report = await input.earlierReport(day);
+      const checks = report?.actionChecks;
+      if (checks?.status !== "read") return null;
+      return { readAt: report!.readAt, throughSeq: checks.throughSeq };
+    });
     const scan = await input.scan({ ...actionCheckWindow(input.day), afterSeq });
     const from = `${input.day}T00:00:00.000Z`;
     return {
@@ -98,6 +74,6 @@ export async function ownerRuleActionCheckSection(input: {
       }),
     };
   } catch (error) {
-    return { status: "unreadable", reason: failureReason(error) };
+    return { status: "unreadable", reason: dayScanFailure(error) };
   }
 }

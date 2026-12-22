@@ -2,7 +2,10 @@
 // adapter, the one scope derivation uses, on the provider's fast tier. They are the turn's own
 // work, made within its `Stop`'s time left, so no background admission applies. Every call ends
 // at the deadline: an aborted call answers `timeout`, and nothing of it outlives the hook.
-import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
+import {
+  createNoCapabilityProviderJsonRunner,
+  type NoCapabilityProviderJsonRunner,
+} from "@lervo/repository-knowledge-compiler";
 import {
   noCapabilityJsonInvocationStrategy,
   type OwnerRuleTurnAsk,
@@ -27,8 +30,6 @@ export type OpenTurnJudgmentAsk = (
   deadline: number,
 ) => Promise<BoundTurnJudgmentAsk>;
 
-type Runner = { resolve(input: unknown, signal?: AbortSignal): Promise<unknown> };
-
 /**
  * Each runner is opened once per system prompt, the judgment's and the check's, and every call
  * on it starts a fresh provider session. Only named exports are imported, so the hook runtime
@@ -41,8 +42,8 @@ export const openTurnJudgmentAsk: OpenTurnJudgmentAsk = async (provider, deadlin
   // ADR-0799: the calls run after the served hook restored the server's own values, while the
   // server may apply another session's, so each spawns with the environment of the hook that asked.
   const environment = { ...process.env };
-  const runners = new Map<string, Promise<Runner>>();
-  const runner = (systemPrompt: string): Promise<Runner> => {
+  const runners = new Map<string, Promise<NoCapabilityProviderJsonRunner>>();
+  const runner = (systemPrompt: string): Promise<NoCapabilityProviderJsonRunner> => {
     let opened = runners.get(systemPrompt);
     if (opened === undefined) {
       opened = createNoCapabilityProviderJsonRunner({
@@ -58,11 +59,21 @@ export const openTurnJudgmentAsk: OpenTurnJudgmentAsk = async (provider, deadlin
   };
   const ask: OwnerRuleTurnAsk = async ({ systemPrompt, request }) => {
     const left = remaining();
-    if (left <= 0) return { status: "failed", reason: "timeout" } satisfies OwnerRuleTurnCallAnswer;
+    if (left <= 0)
+      return {
+        status: "failed",
+        reason: "timeout",
+        notCalled: true,
+      } satisfies OwnerRuleTurnCallAnswer;
     const signal = AbortSignal.timeout(Math.ceil(left));
     try {
-      const value = await (await runner(systemPrompt)).resolve(request, signal);
-      return { status: "answered", value };
+      const opened = await runner(systemPrompt);
+      // A runner that cannot report usage leaves it null, which reads as unknown.
+      const { value, usage } =
+        opened.resolveObserved === undefined
+          ? { value: await opened.resolve(request, signal), usage: null }
+          : await opened.resolveObserved(request, signal);
+      return { status: "answered", value, usage };
     } catch {
       return { status: "failed", reason: signal.aborted ? "timeout" : "call_failed" };
     }

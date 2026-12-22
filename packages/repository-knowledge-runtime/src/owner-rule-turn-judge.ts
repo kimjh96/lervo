@@ -20,6 +20,7 @@ import {
   type OwnerRuleTurnRuleDecision,
   type OwnerRuleTurnSubject,
 } from "@lervo/repository-knowledge";
+import type { ProviderJsonUsage } from "@lervo/repository-knowledge-compiler";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
 import type { TurnEvidencePlaces } from "./owner-rule-turn-evidence.js";
@@ -29,9 +30,14 @@ import type {
   TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
 
-/** A call's answer, or why there is none. */
+/**
+ * A call's answer, or why there is none. `usage` is what the provider reported for the call, null
+ * when it reported none, and absent where the caller's own ledger records it, as the resident's
+ * does. `notCalled` marks a call whose time was over before the provider was called.
+ */
 export type OwnerRuleTurnCallAnswer =
-  { status: "answered"; value: unknown } | { status: "failed"; reason: "call_failed" | "timeout" };
+  | { status: "answered"; value: unknown; usage?: ProviderJsonUsage | null }
+  | { status: "failed"; reason: "call_failed" | "timeout"; notCalled?: true };
 
 /** Runs one no-capability call in a fresh session, so the check never sees the judgment's. */
 export type OwnerRuleTurnAsk = (call: {

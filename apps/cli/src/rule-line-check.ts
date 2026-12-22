@@ -6,11 +6,13 @@
 import { lstat } from "node:fs/promises";
 
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import { sha256 } from "@lervo/repository-knowledge";
 import {
   claimLineCheck,
   finishLineCheck,
   judgedWords,
   judgeOwnerRuleTurn,
+  recordedJudgmentAsk,
   SEND_BACK_LOCK_WAIT_MS,
   turnJudgmentEvidence,
   type LineCheckClaim,
@@ -94,7 +96,19 @@ async function judged(
     turnRunning: true as const,
   };
   const bound = await ports.openAsk(input.provider, ports.clock() + LINE_CHECK_JUDGMENT_MS);
-  const judgment = await judgeOwnerRuleTurn({ rules, evidence, ask: bound.ask });
+  const ask = recordedJudgmentAsk({
+    root: input.evidenceRoot,
+    ask: bound.ask,
+    call: {
+      source: "line_check",
+      ...bound.judge,
+      sessionDigest: sha256(input.providerSessionId),
+      turnKey: null,
+      wordsEnd: words.end,
+    },
+    now: ports.now,
+  });
+  const judgment = await judgeOwnerRuleTurn({ rules, evidence, ask });
   return {
     unchecked: words.skipped + (judgment.status === "judged" ? 0 : read),
     judgment,

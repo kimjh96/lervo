@@ -62,6 +62,34 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     });
   });
 
+  it("records the calls of each Stop under the turn they judged (ADR-0875)", async () => {
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    await turnJudgmentAtStop(input, ports);
+    closeMarker();
+    transcript.lines.push(assistant("m2", "변경 내용을 확인했어요."));
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    const day = now.toISOString().slice(0, 10);
+    const starts = (
+      await readFile(resolve(root, `.lervo/state/knowledge/judgment-calls/${day}.jsonl`), "utf8")
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind: string; source: string })
+      .filter((line) => line.kind === "start");
+    expect(new Set(starts.map((line) => line.source))).toEqual(
+      new Set(["turn_end", "turn_after_hold"]),
+    );
+    for (const line of starts)
+      expect(line).toMatchObject({
+        sessionDigest: entry!.sessionDigest,
+        turnKey: entry!.turnKey,
+        wordsEnd: null,
+      });
+  });
+
   it("records a session no Lervo agent runs with no conversation", async () => {
     const { root, ports, input } = await setUp({ lines: [assistant("m1", "Now the diffs.")] });
     await turnJudgmentAtStop(input, { ...ports, agent: async () => null });
@@ -513,6 +541,7 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     };
     await walk(root);
     expect(files.sort()).toEqual([
+      ".lervo/state/knowledge/judgment-calls/2026-12-06.jsonl",
       ".lervo/state/knowledge/turn-judgments.json",
       ".lervo/state/knowledge/turn-judgments.json.lock",
     ]);
