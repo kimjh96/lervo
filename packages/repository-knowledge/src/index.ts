@@ -345,6 +345,7 @@ export * from "./knowledge-rule-scope-due.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
+export * from "./assignment-scope-judgment.js";
 export * from "./owner-rule-turn-judgment-decision.js";
 export * from "./turn-promise-requirement.js";
 export * from "./knowledge-rule-scope-derivation.js";

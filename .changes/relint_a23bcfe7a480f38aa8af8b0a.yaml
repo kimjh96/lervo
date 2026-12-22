@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a23bcfe7a480f38aa8af8b0a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge each assignment an agent gives out once against the owner's words it received, and send a narrower one back to its author at the next tool call with the owner's words"

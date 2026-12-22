@@ -54,6 +54,15 @@ function assigned(n: number, by: WorkAgent = yuna): readonly WorkLedgerEvent[] {
 const ledgerOf = (...events: (readonly WorkLedgerEvent[])[]) =>
   foldWorkLedger(events.flat(), EMPTY_WORK_LEDGER);
 
+/** What makes work `n` a judgeable assignment, with the author's other work around it. */
+const given = (n: number, others: number[]) => ({
+  assignment: {
+    itemId: `pli_${n.toString(16).padStart(24, "0")}`,
+    createdAt: at(n),
+    others: others.map((other) => `work ${other}`),
+  },
+});
+
 /** A line `T:<second> <text>` was recorded at that second; every other line says no time. */
 const reading = {
   lineTime: (line: string) => {
@@ -147,6 +156,33 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
     ).toEqual(["work 4"]);
   });
 
+  it("carry what an assignment is judged with, but not work the agent keeps or old neighbours", () => {
+    const early = assigned(1).map(
+      (event) =>
+        JSON.parse(
+          JSON.stringify(event).replaceAll(at(1), new Date(ms(1) - 11 * 60_000).toISOString()),
+        ) as WorkLedgerEvent,
+    );
+    const own = assignWork(EMPTY_WORK_LEDGER, {
+      itemId: `pli_${"0".repeat(22)}aa`,
+      by: yuna,
+      to: yuna,
+      parentId: null,
+      title: "own work",
+      doneWhen: "done",
+      after: [],
+      now: at(4),
+    });
+    if (!own.ok) throw new Error(own.code);
+    const ledger = ledgerOf(early, assigned(2), assigned(3, juno), own.events, assigned(5));
+    const written = workRecordsWritten(ledger, yuna, { since: ms(1), until: ms(9) });
+    expect(written.map(({ title, assignment }) => [title, assignment?.others])).toEqual([
+      ["work 2", ["work 5"]],
+      ["own work", undefined],
+      ["work 5", ["work 2"]],
+    ]);
+  });
+
   it("fall in one stretch each, and keep one place however the turn is cut", async () => {
     const lines = [
       "T:1 prompt",
@@ -162,9 +198,9 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
     const ledger = ledgerOf(assigned(5), assigned(6), assigned(9));
     const whole = await written(1, 7, ledger);
     expect(whole).toEqual([
-      { title: "work 5", doneWhen: "done 5", at: starts[2] },
-      { title: "work 6", doneWhen: "done 6", at: starts[4] },
-      { title: "work 9", doneWhen: "done 9", at: starts[6] },
+      { title: "work 5", doneWhen: "done 5", at: starts[2], ...given(5, [6, 9]) },
+      { title: "work 6", doneWhen: "done 6", at: starts[4], ...given(6, [5, 9]) },
+      { title: "work 9", doneWhen: "done 9", at: starts[6], ...given(9, [5, 6]) },
     ]);
     for (let cut = 2; cut < 7; cut += 1)
       expect([...(await written(1, cut, ledger)), ...(await written(cut, 7, ledger))]).toEqual(
@@ -181,8 +217,8 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
     ]);
     const ledger = ledgerOf(assigned(1), assigned(3), assigned(5));
     expect(await written(3, 4, ledger, 1)).toEqual([
-      { title: "work 3", doneWhen: "done 3", at: starts[1] },
-      { title: "work 5", doneWhen: "done 5", at: starts[2] },
+      { title: "work 3", doneWhen: "done 3", at: starts[1], ...given(3, [1, 5]) },
+      { title: "work 5", doneWhen: "done 5", at: starts[2], ...given(5, [1, 3]) },
     ]);
   });
 

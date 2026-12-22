@@ -7,6 +7,8 @@
 // `owner-rule-send-back-store.ts` keeps it.
 import { createHash } from "node:crypto";
 
+import type { AssignmentScopes } from "./assignment-scope-record.js";
+
 /** Where a judgment of the words came from. */
 export type RuleSendBackSource = "line_check" | "turn_judgment";
 
@@ -61,6 +63,8 @@ export interface RuleSendBackRecord {
    */
   unchecked: { stretches: number; bytes: number };
   sendBacks: RuleSendBack[];
+  /** The work it gave out, as judged against the owner's words (ADR-0883); absent for none. */
+  assignments?: AssignmentScopes;
   updatedAt: string;
 }
 

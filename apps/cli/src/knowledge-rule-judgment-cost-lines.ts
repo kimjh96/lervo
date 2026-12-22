@@ -13,6 +13,7 @@ const SOURCES = [
   ["line_check", "line checks"],
   ["turn_end", "turn ends"],
   ["turn_after_hold", "after a hold"],
+  ["assignment_scope", "assignment scope"],
 ] as const;
 
 const tokens = (count: Count["tokens"]) =>

@@ -11,6 +11,7 @@ import {
   violatedRuleIds,
 } from "@lervo/repository-knowledge-runtime";
 
+import { stopAssignmentScopes } from "./assignment-scope-check.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
@@ -249,6 +250,7 @@ async function judgeAfterHold(
     },
     now: ports.now,
   });
+  const scopes = stopAssignmentScopes(input, turn.agent, ports, deadline);
   // The stretch after the hold ends with the message the provider just reported; the stretch the
   // first `Stop` read ended before it.
   const judge = (
@@ -264,6 +266,7 @@ async function judgeAfterHold(
         lastMessage,
         openWork: records,
         rules: judged,
+        scopes,
       },
       input.provider,
       input.executionRoot,

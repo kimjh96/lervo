@@ -24,6 +24,7 @@ import {
   unheldTurns,
   violationPlace,
 } from "./turn-judgment-hold.js";
+import { stopAssignmentScopes } from "./assignment-scope-check.js";
 import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
@@ -315,7 +316,14 @@ export async function judgeWholeTurn(
     },
     now: ports.now,
   });
-  const result = await judgeTurnRange(job, input.provider, input.executionRoot, ports, ask);
+  const scopes = stopAssignmentScopes(input, turn.agent, ports, deadline);
+  const result = await judgeTurnRange(
+    { ...job, scopes },
+    input.provider,
+    input.executionRoot,
+    ports,
+    ask,
+  );
   const own = judgedTurnEntry(entry, job.rules, result, bound.judge, ports.now());
   let written = false;
   const reason = await recordAndHold(

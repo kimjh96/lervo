@@ -18,15 +18,28 @@ import { readWorkLedgerWithin } from "./work-ledger-read.js";
 
 /** How long a judgment's read of the work ledger may take, page by page. */
 const WRITTEN_RECORDS_READ_MS = 5_000;
+/** How near another assignment was made to be shown beside one: work is split in one go (ADR-0883). */
+const OTHER_ASSIGNMENTS_MS = 10 * 60 * 1000;
+
+/** What a record that gives another agent work adds to its words (ADR-0883). */
+export interface WrittenAssignment {
+  readonly itemId: string;
+  readonly createdAt: string;
+  /** Titles of the writer's other assignments made shortly before or after it, oldest first. */
+  readonly others: readonly string[];
+}
 
 /** A written record with where in the transcript it was written: the line it came after. */
 export interface TurnWrittenRecord extends OwnerRuleTurnWrittenRecord {
   readonly at: number;
+  /** Present when the record gives work to another agent. */
+  readonly assignment?: WrittenAssignment;
 }
 
 /** A written record with when the ledger says it was made. */
 export interface WrittenWorkRecord extends OwnerRuleTurnWrittenRecord {
   readonly createdAt: string;
+  readonly assignment?: WrittenAssignment;
 }
 
 /** The time a stretch covers, in milliseconds: after `since`, up to and including `until`. */
@@ -46,20 +59,47 @@ export function workRecordsWritten(
   span: WrittenRecordsSpan,
 ): WrittenWorkRecord[] {
   // A record's last change is never before it was made, so none made in the span is missed here.
-  return changedSince(ledger, new Date(span.since).toISOString())
+  // Those made shortly before and after it are read too, to be shown beside an assignment in it.
+  const near = span.since - OTHER_ASSIGNMENTS_MS;
+  const made = changedSince(ledger, new Date(near).toISOString())
     .flatMap(([itemId]) => {
       const record = ledger.records.get(itemId);
       const by = ledger.writtenBy.get(itemId);
       if (record === undefined || by === undefined || !sameParty(by, writer)) return [];
-      const made = Date.parse(record.createdAt);
-      return made > span.since && made <= span.until ? [record] : [];
+      const at = Date.parse(record.createdAt);
+      return at > near && at <= span.until + OTHER_ASSIGNMENTS_MS ? [record] : [];
     })
     .sort(
       (left, right) =>
         Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
         (left.itemId < right.itemId ? -1 : 1),
-    )
-    .map(({ title, doneWhen, createdAt }) => ({ title, doneWhen, createdAt }));
+    );
+  const given = made.filter(
+    ({ worker }) =>
+      worker.kind === "agent" && writer.kind === "agent" && worker.agentId !== writer.agentId,
+  );
+  const assignmentOf = ({ itemId, createdAt }: (typeof made)[number]): WrittenAssignment => ({
+    itemId,
+    createdAt,
+    others: given
+      .filter(
+        (other) =>
+          other.itemId !== itemId &&
+          Math.abs(Date.parse(other.createdAt) - Date.parse(createdAt)) <= OTHER_ASSIGNMENTS_MS,
+      )
+      .map(({ title }) => title),
+  });
+  return made
+    .filter(({ createdAt }) => {
+      const at = Date.parse(createdAt);
+      return at > span.since && at <= span.until;
+    })
+    .map((record) => ({
+      title: record.title,
+      doneWhen: record.doneWhen,
+      createdAt: record.createdAt,
+      ...(given.includes(record) ? { assignment: assignmentOf(record) } : {}),
+    }));
 }
 
 /**
@@ -127,13 +167,18 @@ export async function turnWrittenRecords(input: {
     return time === null ? [] : [{ time, start: starts[at]! }];
   });
   const placed: TurnWrittenRecord[] = [];
-  for (const { title, doneWhen, createdAt } of written) {
+  for (const { title, doneWhen, createdAt, assignment } of written) {
     const made = Date.parse(createdAt);
     const after = times.findLast(({ time }) => time <= made)?.start;
     // Made before the lines read: the line it came after is looked for where they start.
     const place =
       after ?? (await findLineBefore(input.path, start, madeAfter(timeOf, made)))?.offset;
-    placed.push({ title, doneWhen, at: place ?? start });
+    placed.push({
+      title,
+      doneWhen,
+      at: place ?? start,
+      ...(assignment === undefined ? {} : { assignment }),
+    });
   }
   return placed;
 }

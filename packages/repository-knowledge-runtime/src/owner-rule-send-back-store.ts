@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
+import { isAssignmentScopes, withoutOldest } from "./assignment-scope-record.js";
 import {
   MAXIMUM_SEND_BACKS,
   type RuleSendBack,
@@ -82,7 +83,8 @@ function recordOf(value: unknown): RuleSendBackRecord | null {
     !Number.isSafeInteger(value.unchecked.stretches) ||
     !Number.isSafeInteger(value.unchecked.bytes) ||
     typeof value.updatedAt !== "string" ||
-    !Array.isArray(value.sendBacks)
+    !Array.isArray(value.sendBacks) ||
+    (value.assignments !== undefined && !isAssignmentScopes(value.assignments))
   )
     return null;
   const checking = value.checking;
@@ -156,12 +158,19 @@ async function stateDirectory(root: string): Promise<string> {
   return directory;
 }
 
-/** The newest send-backs whose file is at most what a reader reads; the oldest go first. */
+/**
+ * The newest send-backs whose file is at most what a reader reads; the oldest go first, and then
+ * the oldest judged assignments, which the list counts as dropped.
+ */
 function writtenText(record: RuleSendBackRecord): string {
   let kept = { ...record, sendBacks: record.sendBacks.slice(-MAXIMUM_SEND_BACKS) };
   let text = `${JSON.stringify(kept)}\n`;
   while (Buffer.byteLength(text) > MAXIMUM_BYTES && kept.sendBacks.length > 0) {
     kept = { ...kept, sendBacks: kept.sendBacks.slice(1) };
+    text = `${JSON.stringify(kept)}\n`;
+  }
+  while (Buffer.byteLength(text) > MAXIMUM_BYTES && (kept.assignments?.entries.length ?? 0) > 0) {
+    kept = { ...kept, assignments: withoutOldest(kept.assignments!, 1) };
     text = `${JSON.stringify(kept)}\n`;
   }
   return text;

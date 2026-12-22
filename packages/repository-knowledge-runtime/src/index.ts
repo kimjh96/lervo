@@ -211,6 +211,7 @@ export {
   agentWrittenRecords,
   turnWrittenRecords,
   type TurnWrittenRecord,
+  type WrittenAssignment,
   type WrittenRecordsSpan,
   type WrittenWorkRecord,
 } from "./owner-rule-turn-written-records.js";
@@ -269,6 +270,7 @@ export {
   type LineCheckClaim,
 } from "./owner-rule-line-check-cursor.js";
 export {
+  emptySendBackRecord,
   hasUndelivered,
   sendBackCarries,
   takeUndelivered,
@@ -277,6 +279,19 @@ export {
   type RuleSendBackRecord,
   type RuleSendBackTurnPart,
 } from "./owner-rule-send-back-record.js";
+export { judgeAssignmentScope } from "./assignment-scope-judge.js";
+export {
+  ASSIGNMENT_SCOPE_CLAIM_MS,
+  claimAssignments,
+  hasNarrowerUndelivered,
+  returnNarrower,
+  settleAssignment,
+  takeNarrower,
+  type AssignmentScopeEntry,
+  type AssignmentScopeOutcome,
+  type AssignmentToJudge,
+  type NarrowerAssignment,
+} from "./assignment-scope-record.js";
 export {
   readSendBackRecord,
   readSendBackRecords,

@@ -17,6 +17,7 @@ import {
   readTurnJudgmentRecord,
   readTurnTranscript,
   readSendBackRecord,
+  ownerWordsTo,
   readUnrecordedTurnJudgments,
   readWorkLedger,
   sendBackTurnJudgment,
@@ -30,6 +31,7 @@ import {
   type TurnTranscript,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { AssignmentScopePorts } from "./assignment-scope-check.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
@@ -94,6 +96,8 @@ export interface TurnJudgmentStopPorts {
   sendBacks(root: string, session: SendBackSession): Promise<RuleSendBackRecord | null>;
   /** Sends back what a recorded judgment found, for the session its entry names. Never rejects. */
   sendBack: typeof sendBackTurnJudgment;
+  /** The owner's words the agent had received, for the work it gave out (ADR-0883). */
+  ownerWords: AssignmentScopePorts["ownerWords"];
   openAsk: OpenTurnJudgmentAsk;
   /** The `performance.now()` clock, which hook deadlines use. */
   clock(): number;
@@ -173,6 +177,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
   readUnrecorded: readUnrecordedTurnJudgments,
   sendBacks: readSendBackRecord,
   sendBack: sendBackTurnJudgment,
+  ownerWords: ownerWordsTo,
   clock: () => performance.now(),
   now: () => new Date(),
 };

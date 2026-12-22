@@ -259,7 +259,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       }),
       agentId === null
         ? readSendBackRecords(roots.evidenceRoot, since).then((read) =>
-            sendBackSummary(read, since),
+            sendBackSummary(read, since, now),
           )
         : Promise.resolve(null),
     ]);

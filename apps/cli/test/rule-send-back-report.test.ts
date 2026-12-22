@@ -44,6 +44,7 @@ describe("the send-back report (ADR-0854)", () => {
         unreadable: 1,
       },
       new Date("2026-12-20T00:00:00.000Z"),
+      new Date("2026-12-20T10:00:00.000Z"),
     );
     expect(summary).toMatchObject({
       sessions: 2,
@@ -59,6 +60,62 @@ describe("the send-back report (ADR-0854)", () => {
     expect(lines[1]).toContain("1 session records could not be read; their send-backs are unknown");
     expect(lines[2]).toContain("2 stretches (600 bytes) of words were not judged");
     expect(lines[5]).toContain('rule_language (turn_judgment): "c" (kept after)');
+  });
+
+  it("counts handed work by outcome, and a judgment that never came back as unchecked (ADR-0883)", () => {
+    const now = new Date("2026-12-20T10:00:00.000Z");
+    const claimed = (itemId: string, claimedAt = "2026-12-20T09:00:00.000Z") => ({
+      itemId,
+      title: "Rust 폴더",
+      createdAt: claimedAt,
+      claimedAt,
+    });
+    const settledAt = "2026-12-20T09:00:09.000Z";
+    const narrower = {
+      result: "narrower" as const,
+      quote: "누구나 겪는 문제예요",
+      leftOut: "Rust가 아닌 저장소가 빠졌어요",
+      saidAt: "2026-12-20T08:00:00.000Z",
+      settledAt,
+    };
+    const summary = sendBackSummary(
+      {
+        records: [
+          {
+            ...record([]),
+            assignments: {
+              entries: [
+                { ...claimed("pli_old", "2026-12-19T09:00:00.000Z"), result: "covers", settledAt },
+                { ...claimed("pli_a"), result: "covers", settledAt },
+                { ...claimed("pli_b"), ...narrower, deliveredAt: settledAt },
+                { ...claimed("pli_c"), ...narrower },
+                { ...claimed("pli_d"), result: "pending" },
+                { ...claimed("pli_e", now.toISOString()), result: "pending" },
+                { ...claimed("pli_f"), result: "unchecked", reason: "timeout", settledAt },
+              ],
+              dropped: { count: 2, through: "2026-12-18T09:00:00.000Z" },
+            },
+          },
+        ],
+        unreadable: 0,
+      },
+      new Date("2026-12-20T00:00:00.000Z"),
+      now,
+    );
+    expect(summary.assignments.outcomes).toEqual({
+      covers: 1,
+      unrelated: 0,
+      not_confirmed: 0,
+      narrower: 2,
+      unchecked: 2,
+      pending: 1,
+    });
+    const text = formatSendBackSummary(summary).join("\n");
+    expect(text).toContain(
+      "(ADR-0883): 6: 2 narrower (1 sent back at a tool call), 1 not narrower",
+    );
+    expect(text).toContain("2 older ones left the sessions' records; their outcomes are unknown.");
+    expect(text).toContain('pli_c "Rust 폴더": the owner said "누구나 겪는 문제예요"');
   });
 
   it("says the records are per session when asked for one agent", () => {

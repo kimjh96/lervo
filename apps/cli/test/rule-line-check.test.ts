@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { checkRuleLine, type RuleLineCheckPorts } from "../src/rule-line-check.js";
 import { LINE_CHECK_BYTES, lineWordsSince } from "../src/rule-line-words.js";
 
+import { givenOut, ownerSaid, scopeJudge } from "./assignment-scope-fixture.js";
 import { assistant, englishJudge, now, recordJudge, RULE } from "./turn-judgment-fixture.js";
 
 const roots: string[] = [];
@@ -101,6 +102,7 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
           agent: { agentId: "agt_noel", conversationId: "wsp_1" },
         }),
         writtenRecords: async () => [],
+        ownerWords: async () => ({ turns: [], beyondBound: 0, unreadable: 0, unaddressed: 0 }),
         now: () => now,
         clock: () => 1_000,
         ...rest,
@@ -170,6 +172,54 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
       { status: "answered", tokens: null },
       { status: "answered", tokens: null },
     ]);
+  });
+
+  it("judges work given out beside the rules, once every read is done (ADR-0883)", async () => {
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "맡겼어요.")]);
+    const order: string[] = [];
+    const calls: string[] = [];
+    const fake = ports({
+      openAsk: async (_provider, _deadline, tier) => {
+        order.push(`open ${tier ?? "fast"}`);
+        return {
+          judge: { provider: "claude", model: "m" },
+          ask: tier === "strong" ? scopeJudge("narrower") : englishJudge(calls),
+        };
+      },
+      rules: async () => {
+        order.push("rules");
+        return [RULE];
+      },
+      ownerWords: async (from, { agentId, through }) => {
+        order.push(`words ${from === root} ${agentId} ${through.toISOString()}`);
+        return ownerSaid;
+      },
+      writtenRecords: async () => [givenOut],
+    });
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(order.slice(0, 2)).toEqual([
+      `words true agt_noel ${givenOut.assignment!.createdAt}`,
+      "rules",
+    ]);
+    expect(order.slice(2).toSorted()).toEqual(["open fast", "open strong"]);
+    expect((await readSendBackRecord(root, session))?.assignments?.entries).toMatchObject([
+      { itemId: givenOut.assignment!.itemId, result: "narrower" },
+    ]);
+  });
+
+  it("judges work given out when the rules cannot be read (ADR-0883)", async () => {
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "맡겼어요.")]);
+    const fake = ports({
+      ask: scopeJudge("covers"),
+      rules: async () => null,
+      ownerWords: async () => ownerSaid,
+      writtenRecords: async () => [givenOut],
+    });
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 1 },
+      assignments: { entries: [{ result: "covers" }] },
+    });
   });
 
   it("makes no call for words with no message of the agent, and moves on past them", async () => {

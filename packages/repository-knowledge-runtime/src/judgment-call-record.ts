@@ -16,8 +16,16 @@ const MAXIMUM_DAY_BYTES = 16 * 1024 * 1024;
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/u;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** What asked: a tool call's line check, a turn's first `Stop`, or the `Stop` after its hold. */
-export const JUDGMENT_CALL_SOURCES = ["line_check", "turn_end", "turn_after_hold"] as const;
+/**
+ * What asked: a tool call's line check, a turn's first `Stop`, the `Stop` after its hold, or the
+ * judgment of an assignment's scope (ADR-0883).
+ */
+export const JUDGMENT_CALL_SOURCES = [
+  "line_check",
+  "turn_end",
+  "turn_after_hold",
+  "assignment_scope",
+] as const;
 export type JudgmentCallSource = (typeof JUDGMENT_CALL_SOURCES)[number];
 
 /** Tokens as every provider reports them; the input includes what the cache held. */

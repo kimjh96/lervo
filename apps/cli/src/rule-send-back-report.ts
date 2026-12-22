@@ -1,8 +1,14 @@
 // ADR-0854: what judgments of the sessions' words sent back, as `lervo knowledge rules violations`
 // shows it beside the turn judgments: each break sent back, with its rule and words, whether a
 // tool call delivered it, and what the session's next judged words did; and the words no line
-// check read, counted instead of passed.
-import type { RuleSendBack, RuleSendBackRecord } from "@lervo/repository-knowledge-runtime";
+// check read, counted instead of passed. Beside them, what the judge of handed work found
+// (ADR-0883): each assignment by outcome, one never judged counted as unchecked.
+import {
+  ASSIGNMENT_SCOPE_CLAIM_MS,
+  type AssignmentScopeEntry,
+  type RuleSendBack,
+  type RuleSendBackRecord,
+} from "@lervo/repository-knowledge-runtime";
 
 /** What became of a send-back: not yet delivered, or delivered and what followed. */
 export type SendBackState = "undelivered" | RuleSendBack["outcome"];
@@ -22,6 +28,58 @@ export interface SendBackSummary {
     quote: string;
     state: SendBackState;
   }[];
+  assignments: AssignmentScopeSummary;
+}
+
+/** What the judge of handed work found in the period. */
+export interface AssignmentScopeSummary {
+  outcomes: Record<AssignmentScopeEntry["result"], number>;
+  /** Assignments the sessions' records let go of at their bound; their outcomes are unknown. */
+  dropped: number;
+  narrower: {
+    at: string;
+    itemId: string;
+    title: string;
+    quote: string;
+    leftOut: string;
+    delivered: boolean;
+  }[];
+}
+
+/** `now` tells a judgment still running from one that never came back. */
+function assignmentScopeSummary(
+  records: readonly RuleSendBackRecord[],
+  since: Date,
+  now: Date,
+): AssignmentScopeSummary {
+  const summary: AssignmentScopeSummary = {
+    outcomes: {
+      covers: 0,
+      unrelated: 0,
+      not_confirmed: 0,
+      narrower: 0,
+      unchecked: 0,
+      pending: 0,
+    },
+    dropped: 0,
+    narrower: [],
+  };
+  for (const { assignments } of records) {
+    summary.dropped += assignments?.dropped.count ?? 0;
+    for (const entry of assignments?.entries ?? []) {
+      if (Date.parse(entry.claimedAt) < since.getTime()) continue;
+      const abandoned =
+        entry.result === "pending" &&
+        now.getTime() - Date.parse(entry.claimedAt) > ASSIGNMENT_SCOPE_CLAIM_MS;
+      summary.outcomes[abandoned ? "unchecked" : entry.result] += 1;
+      if (entry.result !== "narrower") continue;
+      const { itemId, title, quote, leftOut, settledAt: at } = entry;
+      const delivered = entry.deliveredAt !== undefined;
+      summary.narrower.push({ at, itemId, title, quote, leftOut, delivered });
+    }
+  }
+  summary.narrower.sort((left, right) => (left.at < right.at ? -1 : left.at > right.at ? 1 : 0));
+  return summary;
 }
 
 const stateOf = (item: RuleSendBack): SendBackState =>
@@ -30,6 +88,7 @@ const stateOf = (item: RuleSendBack): SendBackState =>
 export function sendBackSummary(
   read: { records: readonly RuleSendBackRecord[]; unreadable: number },
   since: Date,
+  now: Date,
 ): SendBackSummary {
   const states = { undelivered: 0, pending: 0, kept: 0, broken_again: 0 };
   const unchecked = { stretches: 0, bytes: 0 };
@@ -57,6 +116,7 @@ export function sendBackSummary(
     states,
     unchecked,
     sendBacks,
+    assignments: assignmentScopeSummary(read.records, since, now),
   };
 }
 
@@ -66,6 +126,21 @@ const STATE_TEXT: Record<SendBackState, string> = {
   kept: "kept after",
   broken_again: "broken again after",
 };
+
+function assignmentScopeLines({ outcomes, dropped, narrower }: AssignmentScopeSummary): string[] {
+  const total = Object.values(outcomes).reduce((sum, count) => sum + count, 0);
+  const delivered = narrower.filter((item) => item.delivered).length;
+  const lines = [
+    `Handed work judged against the owner's words (ADR-0883): ${total}: ${outcomes.narrower} narrower (${delivered} sent back at a tool call), ${outcomes.covers} not narrower, ${outcomes.not_confirmed} not confirmed by the second answer, ${outcomes.unrelated} with no owner words about it, ${outcomes.unchecked} unchecked, ${outcomes.pending} still being judged.`,
+  ];
+  if (dropped > 0)
+    lines.push(`  ${dropped} older ones left the sessions' records; their outcomes are unknown.`);
+  for (const item of narrower)
+    lines.push(
+      `  ${item.at} ${item.itemId} "${item.title}": the owner said "${item.quote}"; leaves out: ${item.leftOut} (${item.delivered ? "sent back" : "no tool call since"})`,
+    );
+  return lines;
+}
 
 /** The lines of the summary; `null` says the records are kept per session, not per agent. */
 export function formatSendBackSummary(summary: SendBackSummary | null): string[] {
@@ -90,5 +165,6 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
     lines.push(
       `  ${item.at} ${item.ruleId} (${item.source}): "${item.quote}" (${STATE_TEXT[item.state]})`,
     );
+  lines.push(...assignmentScopeLines(summary.assignments));
   return lines;
 }

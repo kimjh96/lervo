@@ -3,9 +3,13 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import {
+  claimAssignments,
   claimLineCheck,
+  emptySendBackRecord,
   finishLineCheck,
   readSendBackRecord,
+  settleAssignment,
+  updateSendBackRecord,
   type JudgedWords,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
@@ -85,6 +89,51 @@ describe("a tool call that delivers the session's send-backs (ADR-0854)", () => 
     expect(item!.deliveredOffset).toBeUndefined();
     // So the next call delivers it.
     expect(await sendBackWithinHook(input, () => true)).toContain("Now the diffs.");
+  });
+
+  /** The session's agent gave out work found narrower than the owner's words. */
+  const giveNarrower = (root: string) =>
+    updateSendBackRecord(
+      root,
+      session,
+      (current) => {
+        const record = current ?? emptySendBackRecord("claude", now);
+        const made = { itemId: "pli_1", createdAt: now.toISOString(), others: [] };
+        const { scopes } = claimAssignments(
+          record.assignments,
+          [{ ...made, title: "Rust 폴더", doneWhen: "Rust만 줄어요" }],
+          now,
+        );
+        const outcome = {
+          result: "narrower" as const,
+          quote: "모두에게 고쳐 주세요.",
+          leftOut: "Rust가 아닌 저장소가 빠졌어요.",
+          saidAt: "2026-12-20T08:00:00.000Z",
+        };
+        const assignments = settleAssignment(scopes, made.itemId, outcome, now);
+        return { record: { ...record, assignments }, result: undefined };
+      },
+      { waitMs: 200 },
+    );
+
+  it("sends narrower work back once with the owner's words, in one denial with broken rules (ADR-0883)", async () => {
+    for (const quotes of [[], ["Now the diffs."]]) {
+      const { root, input } = await sessionWithBreaks(quotes);
+      await giveNarrower(root);
+      const reason = await sendBackWithinHook(input, () => true);
+      expect(reason).toContain('pli_1 "Rust 폴더": the owner said "모두에게 고쳐 주세요."');
+      expect(reason).toContain("It leaves out: Rust가 아닌 저장소가 빠졌어요.");
+      expect(reason!.includes("Owner rule rule_language")).toBe(quotes.length > 0);
+      expect(await sendBackWithinHook(input, () => true)).toBeNull();
+    }
+  });
+
+  it("takes narrower work back too when the hook stopped waiting (ADR-0883)", async () => {
+    const { root, input } = await sessionWithBreaks([]);
+    await giveNarrower(root);
+    let asked = 0;
+    expect(await sendBackWithinHook(input, () => (asked += 1) <= 2)).toBeNull();
+    expect(await sendBackWithinHook(input, () => true)).toContain("pli_1");
   });
 
   it("delivers nothing and writes nothing for a session with nothing to send back", async () => {

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import {
+  readSendBackRecord,
   readTurnJudgments,
   readTurnTranscript,
   readUnrecordedTurnJudgments,
@@ -23,6 +24,7 @@ import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
 import { ruleViolationsReport } from "../src/knowledge-rule-violations-command.js";
 import { uncheckedCorrections } from "../src/turn-judgment-correction.js";
 
+import { givenOut, ownerSaid, scopeJudge } from "./assignment-scope-fixture.js";
 import {
   assistant,
   englishJudge,
@@ -80,6 +82,32 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect((await record(root))[0]).toMatchObject({
       violations: [{ kind: "record", index: 0, quote: "Rust 결과물만 줄어요" }],
     });
+  });
+
+  it("judges the work a turn gave out once, whichever judgment reads it first (ADR-0883)", async () => {
+    const seen: string[] = [];
+    const { root, ports, input, closeMarker, transcript } = await setUp({
+      lines: [assistant("m1", "맡겼어요.")],
+      ask: async (call) => {
+        const { task } = call.request as unknown as { task?: string };
+        if (task?.startsWith("assignment_scope") !== true) return englishJudge([])(call);
+        seen.push(task);
+        return scopeJudge("narrower")(call);
+      },
+      ownerWords: async () => ownerSaid,
+      writtenRecords: async () => [givenOut],
+    });
+    // Narrower work goes back at a later tool call; it never holds the turn.
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    closeMarker();
+    transcript.lines.push(assistant("m2", "확인했어요."));
+    await turnJudgmentAtReenteredStop(input, ports);
+    expect(seen).toEqual(["assignment_scope", "assignment_scope_check"]);
+    const kept = await readSendBackRecord(root, {
+      provider: "claude",
+      providerSessionId: "session-1",
+    });
+    expect(kept?.assignments?.entries).toMatchObject([{ result: "narrower" }]);
   });
 
   it("leaves a turn unchecked, without a call, when its written records cannot be read", async () => {

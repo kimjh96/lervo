@@ -27,6 +27,8 @@ export interface TurnJudgmentJob {
   rules: TurnJudgmentRule[];
   /** The stretch already read, or null when it could not be; absent reads it here. */
   read?: TurnTranscript | null;
+  /** Judges the work the agent gave out in the stretch, beside its rules (ADR-0883). */
+  scopes?: ((records: readonly TurnWrittenRecord[]) => Promise<void>) | null;
 }
 
 export type { TurnRangeJudgment } from "@lervo/repository-knowledge-runtime";
@@ -100,6 +102,9 @@ export async function judgeTurnRange(
     openWork: job.openWork,
     records,
   });
-  const judgment = await judgeOwnerRuleTurn({ rules: job.rules, evidence, ask });
+  const [judgment] = await Promise.all([
+    judgeOwnerRuleTurn({ rules: job.rules, evidence, ask }),
+    job.scopes?.(records),
+  ]);
   return { judgment, end: transcript?.end ?? null, basis: evidence.basis };
 }

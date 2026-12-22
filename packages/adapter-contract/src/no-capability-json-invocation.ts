@@ -102,6 +102,11 @@ export interface NoCapabilityJsonInvocationStrategy {
    * time, such as a turn's judgment (ADR-0738). Absent when the provider runs its own default.
    */
   readonly fastModel?: string;
+  /**
+   * The model of the provider's strong tier (ADR-0647), for a rare judgment the fast tier gets
+   * wrong, such as an assignment's scope (ADR-0883). Absent when the provider runs its default.
+   */
+  readonly strongModel?: string;
   readonly admission: NoCapabilityAdmission;
   instructedRun(request: NoCapabilityInstructedJsonRunRequest): NoCapabilityJsonInvocation;
   documentNormalizationRun(

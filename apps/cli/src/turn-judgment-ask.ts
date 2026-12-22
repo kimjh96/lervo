@@ -1,5 +1,6 @@
 // ADR-0738, "Who answers": a turn judgment's calls run through the host's no-capability provider
-// adapter, the one scope derivation uses, on the provider's fast tier. They are the turn's own
+// adapter, the one scope derivation uses, on the provider's fast tier; an assignment's scope is
+// judged on its strong tier (ADR-0883). They are the turn's own
 // work, made within its `Stop`'s time left, so no background admission applies. Every call ends
 // at the deadline: an aborted call answers `timeout`, and nothing of it outlives the hook.
 import {
@@ -24,10 +25,14 @@ export interface BoundTurnJudgmentAsk {
   ask: OwnerRuleTurnAsk;
 }
 
-/** Binds the provider's calls to `deadline`, on the `performance.now()` clock. */
+/** The provider's model tier a judgment runs on. */
+export type TurnJudgmentTier = "fast" | "strong";
+
+/** Binds the provider's calls to `deadline`, on the `performance.now()` clock; `fast` by default. */
 export type OpenTurnJudgmentAsk = (
   provider: "codex" | "claude",
   deadline: number,
+  tier?: TurnJudgmentTier,
 ) => Promise<BoundTurnJudgmentAsk>;
 
 /**
@@ -35,9 +40,13 @@ export type OpenTurnJudgmentAsk = (
  * on it starts a fresh provider session. Only named exports are imported, so the hook runtime
  * bundle carries the runner and the strategy, never the resident.
  */
-export const openTurnJudgmentAsk: OpenTurnJudgmentAsk = async (provider, deadline) => {
+export const openTurnJudgmentAsk: OpenTurnJudgmentAsk = async (
+  provider,
+  deadline,
+  tier = "fast",
+) => {
   const strategy = noCapabilityJsonInvocationStrategy(provider);
-  const model = strategy.fastModel ?? null;
+  const model = (tier === "strong" ? strategy.strongModel : strategy.fastModel) ?? null;
   const remaining = () => deadline - performance.now();
   // ADR-0799: the calls run after the served hook restored the server's own values, while the
   // server may apply another session's, so each spawns with the environment of the hook that asked.

@@ -161,6 +161,7 @@ export async function setUp(options: {
   /** The agent's open work; by default the repository keeps no work records (ADR-0747). */
   openWork?: TurnJudgmentStopPorts["openWork"];
   writtenRecords?: TurnJudgmentStopPorts["writtenRecords"];
+  ownerWords?: TurnJudgmentStopPorts["ownerWords"];
   lastAssistantMessage?: string | null;
   /** Where the marker's own prompt is, and where a marker it replaced had started. */
   markerOffset?: number;
@@ -203,6 +204,9 @@ export async function setUp(options: {
     agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
     openWork: options.openWork ?? (async () => null),
     writtenRecords: options.writtenRecords ?? (async () => []),
+    ownerWords:
+      options.ownerWords ??
+      (async () => ({ turns: [], beyondBound: 0, unreadable: 0, unaddressed: 0 })),
     // The turn's rules, and the text of each rule `include` names, as the store gives an earlier
     // turn's rules with them.
     rules: async ({ include }) => {
