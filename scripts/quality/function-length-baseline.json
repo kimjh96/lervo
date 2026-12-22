@@ -22,7 +22,7 @@
     "apps/cli/src/terminal-compact-context.ts:prepareCompactTerminalPromptContext": 169,
     "apps/cli/src/terminal-hook-command.ts:executeTerminalHookCommand": 155,
     "apps/cli/src/terminal-lifecycle-inspection.ts:inspectTerminalLifecycle": 178,
-    "apps/cli/src/terminal-stop-observation.ts:recordObservedTerminalTurn": 166,
+    "apps/cli/src/terminal-stop-observation.ts:recordObservedTerminalTurn": 156,
     "apps/cli/src/upgrade-apply.ts:applyRepositoryUpgrade": 152,
     "apps/cli/src/upgrade-node.ts:inspectRegisteredNodeUpgrade": 269,
     "apps/cli/src/workforce-command.ts:runWorkforceCommand": 210,

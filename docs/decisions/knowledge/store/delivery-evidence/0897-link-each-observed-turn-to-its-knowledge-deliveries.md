@@ -2,8 +2,8 @@
 
 Status: `proposed`
 Decision date: 2026-12-23
-Amends: [ADR-0197](../../execution/providers/0197-unmanaged-terminal-context-observation.md) (what the coverage report shows of a turn)
-Related: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) section 5 (`loaded` per turn), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (rule forms), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (selected and referenced per turn), [turn knowledge use](../../../specifications/execution/events-and-privacy/terminal-observations/turn-knowledge-use.md), pli_4d8b9504ef53147ddb39d9f6
+Amends: [ADR-0197](../../../execution/providers/0197-unmanaged-terminal-context-observation.md) (what the coverage report shows of a turn)
+Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) section 5 (`loaded` per turn), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (rule forms), [ADR-0541](../../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (selected and referenced per turn), [turn knowledge use](../../../../specifications/execution/events-and-privacy/terminal-observations/turn-knowledge-use.md), pli_4d8b9504ef53147ddb39d9f6
 
 ## Context
 

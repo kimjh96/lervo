@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { runTerminalCommand } from "../src/terminal-command-runtime.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
+import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import {
   commitRule,
   hook,
@@ -78,7 +79,9 @@ const stop = (root: string, held = false) =>
 async function coverage(root: string, ...args: string[]) {
   const output = io(root);
   expect(
-    await runTerminalCommand(["coverage", ...args], output.value),
+    await runTerminalCommand(["coverage", ...args], output.value, {
+      createTerminalStageObservation: () => new DisabledTerminalStageObservation(),
+    }),
     output.stderr.join(""),
   ).toBe(0);
   return output.stdout.join("");

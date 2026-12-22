@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { lifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import { openProjectStorage } from "@lervo/project-storage";
 import { gitHeadRevision } from "./terminal-repository-revision.js";
 import {
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,
@@ -11,22 +11,13 @@ import {
   terminalTranscriptPosition,
   type TranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
-import {
-  canonicalJson,
-  sha256,
-  type TerminalIntegrationProvider,
-} from "@lervo/repository-knowledge";
+import { sha256 } from "@lervo/repository-knowledge";
 
 import {
   assertTerminalRepositoryRelativePath,
   newTerminalIdentifier,
   terminalEventDraft,
 } from "./terminal-event-coordinates.js";
-import type {
-  ParsedTerminalHookInput,
-  TerminalLifecycleInspection,
-  UnmanagedTerminalCoordinates,
-} from "./terminal-hook-contract.js";
 import type { PreparedTerminalDocument } from "./terminal-prompt-context.js";
 import {
   appendTerminalRepositoryChange,
@@ -48,17 +39,13 @@ import {
   type OpenTerminalTurn,
 } from "./terminal-open-turns.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
-import {
-  turnFileSteps,
-  turnLoaded,
-  type TerminalTurnLoaded,
-  type TurnFileSteps,
-} from "./terminal-turn-reads.js";
+import { turnFileSteps, turnLoaded, type TurnFileSteps } from "./terminal-turn-reads.js";
 import { turnQueryRuns, type TurnQueryRuns } from "./knowledge-query-answered.js";
 import {
-  knowledgeUseObservedEventSchemaVersion,
-  turnKnowledgeLinkEventSchemaVersion,
-} from "@lervo/event-contract";
+  observedTurnDraft,
+  turnKnowledgeEvidence,
+  type StoppedTerminalTurn,
+} from "./terminal-observed-turn-record.js";
 
 /** A git commit ID, or null for a revision that names none, such as a content digest. */
 function commitRevision(revision: string): string | null {
@@ -81,19 +68,9 @@ export interface ObservedTerminalTurn {
   query: TurnQueryRuns;
 }
 
-export async function recordObservedTerminalTurn(input: {
-  root: string;
-  /** The checkout the turn worked on; a linked worktree differs from `root`. */
-  executionRoot?: string;
-  provider: TerminalIntegrationProvider;
-  coordinates: UnmanagedTerminalCoordinates;
-  hookInput: ParsedTerminalHookInput;
-  lifecycle: TerminalLifecycleInspection;
-  workspaceCheckpointEventId: string | null;
-  occurredAt: string;
-  /** The hook process's: it locates the launch records, never names the agent (ADR-0693). */
-  environment: NodeJS.ProcessEnv;
-}): Promise<ObservedTerminalTurn> {
+export async function recordObservedTerminalTurn(
+  input: StoppedTerminalTurn,
+): Promise<ObservedTerminalTurn> {
   const hint = await preparedContextHint(input.root, input.coordinates, new Date(input.occurredAt));
   const storage = await openProjectStorage(input.root);
   let contextEventId: string | null = null;
@@ -248,108 +225,13 @@ export async function recordObservedTerminalTurn(input: {
   }
 }
 
-interface TurnKnowledgeEvidence {
-  loaded: TerminalTurnLoaded | null;
-  knowledgeLink: { sessionDigest: string; startSeq: number | null } | null;
-}
-
-/**
- * What the turn's record says of its knowledge, each part null below the schema that admits it. The
- * link (ADR-0897) is the digest the knowledge store keeps for the session, and where that store
- * stood at the turn's own prompt; a marker that is not this turn's own leaves the start unknown.
- */
-function turnKnowledgeEvidence(
-  input: Parameters<typeof recordObservedTerminalTurn>[0],
-  storage: ProjectStorage,
-  ownMarker: OpenTerminalTurn | null,
-  loaded: () => TerminalTurnLoaded | null,
-): TurnKnowledgeEvidence {
-  const writer = storage.writableEventSchemaVersion ?? 1;
-  return {
-    loaded: writer < knowledgeUseObservedEventSchemaVersion ? null : loaded(),
-    knowledgeLink:
-      writer < turnKnowledgeLinkEventSchemaVersion
-        ? null
-        : {
-            sessionDigest: sha256(input.hookInput.providerSessionId),
-            startSeq: ownMarker?.knowledgeSeqAtPrompt ?? null,
-          },
-  };
-}
-
-/**
- * The closing turn's `terminal.turn.observed` draft, written at the newest schema a field it carries
- * needs: `knowledgeLink` (ADR-0897), then `loaded` (ADR-0852, section 5), else as before.
- */
-function observedTurnDraft(
-  turn: {
-    input: Parameters<typeof recordObservedTerminalTurn>[0];
-    projectId: string;
-    turnEventId: string;
-    contextEventId: string;
-    referenceEventIds: readonly string[];
-    selectedCount: number;
-    pathMentionCount: number;
-    finalWorkstream: Awaited<ReturnType<typeof verifiedCurrentWorkstream>>;
-  } & TurnKnowledgeEvidence,
-) {
-  const draft = terminalEventDraft({
-    eventId: turn.turnEventId,
-    projectId: turn.projectId,
-    coordinates: turn.input.coordinates,
-    provider: turn.input.provider,
-    type: "terminal.turn.observed",
-    occurredAt: turn.input.occurredAt,
-    payload: {
-      observationId: newTerminalIdentifier("tobs"),
-      contextEventId: turn.contextEventId,
-      referenceEventIds: turn.referenceEventIds,
-      referenceCount: turn.referenceEventIds.length,
-      selectedCount: turn.selectedCount,
-      pathMentionCount: turn.pathMentionCount,
-      referenceTelemetry:
-        typeof turn.input.hookInput.lastAssistantMessage === "string" ? "observed" : "unavailable",
-      lifecycleStatus: turn.input.lifecycle.status,
-      completionResult:
-        turn.input.lifecycle.workspace?.binding.executionKind === "worker" &&
-        turn.input.lifecycle.status === "action_required"
-          ? "blocked"
-          : "allowed",
-      repositoryRevisionBefore: turn.input.lifecycle.repositoryChange.beforeRevision,
-      repositoryRevisionAfter: turn.input.lifecycle.repositoryChange.afterRevision,
-      repositoryChanged: turn.input.lifecycle.repositoryChange.changed,
-      finalWorkstreamId: turn.finalWorkstream?.workstreamId ?? null,
-      finalWorkstreamRevision: turn.finalWorkstream?.revision ?? null,
-      finalWorkstreamSnapshotHash:
-        turn.finalWorkstream === null ? null : sha256(`${canonicalJson(turn.finalWorkstream)}\n`),
-      providerSessionDigest: turn.input.coordinates.providerSessionDigest,
-      providerTurnDigest: turn.input.coordinates.providerTurnDigest,
-      workspaceExecutionKind: turn.input.lifecycle.workspace?.binding.executionKind ?? null,
-      workspaceId: turn.input.lifecycle.workspace?.binding.workspaceId ?? null,
-      workspaceGeneration: turn.input.lifecycle.workspace?.binding.workspaceGeneration ?? null,
-      workspaceRevision: turn.input.lifecycle.workspace?.binding.workspaceRevision ?? null,
-      assignmentId: turn.input.lifecycle.workspace?.binding.assignmentId ?? null,
-      leaseGeneration: turn.input.lifecycle.workspace?.binding.leaseGeneration ?? null,
-      writerSessionId: turn.input.lifecycle.workspace?.binding.writerSessionId ?? null,
-      workspaceCheckpointEventId: turn.input.workspaceCheckpointEventId,
-      ...(turn.loaded === null ? {} : { loaded: turn.loaded }),
-      ...(turn.knowledgeLink === null ? {} : { knowledgeLink: turn.knowledgeLink }),
-    },
-  });
-  if (turn.knowledgeLink !== null)
-    return { ...draft, schemaVersion: turnKnowledgeLinkEventSchemaVersion };
-  return turn.loaded === null
-    ? draft
-    : { ...draft, schemaVersion: knowledgeUseObservedEventSchemaVersion };
-}
-
 /**
  * What the closing turn read and wrote (ADR-0852, section 5, as ADR-0874 amends it), from the same
  * transcript range its skill and memory capture read: its own prompt's start to the `Stop`'s end. A
  * consulted source, repository-relative, counts as read when a call showed the model its text.
  */
 async function stopTurnSteps(
-  input: Parameters<typeof recordObservedTerminalTurn>[0],
+  input: StoppedTerminalTurn,
   ownMarker: OpenTerminalTurn | null,
   end: TranscriptPosition | null,
   checkout: string,
@@ -374,7 +256,7 @@ async function stopTurnSteps(
  * session whose launch record names no agent, such as the owner's own terminal, queues no memory.
  */
 async function queueSettledTurn(turn: {
-  input: Parameters<typeof recordObservedTerminalTurn>[0];
+  input: StoppedTerminalTurn;
   writer: number;
   context: { eventId: string; occurredAt: string };
   turnEventId: string;
