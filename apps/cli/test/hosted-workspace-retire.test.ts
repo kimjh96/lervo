@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { WorktreeState } from "../src/conversation-worktree-state.js";
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import {
+  closeUnusedPlace,
   retireHostedWorkspace,
   type WorkspaceRetireEffects,
 } from "../src/hosted-workspace-retire.js";
@@ -489,5 +490,66 @@ describe("closing a finished conversation (ADR-0700)", () => {
       code: "work_not_handed_on",
     });
     expect(failing.changes).toContain("retired wsp_a");
+  });
+});
+
+describe("closing one place its agent left (ADR-0869)", () => {
+  const unused = {
+    place: {
+      workspaceId: "wsp_old",
+      projectId: "prj_1",
+      branch: "lervo/machining-fix-abc123",
+      room: "wsp_a",
+    },
+    worktree: "/repo-wt/old",
+  };
+  const still = async () => undefined;
+
+  it("records and removes that worktree alone, whatever the records say of others", async () => {
+    // No launch record names it, and the lookup by branch finds another worktree.
+    const { port, changes, reports } = effects({
+      launch: null,
+      worktree: "/repo-wt/another",
+      members: { wsp_old: ["wsp_member"] },
+      states: [REMOVE, { kind: "remove", carry: ["notes.log"], commits: [] }],
+    });
+    await expect(closeUnusedPlace(unused, port, still)).resolves.toMatchObject({
+      worktree: "removed",
+    });
+    expect(changes).toEqual([
+      "recorded /repo-wt/old carrying notes.log",
+      "worktree /repo-wt/old",
+      "conversation wsp_old",
+      "branch lervo/machining-fix-abc123",
+      "settings session-a,session-b",
+      "retired wsp_old",
+    ]);
+    // Its conversation goes on, so none of its work is handed on.
+    expect(reports).toEqual([]);
+  });
+
+  it.each([
+    [{ inUse: true }, "left in_use"],
+    [{ pending: true }, "left waits_for_integration"],
+    [{ states: [open("uncommitted_changes")] }, "left uncommitted_changes"],
+  ])("leaves and lists one that %j keeps", async (state, report) => {
+    const { port, changes, reports } = effects(state);
+    await expect(closeUnusedPlace(unused, port, still, { leaveWaitMs: 0 })).rejects.toThrow();
+    expect(changes).toEqual([]);
+    expect(reports).toEqual([report]);
+  });
+
+  it("asks again right before the worktree goes, and lists nothing when it is used again", async () => {
+    const { port, changes, reports } = effects({});
+    let asked = 0;
+    const used = async () => {
+      asked += 1;
+      if (asked === 2) throw Object.assign(new Error("in use again"), { code: "place_in_use" });
+    };
+    await expect(closeUnusedPlace(unused, port, used)).rejects.toMatchObject({
+      code: "place_in_use",
+    });
+    expect(changes).toEqual([]);
+    expect(reports).toEqual([]);
   });
 });

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-effects.js";
 import {
@@ -12,9 +12,11 @@ import {
   RETIRED_CHANGES_KEPT,
   RETIRED_CHANGES_PREFIX,
 } from "../src/retired-workspace-changes.js";
+import { workspacePathFor } from "../src/workspace-start.js";
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -72,6 +74,15 @@ describe("the real effects of retiring a workspace", () => {
     await effects.deleteBranch(root, branch);
     expect(await effects.branchExists(root, branch)).toBe(false);
   });
+});
+
+it("finds the worktree Lervo made for a branch before another that has it checked out", async () => {
+  const { root, worktree: other, branch } = await repository();
+  vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "workspaces"));
+  const made = workspacePathFor(root, branch);
+  git(root, "worktree", "add", "-q", "--detach", made);
+  expect(git(other, "branch", "--show-current")).toBe(branch);
+  expect(await hostedWorkspaceRetireEffects().worktreeOf(root, branch)).toBe(made);
 });
 
 const knowledge = {

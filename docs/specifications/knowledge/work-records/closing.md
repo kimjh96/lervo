@@ -3,7 +3,7 @@
 Status: `planned`
 As of: 2026-12-22
 
-Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), [ADR-0703](../../../decisions/coordination/work-records/0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](../../../decisions/coordination/work-records/0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0867](../../../decisions/coordination/work-records/0867-look-at-a-worktree-its-owner-removes-as-at-a-finished-one.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
+Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), [ADR-0703](../../../decisions/coordination/work-records/0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](../../../decisions/coordination/work-records/0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0867](../../../decisions/coordination/work-records/0867-look-at-a-worktree-its-owner-removes-as-at-a-finished-one.md), [ADR-0869](../../../decisions/coordination/work-records/0869-close-the-places-agents-left.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
 
 ## When a conversation is finished
 
@@ -54,6 +54,17 @@ The core closes a conversation only for `workspace.retire` with `finished: true`
 The owner's own removal takes none of these steps, but it looks at each worktree the same way and keeps the same things for the same 30 days. What the close would leave refuses the removal instead ([retiring a workspace](../../execution/product-surfaces/ade-sessions.md), ADR-0867).
 
 Whatever keeps a conversation open, or a worktree, is in the owner's list with its reason. It leaves the list when the conversation closes or has work again, or when the left worktree is gone. A conversation that was kept open is noted anew, and tried again, when a record of the project changes and what kept it is gone. A conversation that closed while worktrees of it were left is closed again once each time the resident core (`lervo application serve`) starts, when every worktree it left would go now, by the same rules; one that would still stay keeps it as it is. A close again that is refused, such as while a program runs in the folder, changes nothing of the list, so the conversation stays listed as closed and is tried again at the next start. Nothing looks by the clock.
+
+## Places agents left
+
+An agent works in one place of a conversation. Before the left worktrees are tried again, each start of the resident core closes the places nobody works in any more ([ADR-0869](../../../decisions/coordination/work-records/0869-close-the-places-agents-left.md)), at most 32 per start:
+
+- **A member's older place**, when the agent's newest launch record in that conversation names another worktree that stands, and the conversation is open.
+- **A worktree no launch record names**, when it stands at the path Lervo derives for its branch, its coordination record names one conversation, and no launch record, eviction note, or open work names that conversation.
+
+Either stays for 24 hours after it was prepared, or after its coordination record last changed. It closes by the steps above, with "is still unused" in place of "is finished", also right before it goes. What keeps it is listed with its reason, as for a left worktree. The conversation it belongs to and its work do not change.
+
+A worktree of Lervo's that nothing says whose it was stays. The core's log line `unused_agent_places` counts it as `unowned`, beside `closed`, `kept`, `used` (taken up again meanwhile), `waiting` (past the 32), and `unread` (projects whose records could not be read, of which nothing is closed).
 
 ## Where work goes
 

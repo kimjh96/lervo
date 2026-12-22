@@ -23,7 +23,7 @@ import { hostedSessionSettingsDirectory } from "./hosted-session-settings.js";
 import type { WorkspaceRetireEffects } from "./hosted-workspace-retire.js";
 import { branchMergedIntoDefault } from "./hosted-branch-merged.js";
 import { keepRetiredChanges } from "./retired-workspace-changes.js";
-import { worktreeOfBranch } from "./workspace-start-effects.js";
+import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
 /** Enough for the working directories of every process on a busy host. */
@@ -92,7 +92,8 @@ export function hostedWorkspaceRetireEffects(): WorkspaceRetireEffects {
       const registrations = await listRegisteredRepositories(defaultRepositoryRegistryPath());
       return registrations.find((entry) => entry.projectId === projectId)?.repositoryRoot ?? null;
     },
-    worktreeOf: worktreeOfBranch,
+    // By its own path first: another worktree may have its branch checked out by now.
+    worktreeOf: (root, branch) => worktreeOfRecord(root, { branch }),
     async inUse(worktree) {
       const target = await realpath(worktree).catch(() => resolve(worktree));
       return (await processDirectories()).some(

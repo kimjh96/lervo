@@ -3,7 +3,7 @@
 import { CommandFailure } from "./command-error-output.js";
 import { KEPT_REASON_TEXT } from "./conversation-cleanup-attention.js";
 import type { ConversationClosingEffects } from "./conversation-closing.js";
-import type { HostedLaunchRecord } from "./hosted-launch-records.js";
+import type { HostedPlace } from "./hosted-launch-records.js";
 import { type KeptChanges, NestedRepositoryChanges } from "./retired-workspace-changes.js";
 
 /** What removing one worktree reads and changes. */
@@ -64,7 +64,7 @@ export const hasChanges = (workspaceId: string) =>
 export async function removeForOwner(
   effects: OwnerRemovalEffects,
   root: string,
-  launch: HostedLaunchRecord,
+  launch: HostedPlace,
   worktree: string,
   discardChanges: boolean,
 ): Promise<KeptChanges | undefined> {

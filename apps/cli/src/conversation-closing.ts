@@ -35,7 +35,7 @@ import {
   hostedConversationProfilesPath,
   ownerConversationTitle,
 } from "./hosted-conversation-profiles.js";
-import { hostedLaunchRecordsPath, type HostedLaunchRecord } from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath, type HostedPlace } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { runGit } from "./workspace-base-git.js";
 import { workstreamTitle } from "./workstream-title.js";
@@ -51,14 +51,14 @@ export interface KeptWorktree {
 /** What removing a hosted workspace does for the work of its conversation. */
 export interface ConversationClosingEffects {
   /** Refuses with `conversation_not_finished` unless it is a sub-conversation whose work ended. */
-  assertFinished(root: string, launch: HostedLaunchRecord): Promise<void>;
+  assertFinished(root: string, launch: HostedPlace): Promise<void>;
   /** What becomes of the worktree as it is now; `uncommitted` is `open` unless said otherwise. */
   state(worktree: string, uncommitted?: UncommittedChanges): Promise<WorktreeState>;
-  title(launch: HostedLaunchRecord, worktree: string | null): Promise<string>;
+  title(launch: HostedPlace, worktree: string | null): Promise<string>;
   /** Lists why the conversation stays open, or that a worktree was left when it closed. */
-  kept(launch: HostedLaunchRecord, kept: KeptWorktree): Promise<void>;
+  kept(launch: HostedPlace, kept: KeptWorktree): Promise<void>;
   /** Nothing keeps the conversation open any more: it closed, or it has work again. */
-  notOpen(launch: HostedLaunchRecord): Promise<void>;
+  notOpen(launch: HostedPlace): Promise<void>;
   /**
    * Records what brings the worktree back, before it is removed, and keeps its commit in Git for as
    * long, with `commits` only its reflog reaches; then carries the files at `carry` out of it.
@@ -66,7 +66,7 @@ export interface ConversationClosingEffects {
    * with everything put back.
    */
   closing(
-    launch: HostedLaunchRecord,
+    launch: HostedPlace,
     closing: {
       root: string;
       title: string;

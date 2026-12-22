@@ -10,7 +10,7 @@ import type { WorkspaceRetireResult } from "@lervo/session-host-contract";
 import { CommandFailure, errorCode } from "./command-error-output.js";
 import type { WorktreeState } from "./conversation-worktree-state.js";
 import type { ConversationRetirementEffects } from "./conversation-retirement-effects.js";
-import type { HostedLaunchRecord } from "./hosted-launch-records.js";
+import type { HostedPlace } from "./hosted-launch-records.js";
 import {
   hasChanges,
   type OwnerRemovalEffects,
@@ -45,7 +45,7 @@ export const HOSTED_BRANCH = /^lervo\/[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{6}$/u;
 
 /** What retiring reads and changes, so tests can run it without Git or a process table. */
 export interface WorkspaceRetireEffects extends OwnerRemovalEffects {
-  latestLaunch(workspaceId: string): Promise<HostedLaunchRecord | null>;
+  latestLaunch(workspaceId: string): Promise<HostedPlace | null>;
   sessionsOf(workspaceId: string): Promise<string[]>;
   /** The member workspaces of the conversation, by their own workspace IDs (ADR-0661). */
   membersOf(workspaceId: string): Promise<string[]>;
@@ -87,7 +87,7 @@ export interface WorkspaceRetireOptions {
 async function worktreeOf(
   effects: WorkspaceRetireEffects,
   root: string,
-  launch: HostedLaunchRecord,
+  launch: HostedPlace,
 ): Promise<string | null> {
   return (
     (await effects.worktreeOf(root, launch.branch)) ??
@@ -95,10 +95,12 @@ async function worktreeOf(
   );
 }
 
-/** The finished conversation being closed. */
+/** The finished conversation being closed, or the one place of an open one its agent left. */
 interface Closing {
-  readonly launch: HostedLaunchRecord;
+  readonly launch: HostedPlace;
   readonly title: string;
+  /** Refuses unless it may still close, asked before anything goes and before each worktree does. */
+  assertDone(): Promise<void>;
 }
 
 /** Refuses to close a conversation whose worktree still holds work that goes on. */
@@ -137,7 +139,7 @@ async function assertClosable(
   waitMs: number,
 ): Promise<void> {
   const { launch } = closing;
-  await effects.closing.assertFinished(root, launch);
+  await closing.assertDone();
   const members = await effects.membersOf(launch.workspaceId);
   for (const workspaceId of new Set([...members, launch.workspaceId])) {
     await effects.conversation.assertRetirable(root, workspaceId);
@@ -156,6 +158,12 @@ const OPEN_BECAUSE: Readonly<Record<string, ConversationKeptReasonV1>> = {
   workspace_integration_pending: "waits_for_integration",
 };
 
+function keptBecause(error: unknown): ConversationKeptReasonV1 {
+  const details = error instanceof CommandFailure ? error.details : {};
+  const reason = details.reason as ConversationKeptReasonV1 | undefined;
+  return reason ?? OPEN_BECAUSE[errorCode(error)] ?? "not_removed";
+}
+
 /** Why a conversation stays open, for the owner's list, whatever stopped the close. */
 async function explain(
   effects: WorkspaceRetireEffects,
@@ -167,12 +175,11 @@ async function explain(
   if (code === "work_not_handed_on") return;
   if (code === "conversation_not_finished") return effects.closing.notOpen(launch);
   const details = error instanceof CommandFailure ? error.details : {};
-  const reason = (details.reason as ConversationKeptReasonV1 | undefined) ?? OPEN_BECAUSE[code];
   await effects.closing.kept(launch, {
     path: typeof details.path === "string" ? details.path : (own ?? launch.branch),
     title,
     closed: false,
-    reason: reason ?? "not_removed",
+    reason: keptBecause(error),
   });
 }
 
@@ -185,7 +192,8 @@ async function closeConversation(
   const { launch, root } = await locate(workspaceId, effects);
   const own = await worktreeOf(effects, root, launch);
   const title = await effects.closing.title(launch, own);
-  const closing = { launch, title };
+  const assertDone = () => effects.closing.assertFinished(root, launch);
+  const closing = { launch, title, assertDone };
   try {
     await assertClosable(effects, root, closing, options.leaveWaitMs ?? LEAVE_WAIT_MS);
     // What the owner may discard is never discarded here.
@@ -193,6 +201,47 @@ async function closeConversation(
     return await removeWorkspace(workspaceId, effects, kept, closing);
   } catch (error) {
     if (options.again !== true) await explain(effects, closing, own, error).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** A place no session works in any more, with its worktree. */
+export interface UnusedPlace {
+  readonly place: HostedPlace;
+  readonly worktree: string;
+}
+
+/**
+ * Closes one place its agent left, as a finished conversation closes: the same looks, what brings
+ * it back for as long, and the same reasons to leave it. The conversation it belongs to stays as
+ * it is. `assertUnused` refuses with `place_in_use` once a session works there again.
+ */
+export async function closeUnusedPlace(
+  { place, worktree }: UnusedPlace,
+  effects: WorkspaceRetireEffects,
+  assertUnused: () => Promise<void>,
+  options: Pick<WorkspaceRetireOptions, "leaveWaitMs"> = {},
+): Promise<WorkspaceRetireResult> {
+  // Only this place and this worktree, also when no launch record names it any more, or another
+  // worktree has its branch checked out.
+  const own: WorkspaceRetireEffects = {
+    ...effects,
+    latestLaunch: async () => place,
+    membersOf: async () => [],
+    worktreeOf: async () => worktree,
+  };
+  const { root } = await locate(place.workspaceId, own);
+  const title = await effects.closing.title(place, worktree);
+  const closing = { launch: place, title, assertDone: assertUnused };
+  try {
+    await assertClosable(own, root, closing, options.leaveWaitMs ?? LEAVE_WAIT_MS);
+    return await removeWorkspace(place.workspaceId, own, options, closing);
+  } catch (error) {
+    // Listed as a worktree that was left, so it leaves the list once it is gone.
+    if (errorCode(error) !== "place_in_use" && errorCode(error) !== "work_not_handed_on")
+      await effects.closing
+        .kept(place, { path: worktree, title, closed: true, reason: keptBecause(error) })
+        .catch(() => undefined);
     throw error;
   }
 }
@@ -221,7 +270,7 @@ async function removeOrLeave(
     return "kept" as const;
   };
   // Work or a file may have come in since the first look.
-  await effects.closing.assertFinished(root, launch);
+  await closing.assertDone();
   const endHolds = await effects.conversation.holds(root, workspaceId);
   const state = await effects.closing.state(worktree);
   assertNotOpen(closing, worktree, state);
