@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
-import { HOSTED_LAUNCH_RECORD_LIMIT, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { HOSTED_LAUNCH_RECORD_LIMIT, hostedLaunchRecordsPath } from "./hosted-launch-place.js";
 
 const MAX_FILE_BYTES = 1024 * 1024;
 
@@ -32,7 +32,12 @@ export type HostedConversationChange =
 export function hostedConversationProfilesPath(
   environment: NodeJS.ProcessEnv = process.env,
 ): string {
-  return resolve(dirname(hostedLaunchRecordsPath(environment)), "hosted-conversations.json");
+  return conversationProfilesBeside(hostedLaunchRecordsPath(environment));
+}
+
+/** The profiles that belong to the launch records at `recordsPath`. */
+export function conversationProfilesBeside(recordsPath: string): string {
+  return resolve(dirname(recordsPath), "hosted-conversations.json");
 }
 
 function isProfile(value: unknown): value is HostedConversationProfile {
