@@ -93,6 +93,43 @@ export async function readProviderCliCache(directory: string): Promise<ProviderC
     return null;
   return value;
 }
+/**
+ * The identities and results a rewrite keeps from the prior cache. One resolution observes only
+ * the identities its own detection produced, and the login PATH is part of an identity, so a
+ * detection that fell back to another shell sees the same file under another identity. A result
+ * for an identity this resolution did not observe still holds for that identity, so it stays until
+ * a current identity at the same executable shows that the file itself changed, or the bound of
+ * 32 drops it; the current identities come first.
+ */
+export function retainedProviderCliCache(
+  prior: ProviderCliCache | null,
+  current: { identities: ProviderCliIdentity[]; entries: ProviderCliCache["entries"] },
+): { identities: ProviderCliIdentity[]; entries: ProviderCliCache["entries"] } {
+  const seen = new Set(current.identities.map((identity) => identity.identityHash));
+  const replaced = (identity: ProviderCliIdentity) =>
+    current.identities.some(
+      (observed) =>
+        observed.provider === identity.provider &&
+        observed.executable === identity.executable &&
+        (observed.realPath !== identity.realPath ||
+          observed.executableHash !== identity.executableHash ||
+          observed.version !== identity.version),
+    );
+  const carried = (prior?.identities ?? []).filter(
+    (identity) => !seen.has(identity.identityHash) && !replaced(identity),
+  );
+  const identities = [...current.identities, ...carried].slice(0, 32);
+  const kept = new Set(identities.map((identity) => identity.identityHash));
+  const written = new Set(current.entries.map((entry) => entry.identityHash));
+  const entries = [
+    ...current.entries,
+    ...(prior?.entries ?? []).filter(
+      (entry) => !written.has(entry.identityHash) && !seen.has(entry.identityHash),
+    ),
+  ].filter((entry) => kept.has(entry.identityHash));
+  return { identities, entries: entries.slice(0, 32) };
+}
+
 export function writeProviderCliCache(directory: string, cache: ProviderCliCache): Promise<void> {
   return writePrivateJsonFile(resolve(directory, "current.json"), cache);
 }

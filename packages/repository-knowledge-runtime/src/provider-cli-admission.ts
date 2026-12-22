@@ -16,7 +16,11 @@ import { readProviderCliCache, readProviderCliOverrides } from "./provider-cli-s
 export const PROVIDER_CLI_REFRESH_MS = 60_000;
 import { PROVIDER_CLI_STATE_PATH, providerCliProjection } from "./provider-cli-projection.js";
 export { PROVIDER_CLI_STATE_PATH } from "./provider-cli-projection.js";
-import { writeProviderCliCache, type ProviderCliCache } from "./provider-cli-store.js";
+import {
+  retainedProviderCliCache,
+  writeProviderCliCache,
+  type ProviderCliCache,
+} from "./provider-cli-store.js";
 import { writePrivateJsonFile } from "./private-state-file.js";
 import { recordProviderCliAdmission } from "./provider-cli-events.js";
 import { withProviderCliCacheLock } from "./provider-cli-cache-lock.js";
@@ -223,8 +227,7 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
       detectedAt: fresh ? prior!.detectedAt : now.toISOString(),
       paths: detected.paths,
       detectionFailure: detected.failure,
-      identities,
-      entries,
+      ...retainedProviderCliCache(prior, { identities, entries }),
     });
   const projection = await providerCliProjection(
     input.storage.paths.repositoryRoot,

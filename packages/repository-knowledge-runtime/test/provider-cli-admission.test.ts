@@ -225,6 +225,45 @@ it("reuses admission only for the exact real path, version and content, includin
   expect(f.probe).toHaveBeenCalledTimes(6);
 });
 
+it("keeps an admitted result while detection alternates between two login PATHs", async () => {
+  const f = await fixture();
+  let loginPath = "/usr/bin:/bin";
+  f.ports.command = vi.fn<ProviderCliDetectionPorts["command"]>(async (executable, args) =>
+    args[0] === "--version"
+      ? {
+          status: "completed",
+          stdout: executable.includes("claude") ? "2.1.308 (Claude Code)" : "codex-cli 0.166.0",
+        }
+      : {
+          status: "completed",
+          stdout: args[1] === PROVIDER_CLI_LOOKUP ? `\0${loginPath}\0${f.codex}\n` : "",
+        },
+  );
+  const input = { ...f.input, preferred: "claude" as const, allowed: ["claude"] as const };
+  const at = (minutes: number) => new Date(Date.parse("2026-10-31T00:00:00Z") + minutes * 60_000);
+  const resolveAt = async (minutes: number) =>
+    (await resolveAdmittedProviderCli({ ...input, now: at(minutes) })).selected?.provider;
+  expect(await resolveAt(0)).toBe("claude");
+  loginPath = `${f.home}/fallback/bin:/usr/bin:/bin`;
+  expect(await resolveAt(2)).toBe("claude");
+  expect(f.probe).toHaveBeenCalledTimes(2);
+  loginPath = "/usr/bin:/bin";
+  expect(await resolveAt(4)).toBe("claude");
+  loginPath = `${f.home}/fallback/bin:/usr/bin:/bin`;
+  expect(await resolveAt(6)).toBe("claude");
+  expect(f.probe).toHaveBeenCalledTimes(2);
+  const cache = JSON.parse(await readFile(resolve(f.home, "cache/current.json"), "utf8"));
+  expect(
+    cache.identities.filter((identity: { provider: string }) => identity.provider === "claude"),
+  ).toHaveLength(2);
+  expect(cache.entries).toHaveLength(2);
+  await writeFile(f.claude, "updated bytes");
+  expect(await resolveAt(8)).toBe("claude");
+  expect(f.probe).toHaveBeenCalledTimes(3);
+  const replaced = JSON.parse(await readFile(resolve(f.home, "cache/current.json"), "utf8"));
+  expect(replaced.entries).toHaveLength(1);
+});
+
 it("reports provider_not_admitted until an admitted allowed executable appears", async () => {
   const f = await fixture();
   await rm(f.claude);
