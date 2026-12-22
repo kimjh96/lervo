@@ -125,6 +125,16 @@ describe("ADR-0716 suspicion queue in repository health", () => {
     ["a miss within the day", { lastUncheckedAt: "2026-12-05T01:00:00.000Z" }, "gap"],
     ["a miss exactly a day old", { lastUncheckedAt: "2026-12-04T12:00:00.000Z" }, "gap"],
     ["only older misses", { lastUncheckedAt: "2026-12-04T11:59:59.999Z" }, "within_target"],
+    [
+      "an old range the resident lost the start of",
+      { lastUncheckedAt: "2026-12-01T00:00:00.000Z", residentUncheckedCount: 1 },
+      "gap",
+    ],
+    [
+      "older misses a cycle state gave no owner",
+      { lastUncheckedAt: "2026-12-01T00:00:00.000Z", residentUncheckedCount: undefined },
+      "gap",
+    ],
     ["misses an older cycle state gave no time", {}, "gap"],
     [
       "a resident range that waits for its retry",
@@ -145,6 +155,7 @@ describe("ADR-0716 suspicion queue in repository health", () => {
         resident: { status: "checked" },
         droppedSetCount: 0,
         uncheckedCount: 4,
+        residentUncheckedCount: 0,
         ...queue,
       };
       const measure = projectHealthFreshness({
@@ -173,6 +184,9 @@ describe("ADR-0716 suspicion queue in repository health", () => {
       // A gap says why; without one the count stays in the projection and costs the line nothing.
       expect(shown.includes("4 changes unchecked")).toBe(
         status === "gap" && suspicionQueue.uncheckedCount > 0,
+      );
+      expect(shown.includes("1 of them ranges the resident could not check")).toBe(
+        suspicionQueue.residentUncheckedCount === 1,
       );
       expect(shown.includes("the last resident check could not finish")).toBe(
         suspicionQueue.resident.status === "unchecked",

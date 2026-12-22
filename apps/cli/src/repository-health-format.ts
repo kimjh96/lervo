@@ -45,6 +45,9 @@ function freshnessLine(
   const parts = [
     `${v.cycleStale ?? "unknown"} freshness findings`,
     ...(queue !== null && queue.unchecked > 0 ? [`${queue.unchecked} changes unchecked`] : []),
+    ...((queue?.residentUnchecked ?? 0) > 0
+      ? [`${queue!.residentUnchecked} of them ranges the resident could not check`]
+      : []),
     ...(queue?.resident === "unchecked" ? ["the last resident check could not finish"] : []),
     ...(queue !== null && queue.dropped > 0 ? [`${queue.dropped} suspicion sets dropped`] : []),
     ...((v.debt?.length ?? 0) > 0 ? [`${v.debt!.length} held as Lervo debt`] : []),

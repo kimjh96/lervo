@@ -29,6 +29,8 @@ export interface HealthFreshnessCycleSource {
     uncheckedCount: number;
     /** Absent from a cycle state an older version wrote. */
     lastUncheckedAt?: string | null;
+    /** Absent from a cycle state an older version wrote. */
+    residentUncheckedCount?: number;
   } | null;
 }
 
@@ -46,14 +48,16 @@ function current(at: string | null, now: Date): boolean {
 }
 
 /**
- * Whether unchecked changes make a gap now: the resident's range still waits for its retry, or a
- * check was missed within the last day. An older miss stays counted but may never be matched to
- * the later check that covered it, so alone it is no gap. A miss of unknown time counts as recent.
+ * Whether unchecked changes make a gap now. A range of the resident does at any age: no check comes
+ * after the resident, so the range waits for its retry or is never checked. A gate's miss does for
+ * a day: the resident checks that change later, but the miss may never be matched to that check. A
+ * cycle state that does not say whose misses these are, or when the newest was, counts as a gap.
  */
 function uncheckedGap(queue: SuspicionQueue | null | undefined, now: Date): boolean {
   if (queue == null) return false;
   if (queue.resident === "unchecked") return true;
   if (queue.unchecked === 0) return false;
+  if (queue.residentUnchecked !== 0) return true;
   const age = now.getTime() - Date.parse(queue.lastUncheckedAt ?? "");
   return !(age > DAY);
 }
@@ -157,6 +161,9 @@ function queueHealth(cycle: HealthFreshnessCycleSource, now: Date): SuspicionQue
     findings: cycle.summary.staleCount,
     unchecked: queue.uncheckedCount,
     ...(queue.lastUncheckedAt === undefined ? {} : { lastUncheckedAt: queue.lastUncheckedAt }),
+    ...(queue.residentUncheckedCount === undefined
+      ? {}
+      : { residentUnchecked: queue.residentUncheckedCount }),
     dropped: queue.droppedSetCount,
     resident: queue.resident.status,
     stalledMilliseconds: stalled ? idle : null,
