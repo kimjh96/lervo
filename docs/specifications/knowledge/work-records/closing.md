@@ -59,10 +59,10 @@ Whatever keeps a conversation open, or a worktree, is in the owner's list with i
 
 An agent works in one place of a conversation. Before the left worktrees are tried again, each start of the resident core closes the places nobody works in any more ([ADR-0869](../../../decisions/coordination/work-records/0869-close-the-places-agents-left.md)), at most 32 per start:
 
-- **A member's older place**, when the agent's newest launch record in that conversation names another worktree that stands, and the conversation is open.
-- **A worktree no launch record names**, when it stands at the path Lervo derives for its branch, its coordination record names one conversation, and no launch record, eviction note, or open work names that conversation.
+- **A member's older place**, when it stands at the path Lervo derives for its branch, the agent's newest launch record in that conversation names another worktree that stands, and the conversation is open. A folder someone else made for that branch, or the main checkout with it, is never closed.
+- **A worktree no launch record names**, when it stands at the path Lervo derives for its branch, its coordination record names one conversation, and no launch record, eviction note, or open work names that conversation. A member's coordination record names its own workspace and not the conversation it took part in, so open work of that conversation does not hold the place: without a launch record its agent cannot come back to it, and the next call prepares another.
 
-Either stays for 24 hours after it was prepared, or after its coordination record last changed. It closes by the steps above, with "is still unused" in place of "is finished", also right before it goes. What keeps it is listed with its reason, as for a left worktree. The conversation it belongs to and its work do not change.
+Either stays for 24 hours after it was prepared, or after its coordination record last changed. It closes by the steps above, with "is still unused" in place of "is finished", also right before it goes. What keeps it is listed with its reason, as for a left worktree, but as a folder no agent works in, never as a finished conversation (`agentLeft` in the report). Its branch stays while another worktree has it checked out. The conversation it belongs to and its work do not change.
 
 A worktree of Lervo's that nothing says whose it was stays. The core's log line `unused_agent_places` counts it as `unowned`, beside `closed`, `kept`, `used` (taken up again meanwhile), `waiting` (past the 32), and `unread` (projects whose records could not be read, of which nothing is closed).
 

@@ -44,7 +44,7 @@ const agentKey = (record: HostedLaunchRecord) =>
   JSON.stringify([conversationOf(record), record.agentId]);
 
 /** Members' places in open conversations whose agent works in a newer place of the same one. */
-function superseded({ projectId, records, worktreeOf, now }: PlacesReading): UnusedPlace[] {
+function superseded({ projectId, records, worktreeOf, made, now }: PlacesReading): UnusedPlace[] {
   const own = records.filter((record) => record.projectId === projectId);
   const open = new Map<string, boolean>();
   const newest = new Map<string, HostedLaunchRecord>();
@@ -63,6 +63,8 @@ function superseded({ projectId, records, worktreeOf, now }: PlacesReading): Unu
     const worktree = worktreeOf.get(record.branch);
     const latest = newest.get(agentKey(record));
     if (worktree === undefined || worksIn.has(worktree) || latest === undefined) return [];
+    // Someone may have the branch checked out in a folder of their own, once Lervo's is gone.
+    if (made.get(worktree) !== record.branch) return [];
     // Without a place of its own to go on in, the agent comes back to this one.
     if (latest.retiredAt !== undefined || !worktreeOf.has(latest.branch)) return [];
     const { workspaceId, branch, room, preparedAt } = record;

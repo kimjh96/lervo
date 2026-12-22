@@ -43,8 +43,10 @@ import { workstreamTitle } from "./workstream-title.js";
 export interface KeptWorktree {
   readonly path: string;
   readonly title: string;
-  /** Whether the conversation closed and only this worktree was left. */
+  /** Whether only this worktree was left: its conversation closed, or its agent left it. */
   readonly closed: boolean;
+  /** Its agent left it, and no conversation closed. */
+  readonly agentLeft?: true;
   readonly reason: ConversationKeptReasonV1;
 }
 

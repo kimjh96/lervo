@@ -1,9 +1,15 @@
 import { access, readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { listConversationWorkspaceGenerations } from "@lervo/agent-workforce";
 
+import { conversationCleanupAttentionItems } from "../src/conversation-cleanup-attention.js";
+import {
+  conversationCleanupReportPath,
+  readConversationCleanupReport,
+} from "../src/conversation-cleanup-report.js";
 import { hostedLaunchRecordsPath, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import type { UnusedPlace } from "../src/hosted-workspace-retire.js";
 import { UNUSED_PLACE_REST_MS } from "../src/unused-agent-places.js";
@@ -107,5 +113,86 @@ describe("on a host's own records and worktrees", () => {
     const states = await listConversationWorkspaceGenerations(repository, second.workspaceId);
     expect(states.map(({ state }) => state)).toEqual(["removed"]);
     expect(await git(repository, "for-each-ref", "refs/lervo/closed/")).not.toBe("");
+  }, 60_000);
+
+  const launchRecords = async () =>
+    JSON.parse(await readFile(hostedLaunchRecordsPath(), "utf8")) as {
+      records: HostedLaunchRecord[];
+    };
+
+  /** One agent's older and newer place in the first conversation, a day after both were made. */
+  async function twoPlaces() {
+    app = await claimFixture();
+    const { root, repository, first, second: older } = app;
+    const newer = await app.startConversation("Newer place", "Noel");
+    const file = await launchRecords();
+    const places = new Set([older.workspaceId, newer.workspaceId]);
+    const records = file.records.map((record) =>
+      places.has(record.workspaceId)
+        ? { ...record, room: first.workspaceId, agentId: older.leadAgentId }
+        : record,
+    );
+    await writeFile(hostedLaunchRecordsPath(), JSON.stringify({ ...file, records }), {
+      mode: 0o600,
+    });
+    const branch = records.find(({ workspaceId }) => workspaceId === older.workspaceId)!.branch;
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + UNUSED_PLACE_REST_MS });
+    const retired = async () =>
+      (await launchRecords()).records.some(
+        ({ workspaceId, retiredAt }) =>
+          workspaceId === older.workspaceId && retiredAt !== undefined,
+      );
+    return { repository, older, newer, branch, retired, review: resolve(root, "owner-review") };
+  }
+  const start = () => closeUnusedPlaces(hostUnusedPlaceClosing());
+
+  it("closes the older place of an agent, and not the one it works in", async () => {
+    const { older, newer, retired } = await twoPlaces();
+    expect(await start()).toEqual({ ...NONE, closed: 1 });
+    expect(await stands(older.worktree)).toBe(false);
+    expect(await stands(newer.worktree)).toBe(true);
+    expect(await retired()).toBe(true);
+  }, 60_000);
+
+  it("leaves a folder of the owner's that has the branch of a place that is gone", async () => {
+    const { repository, older, branch, review } = await twoPlaces();
+    await git(repository, "worktree", "remove", "--force", older.worktree);
+    await git(repository, "worktree", "add", review, branch);
+    expect(await start()).toEqual(NONE);
+    expect(await stands(review)).toBe(true);
+  }, 60_000);
+
+  it("leaves the main checkout, unlisted, when it has the branch of a place that is gone", async () => {
+    const { repository, older, branch, retired } = await twoPlaces();
+    await git(repository, "worktree", "remove", "--force", older.worktree);
+    await git(repository, "switch", branch);
+    expect(await start()).toEqual(NONE);
+    expect(await retired()).toBe(false);
+    const report = await readConversationCleanupReport(conversationCleanupReportPath());
+    expect(report.status === "read" ? report.report.kept : []).toEqual([]);
+  }, 60_000);
+
+  it("closes a place whose branch the owner has open elsewhere, and leaves that one", async () => {
+    const { repository, older, branch, review, retired } = await twoPlaces();
+    await git(older.worktree, "switch", "--detach");
+    await git(repository, "worktree", "add", review, branch);
+    expect(await start()).toEqual({ ...NONE, closed: 1 });
+    expect(await stands(older.worktree)).toBe(false);
+    expect(await retired()).toBe(true);
+    expect(await start()).toEqual(NONE);
+    expect(await stands(review)).toBe(true);
+    expect(await git(review, "branch", "--show-current")).toBe(branch);
+  }, 60_000);
+
+  it("lists a place with uncommitted work without calling its conversation finished", async () => {
+    const { older } = await twoPlaces();
+    await writeFile(resolve(older.worktree, "src/a.ts"), "export const a = 2;\n");
+    expect(await start()).toEqual({ ...NONE, kept: 1 });
+    const reading = await readConversationCleanupReport(conversationCleanupReportPath());
+    const { projectId } = (await launchRecords()).records[0]!;
+    const [item] = conversationCleanupAttentionItems(reading, projectId, new Date());
+    expect(item).toMatchObject({ path: older.worktree, reason: "uncommitted_changes" });
+    expect(item?.instruction).toMatch(/^No agent worked in the folder of /u);
+    expect(item?.instruction).not.toContain("is finished");
   }, 60_000);
 });

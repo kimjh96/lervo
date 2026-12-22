@@ -26,7 +26,10 @@ afterEach(async () => {
 const workspace = (digit: string) => `wsp_${digit.repeat(24)}`;
 
 /** A report that lists `left` worktrees, each `[workspace, folder, closed]`, the folders made. */
-async function report(left: [string, string, boolean][]): Promise<Record<string, string>> {
+async function report(
+  left: [string, string, boolean][],
+  more: { agentLeft?: true } = {},
+): Promise<Record<string, string>> {
   const paths: Record<string, string> = {};
   const kept = [];
   for (const [workspaceId, folder, closed] of left) {
@@ -41,6 +44,7 @@ async function report(left: [string, string, boolean][]): Promise<Record<string,
       closed,
       reason: "ignored_files",
       since: "2026-12-03T00:00:00.000Z",
+      ...more,
     });
   }
   const content = { schemaVersion: 1, acknowledgedAt: null, removed: [], kept };
@@ -62,6 +66,13 @@ function retry(states: Record<string, WorktreeState>, refuses: string[] = []) {
 }
 
 describe("closing again what a close left (ADR-0703)", () => {
+  it("tries no place an agent left, which no conversation closed with (ADR-0869)", async () => {
+    const paths = await report([[workspace("1"), "place", true]], { agentLeft: true });
+    const { outcome, closed } = retry({ [paths.place!]: REMOVE });
+    expect(await outcome).toEqual({ closedAgain: [], refused: [] });
+    expect(closed).toEqual([]);
+  });
+
   it("closes again each closed conversation whose every left worktree would go now", async () => {
     const paths = await report([
       [workspace("1"), "lead", true],

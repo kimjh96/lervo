@@ -52,6 +52,8 @@ export interface WorkspaceRetireEffects extends OwnerRemovalEffects {
   repositoryRoot(projectId: string): Promise<string | null>;
   worktreeOf(root: string, branch: string): Promise<string | null>;
   branchExists(root: string, branch: string): Promise<boolean>;
+  /** Whether a worktree has the branch checked out, so Git deletes it for nobody. */
+  branchCheckedOut(root: string, branch: string): Promise<boolean>;
   /**
    * Whether the default branch, or its upstream, already holds every change of `branch`: the tip
    * is in one of them, or every commit beyond the upstream copies a patch one of them holds.
@@ -99,6 +101,8 @@ async function worktreeOf(
 interface Closing {
   readonly launch: HostedPlace;
   readonly title: string;
+  /** Whether it is only a place its agent left, and no conversation closes. */
+  readonly agentLeft?: true;
   /** Refuses unless it may still close, asked before anything goes and before each worktree does. */
   assertDone(): Promise<void>;
 }
@@ -232,7 +236,8 @@ export async function closeUnusedPlace(
   };
   const { root } = await locate(place.workspaceId, own);
   const title = await effects.closing.title(place, worktree);
-  const closing = { launch: place, title, assertDone: assertUnused };
+  const agentLeft = true as const;
+  const closing = { launch: place, title, agentLeft, assertDone: assertUnused };
   try {
     await assertClosable(own, root, closing, options.leaveWaitMs ?? LEAVE_WAIT_MS);
     return await removeWorkspace(place.workspaceId, own, options, closing);
@@ -240,7 +245,7 @@ export async function closeUnusedPlace(
     // Listed as a worktree that was left, so it leaves the list once it is gone.
     if (errorCode(error) !== "place_in_use" && errorCode(error) !== "work_not_handed_on")
       await effects.closing
-        .kept(place, { path: worktree, title, closed: true, reason: keptBecause(error) })
+        .kept(place, { path: worktree, title, closed: true, agentLeft, reason: keptBecause(error) })
         .catch(() => undefined);
     throw error;
   }
@@ -264,9 +269,10 @@ async function removeOrLeave(
   closing: Closing,
   { workspaceId, worktree }: { workspaceId: string; worktree: string },
 ): Promise<"removed" | "kept"> {
-  const { title, launch } = closing;
+  const { title, launch, agentLeft } = closing;
   const leave = async (reason: ConversationKeptReasonV1) => {
-    await effects.closing.kept(launch, { path: worktree, title, closed: true, reason });
+    const left = { path: worktree, title, closed: true, reason };
+    await effects.closing.kept(launch, agentLeft === true ? { ...left, agentLeft } : left);
     return "kept" as const;
   };
   // Work or a file may have come in since the first look.
@@ -370,7 +376,9 @@ async function removeWorkspace(
     await effects.conversation.retire(root, workspaceId);
     if (await effects.branchExists(root, launch.branch)) {
       const removable =
-        HOSTED_BRANCH.test(launch.branch) && (await effects.branchMerged(root, launch.branch));
+        HOSTED_BRANCH.test(launch.branch) &&
+        !(await effects.branchCheckedOut(root, launch.branch)) &&
+        (await effects.branchMerged(root, launch.branch));
       if (removable) await effects.deleteBranch(root, launch.branch);
       branch = removable ? "deleted" : "kept";
     }

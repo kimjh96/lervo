@@ -49,8 +49,10 @@ export interface RemovedEntry extends Closed {
 
 export interface KeptEntry extends Closed {
   path: string;
-  /** Whether the conversation closed and only this worktree was left. */
+  /** Whether only this worktree was left: its conversation closed, or its agent left it. */
   closed: boolean;
+  /** Its agent left it, and no conversation closed (ADR-0869). */
+  agentLeft?: true;
   reason: ConversationKeptReasonV1;
   /** When it was first kept for this reason. */
   since: string;
@@ -127,6 +129,7 @@ const isRemoved = (value: unknown) =>
 const isKept = (value: unknown) =>
   strings(value, ["workspaceId", "projectId", "title", "path", "since"]) &&
   typeof (value as KeptEntry).closed === "boolean" &&
+  [undefined, true].includes((value as KeptEntry).agentLeft) &&
   KEPT_REASONS.has((value as KeptEntry).reason);
 
 const isPrunedBranch = (value: unknown) =>

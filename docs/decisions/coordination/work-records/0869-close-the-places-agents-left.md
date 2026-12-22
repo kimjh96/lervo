@@ -16,17 +16,17 @@ We counted on the owner's Mac on 2026-12-22, reading only. Of 47 worktrees Lervo
 ## Decision
 
 1. **Once per start of the resident core, the places nobody works in are closed.** It runs before the worktrees earlier closes left are tried again. Nothing looks by the clock.
-2. **A member's place is unused when its agent works in a newer one.** The newest launch record of that agent in that conversation names another worktree that stands, and the conversation goes on. An agent whose newer place has no worktree keeps the older one.
-3. **A worktree without a launch record is unused when its coordination record says whose it was and nothing else names that conversation.** No launch record, no note of a record that left for the bound, and no open work may name it. It must stand at the path Lervo derives for a `lervo/…` branch.
+2. **A member's place is unused when its agent works in a newer one.** The newest launch record of that agent in that conversation names another worktree that stands, and the conversation goes on. An agent whose newer place has no worktree keeps the older one. Only the worktree at the path Lervo derives for the branch is closed: once that one is gone, whoever has the branch checked out made that folder themselves.
+3. **A worktree without a launch record is unused when its coordination record says whose it was and nothing else names that conversation.** No launch record, no note of a record that left for the bound, and no open work may name it. A member's coordination record does not say which conversation it took part in, so open work there does not hold the place, and need not: no session can come back to it. It must stand at the path Lervo derives for a `lervo/…` branch.
 4. **It rests a day first.** A place prepared, or whose coordination record changed, within 24 hours stays.
 5. **It closes as a finished conversation does.** The same looks come first, the same things leave it standing, and the same 30 days bring it back. Whether it is still unused is asked again right before it goes. The conversation it belongs to, and that conversation's work, do not change.
 6. **What cannot be told is left and counted.** A worktree with no record of whose it was stays. The core's log counts it, with the places closed, left, taken up again, waiting past 32 per start, and the projects whose records did not read.
-7. **A close finds a worktree by its own path first.** Another worktree may have the branch checked out by then.
+7. **A close finds a worktree by its own path first.** Another worktree may have the branch checked out by then. The branch then stays, and the place still counts as closed.
 
 ## Consequences
 
 - An agent keeps one place in each conversation it takes part in, not one in all.
 - An agent's earlier session in a place that closed cannot be continued there until the restore command brings the worktree back.
 - A branch whose commits no default branch holds stays, as in every close.
-- A place that is left is in the owner's list with its reason, like the worktree of a closed conversation, and is tried again at the next start.
+- A place that is left is in the owner's list with its reason, as a folder no agent works in, and is tried again at the next start. The list never calls its conversation finished.
 - A worktree nothing names is not removed by Lervo. On the day above there was one.

@@ -41,7 +41,8 @@ async function leftWorktrees(reportPath: string): Promise<Map<string, string[]>>
   const left = new Map<string, string[]>();
   if (reading?.status !== "read") return left;
   for (const entry of reading.report.kept)
-    if (entry.closed && (await present(entry.path)))
+    // A place an agent left is closed by its own pass (ADR-0869): no conversation closed with it.
+    if (entry.closed && entry.agentLeft !== true && (await present(entry.path)))
       left.set(entry.workspaceId, [...(left.get(entry.workspaceId) ?? []), entry.path]);
   return left;
 }

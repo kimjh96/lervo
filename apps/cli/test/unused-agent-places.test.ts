@@ -48,7 +48,7 @@ function reading(
     evicted: new Set(),
     checkouts: [],
     worktreeOf: new Map(stands.map(({ branch, workspaceId }) => [branch, path(workspaceId)])),
-    made: new Map(),
+    made: new Map(stands.map(({ branch, workspaceId }) => [path(workspaceId), branch])),
     holdsWork: () => false,
     now: NOW,
     ...rest,
@@ -97,6 +97,16 @@ describe("a member's place its agent left (ADR-0869)", () => {
       ["lervo/new", "/w/one"],
     ]);
     expect(closes(reading(pair, { worktreeOf: shared }))).toEqual([]);
+  });
+
+  it("is never a folder Lervo did not make for it, though that has its branch checked out", () => {
+    const pair = [lead, member("old"), member("new")];
+    const worktreeOf = new Map([
+      ["lervo/old", "/home/owner-review"],
+      ["lervo/new", "/w/new"],
+    ]);
+    const made = new Map([["/w/new", "lervo/new"]]);
+    expect(closes(reading(pair, { worktreeOf, made }))).toEqual([]);
   });
 
   it("stays when it was prepared within the rest, or its conversation closed or is not known", () => {
