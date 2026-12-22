@@ -282,6 +282,23 @@ Measured on a copy of the owner's store on the owner's Mac on 2026-12-09, with t
 
 Wall time in the same runs was 4.0 to 4.8 s before and 1.8 to 3.4 s after, moving with the host's load, so at this load the gate still often runs past its watchdog. The kept fold for this store is 2.9 MB. In a profile of the gate after both changes, folding the events after the kept fold took 9 ms. Loading every event validator is now the largest remaining part, and replacing it is the next change of pli_6867c925.
 
+On 2026-12-23, 251 of the 256 stored unchecked changes were `deadline_exceeded`, 224 of them at the commit (pli_a46381fb). At least 142 of those 224 had no time left when the freshness check began: the gate had spent it. Three causes were in the gate before the check, and each is removed where it arose:
+
+- **A write lock at every open.** Opening the event database took `BEGIN IMMEDIATE` even when nothing had to change, so a gate waited for whatever another process was writing. A current database now opens without it ([event database opening](../../execution/context-quality/recording-storage-reuse.md)).
+- **Every workspace ever made.** Finding the checkout's roots read all 469 conversation workspace records, 454 of them `removed`, which is a final state. The records' directory now keeps the IDs of settled records in `.settled-records.json`, and the lookup of a live workspace skips them. The file is a rebuildable projection: when it is missing or unreadable, every record is read once and the file is written again. A record's new state becomes visible only after its event is written and is never put back, so a listing cannot keep a `removed` state that a failed transition then undid.
+- **The record before the check.** The gate recorded its decision, which waits for the store's writer, and only then checked the documents. It now checks first and records after, also when an earlier gate left records to write and when the gate could not decide.
+
+Measured on 2026-12-23 on a copy of the owner's records on the owner's Mac, before and after the first two changes in alternation, at a load average of 33 to 35 on 10 cores:
+
+| Condition                                                 | Runs of each | Before            | After            |
+| --------------------------------------------------------- | ------------ | ----------------- | ---------------- |
+| One gate at a time, CPU time, median                      | 24           | 515 ms            | 445 ms           |
+| One gate at a time, wall time, median / p90               | 24           | 624 / 754 ms      | 549 / 784 ms     |
+| Eight gates at once, wall time, median / p90              | 48           | 1,546 / 1,711 ms  | 1,082 / 1,539 ms |
+| Another process holds the store's lock for 3 s, wall time | 3            | 3,053 to 3,090 ms | 349 to 816 ms    |
+
+The p90 of one gate at a time did not improve. These runs carried no hook claim, so they wrote no record, and the third change is held by a test, not by this table. The check itself still reads the whole relation web, about 300 ms with eight gates at once, whatever the commit changes. That is the next change of pli_a46381fb.
+
 ## Two live sessions of one agent
 
 ADR-0726 decision 5 says two live sessions of one agent that write the same subject at once both keep their text, and the next write merges them with nothing lost (#1243). This was measured on real data, not a simulation: the knowledge store's `knowledge.version.published` events on the owner's Mac from 2026-12-06 to 07, with each version's content read from the store. Sessions are named by their digests, as entries name them.
