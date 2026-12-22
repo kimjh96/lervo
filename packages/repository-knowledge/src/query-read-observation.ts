@@ -68,6 +68,17 @@ async function stats(absolute: string): Promise<BigIntStats | null> {
 }
 
 /**
+ * Rejects with the first failure only after every observation ended, so none is still being taken
+ * when the query goes on to read, and one entry that fails leaves out no other.
+ */
+async function everyObservation(observations: readonly Promise<void>[]): Promise<void> {
+  const failed = (await Promise.allSettled(observations)).find(
+    (result) => result.status === "rejected",
+  );
+  if (failed !== undefined) throw failed.reason;
+}
+
+/**
  * Stamps a file. The racy judgment takes the time before the stat is asked for, so a write that
  * lands while the stat is pending still counts as recent.
  */
@@ -90,7 +101,7 @@ async function observeTree(
   signal?.throwIfAborted();
   const entries = await listing(absolute);
   collected.directories.set(absolute, entries === null ? ABSENT : listingDigest(entries));
-  await Promise.all(
+  await everyObservation(
     // The listing digest leaves out filesystem metadata such as `.DS_Store`, and so do the stamps.
     (entries ?? [])
       .filter((entry) => !isIgnorableFilesystemMetadata(entry))
@@ -124,7 +135,7 @@ export class QueryReadRecorder {
   /** Every listing and stamp under the stored-knowledge roots. */
   async storedKnowledge(signal?: AbortSignal): Promise<void> {
     await this.observing(signal, () =>
-      Promise.all(
+      everyObservation(
         QUERY_STORED_KNOWLEDGE_ROOTS.map((relativeRoot) =>
           observeTree(resolve(this.root, relativeRoot), this.collected, this.now, signal),
         ),
@@ -142,7 +153,7 @@ export class QueryReadRecorder {
     signal?: AbortSignal,
   ): Promise<void> {
     await this.observing(signal, () =>
-      Promise.all(
+      everyObservation(
         paths
           .filter((path) => !walked.files.has(path))
           .map((path) => this.publication(path, walked)),
