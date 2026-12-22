@@ -15,6 +15,8 @@ const REASON_KEY_LENGTH = 8;
 export interface SentBackReview {
   /** The review's record. */
   readonly itemId: string;
+  /** The record of the work it judged, when it names one. */
+  readonly reviewed: string | null;
   /** The commit it judged, when it named one. */
   readonly commit: string | null;
   readonly reason: string;

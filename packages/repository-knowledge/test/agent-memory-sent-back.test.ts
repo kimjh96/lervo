@@ -9,7 +9,7 @@ import {
 
 const itemId = `pli_${"c".repeat(24)}`;
 const commit = "e".repeat(40);
-const lessons = (reason: string) => sentBackLessons({ itemId, commit, reason });
+const lessons = (reason: string) => sentBackLessons({ itemId, reviewed: null, commit, reason });
 const words = (text: string) => text.replace(/^A review sent this back[^:]*: /u, "");
 
 describe("what a review's reason becomes (ADR-0885)", () => {

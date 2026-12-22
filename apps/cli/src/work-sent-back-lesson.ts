@@ -106,7 +106,12 @@ export async function keepSentBackLesson(problem: string, sentBack: SentBack): P
     change: {
       kind: "sent_back",
       author: { agentId: author.agentId, workspaceId: author.workspaceId },
-      review: { itemId: sentBack.review.itemId, commit, reason },
+      review: {
+        itemId: sentBack.review.itemId,
+        reviewed: sentBack.review.reviews,
+        commit,
+        reason,
+      },
       paths: lessonPaths(about),
     },
     now: sentBack.now,

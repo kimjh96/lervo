@@ -85,11 +85,12 @@ export function workMemoryEntries(change: WorkMemoryChange, now: Date): AgentMem
         ];
   switch (change.kind) {
     case "sent_back": {
-      const { itemId, commit } = change.review;
-      // The review's record is evidence, not an anchor: an anchor would mark the lesson stale as
-      // soon as the review closes.
+      const { itemId, reviewed, commit } = change.review;
+      // Both records are evidence, not anchors: an anchor would mark the lesson stale as soon as
+      // its record closes. The reviewed one is what the effects of that work's entries read.
       const evidence: AgentMemoryEvidence[] = [
         { kind: "plan_item", itemId },
+        ...(reviewed === null ? [] : [{ kind: "plan_item" as const, itemId: reviewed }]),
         ...(commit === null ? [] : [{ kind: "commit" as const, sha: commit }]),
       ];
       return sentBackLessons(change.review).flatMap(({ subject, text }) =>
