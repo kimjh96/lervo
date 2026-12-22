@@ -53,7 +53,7 @@ export interface ConversationsUnrecoverableAttentionItemV1 extends OperatingAtte
   /** The worktree: an absolute path on this host. */
   path: string;
   title: string;
-  /** Whether the conversation closed and only its worktree was left. */
+  /** Whether only the worktree was left: its conversation closed, or its agent left it. */
   closed: boolean;
   reason: ConversationKeptReasonV1;
   /** When it was first kept for this reason. */

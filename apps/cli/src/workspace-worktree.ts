@@ -29,12 +29,26 @@ export async function worktreeIn(
   repositoryRoot: string,
   branch: string,
 ): Promise<string | null> {
-  const made = workspacePathFor(repositoryRoot, branch);
-  if (listing.paths.has(made)) return made;
-  const actual = await real(made);
-  for (const listed of listing.paths)
-    if (listed === actual || (await real(listed)) === actual) return made;
-  return listing.byBranch.get(branch) ?? null;
+  if (listing.paths.has(workspacePathFor(repositoryRoot, branch)))
+    return workspacePathFor(repositoryRoot, branch);
+  return (await worktreesIn(listing, repositoryRoot, [branch])).get(branch) ?? null;
+}
+
+/** The worktree of each branch that has one, as `worktreeIn` finds it, the listing resolved once. */
+export async function worktreesIn(
+  listing: WorktreeListing,
+  repositoryRoot: string,
+  branches: Iterable<string>,
+): Promise<Map<string, string>> {
+  const actual = new Set(await Promise.all([...listing.paths].map(real)));
+  const found = new Map<string, string>();
+  for (const branch of new Set(branches)) {
+    const made = workspacePathFor(repositoryRoot, branch);
+    const worktree =
+      listing.paths.has(made) || actual.has(await real(made)) ? made : listing.byBranch.get(branch);
+    if (worktree !== undefined) found.set(branch, worktree);
+  }
+  return found;
 }
 
 /** The worktree of a session whose launch record names `branch`, from one worktree listing. */

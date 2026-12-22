@@ -12,6 +12,7 @@ import type { JoinFailure } from "./room-join-failures.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { WorkCallTrace } from "./work-call-traces.js";
 import type { WorkLook } from "./work-look-cost.js";
+import type { WorkTurnEndCost } from "./work-turn-end-cost.js";
 import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes, TurnPushesUnread } from "./work-pushed-marker.js";
 import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
@@ -127,6 +128,11 @@ export interface WorkRoomPorts {
    * keeps them.
    */
   looked?(look: WorkLook): void;
+  /**
+   * How long each part of a turn's end took to judge and save, one that failed too (pli_8dca1c5b).
+   * Absent where nothing keeps them.
+   */
+  turnEndTimed?(cost: WorkTurnEndCost): void;
   /**
    * Whether the session's agent made a commit of its own that changes files in this turn, or why
    * that could not be read.

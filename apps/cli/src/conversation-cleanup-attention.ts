@@ -7,7 +7,11 @@ import type {
   ConversationsUnrecoverableAttentionItemV1,
 } from "@lervo/application-contract";
 
-import type { ConversationCleanupReport, ReportReading } from "./conversation-cleanup-report.js";
+import type {
+  ConversationCleanupReport,
+  KeptEntry,
+  ReportReading,
+} from "./conversation-cleanup-report.js";
 
 /** Kept conversations one report names; the rest show once these are cleared. */
 const MAXIMUM_UNRECOVERABLE = 16;
@@ -77,6 +81,20 @@ function cleanedItem(
   ];
 }
 
+function keptInstruction({ title, path, reason, closed, agentLeft }: KeptEntry): string {
+  const because = KEPT_REASON_TEXT[reason];
+  if (!closed) return `"${title}" is finished, but it stays open because ${because} (${path}).`;
+  const whose =
+    agentLeft === true
+      ? `No agent worked in the folder of "${title}" any more when Lervo looked.`
+      : `"${title}" is finished and closed.`;
+  return (
+    `${whose} Lervo left ${path} because ${because}. Remove it yourself when you no longer need ` +
+    "it. Others may push to its branch, but Git opens a branch in one folder at a time: start " +
+    "with `git switch --detach <branch>` and push with `git push origin HEAD:<branch>`."
+  );
+}
+
 function unrecoverableItems(
   report: ConversationCleanupReport,
   projectId: string,
@@ -98,13 +116,7 @@ function unrecoverableItems(
       actionOwner: "user",
       requiresUserAction: false,
       blocking: false,
-      instruction: entry.closed
-        ? `"${entry.title}" is finished and closed. Lervo left ${entry.path} because ` +
-          `${KEPT_REASON_TEXT[entry.reason]}. Remove it yourself when you no longer need it. ` +
-          "Others may push to its branch, but Git opens a branch in one folder at a time: start " +
-          "with `git switch --detach <branch>` and push with `git push origin HEAD:<branch>`."
-        : `"${entry.title}" is finished, but it stays open because ` +
-          `${KEPT_REASON_TEXT[entry.reason]} (${entry.path}).`,
+      instruction: keptInstruction(entry),
     }));
 }
 

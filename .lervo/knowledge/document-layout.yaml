@@ -89,6 +89,10 @@ routes:
     path: knowledge/semantics/canonical-review
     priority: 97
     description: "How the canonical review of a convergence workset retries, settles, and keeps its progress: review contexts that cannot load, failures whose cause repeats, and progress carried across superseded obligations."
+  - id: knowledge.repository.canonicalization.scope
+    path: knowledge/repository/canonicalization/scope
+    priority: 97
+    description: "Which sources a convergence baseline makes canonical assessment obligations, and which debt it leaves to other stages."
   - id: knowledge.repository.canonicalization.patterns
     path: knowledge/repository/canonicalization/patterns
     priority: 97

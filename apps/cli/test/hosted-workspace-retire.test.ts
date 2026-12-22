@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { WorktreeState } from "../src/conversation-worktree-state.js";
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import {
+  closeUnusedPlace,
   retireHostedWorkspace,
   type WorkspaceRetireEffects,
 } from "../src/hosted-workspace-retire.js";
@@ -36,6 +37,8 @@ function effects(state: {
   changes?: boolean;
   branch?: boolean;
   merged?: boolean;
+  /** Whether another worktree has the branch checked out. */
+  checkedOut?: boolean;
   /** The conversation's refusal before anything is removed, such as a pending integration. */
   pending?: boolean;
   /** The worktree the conversation's record names, when no worktree has the branch. */
@@ -92,6 +95,7 @@ function effects(state: {
       changes.push(`worktree ${worktree}${force ? " --force" : ""}`);
     },
     branchExists: async () => state.branch ?? true,
+    branchCheckedOut: async () => state.checkedOut ?? false,
     branchMerged: async () => state.merged ?? true,
     deleteBranch: async (_root, branch) => void changes.push(`branch ${branch}`),
     removeSessionSettings: async (ids) => void changes.push(`settings ${ids.join(",")}`),
@@ -119,8 +123,10 @@ function effects(state: {
         return state.states?.shift() ?? REMOVE;
       },
       title: async () => "Fix the build",
-      kept: async (_launch, { reason, closed }) =>
-        void reports.push(`${closed ? "left" : "open"} ${reason}`),
+      kept: async (_launch, { reason, closed, agentLeft }) =>
+        void reports.push(
+          `${closed ? "left" : "open"} ${reason}${agentLeft === true ? " by its agent" : ""}`,
+        ),
       notOpen: async () => void reports.push("not open"),
       closing: async (_launch, { worktree, carry, commits }) => {
         if (state.carryFails === true)
@@ -499,5 +505,84 @@ describe("closing a finished conversation (ADR-0700)", () => {
       code: "work_not_handed_on",
     });
     expect(failing.changes).toContain("retired wsp_a");
+  });
+});
+
+describe("closing one place its agent left (ADR-0869)", () => {
+  const unused = {
+    place: {
+      workspaceId: "wsp_old",
+      projectId: "prj_1",
+      branch: "lervo/machining-fix-abc123",
+      room: "wsp_a",
+    },
+    worktree: "/repo-wt/old",
+  };
+  const still = async () => undefined;
+
+  it("records and removes that worktree alone, whatever the records say of others", async () => {
+    // No launch record names it, and the lookup by branch finds another worktree.
+    const { port, changes, reports } = effects({
+      launch: null,
+      worktree: "/repo-wt/another",
+      members: { wsp_old: ["wsp_member"] },
+      states: [REMOVE, { kind: "remove", carry: ["notes.log"], commits: [] }],
+    });
+    await expect(closeUnusedPlace(unused, port, still)).resolves.toMatchObject({
+      worktree: "removed",
+    });
+    expect(changes).toEqual([
+      "recorded /repo-wt/old carrying notes.log",
+      "worktree /repo-wt/old",
+      "conversation wsp_old",
+      "branch lervo/machining-fix-abc123",
+      "settings session-a,session-b",
+      "retired wsp_old",
+    ]);
+    // Its conversation goes on, so none of its work is handed on.
+    expect(reports).toEqual([]);
+  });
+
+  it.each([
+    [{ inUse: true }, "left in_use by its agent"],
+    [{ pending: true }, "left waits_for_integration by its agent"],
+    [{ states: [open("uncommitted_changes")] }, "left uncommitted_changes by its agent"],
+  ])("leaves and lists one that %j keeps", async (state, report) => {
+    const { port, changes, reports } = effects(state);
+    await expect(closeUnusedPlace(unused, port, still, { leaveWaitMs: 0 })).rejects.toThrow();
+    expect(changes).toEqual([]);
+    expect(reports).toEqual([report]);
+  });
+
+  it("closes one whose branch is checked out elsewhere, and keeps the branch", async () => {
+    const { port, changes } = effects({ checkedOut: true });
+    await expect(closeUnusedPlace(unused, port, still)).resolves.toMatchObject({
+      worktree: "removed",
+      branch: "kept",
+    });
+    expect(changes).toContain("retired wsp_old");
+    expect(changes).not.toContain("branch lervo/machining-fix-abc123");
+  });
+
+  it("lists one that the last look leaves as left by its agent", async () => {
+    const { port, reports } = effects({ states: [REMOVE, leave] });
+    await expect(closeUnusedPlace(unused, port, still)).resolves.toMatchObject({
+      worktree: "kept",
+    });
+    expect(reports).toEqual(["left ignored_files by its agent"]);
+  });
+
+  it("asks again right before the worktree goes, and lists nothing when it is used again", async () => {
+    const { port, changes, reports } = effects({});
+    let asked = 0;
+    const used = async () => {
+      asked += 1;
+      if (asked === 2) throw Object.assign(new Error("in use again"), { code: "place_in_use" });
+    };
+    await expect(closeUnusedPlace(unused, port, used)).rejects.toMatchObject({
+      code: "place_in_use",
+    });
+    expect(changes).toEqual([]);
+    expect(reports).toEqual([]);
   });
 });
