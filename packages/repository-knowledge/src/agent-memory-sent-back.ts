@@ -1,10 +1,12 @@
 /**
- * What a review that sends work back teaches its author (ADR-0885): the reason in the reviewer's
- * own words, on the files it is about. A reason is often longer than one entry's text, and what to
- * change usually stands at its end, so it is kept in parts rather than cut at the first entry's
- * bound. Pure: callers read the review, the files, and the store.
+ * What work sent back teaches its author, by a review (ADR-0885) or by whoever takes its result
+ * (ADR-0892): the reason in the sender's own words, on the files it is about. A reason is often
+ * longer than one entry's text, and what to change usually stands at its end, so it is kept in
+ * parts rather than cut at the first entry's bound. Pure: callers read the review, the files, and
+ * the store.
  */
 import { AGENT_MEMORY_TEXT_LIMIT, type AgentMemoryEntry } from "./agent-memory-entry.js";
+import { namedFiles } from "./agent-memory-paths.js";
 import { sha256 } from "./integrity.js";
 
 const SUBJECT_PREFIX = "sent-back/";
@@ -12,8 +14,8 @@ const SUBJECT_PREFIX = "sent-back/";
 const SENT_BACK_PART_LIMIT = 4;
 const REASON_KEY_LENGTH = 8;
 
-export interface SentBackReview {
-  /** The review's record. */
+export interface SentBackWork {
+  /** The record it was sent back on: the review's, or the work's own. */
   readonly itemId: string;
   /** The record of the work it judged, when it names one. */
   readonly reviewed: string | null;
@@ -22,7 +24,7 @@ export interface SentBackReview {
   readonly reason: string;
 }
 
-/** Whether the entry is a reason a review sent its agent's work back for. */
+/** Whether the entry is a reason its agent's work was sent back for. */
 export function isSentBackLesson(entry: AgentMemoryEntry): boolean {
   return entry.source.origin === "observed" && entry.subject.startsWith(SUBJECT_PREFIX);
 }
@@ -54,67 +56,37 @@ function reasonParts(reason: string, limit: number): { parts: string[]; omitted:
 }
 
 /**
- * The reason as entries' subjects and texts, in order. A subject names the review and the reason,
- * so a review that sends work back twice keeps both reasons, and the same one again is no new item.
+ * The reason as entries' subjects and texts, in order. A subject names the record and the reason,
+ * so a record sent back twice keeps both reasons, and the same one again is no new item.
  */
-export function sentBackLessons(review: SentBackReview): { subject: string; text: string }[] {
-  const at = review.commit === null ? "" : ` at ${review.commit.slice(0, 9)}`;
+export function sentBackLessons(work: SentBackWork): { subject: string; text: string }[] {
+  const at = work.commit === null ? "" : ` at ${work.commit.slice(0, 9)}`;
   const label = (part: number, count: number) =>
-    `A review sent this back${at}${count === 1 ? "" : ` (${part}/${count})`}: `;
+    `Sent back${at}${count === 1 ? "" : ` (${part}/${count})`}: `;
   const left = (count: number) => (count === 0 ? "" : ` [${count} more characters not kept]`);
   const room = AGENT_MEMORY_TEXT_LIMIT - label(SENT_BACK_PART_LIMIT, SENT_BACK_PART_LIMIT).length;
-  const whole = reasonParts(review.reason, room);
+  const whole = reasonParts(work.reason, room);
   // Only a reason that does not fit gives up room to say how much of it is missing.
   const { parts, omitted } =
-    whole.omitted === 0
-      ? whole
-      : reasonParts(review.reason, room - left(review.reason.length).length);
-  const key = sha256(review.reason).slice("sha256:".length).slice(0, REASON_KEY_LENGTH);
-  const subject = `${SUBJECT_PREFIX}${review.itemId.slice("pli_".length)}/${key}`;
+    whole.omitted === 0 ? whole : reasonParts(work.reason, room - left(work.reason.length).length);
+  const key = sha256(work.reason).slice("sha256:".length).slice(0, REASON_KEY_LENGTH);
+  const subject = `${SUBJECT_PREFIX}${work.itemId.slice("pli_".length)}/${key}`;
   return parts.map((text, index) => ({
     subject: index === 0 ? subject : `${subject}/${index + 1}`,
     text: `${label(index + 1, parts.length)}${text}${index === parts.length - 1 ? left(omitted) : ""}`,
   }));
 }
 
-/** The files a token names by their whole path or the end of it, such as a file name. */
-function filesByEnding(files: readonly string[]): Map<string, string[]> {
-  const byEnding = new Map<string, string[]>();
-  for (const file of files) {
-    const parts = file.split("/");
-    for (const from of parts.keys()) {
-      const ending = parts.slice(from).join("/");
-      const named = byEnding.get(ending);
-      if (named === undefined) byEnding.set(ending, [file]);
-      else named.push(file);
-    }
-  }
-  return byEnding;
-}
-
 /**
- * The files the reason is about: those it names by their whole path or the end of it, in the change
- * first, else in the repository; the whole change only when it names no file. Outside the change a
- * name needs a slash or a dot, since a plain word may only happen to be a file's name, and an end
- * that several files share, such as `index.ts`, names none of them.
+ * The files the reason is about: those it names, in the change first, else in the repository; the
+ * whole change only when it names no file.
  */
 export function sentBackPaths(
   reason: string,
   files: { readonly changed: readonly string[]; readonly repository: readonly string[] },
 ): string[] {
-  const inChange = filesByEnding(files.changed);
-  const inRepository = filesByEnding(files.repository);
-  const outside = (name: string): readonly string[] => {
-    const named = /[./]/u.test(name) ? (inRepository.get(name) ?? []) : [];
-    if (named.includes(name)) return [name];
-    return named.length === 1 ? named : [];
-  };
-  const about = new Set<string>();
-  for (const token of reason.match(/[\w@./-]+/gu) ?? []) {
-    const name = token.replace(/^\.?\/|[./]+$/gu, "");
-    for (const file of inChange.get(name) ?? outside(name)) about.add(file);
-  }
-  return about.size === 0 ? [...files.changed] : [...about];
+  const about = namedFiles(reason, files);
+  return about.length === 0 ? [...files.changed] : about;
 }
 
 /** Lessons of a review first, the newest review first and its parts in order; the rest as given. */

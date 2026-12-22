@@ -8,7 +8,7 @@ import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
  */
 
 /**
- * How far before a correction an earlier one on the same files makes it a repeat (ADR-0891). Both
+ * How far before a correction an earlier one on the same files makes it a repeat (ADR-0892). Both
  * windows look back equally far: without a bound, the share rose with every day of records kept.
  */
 export const AGENT_MEMORY_REPEAT_LOOK_BACK_MS = 24 * 60 * 60 * 1000;

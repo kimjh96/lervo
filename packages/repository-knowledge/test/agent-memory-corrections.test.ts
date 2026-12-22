@@ -104,7 +104,12 @@ describe("agent memory report corrections (ADR-0726, agent memory performance)",
     const measured = measureAgentMemoryCorrections({
       works: [
         // Four files: one corrected at the look-back's edge, one in it by a later correction.
-        work("again", "2026-12-11T00:00:00.000Z", ["edge.ts", "later.ts", "old.ts", "new.ts"], [at]),
+        work(
+          "again",
+          "2026-12-11T00:00:00.000Z",
+          ["edge.ts", "later.ts", "old.ts", "new.ts"],
+          [at],
+        ),
         earlier("edge", "edge.ts", [before(AGENT_MEMORY_REPEAT_LOOK_BACK_MS)]),
         earlier("later", "later.ts", ["2026-12-02T00:00:00.000Z", before(1)]),
         // Just before the look-back, at the same moment, or another worker's: no repeat.

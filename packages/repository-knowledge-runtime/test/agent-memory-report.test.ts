@@ -471,8 +471,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
           result: result(A1, "approve"),
           now: done,
         }),
-      (ledger: Parameters<typeof returnWork>[0]) =>
-        returnWork(ledger, { itemId: id(3), by: yuna }),
+      (ledger: Parameters<typeof returnWork>[0]) => returnWork(ledger, { itemId: id(3), by: yuna }),
     ])
       expect(moveWork(storage, decide, { now: done })).toMatchObject({ ok: true });
     const report = await reportAgentMemory({

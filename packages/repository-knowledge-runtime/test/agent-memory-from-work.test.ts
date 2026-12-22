@@ -58,7 +58,7 @@ describe("agent memory from work (ADR-0701, ADR-0885)", () => {
   const sentBack = (words: string) => ({
     kind: "sent_back" as const,
     author: worker,
-    review: { itemId, reviewed, commit, reason: words },
+    work: { itemId, reviewed, commit, reason: words },
     paths: ["apps/a.ts"],
   });
 

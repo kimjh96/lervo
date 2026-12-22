@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -151,6 +152,35 @@ describe("owner feedback about one agent's work (ADR-0693 decision 2)", () => {
       targets: [agentId, itemId],
       undo: `lervo agent memory promote ${itemId}`,
     });
+  });
+
+  // ADR-0892: a correction on no file came back at no edit.
+  it("is on the files the owner names, else those the answered turn names", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    for (const name of ["parser.ts", "printer.ts"]) await writeFile(resolve(root, name), "");
+    execFileSync("git", ["add", "parser.ts", "printer.ts"], { cwd: root });
+    const as = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+    execFileSync("git", [...as, "commit", "-q", "-m", "files"], { cwd: root });
+    crossCheck.says("agree");
+    const paths = async (ownerTurn: string) => {
+      const said = input(storage, "this_agent");
+      const precedingAgentTurn = "I changed printer.ts.";
+      said.capture = { ...said.capture, ownerTurn, precedingAgentTurn };
+      expect(await routeOwnerFeedbackToAgent(said)).toEqual({ outcome: "agent_feedback" });
+      return (await readAgentMemory(storage, agentId)).entries.at(-1)!.entry.scope.paths;
+    };
+    expect(await paths("Leave parser.ts alone.")).toEqual(["parser.ts"]);
+    expect(await paths("That is a stopgap.")).toEqual(["printer.ts"]);
+  });
+
+  it("says in the notice when the repository's files could not be listed", async () => {
+    const storage = await project();
+    crossCheck.says("agree");
+    await routeOwnerFeedbackToAgent(input(storage, "this_agent"));
+    const notices = await readEffectNotices(storage.paths.repositoryRoot);
+    expect(notices.at(-1)!.reason).toContain("files could not be listed, so no edit brings it");
   });
 
   it("stays a rule when it applies to every agent, is unsure, names no agent, or fails the check", async () => {

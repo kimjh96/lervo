@@ -23,7 +23,7 @@ export { AGENT_MEMORY_REPORT_MINIMUM, type AgentMemoryVerdict } from "./agent-me
 
 /**
  * The window whose repeated share is the baseline: the seven days before v0.105.3 was installed, the
- * last release that keeps no lesson of why a review sent work back (ADR-0885, ADR-0891).
+ * last release that keeps no lesson of why a review sent work back (ADR-0885, ADR-0892).
  */
 export const AGENT_MEMORY_BASELINE_WINDOW = {
   since: "2026-12-15T14:19:00.000Z",

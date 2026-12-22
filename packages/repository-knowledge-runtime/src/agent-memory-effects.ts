@@ -150,7 +150,7 @@ const planItemsOf = ({ entry }: StoredAgentMemory): string[] =>
  * For one settled turn: its effect records. Whether a revert put a result to rest is decided
  * from the base branch's state, by `scanRevertedResults`, never from one turn's commits. A reached
  * entry counts as corrected when its agent holds `feedback` on the same work, recorded after the
- * entry and before the turn ended: why a review sent it back (ADR-0885, ADR-0891).
+ * entry and before the turn ended: why a review sent it back (ADR-0885, ADR-0892).
  */
 export async function settleTurnEffects(input: {
   store: KnowledgeStoreStorage;

@@ -4,6 +4,8 @@ import {
   AGENT_FEEDBACK_CROSS_CHECK_TASK,
   agentFeedbackCrossCheckInstruction,
   agentFeedbackCrossCheckRequest,
+  lessonPaths,
+  namedFiles,
   parseAgentFeedbackCrossCheckResponse,
   type DurableInstructionCatalogInspection,
   type InstructionCaptureAssessment,
@@ -15,6 +17,7 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
+import { readKnowledgeRuleScopeRepository } from "./knowledge-rule-scope-map.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
 
 /**
@@ -26,6 +29,26 @@ import { agentMemoryWritable } from "./knowledge-store-writability.js";
  * takes the rule path.
  */
 export type AgentFeedbackRoute = { outcome: "agent_feedback" } | { deferred: string } | null;
+
+/**
+ * The files the correction is about, so an edit there brings it (ADR-0892): those the owner's words
+ * or the lesson name, else those of the agent's turn the owner answered. Null when the repository's
+ * files could not be listed; none when nobody named one.
+ */
+async function feedbackPaths(
+  root: string,
+  said: { readonly owner: string; readonly before: string },
+): Promise<string[] | null> {
+  let repository: string[];
+  try {
+    repository = (await readKnowledgeRuleScopeRepository(root)).trackedPaths;
+  } catch {
+    return null;
+  }
+  const named = (text: string) => namedFiles(text, { changed: [], repository });
+  const own = named(said.owner);
+  return lessonPaths(own.length > 0 ? own : named(said.before));
+}
 
 export async function routeOwnerFeedbackToAgent(input: {
   context: InstructionCaptureContext;
@@ -77,6 +100,10 @@ export async function routeOwnerFeedbackToAgent(input: {
       return null;
     }
     if (verdict !== "agree") return null;
+    const paths = await feedbackPaths(root, {
+      owner: `${input.capture.ownerTurn}\n${feedback.text}`,
+      before: input.capture.precedingAgentTurn ?? "",
+    });
     let recorded;
     try {
       recorded = await recordAgentMemory(store, {
@@ -87,7 +114,7 @@ export async function routeOwnerFeedbackToAgent(input: {
           subject: feedback.subject,
           kind: "feedback",
           text: feedback.text,
-          scope: { paths: [], actions: [] },
+          scope: { paths: paths ?? [], actions: [] },
           source: {
             origin: "owner_feedback",
             sessionDigest: null,
@@ -112,7 +139,7 @@ export async function routeOwnerFeedbackToAgent(input: {
       occurredAt: input.now.toISOString(),
       effect: "owner_feedback_to_agent_memory",
       targets: [agentId, recorded.itemId],
-      reason: `Your correction "${feedback.subject}" became ${agentId}'s memory, not a rule for every agent`,
+      reason: `Your correction "${feedback.subject}" became ${agentId}'s memory, not a rule for every agent${paths === null ? "; the repository's files could not be listed, so no edit brings it" : ""}`,
       crossCheck: { reviewers: ["independent cross-check"], verdict: "agreed" },
       undo: `lervo agent memory promote ${recorded.itemId}`,
     }).catch(() => undefined);
