@@ -646,8 +646,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/canonicalization/0443-load-linked-child-contracts-for-canonical-review.md
 # sha256:c1187e57322e60a32cdf5bc02ff402e8009a3984c5460237d44ad660b94724ac
 /docs/decisions/knowledge/repository/canonicalization/0444-serialize-knowledge-materialization-with-managed-runs.md
-# sha256:b59959b840085f85820b37a28d478b8d61fdc45fa4954f0f7672e456a7908612
-/docs/decisions/knowledge/repository/canonicalization/0445-scope-baseline-assessment-to-observed-obligations.md
 # sha256:662ac17dbfc58ad15fdb44b5d2b2c1fb426940c0fead88e431272f6120d82f05
 /docs/decisions/knowledge/repository/canonicalization/0446-retain-integrated-dispositions-across-baseline-supersession.md
 # sha256:d3ceffde12e4af6268d0da2571913ee26f41eb0c505d1083276919cd34a45340
@@ -2685,8 +2683,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/authority-and-completion/authority-and-integration/scoped-writes-and-integration.md
 # sha256:16c637a63708d063cc945e97e9dc297f1a051cf131e65a1f2bb1104eb31636ac
 /docs/specs/background-knowledge-convergence/authority-and-completion/authority-and-integration/source-and-assessment.md
-# sha256:428c0f7d9b255068690e72a685325875174e916b7cabe2c3c33881c431f5d279
-/docs/specs/background-knowledge-convergence/authority-and-completion/authority-and-integration/source-and-assessment/assessment-outcomes.md
 # sha256:7ba77f9fec0b6b1b722ed04560247692554b65b4fdb60c60ec8646a10adc894f
 /docs/specs/background-knowledge-convergence/authority-and-completion/authority-and-integration/source-and-assessment/assets.md
 # sha256:31dfcb58134ee1ce50bad5670d3ce01ca60ebe4babcd9aacdf42cb281644f56b
