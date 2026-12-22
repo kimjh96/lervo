@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amends: [work records](../../../specifications/knowledge/work-records.md) ("The owner's words a call carries"), [instruction capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md) (`owner-turns`)
+Amends: [work records](../../../specifications/knowledge/work-records.md) ("The owner's words a call carries"), [instruction capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md) (`owner-turns`), [event envelope compatibility](../../../specifications/execution/events-and-privacy/event-envelope-compatibility.md) (schema 30)
 Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), pli_0ebaa290d75be299cc1387d2, pli_8a8d77a186051189d5b4e00e, pli_fa274b1acd68b95338bd29a9
 
 ## Context
@@ -18,6 +18,8 @@ The owner's numbered messages are already kept, privately, in `owner-turns` (192
 - The record of an owner's message names itself, and the newest message when another one joins it.
 - Work assigned under a parent takes the parent's origin. Work of its own takes the origin of the record the assigning turn is for, so work an agent gives out while it works on the owner's message keeps that message.
 - Every later move keeps the origin: hand-over, return, steps under it, and results.
+
+**A store writes the origin from event schema 30.** Work records stay schema 22 events, but every move writes its whole record again, and a release that reads 29 or less validates that record against a schema without `origin`. Such a release, still running during an upgrade, could then move no record that has one. So event schema 30 (`workOriginEventSchemaVersion`) gates the writers: a store whose writer is below 30 writes each record without its origin, as a store below 24 writes Lervo's changes as the owner's (ADR-0726), and once `lervo upgrade --apply` selects 30, a release that does not read it refuses the store with `event_writer_schema_newer` instead of failing on a record. Work moved before the store writes 30 has no origin and shows nothing of the owner's words.
 
 **A call shows the owner's words, read from the private store.** For the record and each result it shows, a call names the distinct origins, the called record's first, at most three (`MAXIMUM_ORIGINS_SHOWN`), and says how many more it leaves out. For each one it reads the kept message by its number, then what the owner wrote before it to the same agent, newest first:
 
@@ -55,6 +57,7 @@ No model call. The resident core reads the store when it makes a call, never in 
 
 ## Verification
 
+- `packages/repository-knowledge-runtime/test/work-record-store.test.ts`: a store that writes 30 keeps the origin of the owner's record and of the work under it; a store that writes 29 writes both without it.
 - `packages/repository-knowledge/test/work-record-origin.test.ts`: the owner's record names its newest message; work assigned under it, handed on, and given as a step keeps it; a parent's origin comes before the turn's.
 - `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: the reading by agent and time, the bounds, a file that does not read, a store that does not list, the seven days, and the reading from one message.
 - `apps/cli/test/work-origin-words.test.ts`: which origins a call shows, the text, each unknown code, and the reading of a store that holds no message or does not list.
