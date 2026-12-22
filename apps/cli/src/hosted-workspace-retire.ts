@@ -16,29 +16,8 @@ import {
   type OwnerRemovalEffects,
   removeForOwner,
 } from "./hosted-workspace-owner-removal.js";
+import { assertLeft } from "./hosted-workspace-leave.js";
 import type { KeptChanges } from "./retired-workspace-changes.js";
-
-/**
- * How long retiring waits for processes to leave a worktree before it refuses. A session the ADE
- * just stopped reports its end while its hooks and child processes are still finishing, so the
- * first check would refuse work that is about to leave.
- */
-const LEAVE_WAIT_MS = 5000;
-const LEAVE_POLL_MS = 250;
-
-/** Whether no process works in the worktree, waiting up to `waitMs` for the last ones to leave. */
-async function leftOrIdle(
-  effects: WorkspaceRetireEffects,
-  worktree: string,
-  waitMs: number,
-): Promise<boolean> {
-  const deadline = Date.now() + waitMs;
-  while (await effects.inUse(worktree)) {
-    if (Date.now() >= deadline) return false;
-    await new Promise((resolve) => setTimeout(resolve, Math.min(LEAVE_POLL_MS, waitMs)));
-  }
-  return true;
-}
 
 /** Branches Lervo creates for hosted workspaces; retiring never deletes any other branch. */
 export const HOSTED_BRANCH = /^lervo\/[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{6}$/u;
@@ -121,26 +100,12 @@ function assertNotOpen(
   );
 }
 
-async function assertLeft(
-  effects: WorkspaceRetireEffects,
-  worktree: string,
-  workspaceId: string,
-  waitMs: number,
-): Promise<void> {
-  if (await leftOrIdle(effects, worktree, waitMs)) return;
-  throw new CommandFailure(
-    "workspace_in_use",
-    "A process still runs in the workspace. Stop its session, leave the directory, and retry.",
-    { workspaceId, path: worktree },
-  );
-}
-
 /** Looks at the whole conversation, every member's worktree included, before anything is removed. */
 async function assertClosable(
   effects: WorkspaceRetireEffects,
   root: string,
   closing: Closing,
-  waitMs: number,
+  waitMs: number | undefined,
 ): Promise<void> {
   const { launch } = closing;
   await closing.assertDone();
@@ -199,7 +164,7 @@ async function closeConversation(
   const assertDone = () => effects.closing.assertFinished(root, launch);
   const closing = { launch, title, assertDone };
   try {
-    await assertClosable(effects, root, closing, options.leaveWaitMs ?? LEAVE_WAIT_MS);
+    await assertClosable(effects, root, closing, options.leaveWaitMs);
     // What the owner may discard is never discarded here.
     const kept = { ...options, discardChanges: false };
     return await removeWorkspace(workspaceId, effects, kept, closing);
@@ -239,7 +204,7 @@ export async function closeUnusedPlace(
   const agentLeft = true as const;
   const closing = { launch: place, title, agentLeft, assertDone: assertUnused };
   try {
-    await assertClosable(own, root, closing, options.leaveWaitMs ?? LEAVE_WAIT_MS);
+    await assertClosable(own, root, closing, options.leaveWaitMs);
     return await removeWorkspace(place.workspaceId, own, options, closing);
   } catch (error) {
     // Listed as a worktree that was left, so it leaves the list once it is gone.
@@ -359,7 +324,7 @@ async function removeWorkspace(
   let keptChanges: KeptChanges | undefined;
   let outcome: WorkspaceRetireResult["worktree"] = "absent";
   if (worktree !== null) {
-    await assertLeft(effects, worktree, workspaceId, options.leaveWaitMs ?? LEAVE_WAIT_MS);
+    await assertLeft(effects, worktree, workspaceId, options.leaveWaitMs);
     if (closing === null) {
       const discard = options.discardChanges === true;
       keptChanges = await removeForOwner(effects, root, launch, worktree, discard);
