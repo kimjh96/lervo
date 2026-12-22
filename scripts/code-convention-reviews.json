@@ -11,9 +11,9 @@
     },
     {
       "path": "apps/cli/src/hosted-launch-records.ts",
-      "contentHash": "sha256:eedd10a1958cba0f66a80a720c5ade61f3ee6654fc5128ad7c36452541c793a0",
+      "contentHash": "sha256:fcb589b98e0b7e87b9e52d3244b4b9081e347cf2c107548269f3a75253ec5e11",
       "responsibility": "The host's file of launch records: its record shape, its one strict reader, its locked writes, and the questions read from it.",
-      "rationale": "Every write reads the whole file strictly, keeps what it does not know, and marks continued sessions by the same rule the reads filter by, so the readers and the writes share one record shape and one definition of a session's record. Which records the bound keeps, the notes of the records that leave, and setting an unread file aside are separate modules.",
+      "rationale": "Every write reads the whole file strictly, keeps what it does not know, and marks continued sessions by the same rule the reads filter by, so the readers and the writes share one record shape and one definition of a session's record. Which records the bound keeps, the notes of the records that leave, setting an unread file aside, and finding the whole objects in its text are separate modules.",
       "disposition": "cohesive"
     },
     {
@@ -95,9 +95,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:b983970cc1b20a2b7db845b0dfa4d245d9797cdebc981da1ab74498de715ac11",
+      "contentHash": "sha256:6f612e045958fc01c36d221d3c96f99a88c489fd9973f7e72ab8a2f27cb847df",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', the knowledge stops', and the work items live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's, the launch records', sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', the knowledge stops', and the work items live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {

@@ -9,10 +9,13 @@ import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 export interface LaunchRecordsSetAsideAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "launch_records_set_aside";
   state: "action_required";
-  /** The kept files, oldest first: absolute paths on this host. */
-  paths: string[];
+  /**
+   * The kept files, oldest first: absolute paths on this host. Null when their folder could not be
+   * listed, so whether any is kept is unknown.
+   */
+  paths: string[] | null;
   /** How many Lervo keeps; past it the oldest leave. */
   limit: number;
-  /** When the oldest kept file was set aside. */
-  since: string;
+  /** When the oldest kept file was set aside; null when that is unknown. */
+  since: string | null;
 }

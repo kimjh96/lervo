@@ -38,10 +38,15 @@ export async function setAsideFiles(recordsPath: string): Promise<SetAsideFile[]
       .map(async (name) => {
         const path = resolve(directory, name);
         // The link that set it aside was the last change to the file itself.
-        return { path, at: (await lstat(path)).ctime };
+        const file = await lstat(path).catch((error: unknown) => {
+          // Removed since the folder was listed.
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+          throw error;
+        });
+        return file === null ? [] : [{ path, at: file.ctime }];
       }),
   );
-  return files.sort((left, right) => left.at.getTime() - right.at.getTime());
+  return files.flat().sort((left, right) => left.at.getTime() - right.at.getTime());
 }
 
 /** Removes the oldest files past the limit, never `added`. One that stays is still told of. */

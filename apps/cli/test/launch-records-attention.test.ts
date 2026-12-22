@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { expect, it } from "vitest";
@@ -36,4 +36,20 @@ it("shows a launch-record file that was set aside in the operating attention rep
 
   await rm(kept!.path);
   expect(await told()).toEqual([]);
+});
+
+it("says that the kept files are unknown when their folder cannot be listed", async () => {
+  const { root } = await repository();
+  const folder = dirname(hostedLaunchRecordsPath());
+  await mkdir(folder, { recursive: true });
+  // Its files still open by name; only the list of them is refused.
+  await chmod(folder, 0o300);
+  try {
+    const { items } = await inspectOperatingAttention({ repositoryRoot: root });
+    expect(items.filter((item) => item.kind === "launch_records_set_aside")).toMatchObject([
+      { paths: null, since: null, attribution: { actor: "owner" } },
+    ]);
+  } finally {
+    await chmod(folder, 0o700);
+  }
 });
