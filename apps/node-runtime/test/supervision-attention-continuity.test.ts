@@ -20,7 +20,6 @@ const priorWorkstream: WorkstreamSnapshot = {
   objective: "Accept the exact sourced artifact.",
   nextActions: ["Recover the failed attempt."],
   blockers: [],
-  notes: [],
   references: [],
   origin: {
     kind: "created",
@@ -33,7 +32,7 @@ const priorWorkstream: WorkstreamSnapshot = {
 const renewedWorkstream: WorkstreamSnapshot = {
   ...priorWorkstream,
   revision: 2,
-  notes: ["Record the same blocked research state."],
+  nextActions: ["Record the same blocked research state."],
   updatedAt: "2026-09-12T03:00:00.000Z",
 };
 const event = (type: EventEnvelope["type"], payload: Record<string, unknown>) =>

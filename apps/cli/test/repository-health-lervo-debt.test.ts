@@ -20,7 +20,6 @@ const workstream: WorkstreamSnapshot = {
   objective: "Settle a recorded approval as Lervo debt",
   nextActions: [],
   blockers: [],
-  notes: [],
   references: [],
   pendingApprovals: [
     {

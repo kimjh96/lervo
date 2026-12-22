@@ -22,7 +22,7 @@ import { readInstalledNodeMandate } from "../src/supervision-authority.js";
 import { resolveStandingSupervisionBinding } from "../src/supervision-standing.js";
 import {
   recordUnselectedStandingSuccessor,
-  standingSuccessorMarker,
+  standingSuccessor,
 } from "../src/supervision-standing-bound-successor.js";
 import { openNodeSupervisionService } from "../src/supervision-startup.js";
 import { readBoundWorkstreamState } from "../src/supervision-workstream-state.js";
@@ -249,7 +249,7 @@ it("recovers a prepared unselected successor after a restart without recording a
     objective: "Restarted request",
     nextActions: ["Finish the request."],
     blockers: [],
-    notes: [standingSuccessorMarker(1, requestContentHash)],
+    standingSuccessor: standingSuccessor(1, requestContentHash),
     references: [],
     updatedAt,
   });
@@ -277,6 +277,22 @@ it("recovers a prepared unselected successor after a restart without recording a
   });
   expect(restarted).toEqual(first);
   wholeHistory.mockRestore();
+  const anotherRequest = hash("Another request");
+  await expect(
+    recordUnselectedStandingSuccessor({
+      storage,
+      predecessor,
+      draft: {
+        ...draft("2026-09-19T00:01:30.000Z"),
+        standingSuccessor: standingSuccessor(1, anotherRequest),
+      },
+      provider: "codex",
+      supervisionId: "supervision.standing.s1",
+      successorIndex: 1,
+      requestContentHash: anotherRequest,
+      now: () => "2026-09-19T00:01:30.000Z",
+    }),
+  ).rejects.toThrow("prepared successor for a different request");
   expect(
     collectProjectEventsBounded({ events: storage.events, maximumEvents: 4000 }).filter(
       (event) =>
@@ -288,7 +304,7 @@ it("recovers a prepared unselected successor after a restart without recording a
   const changed = {
     ...prepared.snapshot,
     revision: 2,
-    notes: [...prepared.snapshot.notes, "Changed after preparation."],
+    nextActions: [...prepared.snapshot.nextActions, "Changed after preparation."],
     updatedAt: "2026-09-19T00:02:00.000Z",
   };
   const changedArtifact = await storage.artifacts.put(`${canonicalJson(changed)}\n`);
