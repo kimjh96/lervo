@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_844165e05572d6e6f641812f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Write reverse header lines into records at the documentation bound: the bound no longer counts Amended by and Superseded in part by lines or header blank lines"
