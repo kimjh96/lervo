@@ -28,13 +28,24 @@ export async function turnGit(
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
 
-// Reflog entries that record a commit this checkout created, as opposed to moving to one: a
-// fast-forward and a rebase's start or finish only move HEAD to an existing commit.
+// Reflog entries that record a commit this checkout created, as opposed to moving to one.
 const CREATING_ENTRY = /^(?:commit|merge|rebase|cherry-pick|revert|pull)/u;
-const MOVING_ENTRY = /fast-forward|\((?:start|finish)\)/iu;
 // A rebase writes older commits again, so what its entries carry is not all the turn's own work.
 const REPLAYING_ENTRY = /^(?:rebase|pull\b[^:]*\()/u;
 const MERGING_ENTRY = /^(?:commit \(merge\)|merge|pull)/u;
+
+/**
+ * Whether an entry only moves HEAD to an existing commit: a rebase's start or finish, or a
+ * fast-forward. Git writes `<action>: <detail>`, and the detail is the commit's own subject for a
+ * commit and for a replayed step such as `rebase (pick)`, so no word in it is read there.
+ */
+function movesHead(entry: string): boolean {
+  const end = entry.indexOf(": ");
+  const action = end < 0 ? entry : entry.slice(0, end);
+  if (/ \((?:start|finish)\)$/u.test(action)) return true;
+  const carriesSubject = action.startsWith("commit") || action.endsWith(")");
+  return !carriesSubject && /: fast-forward(?: \(no commit created|$)/iu.test(entry.slice(end));
+}
 
 /** A commit this checkout created since the turn began, and the commit HEAD was on before it. */
 interface CreatedCommit {
@@ -65,7 +76,7 @@ async function createdCommits(
       .map((line) => line.split("\0"));
     return entries.flatMap(([hash, selector, subject = ""], index) => {
       const time = Number(/@\{(\d+)\}$/u.exec(selector ?? "")?.[1]);
-      const creates = CREATING_ENTRY.test(subject) && !MOVING_ENTRY.test(subject);
+      const creates = CREATING_ENTRY.test(subject) && !movesHead(subject);
       if (!hash || !Number.isFinite(time) || time < started || !creates) return [];
       // Newest first, so the next entry is where HEAD was before this one.
       return [{ hash, previous: entries[index + 1]?.[0] || null, subject }];
