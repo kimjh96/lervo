@@ -1,12 +1,14 @@
+import type { ResidentFailureSubject } from "./loop-options.js";
+
 /**
  * The resident's read-only projection refresh, one at a time. A request during a refresh runs once
- * more afterwards, so a cycle's result is never missed; failures go to `onFailure`. The promise
+ * more afterwards, so a cycle's result is never missed; failures go to `onFailure` as `health_refresh`. The promise
  * resolves to whether the last run succeeded, so a caller records only a refresh that happened.
  */
 export function coalescedRefresh(
   refreshHealth: (() => Promise<void>) | undefined,
   signal: AbortSignal,
-  onFailure: (error: unknown) => void,
+  onFailure: (error: unknown, subject: ResidentFailureSubject) => void,
 ): { refresh(): Promise<boolean>; running(): Promise<boolean> | null } {
   let current: Promise<boolean> | null = null;
   let again = false;
@@ -24,7 +26,7 @@ export function coalescedRefresh(
           succeeded = await refreshHealth().then(
             () => true,
             (error: unknown) => {
-              onFailure(error);
+              onFailure(error, "health_refresh");
               return false;
             },
           );

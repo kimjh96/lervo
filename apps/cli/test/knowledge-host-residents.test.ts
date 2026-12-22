@@ -223,10 +223,10 @@ it("starts one resident per delegated registered checkout and none for unenrolle
       repositoryRoot: root,
     });
   ports.open.mockResolvedValue({ ...delegated.storage, close: async () => undefined });
-  const failures: unknown[] = [];
+  const failures: unknown[][] = [];
   const stop = startHostKnowledgeResidents({
     provider: null,
-    onFailure: (_root, error) => failures.push(error),
+    onFailure: (...failure) => failures.push(failure),
   });
   try {
     await until(() => ports.start.mock.calls.length >= 1);
@@ -237,6 +237,13 @@ it("starts one resident per delegated registered checkout and none for unenrolle
       expect.objectContaining({ provider: "claude", continuity: expect.anything() }),
     );
     expect(failures).toEqual([]);
+    // The resident says what failed, and the host passes it on with the checkout.
+    const [started] = ports.start.mock.calls[0] as unknown as [
+      { onFailure: (error: unknown, subject?: string) => void },
+    ];
+    const refreshError = new Error("Git timed out");
+    started.onFailure(refreshError, "health_refresh");
+    expect(failures).toEqual([[delegated.root, refreshError, "health_refresh"]]);
   } finally {
     await stop();
   }
