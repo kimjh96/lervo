@@ -51,7 +51,7 @@ const agent = (name: string): WorkAgent => ({
 });
 const [yuna, juno, orin, haru] = [agent("yuna"), agent("juno"), agent("orin"), agent("haru")];
 
-async function open(root: string, writableEventSchemaVersion: 21 | 22 | 24 = 22) {
+async function open(root: string, writableEventSchemaVersion: 21 | 22 | 24 | 29 | 30 = 22) {
   const paths = resolveProjectPaths(root);
   const manifest = await loadProjectManifest(root);
   const events = await SQLiteEventStore.open({
@@ -144,6 +144,20 @@ describe("a change of Lervo's own (pli_28645ebe)", () => {
         : [];
       expect(authors).toEqual([{ kind }]);
       expect(readWorkLedger(storage).causedBy.get(work)).toEqual({ kind });
+    }
+  });
+});
+
+describe("the owner's message a record comes from (ADR-0882)", () => {
+  it("is written where every writer knows it, and left out below schema 30", async () => {
+    for (const [schema, origin] of [
+      [30, id(1)],
+      [29, undefined],
+    ] as const) {
+      const storage = await open(await project(), schema);
+      const work = begin(storage);
+      const written = readWorkLedger(storage).records;
+      expect([written.get(id(1))?.origin, written.get(work)?.origin]).toEqual([origin, origin]);
     }
   });
 });

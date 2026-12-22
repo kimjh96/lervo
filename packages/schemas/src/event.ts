@@ -317,7 +317,13 @@ export const eventTypesV28 = [...eventTypesV27, ...knowledgeQueryEventTypes] as 
  * (`knowledgeStoreBeforeV29`); no new event type.
  */
 export const eventTypesV29 = eventTypesV28;
-export const eventTypes = eventTypesV29;
+/**
+ * ADR-0882: a `plan.work.changed` record may name its `origin`, the owner's message its work comes
+ * from; no new event type. Work records stay schema 22 events and a writer below 30 drops the
+ * origin, so the version gates the writers, not the envelopes.
+ */
+export const eventTypesV30 = eventTypesV29;
+export const eventTypes = eventTypesV30;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -499,6 +505,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV27 }, schemaVersion: { const: 27 } } },
     { properties: { type: { enum: eventTypesV28 }, schemaVersion: { const: 28 } } },
     { properties: { type: { enum: eventTypesV29 }, schemaVersion: { const: 29 } } },
+    { properties: { type: { enum: eventTypesV30 }, schemaVersion: { const: 30 } } },
   ],
 } as const;
 
@@ -612,7 +619,11 @@ export type EventEnvelopeV29 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 29;
   type: (typeof eventTypesV29)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV29, "schemaVersion"> & {
+export type EventEnvelopeV30 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 30;
+  type: (typeof eventTypesV30)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV30, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -642,7 +653,8 @@ export type EventEnvelope = Omit<EventEnvelopeV29, "schemaVersion"> & {
     | 26
     | 27
     | 28
-    | 29;
+    | 29
+    | 30;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -654,4 +666,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV29)[number];
+export type EventType = (typeof eventTypesV30)[number];
