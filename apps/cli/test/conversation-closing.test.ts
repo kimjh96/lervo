@@ -10,6 +10,7 @@ import {
   closedWorktreeFilesDirectory,
   conversationCleanupReportPath,
   readConversationCleanupReport,
+  REMOVED_RETENTION_MS,
 } from "../src/conversation-cleanup-report.js";
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
 
@@ -159,6 +160,35 @@ describe("recording a worktree as its conversation closes (ADR-0703)", () => {
     git(root, "worktree", "remove", worktree);
     execFileSync("sh", ["-c", removed[0]!.restore[0]!], { stdio: "ignore" });
     expect(await inWorktree()).toBe("second");
+  });
+
+  it("keeps what a close that died carried while the worktree stands, past the record's days", async () => {
+    await ignored();
+    await closing([".env"]);
+    const [died] = (await report()).removed[0]!.worktrees;
+    const other = resolve(base, "other");
+    git(root, "worktree", "add", "-q", "-b", "lervo/other-abcdef", other);
+    const past = Date.now() + REMOVED_RETENTION_MS + 60_000;
+    vi.useFakeTimers({ toFake: ["Date"], now: past });
+    try {
+      await conversationClosingEffects(environment).closing(
+        { ...launch, workspaceId: `wsp_${"8".repeat(24)}` },
+        { root, title: "Other", worktree: other, carry: [], commits: [] },
+      );
+      const { removed, leftFiles } = await report();
+      expect(removed.map(({ title }) => title)).toEqual(["Other"]);
+      expect(leftFiles).toMatchObject([
+        { workspaceId: WORKSPACE, path: worktree, directories: [died!.lervoFiles] },
+      ]);
+      expect(await inDirectory(died!.lervoFiles!)).toBe("only");
+
+      // The worktree's own next close takes them over.
+      await closing();
+      const taken = (await report()).removed.at(-1)!.worktrees[0]!;
+      expect(taken.earlierFiles).toEqual([died!.lervoFiles]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops the reflog refs an earlier close of the same worktree kept beyond this one's", async () => {
