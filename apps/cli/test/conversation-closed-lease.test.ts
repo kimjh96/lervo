@@ -1,6 +1,6 @@
 // What a closed conversation whose folder was left still holds (ADR-0700): whether another
 // conversation may write the files it committed and push to its branch.
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -279,7 +279,11 @@ describe("a closed conversation whose folder was left", () => {
     await commitWork(first);
     await close(first);
     const effects = { ...hostedWorkspaceRetireEffects(), inUse: async () => false };
-    await retireHostedWorkspace(first.workspaceId, effects, { leaveWaitMs: 0 });
+    const remove = () => retireHostedWorkspace(first.workspaceId, effects, { leaveWaitMs: 0 });
+    // What kept the folder at the close keeps it from the owner's removal too (ADR-0867).
+    await expect(remove()).rejects.toMatchObject({ code: "workspace_holds_only_copy" });
+    await rm(resolve(first.worktree, "copy.log"), { recursive: true });
+    await remove();
     const left = await listConversationWorkspaceGenerations(repository, first.workspaceId);
     expect(left.map((item) => item.state)).toEqual(["removed"]);
   }, 60_000);

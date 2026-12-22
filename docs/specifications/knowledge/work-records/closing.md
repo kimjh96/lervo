@@ -3,7 +3,7 @@
 Status: `planned`
 As of: 2026-12-22
 
-Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), [ADR-0703](../../../decisions/coordination/work-records/0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](../../../decisions/coordination/work-records/0868-carry-out-what-git-ignores-instead-of-sorting-it.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
+Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), [ADR-0703](../../../decisions/coordination/work-records/0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](../../../decisions/coordination/work-records/0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0867](../../../decisions/coordination/work-records/0867-look-at-a-worktree-its-owner-removes-as-at-a-finished-one.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
 
 ## When a conversation is finished
 
@@ -50,6 +50,8 @@ The core closes a conversation only for `workspace.retire` with `finished: true`
 2. Every worktree of it, its members' included, is looked at before anything is removed. One that stays open stops it with `conversation_kept`.
 3. Right before each worktree goes, the records and the worktree are both looked at once more.
 4. Before it is removed, the report ([conversation cleanup](../../execution/operating-attention/report-contract.md#conversation-cleanup)) gets the command that brings it back, and a ref under `refs/lervo/closed/` holds its commit for as long, 30 days. A ref beside it, `…-reflog-<n>`, holds each commit that only the worktree's reflog reaches and no branch or remote holds. What Git ignores without a tool's mark is carried out after that. A close that stops or is killed in between leaves what brings back every worktree that went. When that cannot be recorded, nothing is removed (`conversation_not_recorded`).
+
+The owner's own removal takes none of these steps, but it looks at each worktree the same way and keeps the same things for the same 30 days. What the close would leave refuses the removal instead ([retiring a workspace](../../execution/product-surfaces/ade-sessions.md), ADR-0867).
 
 Whatever keeps a conversation open, or a worktree, is in the owner's list with its reason. It leaves the list when the conversation closes or has work again, or when the left worktree is gone. A conversation that was kept open is noted anew, and tried again, when a record of the project changes and what kept it is gone. A conversation that closed while worktrees of it were left is closed again once each time the resident core (`lervo application serve`) starts, when every worktree it left would go now, by the same rules; one that would still stay keeps it as it is. A close again that is refused, such as while a program runs in the folder, changes nothing of the list, so the conversation stays listed as closed and is tried again at the next start. Nothing looks by the clock.
 

@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
+Related: [ADR-0867](0867-look-at-a-worktree-its-owner-removes-as-at-a-finished-one.md) (the owner's own removal follows the same look)
 Amends: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (decision 1, and the untagged `dist/` of a close again) ([closing](../../../specifications/knowledge/work-records/closing.md))
 
 ## Context

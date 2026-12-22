@@ -13,7 +13,8 @@ import type { ConversationCleanupReport, ReportReading } from "./conversation-cl
 const MAXIMUM_UNRECOVERABLE = 16;
 const MAXIMUM_TITLES = 10;
 
-const KEPT_REASON_TEXT: Readonly<
+/** Why a worktree was kept, after "because" or a colon. */
+export const KEPT_REASON_TEXT: Readonly<
   Record<ConversationsUnrecoverableAttentionItemV1["reason"], string>
 > = {
   uncommitted_changes: "it holds uncommitted changes or new files",
@@ -50,8 +51,8 @@ function cleanedItem(
   const closed =
     unseen.length === 0
       ? ""
-      : `Lervo closed ${plural(unseen.length, "finished conversation")} of this project; each is ` +
-        "in conversation-cleanup.json for 30 days with the `git worktree add` that brings it back. ";
+      : `${plural(unseen.length, "conversation")} of this project closed, finished or removed by ` +
+        "the owner; each is in conversation-cleanup.json for 30 days with the `git worktree add` that brings it back. ";
   const pruned =
     branches.length === 0
       ? ""
