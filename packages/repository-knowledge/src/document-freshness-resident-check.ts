@@ -10,6 +10,7 @@ import {
   residentChangedPaths,
   residentGit,
   residentStart,
+  type ResidentPaths,
   type ResidentStart,
 } from "./document-freshness-resident-range.js";
 import {
@@ -23,7 +24,10 @@ import {
   recordDocumentFreshnessSuspicionSet,
   recordDocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
-import { documentFreshnessSuspicionsFor } from "./document-freshness-suspicion.js";
+import {
+  documentFreshnessSuspicionsFor,
+  type DocumentFreshnessSuspicion,
+} from "./document-freshness-suspicion.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
@@ -238,6 +242,23 @@ async function recordLostStart(input: {
   return { status: "reset" };
 }
 
+/** One suspicion per document, with the reasons of every suspicion found for it. */
+function suspicionsByDocument(
+  found: readonly DocumentFreshnessSuspicion[],
+): DocumentFreshnessSuspicion[] {
+  const byDocument = new Map<string, DocumentFreshnessSuspicion>();
+  for (const suspicion of found) {
+    const known = byDocument.get(suspicion.documentPath);
+    byDocument.set(
+      suspicion.documentPath,
+      known === undefined
+        ? suspicion
+        : { ...known, reasons: [...known.reasons, ...suspicion.reasons] },
+    );
+  }
+  return [...byDocument.values()];
+}
+
 async function residentSets(input: {
   root: string;
   base: string;
@@ -251,51 +272,54 @@ async function residentSets(input: {
       (set) => set.checkedCommits ?? [],
     ),
   );
-  const { changed, deleted } = await step("git_range", () =>
-    residentChangedPaths(input.root, input.base, input.head, checked),
-  );
+  const range = await step("git_range", () => residentChangedPaths({ ...input, checked }));
   const web = await step("relation_web", () => readCurrentRelationWeb(input.root));
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
     await step("policy", () => loadRepositoryKnowledgePolicy(input.root)),
   );
-  const previous = await step("headers", () =>
-    previousHeaderExtractions(input.root, web, input.base, changed),
-  );
-  const { suspicions: all } = documentFreshnessSuspicionsFor({
-    web,
-    change: {
-      changedPaths: changed,
-      deletedPaths: deleted,
-      previousExtractions: previous,
-    },
-    kindOf: (path) =>
-      documentFreshnessKind({
-        path,
-        recordRoots,
-        historical: web.documents.get(path)?.historical ?? false,
-        toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
-      }),
-    summaryMinimumAreas,
-  });
+  const suspicionsOf = async (paths: ResidentPaths) => {
+    if (paths.changed.length === 0 && paths.deleted.length === 0) return [];
+    const previousExtractions = await step("headers", () =>
+      previousHeaderExtractions(input.root, web, input.base, paths.changed),
+    );
+    return documentFreshnessSuspicionsFor({
+      web,
+      change: { changedPaths: paths.changed, deletedPaths: paths.deleted, previousExtractions },
+      kindOf: (path) =>
+        documentFreshnessKind({
+          path,
+          recordRoots,
+          historical: web.documents.get(path)?.historical ?? false,
+          toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
+        }),
+      summaryMinimumAreas,
+    }).suspicions;
+  };
   // ADR-0716 section 4: a document the range changed at or after what made it suspect was updated
   // there, as a staged living document is at the commit gate, so it is not queued.
-  const changedSet = new Set(changed);
-  const suspicions: typeof all = [];
-  for (const suspicion of all) {
-    const updated =
-      changedSet.has(suspicion.documentPath) &&
-      (await step("git_range", () =>
-        updatedAfterSuspicion({
-          git: (args) => residentGit(input.root, args),
-          base: input.base,
-          head: input.head,
-          suspicion,
-          packages: web.packages,
-          assembledCommit: input.assembledCommit,
-        }),
-      ));
-    if (!updated) suspicions.push(suspicion);
-  }
+  const standing = async (suspicion: DocumentFreshnessSuspicion) =>
+    !(await step("git_range", () =>
+      updatedAfterSuspicion({
+        git: (args) => residentGit(input.root, args),
+        base: input.base,
+        head: input.head,
+        suspicion,
+        packages: web.packages,
+        assembledCommit: input.assembledCommit,
+      }),
+    ));
+  const differing = new Set([...range.changed, ...range.checkedOnly.changed]);
+  const putBack = new Set(range.restored.changed);
+  const found: DocumentFreshnessSuspicion[] = [];
+  for (const suspicion of await suspicionsOf(range))
+    if (!differing.has(suspicion.documentPath) || (await standing(suspicion)))
+      found.push(suspicion);
+  // ADR-0887: a document and what it names were changed together, and one of them went back.
+  for (const suspicion of await suspicionsOf(range.restored))
+    if (differing.has(suspicion.documentPath) && (await standing(suspicion))) found.push(suspicion);
+  for (const suspicion of await suspicionsOf(range.checkedOnly))
+    if (putBack.has(suspicion.documentPath)) found.push(suspicion);
+  const suspicions = suspicionsByDocument(found);
   const occurredAt = input.now.toISOString();
   const sets: DocumentFreshnessSuspicionSetV1[] = [];
   for (let offset = 0; offset < suspicions.length; offset += MAXIMUM_SUSPECT_DOCUMENTS)

@@ -285,6 +285,44 @@ describe("ADR-0716 resident check", () => {
     expect(await second.check()).toEqual({ status: "checked", suspicionSetIds: [] });
   });
 
+  const together = {
+    "src/runtime.ts": "export const alive = false;\n",
+    "docs/specs/runtime.md": "# Runtime\n\nNot alive. See `src/runtime.ts`.\n",
+  };
+
+  for (const place of ["checkout", "view"] as const)
+    for (const seen of ["a turn end checked", "no turn end checked"] as const)
+      for (const back of Object.keys(together) as (keyof typeof together)[])
+        it(`queues the document when ${back} alone goes back after a commit ${seen}, in a ${place}`, async () => {
+          const repo = await repository(living);
+          const checkHead = async (commit: string) => {
+            if (place === "checkout") return repo.check();
+            const result = await (await repo.assemble(commit, {})).check();
+            repo.git("checkout", "-q", "main");
+            return result;
+          };
+          expect(await checkHead(repo.commit("start"))).toEqual({ status: "initialized" });
+          for (const [path, content] of Object.entries(together)) await repo.write(path, content);
+          const both = repo.commit("change the runtime and its document");
+          if (seen === "a turn end checked") await turnEndChecked(repo.root, both);
+          await repo.write(back, living[back]);
+          const head = repo.commit("put one of them back outside a turn");
+          expect(await checkHead(head)).toMatchObject({ status: "checked" });
+          expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+        });
+
+  it("queues no document when it and what it names went back together", async () => {
+    const repo = await repository(living);
+    repo.commit("start");
+    await repo.check();
+    for (const [path, content] of Object.entries(together)) await repo.write(path, content);
+    await turnEndChecked(repo.root, repo.commit("change the runtime and its document"));
+    for (const path of Object.keys(together) as (keyof typeof together)[])
+      await repo.write(path, living[path]);
+    repo.commit("put both back");
+    expect(await repo.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+  });
+
   it("never takes the assembled commit's text for an edit that saw the change", async () => {
     const repo = await repository(living);
     const first = await repo.assemble(repo.commit("start"), {});

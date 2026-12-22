@@ -66,16 +66,29 @@ export async function residentStart(
   return { base: starts.find((start) => covered.has(start)) ?? null, covered };
 }
 
-export interface ResidentChangedPaths {
+export interface ResidentPaths {
   changed: string[];
   deleted: string[];
+}
+
+export interface ResidentChangedPaths extends ResidentPaths {
+  /**
+   * What an unchecked commit changed although `head` holds it as `base` did: it went back to an
+   * earlier text. Only a document whose own text differs can no longer match it.
+   */
+  restored: ResidentPaths;
+  /**
+   * What differs through commits a turn end checked alone. Only a document an unchecked commit
+   * put back can no longer match it.
+   */
+  checkedOnly: ResidentPaths;
 }
 
 /**
  * Every added, modified, and deleted path between two revisions, renames as delete and add. None
  * is left out: a range Git cannot list throws, and the check is recorded as unchecked.
  */
-async function diffPaths(root: string, base: string, head: string): Promise<ResidentChangedPaths> {
+async function diffPaths(root: string, base: string, head: string): Promise<ResidentPaths> {
   const records = (
     await residentGit(root, ["diff", "--name-status", "--no-renames", "-z", base, head])
   ).split("\0");
@@ -104,27 +117,66 @@ async function touchedPaths(root: string, commits: readonly string[]): Promise<S
   return new Set(names.split("\0").filter(Boolean));
 }
 
-/**
- * The paths that differ between `base` and `head`, without those only commits a turn end checked
- * changed. Commits on either side count: a base that is no ancestor of HEAD left its own changes
- * behind. A commit alone adds no path, so a commit that sets a whole overlay again, as the view's
- * does, names only what the overlay or the history really changed.
- */
-export async function residentChangedPaths(
+async function listCommits(root: string, range: string): Promise<string[]> {
+  return (await residentGit(root, ["rev-list", range])).split("\n").filter(Boolean);
+}
+
+/** `paths` by whether `head` holds them. A path added and removed within a range is deleted. */
+async function pathsAt(
   root: string,
-  base: string,
   head: string,
-  checked: ReadonlySet<string>,
-): Promise<ResidentChangedPaths> {
-  const net = await diffPaths(root, base, head);
-  const commits = (await residentGit(root, ["rev-list", `${base}...${head}`]))
-    .split("\n")
-    .filter(Boolean);
-  const unchecked = commits.filter((commit) => !checked.has(commit));
-  if (unchecked.length === commits.length) return net;
-  const touched = await touchedPaths(root, unchecked);
+  paths: readonly string[],
+): Promise<ResidentPaths> {
+  if (paths.length === 0) return { changed: [], deleted: [] };
+  const held = new Set(
+    (await residentGit(root, ["ls-tree", "-r", "--name-only", "-z", head])).split("\0"),
+  );
   return {
-    changed: net.changed.filter((path) => touched.has(path)),
-    deleted: net.deleted.filter((path) => touched.has(path)),
+    changed: paths.filter((path) => held.has(path)),
+    deleted: paths.filter((path) => !held.has(path)),
+  };
+}
+
+/**
+ * The paths that differ between `base` and `head`, apart from those only commits a turn end
+ * checked changed. Commits on either side count: a base that is no ancestor of HEAD left its own
+ * changes behind. The commit Lervo assembled for the view sets a whole overlay again, so it puts
+ * no path back; it names only what the overlay really changed.
+ */
+export async function residentChangedPaths(input: {
+  root: string;
+  base: string;
+  head: string;
+  checked: ReadonlySet<string>;
+  assembledCommit: string | null;
+}): Promise<ResidentChangedPaths> {
+  const { root, base, head, checked, assembledCommit } = input;
+  const net = await diffPaths(root, base, head);
+  const unchecked = (commit: string) => !checked.has(commit);
+  const commits = await listCommits(root, `${base}...${head}`);
+  const touched = commits.every(unchecked)
+    ? null
+    : await touchedPaths(root, commits.filter(unchecked));
+  const differs = new Set([...net.changed, ...net.deleted]);
+  const edited = await touchedPaths(
+    root,
+    (await listCommits(root, `${base}..${head}`)).filter(
+      (commit) => unchecked(commit) && commit !== assembledCommit,
+    ),
+  );
+  const restored = await pathsAt(
+    root,
+    head,
+    [...edited].filter((path) => !differs.has(path)),
+  );
+  const seen = (path: string) => touched?.has(path) ?? true;
+  return {
+    changed: net.changed.filter(seen),
+    deleted: net.deleted.filter(seen),
+    restored,
+    checkedOnly: {
+      changed: net.changed.filter((path) => !seen(path)),
+      deleted: net.deleted.filter((path) => !seen(path)),
+    },
   };
 }
