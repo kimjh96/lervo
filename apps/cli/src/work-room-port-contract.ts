@@ -18,6 +18,7 @@ import type { ClaimedPushes, TurnPushesUnread } from "./work-pushed-marker.js";
 import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
 import type { HandedRunFiles, HandedRunnerStop, HandedRunReading } from "./work-wait-files.js";
 import type { WorkExchange } from "./work-words-store.js";
+import type { OriginWords } from "./work-origin-words.js";
 import type { WorkOffers } from "./work-turn-offers.js";
 
 export interface OwnerDelegatePort {
@@ -179,6 +180,11 @@ export interface WorkRoomPorts {
    * where nothing keeps words, so a call carries no reason.
    */
   reasons?(itemId: string): Promise<readonly WorkExchange[]>;
+  /**
+   * ADR-0882: the owner's words a record comes from, by the item ID its message took; absent where
+   * nothing keeps them, so a call says it could not show them.
+   */
+  ownerWords?(root: string, origin: string): Promise<OriginWords>;
   /**
    * What a saved turn's end said of its names: the backed ones with their records; the rest it named
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
