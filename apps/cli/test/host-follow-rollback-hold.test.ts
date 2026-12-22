@@ -82,6 +82,21 @@ describe("the reader check before an automatic rollback (ADR-0897)", () => {
     ]);
   });
 
+  it("names every repository the previous CLI refuses", async () => {
+    const { harness } = await failingRelease(() => ({
+      kind: "refused",
+      code: "event_writer_schema_newer",
+    }));
+    await runFollowCycle(harness.dependencies);
+    expect((await readFollowState(harness.layout)).failedTags[0]?.rollbackHold).toEqual({
+      code: "host_follow_rollback_unreadable",
+      repositories: ["/repositories/one", "/repositories/two"].map((repositoryRoot) => ({
+        repositoryRoot,
+        readerCode: "event_writer_schema_newer",
+      })),
+    });
+  });
+
   it("installs the next release after a held rollback", async () => {
     const { harness } = await failingRelease(() => ({
       kind: "refused",

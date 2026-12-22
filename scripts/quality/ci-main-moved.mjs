@@ -66,6 +66,46 @@ async function pullRequestFiles(api, repository, number) {
 }
 
 /**
+ * Holds each affected head. A head whose call still fails after its retries is named and has the
+ * outcome `error`, which fails the job, and the others go on. A spent budget stops here, because
+ * no call is left for any head, and names every head it leaves unheld (ADR-0899).
+ */
+async function holdAffected({ api, repository, after, runUrl, affected, settleSince, sleep, log }) {
+  const outcomes = [];
+  for (const [index, pullRequest] of affected.entries()) {
+    const { number, reason, head } = pullRequest;
+    let outcome;
+    try {
+      outcome = await holdOne({
+        api,
+        repository,
+        after,
+        runUrl,
+        pullRequest,
+        summary: holdSummary(pullRequest, after),
+        settleSince: await settleSince(),
+        sleep,
+        log,
+      });
+    } catch (error) {
+      if (error instanceof BudgetSpentError) {
+        const unheld = affected.slice(index).map((left) => `#${left.number} ${left.head}`);
+        log(
+          `::error::The budget ran out, so these keep their older check on ${after}: ${unheld.join(", ")}. Run this job again once the budget is back`,
+        );
+        throw error;
+      }
+      log(
+        `::error::#${number}: ${head} is not held on ${after} and keeps its older check (${error.message}). Run this job again to hold it`,
+      );
+      outcome = "error";
+    }
+    outcomes.push({ number, reason, outcome });
+  }
+  return outcomes;
+}
+
+/**
  * The push step: holds every open pull request the push can turn red, then sweeps every open head,
  * so a run that ended while no sweep ran is rerun now. The sweep's outcomes are logged, not
  * returned, and a head it cannot read only warns, since the holds are already open; a spent budget
@@ -82,7 +122,11 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
       log(`What ${before}...${after} changed could not be read (${error.message}); holding all`);
     }
   }
-  const open = await allPages(api, `repos/${repository}/pulls?state=open&base=main`);
+  // Without this list no head is held, so a transient failure is tried again.
+  const open = await allPages(
+    retryTransient(api, { sleep }),
+    `repos/${repository}/pulls?state=open&base=main`,
+  );
   const listed = await changedListEntries({ api, repository, before, after, changed, log });
   // A shared input or unknown change holds every pull request, so their files are not read.
   const needFiles = everyPullRequestReason({ changed, listed }) === null;
@@ -98,26 +142,21 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
     isRevision(pullRequest.head),
   );
   log(`${open.length} open pull requests; ${affected.length} affected by ${after}`);
-  const outcomes = [];
   const settleSince = lazySettleSince(api, repository, log);
-  for (const pullRequest of affected) {
-    outcomes.push({
-      number: pullRequest.number,
-      reason: pullRequest.reason,
-      outcome: await holdOne({
-        api,
-        repository,
-        after,
-        runUrl,
-        pullRequest,
-        summary: holdSummary(pullRequest, after),
-        settleSince: await settleSince(),
-        log,
-      }),
-    });
-  }
+  const outcomes = await holdAffected({
+    api,
+    repository,
+    after,
+    runUrl,
+    affected,
+    settleSince,
+    sleep,
+    log,
+  });
   const skip = new Set(affected.map(({ number }) => number));
-  outcomes.push(...(await holdBaseChanges({ api, repository, runUrl, skip, settleSince, log })));
+  outcomes.push(
+    ...(await holdBaseChanges({ api, repository, runUrl, skip, settleSince, sleep, log })),
+  );
   await sweep({ api, repository, pullRequests, sleep, log });
   return outcomes;
 }
