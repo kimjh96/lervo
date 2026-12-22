@@ -15,6 +15,7 @@ import { showsNothing } from "../model/shown-items";
 import { useFollowEnd } from "./follow-end";
 import { distanceFromEnd } from "./live-end";
 import { useEarlierLanding, usePlacedRows } from "./placed-rows";
+import { rowHeight } from "./row-height";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -144,6 +145,8 @@ export function useConversationList<W extends ShownWindow>(input: {
     getItemKey,
     overscan: OVERSCAN_ROWS,
     scrollMargin: input.scrollMargin,
+    // Rows are measured to the fraction of a pixel, as they lay out (`rowHeight`).
+    measureElement: (element, entry) => rowHeight(element, entry),
     observeElementOffset: (instance, report) => {
       offsets.current = report;
       return observeElementOffset(instance, report);
@@ -159,9 +162,11 @@ export function useConversationList<W extends ShownWindow>(input: {
       return start === undefined ? undefined : start - input.scrollMargin;
     },
     holdsEarlier,
+    // The scroll stands on whole pixels while rows are as tall as they lay out, so the write goes to
+    // the nearest one and leaves the reader's rows within half a pixel of where they stood.
     scrollBy: (by) => {
       const element = scroller.current;
-      if (element !== null) scrollTo(element.scrollTop + by);
+      if (element !== null) scrollTo(Math.round(element.scrollTop + by));
     },
   });
   const toEnd = () => {

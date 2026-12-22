@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 
 import styles from "./Conversation.module.css";
+import { rowHeight } from "./row-height";
 
 /**
  * Renders `items` as rows out of sight, at the list's width, and reports each row's height. A
@@ -23,9 +24,9 @@ export function RowMeasurer(props: {
     if (items.length === 0) return;
     const heights = new Map<string, number>();
     for (const item of items) {
-      // The virtualizer measures a row it mounts by the same whole-pixel height.
+      // The virtualizer measures a row it mounts by the same height.
       const node = nodes.get(item.itemId);
-      if (node !== undefined) heights.set(item.itemId, node.offsetHeight);
+      if (node !== undefined) heights.set(item.itemId, rowHeight(node));
     }
     props.onMeasured(heights);
   });

@@ -44,9 +44,9 @@
   display: none;
 }
 
-/* The virtual list: the room above the rows (`.head`), a box as tall as the placed rows
-   (`.rowsBox`) with the mounted rows lowered to where the first of them starts, and the room the
-   dock covers. A conversation shorter than its view starts at the top. */
+/* The virtual list: the room above the rows (`.head`), the placed rows (`.rowsBox`), mounted at
+   their laid-out heights between the room the rows not mounted take above and below them, and the
+   room the dock covers. A conversation shorter than its view starts at the top. */
 .list {
   position: relative;
   display: flex;

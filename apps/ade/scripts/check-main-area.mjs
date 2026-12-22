@@ -49,6 +49,14 @@ const ENDED = 40;
 const ENDINGS = ["tools", "reply", "ended", "waiting", "waited", "stopping", "stopped"];
 /** Half a device pixel at 2x, the step the compositor places a layer on. */
 const ROOM_TOLERANCE = 0.25;
+/**
+ * How far the scroll's end may stand from the list's end: WebKit rounds the scroll's height to the
+ * nearest whole CSS pixel, so at the live end the newest row's fractional bottom rests up to half a
+ * pixel off the dock's edge either way, and the working line stands that much off its room. Moving
+ * the rows or the dock by the fraction would move what stays. A list 4070.4531 px tall scrolled
+ * 4070 px and one 3964.5625 px tall scrolled 3965 px (2026-12-22, 1x).
+ */
+const SCROLL_ROUNDING_PX = 0.5;
 
 /**
  * The room from the conversation's last row to the working line's top, and the room a message and
@@ -304,7 +312,7 @@ const checks = Object.fromEntries(
           const { room, above } = await roomAboveLine(page);
           assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
           assert.ok(
-            Math.abs(above - room) <= ROOM_TOLERANCE,
+            Math.abs(above - room) <= SCROLL_ROUNDING_PX + ROOM_TOLERANCE,
             `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
           );
         }
