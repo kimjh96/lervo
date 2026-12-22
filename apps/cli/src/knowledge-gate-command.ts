@@ -136,6 +136,8 @@ export async function runKnowledgeGate(
       // Whoever owns the result, the check finished without deciding; under the hook's check ID
       // a reader counts it as failed, not as never finished.
       await owner(claim);
+      // Before the record, which waits for the store's writer.
+      await checkDocuments();
       await recordFailedOpenCheck(workingDirectory, action, "git_hook", now, {
         cause: "check_failed",
         ...(claim === undefined ? {} : { checkId: claim.id }),

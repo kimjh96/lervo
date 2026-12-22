@@ -95,17 +95,36 @@ async function acquireLock(home: RepositoryCoordinationHome, lockName: string) {
   };
 }
 
-async function atomicWrite(path: string, content: string): Promise<void> {
+/** Writes the content beside `path`, durable but not visible under it, and gives the file's path. */
+async function stage(path: string, content: string): Promise<string> {
   const temporary = resolve(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
-  const handle = await open(temporary, "wx", 0o600);
   try {
-    await handle.writeFile(content);
-    await handle.sync();
-  } finally {
-    await handle.close();
+    const handle = await open(temporary, "wx", 0o600);
+    try {
+      await handle.writeFile(content);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    if (process.platform !== "win32") await chmod(temporary, 0o600);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
   }
-  if (process.platform !== "win32") await chmod(temporary, 0o600);
-  await rename(temporary, path);
+  return temporary;
+}
+
+async function publish(temporary: string, path: string): Promise<void> {
+  try {
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+async function atomicWrite(path: string, content: string): Promise<void> {
+  await publish(await stage(path, content), path);
 }
 
 function recordOf<T>(content: string, contentHash: string): RepositoryCoordinationRecord<T> {
@@ -171,6 +190,13 @@ export class RepositoryCoordinationRecords {
     }
   }
 
+  /**
+   * Writes a record's next state and its event. The record becomes visible last and is never put
+   * back: a reader that finds a state finds a transition that happened, so a listing may keep a
+   * final state for good (`listUnsettled`). A transition that fails leaves the record as it was.
+   * One that stopped between the two leaves its event alone, and the same transition takes that
+   * event over.
+   */
   async writeTransition<T, E>(input: {
     collection: Exclude<RepositoryCoordinationCollection, "events">;
     recordId: string;
@@ -188,13 +214,16 @@ export class RepositoryCoordinationRecords {
         readContent(eventPath),
       ]);
       const currentHash = current === null ? null : digest(current);
-      if (currentHash !== input.expectedContentHash || existingEvent !== null)
+      const content = `${JSON.stringify(input.value, null, 2)}\n`;
+      const eventContent = `${JSON.stringify(input.event, null, 2)}\n`;
+      if (
+        currentHash !== input.expectedContentHash ||
+        (existingEvent !== null && existingEvent !== eventContent)
+      )
         throw new ProjectStorageError(
           "coordination_state_conflict",
           "The repository coordination transition changed before apply.",
         );
-      const content = `${JSON.stringify(input.value, null, 2)}\n`;
-      const eventContent = `${JSON.stringify(input.event, null, 2)}\n`;
       if (
         Buffer.byteLength(content) > MAXIMUM_RECORD_BYTES ||
         Buffer.byteLength(eventContent) > MAXIMUM_RECORD_BYTES
@@ -203,12 +232,17 @@ export class RepositoryCoordinationRecords {
           "coordination_home_invalid",
           "The repository coordination transition exceeds the size limit.",
         );
-      await atomicWrite(path, content);
+      const staged = await stage(path, content);
       try {
         await atomicWrite(eventPath, eventContent);
       } catch (error) {
-        if (current === null) await rm(path, { force: true });
-        else await atomicWrite(path, current);
+        await rm(staged, { force: true });
+        throw error;
+      }
+      try {
+        await publish(staged, path);
+      } catch (error) {
+        await rm(eventPath, { force: true });
         throw error;
       }
       return { value: structuredClone(input.value), contentHash: digest(content) };
