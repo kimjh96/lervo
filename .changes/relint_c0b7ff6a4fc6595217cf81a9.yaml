@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c0b7ff6a4fc6595217cf81a9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rules about one surface get their scope: a scope derivation stays confident when only a further area is in doubt, and its check accepts the tests and specifying documents of the governed work."
