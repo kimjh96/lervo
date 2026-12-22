@@ -1,6 +1,7 @@
 // Knowledge a terminal hook delivers outside a tool call (ADR-0687, delivery): at a session start,
 // and at a prompt of a session whose pre-tool hook never ran. Each answers within its deadline and
-// fails open: a hook that cannot deliver says nothing and never blocks the session.
+// fails open, never blocking the session: a prompt that cannot deliver says nothing, and a start
+// says it could not, with the failure's code.
 import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
@@ -12,7 +13,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
-import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { deliverTerminalKnowledge } from "./terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { startPromptTurn } from "./terminal-turn-rules-record.js";
@@ -41,6 +42,14 @@ async function partHandlersCarry(
     (text): text is string => text !== null,
   );
   return installedRuleParts(provider, settings, source) > 0;
+}
+
+/**
+ * A start whose knowledge delivery failed says so with the failure's code, so the session never
+ * reads its answer as one no rule applied to (pli_dcd2902f).
+ */
+function sessionStartKnowledgeFailure(error: unknown): string {
+  return `Lervo could not deliver knowledge at this start (${terminalHookFailureReason(error)}). Read the owner rules now with \`lervo knowledge rules\`.`;
 }
 
 /**
@@ -91,9 +100,12 @@ export async function sessionStartKnowledge(input: {
           : current,
       answering: () => answering,
     });
-  }).catch(() => null);
+  }).catch((error: unknown) => ({
+    decision: "context" as const,
+    text: sessionStartKnowledgeFailure(error),
+  }));
   answering = false;
-  return answer === null || answer.decision === "none" ? null : answer.text;
+  return answer.decision === "none" ? null : answer.text;
 }
 
 /**

@@ -33,7 +33,17 @@ export const knowledgeStoreEventTypes = [
 
 /** A store item: a kind prefix and a digest, so no item id carries a path or a name. */
 const itemId = { type: "string", pattern: "^[a-z]+_[a-f0-9]{24}$" } as const;
-const itemIds = { type: "array", maxItems: 256, uniqueItems: true, items: itemId } as const;
+/**
+ * At most this many store items one knowledge event names in one list. A producer that chooses
+ * more names only this many, so its record still satisfies the contract.
+ */
+export const KNOWLEDGE_EVENT_ITEM_LIMIT = 256;
+const itemIds = {
+  type: "array",
+  maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
+  uniqueItems: true,
+  items: itemId,
+} as const;
 const requestId = { type: "string", pattern: "^kwr_[a-f0-9]{24}$" } as const;
 const requestIds = { type: "array", maxItems: 64, uniqueItems: true, items: requestId } as const;
 const planId = { type: "string", pattern: "^kmp_[a-f0-9]{24}$" } as const;
@@ -200,7 +210,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     loadedRuleIds: itemIds,
     omittedRules: {
       type: "array",
-      maxItems: 256,
+      maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
       items: {
         type: "object",
         additionalProperties: false,
@@ -218,7 +228,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     selectedMemoryIds: memoryIds,
     loadedMemory: {
       type: "array",
-      maxItems: 256,
+      maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
       items: {
         type: "object",
         additionalProperties: false,
@@ -232,7 +242,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     },
     omittedMemory: {
       type: "array",
-      maxItems: 256,
+      maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
       items: {
         type: "object",
         additionalProperties: false,

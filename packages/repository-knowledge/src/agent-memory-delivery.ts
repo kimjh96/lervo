@@ -6,6 +6,8 @@
  * arrives marked stale with the current state beside it. Pure: callers read the store and the
  * anchors' states.
  */
+import { KNOWLEDGE_EVENT_ITEM_LIMIT } from "@lervo/schemas";
+
 import { type AgentMemoryEntry } from "./agent-memory-entry.js";
 import { agentMemoryUnmergedLines } from "./agent-memory-unmerged.js";
 import {
@@ -165,8 +167,14 @@ function handedOver(stored: DeliverableAgentMemory, delivered: Readonly<Record<s
   return delivered[stored.itemId]?.startsWith("subject:") === true;
 }
 
+/**
+ * Chooses from `candidates` in their order. Only the first `KNOWLEDGE_EVENT_ITEM_LIMIT` are
+ * selected, so the delivery's record names each selected, loaded, and omitted entry within the
+ * contract; the rest wait for a later delivery. At session start they are the lowest ranked, and
+ * the start share holds far fewer subject lines than the limit (pli_dcd2902f).
+ */
 function textSelection(
-  chosen: readonly DeliverableAgentMemory[],
+  candidates: readonly DeliverableAgentMemory[],
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
   characterLimit: number,
   delivered: Readonly<Record<string, string>>,
@@ -176,6 +184,7 @@ function textSelection(
   },
 ): AgentMemorySelection {
   const header = options.header;
+  const chosen = candidates.slice(0, KNOWLEDGE_EVENT_ITEM_LIMIT);
   if (chosen.length === 0) return EMPTY;
   const blocks: string[] = [];
   const loaded: AgentMemoryLoad[] = [];

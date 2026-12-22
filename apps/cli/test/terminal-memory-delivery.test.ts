@@ -10,7 +10,9 @@ import {
   readDeliverableKnowledgeRules,
   readKnowledgeRuleSetDigest,
   recordAgentMemory,
+  recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
+import { KNOWLEDGE_EVENT_ITEM_LIMIT } from "@lervo/schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
@@ -30,6 +32,7 @@ import {
   deliveries,
   hook,
   io,
+  pathRule,
   repository,
   sessionStart,
   tool,
@@ -49,6 +52,8 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
     ...actual,
     readDeliverableKnowledgeRules: vi.fn(actual.readDeliverableKnowledgeRules),
     readKnowledgeRuleSetDigest: vi.fn(actual.readKnowledgeRuleSetDigest),
+    // A delivery's record can fail; a test makes it (pli_dcd2902f).
+    recordKnowledgeDelivery: vi.fn(actual.recordKnowledgeDelivery),
   };
 });
 
@@ -181,7 +186,77 @@ async function agentRepository(schema: 21 | 24 = 21) {
   return root;
 }
 
+/** Records `count` more decisions for the agent, as an agent with long accumulated memory has. */
+async function rememberMany(root: string, count: number): Promise<void> {
+  const storage = await openKnowledgeStoreStorage(root);
+  try {
+    const [template] = (await readAgentMemory(storage, agentId)).entries;
+    for (let index = 0; index < count; index += 1)
+      await recordAgentMemory(storage, {
+        entry: {
+          ...template!.entry,
+          kind: "decision",
+          subject: `area/topic-${index}`,
+          text: `Decision ${index} for later work.`,
+          scope: { paths: [], actions: [] },
+          anchors: [],
+          closesOn: [],
+          recordedAt: new Date(Date.now() + index).toISOString(),
+        },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+  } finally {
+    await storage.close();
+  }
+}
+
+/** A session that read under apps holds the path rule as delivered, as before a compaction. */
+async function deliveredBeforeCompaction(root: string): Promise<void> {
+  await sessionStart(root, "startup");
+  await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+  const before = await readTerminalKnowledgeSession(root, "claude", hookSession);
+  expect(before.delivered[pathRule]).toBeDefined();
+}
+
 describe("agent memory through terminal hooks (ADR-0693)", () => {
+  it("starts again after compaction with more memory than one record names, and records it (pli_dcd2902f)", async () => {
+    const root = await agentRepository(24);
+    await rememberMany(root, KNOWLEDGE_EVENT_ITEM_LIMIT + 44);
+    await launchSession(hookSession);
+    servedBy(null);
+    await deliveredBeforeCompaction(root);
+    const start = (await sessionStart(root, "compact")).hookSpecificOutput!.additionalContext!;
+    expect(start).toMatch(/Lervo knowledge v\d+ \(sha256:/u);
+    expect(start).toContain("Your memory (non-canonical");
+    const recorded = (await deliveries(root)).filter(
+      (delivery) => delivery.trigger === "session_start",
+    );
+    expect(recorded).toHaveLength(2);
+    expect(recorded[1]!.selectedMemoryIds).toHaveLength(KNOWLEDGE_EVENT_ITEM_LIMIT);
+    // The compaction emptied the delivered set, so the next read brings the path rule again.
+    const after = await readTerminalKnowledgeSession(root, "claude", hookSession);
+    expect(after.delivered[pathRule]).toBeUndefined();
+  });
+
+  it("keeps a compaction's reset when its record fails, and says the start could not deliver (pli_dcd2902f)", async () => {
+    const root = await agentRepository(24);
+    await launchSession(hookSession);
+    servedBy(null);
+    await deliveredBeforeCompaction(root);
+    vi.mocked(recordKnowledgeDelivery).mockImplementationOnce(() => {
+      throw new Error("record refused");
+    });
+    const start = (await sessionStart(root, "compact")).hookSpecificOutput!.additionalContext!;
+    expect(start).toContain(
+      "Lervo could not deliver knowledge at this start (unexpected_error). Read the owner rules now with `lervo knowledge rules`.",
+    );
+    expect(start).not.toContain("Your memory (non-canonical");
+    const after = await readTerminalKnowledgeSession(root, "claude", hookSession);
+    expect(after.delivered[pathRule]).toBeUndefined();
+    const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    expect(read.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+  });
+
   it("starts an agent session with its entries' text, given once, and counts it (ADR-0726)", async () => {
     const root = await agentRepository();
     await launchSession(hookSession);

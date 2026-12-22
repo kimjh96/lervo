@@ -1,3 +1,4 @@
+import { KNOWLEDGE_EVENT_ITEM_LIMIT } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -102,6 +103,39 @@ describe("agent memory delivery (ADR-0693)", () => {
     ).toEqual(["- decision area/topic-3", "- decision area/topic-2", "- decision area/topic-1"]);
     expect(selection.text).not.toContain("plan/");
     expect(selection.text).not.toContain("review/");
+  });
+
+  it("selects no more entries than one delivery record names, at start and before a write (pli_dcd2902f)", () => {
+    // Noel's start chose 314 entries and Bora's 323; the record names at most the contract's limit.
+    const many = Array.from({ length: KNOWLEDGE_EVENT_ITEM_LIMIT + 58 }, (_, index) =>
+      stored(index + 1, { scope: { paths: [], actions: ["edit"] } }),
+    );
+    const start = selectAgentMemoryAtStart({
+      entries: many,
+      states: none,
+      conversationId: null,
+      characterLimit: 2000,
+    });
+    // The newest come first, so the oldest are the ones left for a later delivery.
+    expect(start.selectedMemoryIds).toEqual(
+      many
+        .slice(-KNOWLEDGE_EVENT_ITEM_LIMIT)
+        .reverse()
+        .map((entry) => entry.itemId),
+    );
+    expect(start.loadedMemory.length).toBeGreaterThan(0);
+    expect(
+      [...start.loadedMemory, ...start.omittedMemory].map((item) => item.itemId).sort(),
+    ).toEqual([...start.selectedMemoryIds].sort());
+    const write = selectAgentMemoryForAction({
+      entries: many,
+      states: none,
+      trigger: { kind: "write", paths: ["apps/a.ts"] },
+      delivered: {},
+      characterLimit: 1500,
+    });
+    expect(write.selectedMemoryIds).toHaveLength(KNOWLEDGE_EVENT_ITEM_LIMIT);
+    expect(write.omittedMemory.length).toBeLessThanOrEqual(KNOWLEDGE_EVENT_ITEM_LIMIT);
   });
 
   it("names an entry no check against canon settled, at start and with its text", () => {
