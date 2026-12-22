@@ -62,7 +62,13 @@ export interface RepositoryHealthProjectionV1 {
       unreportedMilliseconds: number | null;
     }>;
     freshness: RepositoryHealthMeasureV1<{
+      /** ADR-0887: living documents the freshness stage holds as findings; equals `cycleStale`. */
       stale: number | null;
+      /**
+       * Additive (ADR-0887): documents, records included, whose last verification no longer covers
+       * HEAD or whose review interval elapsed. It counts verification due, never stale documents.
+       */
+      verificationDue?: number | null;
       evaluated: number | null;
       unevaluated: number | null;
       unknown: number | null;

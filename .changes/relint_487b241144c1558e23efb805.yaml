@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_487b241144c1558e23efb805"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep build output, dependencies, and caches that tools can make again within 10 GiB in the worktrees agents rest in, whatever the language, and leave worktrees in use and every other file alone."

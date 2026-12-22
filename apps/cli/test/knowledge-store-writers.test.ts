@@ -118,7 +118,10 @@ function everyReplyScope(calls: string[]): KnowledgeRuleScopeAsk {
     }
     calls.push(stage);
     return stage === "check"
-      ? { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } }
+      ? {
+          status: "answered",
+          value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+        }
       : {
           status: "answered",
           value: {

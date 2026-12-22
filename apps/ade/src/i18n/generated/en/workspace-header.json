@@ -85,6 +85,12 @@
       "value": "A nested repository or submodule here has work Lervo cannot keep. Commit and push it, or remove it, first."
     }
   ],
+  "workspace.retire.failed.workspace_partly_removed": [
+    {
+      "type": 0,
+      "value": "Lervo removed some of this workspace's folders and could not remove the rest. Try again. (workspace_partly_removed)"
+    }
+  ],
   "workspace.retire.failed.workspace_worktree_unresolved": [
     {
       "type": 0,

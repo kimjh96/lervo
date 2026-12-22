@@ -1,13 +1,18 @@
-import { execFile } from "node:child_process";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 
 import { documentFreshnessKind } from "./document-freshness-kind.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import { updatedAfterSuspicion } from "./document-freshness-resident-order.js";
+import {
+  residentChangedPaths,
+  residentGit,
+  residentStart,
+  type ResidentPaths,
+  type ResidentStart,
+} from "./document-freshness-resident-range.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
   type DocumentFreshnessSuspicionSetV1,
@@ -19,13 +24,15 @@ import {
   recordDocumentFreshnessSuspicionSet,
   recordDocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
-import { documentFreshnessSuspicionsFor } from "./document-freshness-suspicion.js";
+import {
+  documentFreshnessSuspicionsFor,
+  type DocumentFreshnessSuspicion,
+} from "./document-freshness-suspicion.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
 
-const execute = promisify(execFile);
 const RESIDENT_PATH = ".lervo/state/knowledge/freshness-suspicions/resident.json";
 
 /**
@@ -34,12 +41,12 @@ const RESIDENT_PATH = ".lervo/state/knowledge/freshness-suspicions/resident.json
  *   or unreadable but resident sets or records remain, the checkpoint was lost: the gap is
  *   recorded as a lasting unchecked record (`checkpoint_lost`) and the result is `reset`.
  * - `unchanged`: HEAD is the revision already checked.
- * - `checked`: the commits since the checked revision were checked; `suspicionSetIds` are the sets
- *   recorded, none when they made no living document suspect. Suspicions past one set's bound go
- *   into further sets, so none is dropped.
- * - `reset`: the checked revision is not an ancestor of HEAD (history was rewritten or the branch
- *   changed), so HEAD becomes the start and the gap is recorded as unchecked
- *   (`relation_web_stale`: the web cannot describe a range that is not history).
+ * - `checked`: everything that changed since the start was checked: the oldest range no check
+ *   covered, else the checked revision. `suspicionSetIds` are the sets recorded, none when the
+ *   changes made no living document suspect. Suspicions past one set's bound go into further
+ *   sets, so none is dropped.
+ * - `reset`: Git no longer holds any commit the check could start from, so HEAD becomes the start
+ *   and the gap is recorded as a lasting unchecked record (`relation_web_stale`).
  * - `unchecked`: the check could not run; the revision is not advanced, so the next cycle retries.
  */
 export type ResidentFreshnessCheck =
@@ -72,22 +79,10 @@ async function step<T>(name: ResidentStep, run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** A gap of rewritten history; no later check covers it, so its record stays. */
-const HISTORY_REWRITTEN = "history_rewritten";
-/** A gap after the checked revision was lost while resident state remained; its record stays. */
+/** The checked revision is a commit Git no longer holds, so no check can compare with it. */
+const START_MISSING = "history_rewritten";
+/** The checked revision was lost while resident state remained, so the gap's start is unknown. */
 const CHECKPOINT_LOST = "checkpoint_lost";
-const lastingSteps = new Set([HISTORY_REWRITTEN, CHECKPOINT_LOST]);
-
-async function git(root: string, args: string[]): Promise<string> {
-  const { stdout } = await execute("git", ["--no-optional-locks", "-C", root, ...args], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
-    timeout: 60_000,
-    windowsHide: true,
-  });
-  return stdout;
-}
 
 /** Whether the resident left sets or unchecked records, so a missing checkpoint was lost. */
 async function residentStateExists(root: string): Promise<boolean> {
@@ -131,58 +126,6 @@ async function writeCheckedRevision(root: string, checkedRevision: string): Prom
 }
 
 /**
- * Every added, modified, and deleted path between two revisions, renames as delete and add. None
- * is left out: a range Git cannot list throws, and the check is recorded as unchecked.
- */
-async function diffPaths(
-  root: string,
-  base: string,
-  head: string,
-): Promise<{ changed: string[]; deleted: string[] }> {
-  const records = (
-    await git(root, ["diff", "--name-status", "--no-renames", "-z", base, head])
-  ).split("\0");
-  const changed: string[] = [];
-  const deleted: string[] = [];
-  for (let index = 0; index + 1 < records.length; index += 2) {
-    const status = records[index]!;
-    const path = records[index + 1]!;
-    if (status === "" || path === "") continue;
-    (status.startsWith("D") ? deleted : changed).push(path);
-  }
-  return { changed, deleted };
-}
-
-/**
- * The paths the commits since `base` changed that no turn end checked. A commit a turn end
- * recorded as checked adds nothing; when none was, the range is one diff. Otherwise each unchecked
- * commit is compared with its first parent, and a path counts as deleted only when HEAD lacks it.
- */
-async function changedPaths(
-  root: string,
-  base: string,
-  head: string,
-  checked: ReadonlySet<string>,
-): Promise<{ changed: string[]; deleted: string[] }> {
-  const commits = (await git(root, ["rev-list", `${base}..${head}`])).split("\n").filter(Boolean);
-  const unchecked = commits.filter((commit) => !checked.has(commit));
-  if (unchecked.length === commits.length) return diffPaths(root, base, head);
-  const touched = new Set<string>();
-  for (const commit of unchecked) {
-    const { changed, deleted } = await diffPaths(root, `${commit}^`, commit);
-    for (const path of [...changed, ...deleted]) touched.add(path);
-  }
-  const atHead = new Set(
-    (await git(root, ["ls-tree", "-r", "-z", "--name-only", head])).split("\0").filter(Boolean),
-  );
-  const paths = [...touched].sort();
-  return {
-    changed: paths.filter((path) => atHead.has(path)),
-    deleted: paths.filter((path) => !atHead.has(path)),
-  };
-}
-
-/**
  * ADR-0716 section 4: the resident computes suspicions when HEAD advances with commits no turn end
  * checked, and they enter the queue at once: commits by people, `unmanaged` sessions, turns that
  * never reached `Stop`, and merges from other machines. A commit a turn end recorded is skipped.
@@ -191,65 +134,55 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
   root: string;
   head: string;
   now: Date;
+  /**
+   * The commit Lervo assembled for the knowledge store view, when `root` is one. It sets the
+   * store's documents over the checkout's HEAD at once, so it proves no order between an edit and
+   * the change that made a document suspect.
+   */
+  assembledCommit?: string | null;
 }): Promise<ResidentFreshnessCheck> {
   const { root, head, now } = input;
-  const checked = await readCheckedRevision(root);
-  if (checked === head) return { status: "unchanged" };
-  if (checked === null) {
-    if (!(await residentStateExists(root))) {
+  const checkedRevision = await readCheckedRevision(root);
+  const unchecked = await readDocumentFreshnessUncheckedChanges(root);
+  let start: ResidentStart;
+  try {
+    start = await residentStart(root, checkedRevision, unchecked);
+  } catch {
+    return { status: "unchecked", reasonCode: "relation_web_stale", failedStep: "git_range" };
+  }
+  const { base, covered } = start;
+  if (base === head) return { status: "unchanged" };
+  if (base === null) {
+    if (checkedRevision === null && !(await residentStateExists(root))) {
       await writeCheckedRevision(root, head);
       return { status: "initialized" };
     }
-    try {
-      await recordDocumentFreshnessUncheckedChange(root, {
-        enforcementPoint: "resident",
-        changeDigest: sha256(canonicalJson({ lost: true, head })),
-        reasonCode: "relation_web_stale",
-        occurredAt: now.toISOString(),
-        failedStep: CHECKPOINT_LOST,
-      });
-    } catch {
-      return { status: "unchecked", reasonCode: "store_unavailable" };
-    }
-    await writeCheckedRevision(root, head);
-    return { status: "reset" };
+    return recordLostStart({ root, head, now, checkedRevision });
   }
-  const changeDigest = sha256(canonicalJson({ base: checked, head }));
-  const ancestor = await git(root, ["merge-base", "--is-ancestor", checked, head]).then(
-    () => true,
-    () => false,
-  );
-  if (!ancestor) {
-    // The gap is recorded before HEAD becomes the start; a record that fails keeps the old start,
-    // so the next cycle tries again instead of losing the range without a trace.
-    try {
-      await recordDocumentFreshnessUncheckedChange(root, {
-        enforcementPoint: "resident",
-        changeDigest,
-        reasonCode: "relation_web_stale",
-        occurredAt: now.toISOString(),
-        baseRevision: checked,
-        failedStep: HISTORY_REWRITTEN,
-      });
-    } catch {
-      return { status: "unchecked", reasonCode: "store_unavailable" };
-    }
-    await writeCheckedRevision(root, head);
-    return { status: "reset" };
-  }
+  const changeDigest = sha256(canonicalJson({ base, head }));
   let sets: DocumentFreshnessSuspicionSetV1[];
   try {
-    sets = await residentSets({ root, base: checked, head, changeDigest, now });
+    sets = await residentSets({
+      root,
+      base,
+      head,
+      changeDigest,
+      now,
+      assembledCommit: input.assembledCommit ?? null,
+    });
   } catch (error) {
     const failedStep = error instanceof ResidentStepError ? error.step : undefined;
-    // One record per start: a check that keeps failing from here replaces it, and the check that
-    // finally covers the range clears it.
+    // One record per start: a check that keeps failing from here replaces it and keeps when the
+    // range was first left unchecked, so the oldest start stays the oldest.
+    const first = unchecked.find(
+      (change) => change.enforcementPoint === "resident" && change.baseRevision === base,
+    );
     await recordDocumentFreshnessUncheckedChange(root, {
       enforcementPoint: "resident",
       changeDigest,
       reasonCode: "relation_web_stale",
-      occurredAt: now.toISOString(),
-      baseRevision: checked,
+      occurredAt: first?.occurredAt ?? now.toISOString(),
+      baseRevision: base,
       ...(failedStep === undefined ? {} : { failedStep }),
     }).catch(() => undefined);
     return {
@@ -264,16 +197,66 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
   } catch {
     return { status: "unchecked", reasonCode: "store_unavailable" };
   }
-  // A resident failure is recorded under the start it failed from, and the start moves only when
-  // a check succeeds or after a lasting record of the gap (rewritten history, lost checkpoint). So
-  // this success covers every resident record but the lasting ones. A clear that fails leaves them
-  // for the next success; the range itself was checked, so the result is not unchecked.
+  // The range began at the oldest start Git holds, so this success covers every record that names
+  // one. A record whose start is gone, or that names none (a lost checkpoint), stays. A clear that
+  // fails leaves them for the next success; the range was checked, so the result is not unchecked.
   await clearDocumentFreshnessUncheckedChanges(
     root,
     (change) =>
-      change.enforcementPoint === "resident" && !lastingSteps.has(change.failedStep ?? ""),
+      change.enforcementPoint === "resident" &&
+      change.baseRevision !== undefined &&
+      covered.has(change.baseRevision),
   ).catch(() => undefined);
   return { status: "checked", suspicionSetIds: sets.map((set) => set.suspicionSetId) };
+}
+
+/**
+ * Records a gap no check can cover before HEAD becomes the start. A record that fails keeps the old
+ * start, so the next cycle tries again instead of losing the range without a trace.
+ */
+async function recordLostStart(input: {
+  root: string;
+  head: string;
+  now: Date;
+  checkedRevision: string | null;
+}): Promise<ResidentFreshnessCheck> {
+  const { root, head, now, checkedRevision } = input;
+  try {
+    await recordDocumentFreshnessUncheckedChange(root, {
+      enforcementPoint: "resident",
+      changeDigest: sha256(
+        canonicalJson(
+          checkedRevision === null ? { lost: true, head } : { base: checkedRevision, head },
+        ),
+      ),
+      reasonCode: "relation_web_stale",
+      occurredAt: now.toISOString(),
+      ...(checkedRevision === null
+        ? { failedStep: CHECKPOINT_LOST }
+        : { baseRevision: checkedRevision, failedStep: START_MISSING }),
+    });
+  } catch {
+    return { status: "unchecked", reasonCode: "store_unavailable" };
+  }
+  await writeCheckedRevision(root, head);
+  return { status: "reset" };
+}
+
+/** One suspicion per document, with the reasons of every suspicion found for it. */
+function suspicionsByDocument(
+  found: readonly DocumentFreshnessSuspicion[],
+): DocumentFreshnessSuspicion[] {
+  const byDocument = new Map<string, DocumentFreshnessSuspicion>();
+  for (const suspicion of found) {
+    const known = byDocument.get(suspicion.documentPath);
+    byDocument.set(
+      suspicion.documentPath,
+      known === undefined
+        ? suspicion
+        : { ...known, reasons: [...known.reasons, ...suspicion.reasons] },
+    );
+  }
+  return [...byDocument.values()];
 }
 
 async function residentSets(input: {
@@ -282,56 +265,61 @@ async function residentSets(input: {
   head: string;
   changeDigest: string;
   now: Date;
+  assembledCommit: string | null;
 }): Promise<DocumentFreshnessSuspicionSetV1[]> {
   const checked = new Set(
     (await readDocumentFreshnessSuspicionSets(input.root)).flatMap(
       (set) => set.checkedCommits ?? [],
     ),
   );
-  const { changed, deleted } = await step("git_range", () =>
-    changedPaths(input.root, input.base, input.head, checked),
-  );
+  const range = await step("git_range", () => residentChangedPaths({ ...input, checked }));
   const web = await step("relation_web", () => readCurrentRelationWeb(input.root));
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
     await step("policy", () => loadRepositoryKnowledgePolicy(input.root)),
   );
-  const previous = await step("headers", () =>
-    previousHeaderExtractions(input.root, web, input.base, changed),
-  );
-  const { suspicions: all } = documentFreshnessSuspicionsFor({
-    web,
-    change: {
-      changedPaths: changed,
-      deletedPaths: deleted,
-      previousExtractions: previous,
-    },
-    kindOf: (path) =>
-      documentFreshnessKind({
-        path,
-        recordRoots,
-        historical: web.documents.get(path)?.historical ?? false,
-        toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
-      }),
-    summaryMinimumAreas,
-  });
+  const suspicionsOf = async (paths: ResidentPaths) => {
+    if (paths.changed.length === 0 && paths.deleted.length === 0) return [];
+    const previousExtractions = await step("headers", () =>
+      previousHeaderExtractions(input.root, web, input.base, paths.changed),
+    );
+    return documentFreshnessSuspicionsFor({
+      web,
+      change: { changedPaths: paths.changed, deletedPaths: paths.deleted, previousExtractions },
+      kindOf: (path) =>
+        documentFreshnessKind({
+          path,
+          recordRoots,
+          historical: web.documents.get(path)?.historical ?? false,
+          toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
+        }),
+      summaryMinimumAreas,
+    }).suspicions;
+  };
   // ADR-0716 section 4: a document the range changed at or after what made it suspect was updated
   // there, as a staged living document is at the commit gate, so it is not queued.
-  const changedSet = new Set(changed);
-  const suspicions: typeof all = [];
-  for (const suspicion of all) {
-    const updated =
-      changedSet.has(suspicion.documentPath) &&
-      (await step("git_range", () =>
-        updatedAfterSuspicion({
-          git: (args) => git(input.root, args),
-          base: input.base,
-          head: input.head,
-          suspicion,
-          packages: web.packages,
-        }),
-      ));
-    if (!updated) suspicions.push(suspicion);
-  }
+  const standing = async (suspicion: DocumentFreshnessSuspicion) =>
+    !(await step("git_range", () =>
+      updatedAfterSuspicion({
+        git: (args) => residentGit(input.root, args),
+        base: input.base,
+        head: input.head,
+        suspicion,
+        packages: web.packages,
+        assembledCommit: input.assembledCommit,
+      }),
+    ));
+  const differing = new Set([...range.changed, ...range.checkedOnly.changed]);
+  const putBack = new Set(range.restored.changed);
+  const found: DocumentFreshnessSuspicion[] = [];
+  for (const suspicion of await suspicionsOf(range))
+    if (!differing.has(suspicion.documentPath) || (await standing(suspicion)))
+      found.push(suspicion);
+  // ADR-0887: a document and what it names were changed together, and one of them went back.
+  for (const suspicion of await suspicionsOf(range.restored))
+    if (differing.has(suspicion.documentPath) && (await standing(suspicion))) found.push(suspicion);
+  for (const suspicion of await suspicionsOf(range.checkedOnly))
+    if (putBack.has(suspicion.documentPath)) found.push(suspicion);
+  const suspicions = suspicionsByDocument(found);
   const occurredAt = input.now.toISOString();
   const sets: DocumentFreshnessSuspicionSetV1[] = [];
   for (let offset = 0; offset < suspicions.length; offset += MAXIMUM_SUSPECT_DOCUMENTS)

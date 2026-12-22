@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_72403295a2700ce6e0b29113"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Say when removing a workspace took some of its folders and could not remove the rest"

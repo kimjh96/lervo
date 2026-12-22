@@ -130,6 +130,11 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_has_changes", "changed");
       return { workspaceId, worktree: "removed", branch: "deleted" };
     },
+    async leftWorktrees(workspaceId) {
+      if (workspaceId !== started.workspaceId)
+        throw new CommandFailure("workspace_not_found", "missing");
+      return { workspaceId, leftWorktrees: [{ workspaceId, path: "/old/fix" }] };
+    },
     async restoreWorkspace(workspaceId) {
       if (workspaceId !== "wsp_retired")
         throw new CommandFailure("git_failed", "failed", { stage: "changes" });
@@ -260,6 +265,31 @@ describe("the core-link server", () => {
       code: "workspace_has_changes",
     });
     expect(written.find((response) => response.id === 3)).toMatchObject({
+      kind: "core.failed",
+      code: "workspace_not_found",
+    });
+  });
+
+  it("answers workspace.left with the folders a removal left", async () => {
+    const command = (id: number, workspaceId: string) => ({
+      kind: "core.command",
+      id,
+      command: "workspace.left",
+      arguments: { workspaceId },
+    });
+    const { written } = await serve([command(1, started.workspaceId), command(2, "../x")]);
+    const answered = written.find((response) => response.id === 1);
+    expect(answered).toEqual({
+      kind: "core.result",
+      id: 1,
+      result: {
+        workspaceId: started.workspaceId,
+        leftWorktrees: [{ workspaceId: started.workspaceId, path: "/old/fix" }],
+      },
+    });
+    const valid = validResult("workspace.left");
+    expect(valid(answered?.result), JSON.stringify(valid.errors)).toBe(true);
+    expect(written.find((response) => response.id === 2)).toMatchObject({
       kind: "core.failed",
       code: "workspace_not_found",
     });

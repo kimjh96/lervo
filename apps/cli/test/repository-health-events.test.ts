@@ -175,6 +175,22 @@ describe("full health history read (ADR-0804)", () => {
     expect(read(250_000)).toEqual([false, 250_000]);
   }, 60_000);
 
+  // Orin on #1623: every page holds one record of the window, so the read ends at its scan bound with
+  // far fewer kept records than the bound; only what the backward read says can call it partial.
+  it("calls a window partial when the scan bound ends the read before the window's start", () => {
+    const now = new Date("2026-11-20T00:00:00Z");
+    const stored = Array.from({ length: 252_000 }, (_, index) =>
+      event(
+        "terminal.turn.observed",
+        index + 1,
+        index % 1_000 === 0 ? "2026-11-19T00:00:00Z" : "2026-09-01T00:00:00Z",
+      ),
+    );
+    const history = readHealthEventHistory(store(stored), now);
+    expect([history.activityComplete, history.activity.length]).toEqual([false, 251]);
+    expect(history.stagesComplete).toBe(true);
+  }, 60_000);
+
   it("calls the ledger partial when a full read reaches the bound on stage records", () => {
     const now = new Date("2026-11-20T00:00:00Z");
     const read = (count: number) => {

@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-07
 Amends: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a scheduling quantum holds one provider call)
-Amended by: [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md) (owner-turn work no longer spends the call convergence needs)
+Amended by: [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md) (owner-turn work no longer spends the call convergence needs), [ADR-0893](0893-spend-a-convergence-turn-only-on-stages-that-run.md) (clearing an ended obligation is not a stage)
 Related: [ADR-0675](../0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0733](../../store/0733-place-a-new-owner-rule-outside-the-foreground-share.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), `pli_445e0669`
 
 ## Context

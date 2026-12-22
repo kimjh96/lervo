@@ -10,6 +10,7 @@ import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
 
 import { holdsNoRepository, toolMarks } from "./conversation-worktree-marks.js";
 import { runGit } from "./workspace-base-git.js";
+import { ignoredEntries, listed } from "./worktree-listing.js";
 
 export type WorktreeState =
   /**
@@ -97,12 +98,6 @@ async function onlyInReflog(
   return candidates.filter((commit) => only.has(commit));
 }
 
-/** Every entry a NUL-separated list of Git holds. */
-async function listed(worktree: string, ...arguments_: string[]): Promise<string[]> {
-  const output = await runGit(worktree, ["ls-files", "-z", ...arguments_], { raw: true });
-  return output.split("\0").filter((entry) => entry !== "");
-}
-
 /** `paths` without those inside another of them, which go with it. */
 const outermost = (paths: readonly string[]): string[] => {
   const all = new Set(paths);
@@ -120,9 +115,8 @@ const outermost = (paths: readonly string[]): string[] => {
  */
 async function carriedIn(worktree: string): Promise<string[] | null> {
   const marked = await toolMarks(worktree, new Set(await listed(worktree, "--cached")));
-  const ignored = ["--others", "--ignored", "--exclude-standard", "--directory"];
   const carry: string[] = [];
-  for (const entry of await listed(worktree, ...ignored)) {
+  for (const entry of await ignoredEntries(worktree)) {
     const directory = entry.endsWith("/");
     if (directory && (await marked(entry))) continue;
     if (directory && !(await holdsNoRepository(resolve(worktree, entry)))) return null;

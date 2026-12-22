@@ -18,8 +18,10 @@ import {
   readDocumentFreshnessSuspicionSets,
   readDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessUncheckedStore,
+  recordDocumentFreshnessSuspicionSet,
   recordDocumentFreshnessUncheckedChange,
 } from "../src/document-freshness-suspicion-store.js";
+import { sha256 } from "../src/integrity.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -45,13 +47,21 @@ async function repository(files: Record<string, string>) {
     git("commit", "-q", "-m", message);
     return git("rev-parse", "HEAD");
   };
-  const check = async () =>
-    recordResidentDocumentFreshnessSuspicions({
-      root,
-      head: git("rev-parse", "HEAD"),
-      now: new Date("2026-12-05T00:00:00.000Z"),
-    });
-  return { root, git, write, commit, check };
+  const check = async (
+    head = git("rev-parse", "HEAD"),
+    assembledCommit: string | null = null,
+    now = new Date("2026-12-05T00:00:00.000Z"),
+  ) => recordResidentDocumentFreshnessSuspicions({ root, head, now, assembledCommit });
+  /** Moves the detached HEAD to a commit on `parent` with `overlay` set over it, as the view does. */
+  const assemble = async (parent: string, overlay: Record<string, string>) => {
+    git("checkout", "-q", "--detach", parent);
+    for (const [path, content] of Object.entries(overlay)) await write(path, content);
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", "assembled base");
+    const head = git("rev-parse", "HEAD");
+    return { head, check: (now?: Date) => check(head, head, now) };
+  };
+  return { root, git, write, commit, check, assemble };
 }
 
 const suspectPaths = async (root: string) =>
@@ -154,7 +164,7 @@ describe("ADR-0716 resident check", () => {
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toEqual([]);
   });
 
-  it("keeps a lasting record when the checkpoint is lost after a failure", async () => {
+  it("starts from the failed range when the checkpoint is lost after a failure", async () => {
     const repo = await repository({
       "src/runtime.ts": "export const alive = true;\n",
       "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
@@ -169,6 +179,23 @@ describe("ADR-0716 resident check", () => {
     expect(await repo.check()).toMatchObject({ status: "unchecked", failedStep: "policy" });
     await writeFile(policyPath, policy);
     await rm(resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/resident.json"));
+    // The failed check's record still names where it started, so no gap is left.
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toEqual([]);
+  });
+
+  it("keeps a lasting record when the checkpoint is lost and nothing names a start", async () => {
+    const repo = await repository({
+      "src/runtime.ts": "export const alive = true;\n",
+      "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
+    });
+    repo.commit("start");
+    await repo.check();
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change the runtime");
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    await rm(resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/resident.json"));
     expect(await repo.check()).toEqual({ status: "reset" });
     await repo.write("notes.txt", "unrelated\n");
     repo.commit("an unrelated change");
@@ -176,6 +203,210 @@ describe("ADR-0716 resident check", () => {
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
       { enforcementPoint: "resident", failedStep: "checkpoint_lost" },
     ]);
+  });
+
+  const living = {
+    "src/runtime.ts": "export const alive = true;\n",
+    "src/other.ts": "export const other = 1;\n",
+    "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
+    "docs/specs/other.md": "# Other\n\nSee `src/other.ts`.\n",
+  };
+
+  it("checks what main changed between two assembled commits, and nothing the overlay repeats", async () => {
+    const repo = await repository(living);
+    const overlay = { "src/other.ts": "export const other = 2;\n" };
+    const first = await repo.assemble(repo.commit("start"), overlay);
+    expect(await first.check()).toEqual({ status: "initialized" });
+    repo.git("checkout", "-q", "main");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const second = await repo.assemble(repo.commit("change the runtime"), overlay);
+    expect(await second.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toEqual([]);
+    expect(await second.check()).toEqual({ status: "unchanged" });
+  });
+
+  /** Records that a turn end checked `commit`, as the turn-end check does. */
+  const turnEndChecked = (root: string, checked: string) =>
+    recordDocumentFreshnessSuspicionSet(root, new Date("2026-12-05T00:00:00.000Z"), {
+      schemaVersion: 1,
+      suspicionSetId: `kfsus_${"a".repeat(24)}`,
+      enforcementPoint: "turn_end",
+      changeDigest: `sha256:${"a".repeat(64)}`,
+      baseRevision: null,
+      headRevision: checked,
+      workId: null,
+      occurredAt: "2026-12-05T00:00:00.000Z",
+      documents: [],
+      truncatedCount: 0,
+      checkedCommits: [checked],
+    });
+
+  it("skips the commits a turn end checked between two assembled commits", async () => {
+    const repo = await repository(living);
+    const overlay = { "src/late.ts": "export const late = 1;\n" };
+    const first = await repo.assemble(repo.commit("start"), overlay);
+    await first.check();
+    repo.git("checkout", "-q", "main");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const checked = repo.commit("change the runtime in a turn");
+    await repo.write("src/other.ts", "export const other = 3;\n");
+    const second = await repo.assemble(repo.commit("change the other outside a turn"), overlay);
+    await turnEndChecked(repo.root, checked);
+    expect(await second.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/other.md"]);
+  });
+
+  it("names what only the earlier assembled commit held, beside a commit a turn end checked", async () => {
+    const repo = await repository(living);
+    const first = await repo.assemble(repo.commit("start"), {
+      "src/other.ts": "export const other = 2;\n",
+    });
+    await first.check();
+    repo.git("checkout", "-q", "main");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const checked = repo.commit("change the runtime in a turn");
+    await turnEndChecked(repo.root, checked);
+    const second = await repo.assemble(checked, {});
+    expect(await second.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/other.md"]);
+  });
+
+  it("names no path both assembled commits hold alike, beside a commit a turn end checked", async () => {
+    const repo = await repository(living);
+    const overlay = { "src/other.ts": "export const other = 2;\n" };
+    const first = await repo.assemble(repo.commit("start"), overlay);
+    await first.check();
+    repo.git("checkout", "-q", "main");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const checked = repo.commit("change the runtime in a turn");
+    await turnEndChecked(repo.root, checked);
+    const second = await repo.assemble(checked, overlay);
+    expect(await second.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+  });
+
+  const together = {
+    "src/runtime.ts": "export const alive = false;\n",
+    "docs/specs/runtime.md": "# Runtime\n\nNot alive. See `src/runtime.ts`.\n",
+  };
+
+  for (const place of ["checkout", "view"] as const)
+    for (const seen of ["a turn end checked", "no turn end checked"] as const)
+      for (const back of Object.keys(together) as (keyof typeof together)[])
+        it(`queues the document when ${back} alone goes back after a commit ${seen}, in a ${place}`, async () => {
+          const repo = await repository(living);
+          const checkHead = async (commit: string) => {
+            if (place === "checkout") return repo.check();
+            const result = await (await repo.assemble(commit, {})).check();
+            repo.git("checkout", "-q", "main");
+            return result;
+          };
+          expect(await checkHead(repo.commit("start"))).toEqual({ status: "initialized" });
+          for (const [path, content] of Object.entries(together)) await repo.write(path, content);
+          const both = repo.commit("change the runtime and its document");
+          if (seen === "a turn end checked") await turnEndChecked(repo.root, both);
+          await repo.write(back, living[back]);
+          const head = repo.commit("put one of them back outside a turn");
+          expect(await checkHead(head)).toMatchObject({ status: "checked" });
+          expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+        });
+
+  it("queues no document when it and what it names went back together", async () => {
+    const repo = await repository(living);
+    repo.commit("start");
+    await repo.check();
+    for (const [path, content] of Object.entries(together)) await repo.write(path, content);
+    await turnEndChecked(repo.root, repo.commit("change the runtime and its document"));
+    for (const path of Object.keys(together) as (keyof typeof together)[])
+      await repo.write(path, living[path]);
+    repo.commit("put both back");
+    expect(await repo.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+  });
+
+  it("queues no document that kept its text while what it names changed and went back", async () => {
+    const repo = await repository(living);
+    repo.commit("start");
+    await repo.check();
+    await repo.write("src/runtime.ts", together["src/runtime.ts"]);
+    repo.commit("change the runtime");
+    await repo.write("src/runtime.ts", living["src/runtime.ts"]);
+    repo.commit("put the runtime back");
+    expect(await repo.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+  });
+
+  it("takes no path the assembled commit sets again for one that went back", async () => {
+    const repo = await repository(living);
+    const overlay = { "src/other.ts": "export const other = 2;\n" };
+    const first = await repo.assemble(repo.commit("start"), overlay);
+    await first.check();
+    repo.git("checkout", "-q", "main");
+    await repo.write("docs/specs/other.md", "# Other\n\nReworded. See `src/other.ts`.\n");
+    const second = await repo.assemble(repo.commit("docs: reword the other"), overlay);
+    expect(await second.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+  });
+
+  it("never takes the assembled commit's text for an edit that saw the change", async () => {
+    const repo = await repository(living);
+    const first = await repo.assemble(repo.commit("start"), {});
+    await first.check();
+    repo.git("checkout", "-q", "main");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const second = await repo.assemble(repo.commit("change the runtime"), {
+      "docs/specs/runtime.md": "# Runtime\n\nA stored wording. See `src/runtime.ts`.\n",
+    });
+    expect(await second.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+  });
+
+  it("settles a document main updated after the change, under an overlay of the same document", async () => {
+    const repo = await repository(living);
+    const first = await repo.assemble(repo.commit("start"), {});
+    await first.check();
+    repo.git("checkout", "-q", "main");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change the runtime");
+    await repo.write("docs/specs/runtime.md", "# Runtime\n\nNot alive. See `src/runtime.ts`.\n");
+    const second = await repo.assemble(repo.commit("docs: update the runtime"), {
+      "docs/specs/runtime.md": "# Runtime\n\nNot alive now. See `src/runtime.ts`.\n",
+    });
+    expect(await second.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+  });
+
+  it("checks the ranges earlier resets skipped, from the oldest start Git holds", async () => {
+    const repo = await repository(living);
+    const oldest = await repo.assemble(repo.commit("start"), {});
+    repo.git("checkout", "-q", "main");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const later = await repo.assemble(repo.commit("change the runtime"), {});
+    await later.check();
+    const skipped = (baseRevision: string, occurredAt: string) =>
+      recordDocumentFreshnessUncheckedChange(repo.root, {
+        enforcementPoint: "resident",
+        changeDigest: sha256(baseRevision),
+        reasonCode: "relation_web_stale",
+        occurredAt,
+        baseRevision,
+        failedStep: "history_rewritten",
+      });
+    const gone = "f".repeat(40);
+    await skipped(later.head, "2026-12-04T02:00:00.000Z");
+    await skipped(gone, "2026-12-04T00:00:00.000Z");
+    await skipped(oldest.head, "2026-12-04T01:00:00.000Z");
+    // A check that fails keeps the oldest start the oldest.
+    const policyPath = resolve(repo.root, ".lervo/knowledge/policy.yaml");
+    const policy = await readFile(policyPath, "utf8");
+    await rm(policyPath);
+    expect(await later.check()).toMatchObject({ status: "unchecked", failedStep: "policy" });
+    expect(await later.check()).toMatchObject({ status: "unchecked", failedStep: "policy" });
+    await writeFile(policyPath, policy);
+    // HEAD did not move, yet the skipped ranges are checked.
+    expect(await later.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+    // Only the start Git no longer holds stays reported.
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
+      { baseRevision: gone, failedStep: "history_rewritten" },
+    ]);
+    expect(await later.check()).toEqual({ status: "unchanged" });
   });
 
   it("never queues a document the same range updated", async () => {
@@ -239,32 +470,43 @@ describe("ADR-0716 resident check", () => {
     expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
   });
 
-  it("keeps the old start when the gap of a rewritten history cannot be recorded", async () => {
+  const residentPath = ".lervo/state/knowledge/freshness-suspicions/resident.json";
+  /** Leaves a checked revision Git does not hold, as pruning after a rewrite does. */
+  const forgetStart = (root: string) =>
+    writeFile(
+      resolve(root, residentPath),
+      JSON.stringify({ schemaVersion: 1, checkedRevision: "e".repeat(40) }),
+    );
+
+  it("compares the trees of a rewritten history", async () => {
+    const repo = await repository(living);
+    repo.commit("start");
+    await repo.check();
+    repo.git("checkout", "-q", "--orphan", "other");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("unrelated history");
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toEqual([]);
+  });
+
+  it("keeps the old start when the gap of a start Git lost cannot be recorded", async () => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");
     await repo.check();
-    const residentPath = resolve(
-      repo.root,
-      ".lervo/state/knowledge/freshness-suspicions/resident.json",
-    );
-    const before = await readFile(residentPath, "utf8");
-    repo.git("checkout", "-q", "--orphan", "other");
-    await repo.write("docs/b.md", "# B\n");
-    repo.commit("unrelated history");
+    await forgetStart(repo.root);
+    const before = await readFile(resolve(repo.root, residentPath), "utf8");
     // A directory where the unchecked record goes makes recording it fail.
-    await mkdir(resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/unchecked.json"), {
-      recursive: true,
-    });
+    const unchecked = resolve(
+      repo.root,
+      ".lervo/state/knowledge/freshness-suspicions/unchecked.json",
+    );
+    await mkdir(unchecked, { recursive: true });
     expect(await repo.check()).toEqual({ status: "unchecked", reasonCode: "store_unavailable" });
-    expect(await readFile(residentPath, "utf8")).toBe(before);
-    await rm(resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/unchecked.json"), {
-      recursive: true,
-    });
+    expect(await readFile(resolve(repo.root, residentPath), "utf8")).toBe(before);
+    await rm(unchecked, { recursive: true });
     expect(await repo.check()).toEqual({ status: "reset" });
-    expect(
-      (await readDocumentFreshnessUncheckedChanges(repo.root)).map((item) => item.reasonCode),
-    ).toEqual(["relation_web_stale"]);
-    // No later check covers a rewritten history, so its record stays after the next success.
+    // No later check can compare with a commit that is gone, so its record stays.
     await repo.write("docs/c.md", "# C\n");
     repo.commit("after the reset");
     expect(await repo.check()).toMatchObject({ status: "checked" });
@@ -277,9 +519,7 @@ describe("ADR-0716 resident check", () => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");
     await repo.check();
-    repo.git("checkout", "-q", "--orphan", "other");
-    await repo.write("docs/b.md", "# B\n");
-    repo.commit("unrelated history");
+    await forgetStart(repo.root);
     expect(await repo.check()).toEqual({ status: "reset" });
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
       { enforcementPoint: "resident", failedStep: "history_rewritten" },
@@ -328,6 +568,7 @@ describe("ADR-0716 resident check", () => {
         head: repo.git("rev-parse", "HEAD"),
         suspicion,
         packages: new Map([["@lervo/x", "packages/x"]]),
+        assembledCommit: null,
       });
     await repo.write(documentPath, "# Doc\n\nRun `lervo old` today. See `src/x.ts`.\n");
     for (const [path, content] of Object.entries(alongside)) await repo.write(path, content);
