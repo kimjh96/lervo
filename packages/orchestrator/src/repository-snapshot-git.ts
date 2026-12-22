@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { runSnapshotGit } from "./repository-snapshot-git-run.js";
+import { RepositorySnapshotError } from "./repository-snapshot-policy.js";
 
 /** A Git child process timeout: its own limit, cut to what remains of the snapshot deadline. */
 export function gitTimeout(maximumMs: number, deadlineMs?: number): number {
@@ -92,21 +93,57 @@ export async function gitHeadFromFiles(root: string): Promise<string | undefined
   return undefined;
 }
 
-/** A snapshot pins the observed commit. Blob digest comparison still rejects dirty former bytes. */
+/** Git's own limits on the HEAD read, which prints one commit. */
+const HEAD_LIMIT_MS = 5_000;
+const HEAD_LIMIT_BYTES = 4096;
+
+/**
+ * Why Git gave no HEAD, as the capture's typed failure, or undefined when Git ended with its own
+ * exit code: that is how it says there is no commit yet, or no repository. Git's own text stays
+ * out (ADR-0465).
+ */
+function headReadFailure(error: unknown, limitMs: number): RepositorySnapshotError | undefined {
+  const failure = (error ?? {}) as { code?: unknown; killed?: unknown; signal?: unknown };
+  if (typeof failure.code === "number") return undefined;
+  if (failure.killed === true && typeof failure.code !== "string")
+    return limitMs < HEAD_LIMIT_MS
+      ? new RepositorySnapshotError(
+          `git rev-parse --verify HEAD was stopped when the snapshot deadline ran out, after ${limitMs} ms.`,
+          undefined,
+          "repository_snapshot_deadline_exceeded",
+        )
+      : new RepositorySnapshotError(
+          `git rev-parse --verify HEAD was stopped at its own ${limitMs} ms limit.`,
+        );
+  const reason = [failure.code, failure.signal].find((value) => typeof value === "string");
+  return new RepositorySnapshotError(
+    `git rev-parse --verify HEAD gave no answer (${reason ?? "unknown"}).`,
+  );
+}
+
+/**
+ * A snapshot pins the observed commit. Blob digest comparison still rejects dirty former bytes.
+ * Undefined means there is no commit. A read Git could not finish rejects instead, so a timeout
+ * never looks like a repository without one.
+ */
 export async function repositorySnapshotGitHead(
   root: string,
   deadlineMs?: number,
 ): Promise<string | undefined> {
   const fromFiles = await gitHeadFromFiles(root);
   if (fromFiles !== undefined) return fromFiles;
+  const limitMs = gitTimeout(HEAD_LIMIT_MS, deadlineMs);
+  let head: string;
   try {
-    const stdout = await runSnapshotGit(["-C", root, "rev-parse", "--verify", "HEAD"], {
-      limitMs: gitTimeout(5_000, deadlineMs),
-      maxBuffer: 4096,
-    });
-    const head = stdout.trim();
-    return /^[a-f0-9]{40,64}$/u.test(head) ? head : undefined;
-  } catch {
-    return undefined;
+    const run = { limitMs, maxBuffer: HEAD_LIMIT_BYTES };
+    head = (await runSnapshotGit(["-C", root, "rev-parse", "--verify", "HEAD"], run)).trim();
+  } catch (error) {
+    const failure = headReadFailure(error, limitMs);
+    if (failure === undefined) return undefined;
+    throw failure;
   }
+  if (COMMIT.test(head)) return head;
+  throw new RepositorySnapshotError(
+    `git rev-parse --verify HEAD exited with 0 but named no commit (${Buffer.byteLength(head)} bytes).`,
+  );
 }

@@ -60,6 +60,13 @@ it("never returns output it had to cut as an answer", async () => {
   });
 });
 
+it("does not wait for a process that keeps only the error output open", async () => {
+  const { env, marked } = await gitThat('sleep 20 >/dev/null &\necho true\n: > "$MARKED"');
+  const answer = runSnapshotGit([], { limitMs: 200, maxBuffer: 4096, env });
+  blockUntilGitEnded(marked);
+  await expect(answer).rejects.toMatchObject({ killed: true });
+}, 15_000);
+
 it("passes on Git's own failure and a caller's abort", async () => {
   const { env } = await gitThat("echo no >&2\nexit 128");
   await expect(runSnapshotGit([], { limitMs: 5_000, maxBuffer: 4096, env })).rejects.toMatchObject({
