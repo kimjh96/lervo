@@ -189,8 +189,13 @@ function useEndInView(
   rows: readonly ConversationItem[],
   endRoom: number,
 ): void {
-  /** The list as last laid out: its length, and the farthest its element scrolled. */
+  /**
+   * The list as last laid out: its length, and the farthest its element scrolled at the height the
+   * observer last answered. A commit can come between a new height and the observer's word of it,
+   * and the end at that height is one the view has not gone to yet.
+   */
   const laidOut = useRef({ length: 0, end: 0 });
+  const heard = useRef(0);
   const stood = useRef(true);
   const stands = useCallback(
     (element: HTMLElement) =>
@@ -212,6 +217,7 @@ function useEndInView(
     if (element === null) return;
     const observer = new ResizeObserver(() => {
       if (stands(element)) virtualizer.scrollToEnd();
+      heard.current = element.clientHeight;
       laidOut.current.end = endOf(element);
     });
     observer.observe(element);
@@ -221,7 +227,10 @@ function useEndInView(
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element !== null)
-      laidOut.current = { length: virtualizer.getTotalSize(), end: endOf(element) };
+      laidOut.current = {
+        length: virtualizer.getTotalSize(),
+        end: element.scrollHeight - heard.current,
+      };
   });
 }
 

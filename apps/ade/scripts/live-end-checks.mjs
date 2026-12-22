@@ -181,13 +181,10 @@ const WHEEL_STEPS_PX = [3, 12];
 const WHEEL_STEPS = 15;
 
 /**
- * Wheels up from the live end by `step` px at a time while its reply grows every frame. Answers how
- * far above the end the view then stands, once the reply has stopped.
+ * Grows a reply at the live end every frame while `act` runs. Answers how far above the end the
+ * view stands once the reply has stopped.
  */
-const wheelUpWhileGrowing = async (page, step) => {
-  const list = page.locator('[role="log"]');
-  const { x, y, width, height } = await list.boundingBox();
-  await page.mouse.move(x + width / 2, y + height / 2);
+const whileGrowing = async (page, act) => {
   await page.evaluate((at) => {
     globalThis.__mainArea.arrive("growing", at);
     globalThis.__growing = true;
@@ -199,15 +196,40 @@ const wheelUpWhileGrowing = async (page, step) => {
     requestAnimationFrame(next);
   }, 10_000);
   await page.waitForTimeout(100);
-  for (let sent = 0; sent < WHEEL_STEPS; sent += 1) {
-    await page.mouse.wheel(0, -step);
-    await page.waitForTimeout(16);
-  }
+  await act();
   await page.evaluate(() => {
     globalThis.__growing = false;
   });
   await page.waitForTimeout(FOLLOWED_MS);
-  return list.evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+  return page
+    .locator('[role="log"]')
+    .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+};
+
+/** Wheels up from the live end by `step` px at a time while its reply grows every frame. */
+const wheelUpWhileGrowing = async (page, step) => {
+  const { x, y, width, height } = await page.locator('[role="log"]').boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  return whileGrowing(page, async () => {
+    for (let sent = 0; sent < WHEEL_STEPS; sent += 1) {
+      await page.mouse.wheel(0, -step);
+      await page.waitForTimeout(16);
+    }
+  });
+};
+
+/** How a window is made shorter: each height, as much shorter than it was, in px. */
+const SHORTER_PX = [140, 200, 260];
+
+/** Makes the window shorter in steps while the reply at its live end grows every frame. */
+const shortenWhileGrowing = (page) => {
+  const { width, height } = page.viewportSize();
+  return whileGrowing(page, async () => {
+    for (const shorter of SHORTER_PX) {
+      await page.setViewportSize({ width, height: height - shorter });
+      await page.waitForTimeout(100);
+    }
+  });
 };
 
 /** How far above the end a reader reads back, in px. */
@@ -286,6 +308,14 @@ export const liveEndChecks = (theme, count, open) => [
       assert.ok(above >= wheeled, `${theme}: ${above} px above the end after ${wheeled} px up`);
     },
   ]),
+  [
+    `a window made shorter while a reply grows each frame keeps the end in view, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const above = await shortenWhileGrowing(page);
+      assert.ok(above <= 1, `${theme}: the view rests ${above} px above the end`);
+    },
+  ],
   [
     `a message sent from several pages up a full window shows at the end, in ${theme}`,
     async (page) => {
