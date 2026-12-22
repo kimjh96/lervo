@@ -19,14 +19,13 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
+import { keepsStoreApart, PRIVATE_STORE, windowsOf } from "./real-window.mjs";
 import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALLED = "/Applications/Lervo.app/Contents/MacOS/Lervo";
-/** What the shell reports when it reads the page's WebKit store in memory only (`measure.rs`). */
-const PRIVATE_STORE = "lervo-measure-private-store";
 const THEMES = ["light", "dark"];
 // The window turns opaque once its page reports a frame, or after 600 ms (`window.rs`).
 const SETTLE_MS = 700;
@@ -34,24 +33,6 @@ const SETTLE_MS = 700;
 function fail(message) {
   process.stderr.write(`${message}\n`);
   process.exit(2);
-}
-
-/** The on-screen windows that the process `pid` owns, by window number. */
-function windowsOf(pid) {
-  const list = execFileSync(
-    "osascript",
-    [
-      "-l",
-      "JavaScript",
-      "-e",
-      'ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject(' +
-        "$.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID))))",
-    ],
-    { encoding: "utf8" },
-  );
-  return JSON.parse(list)
-    .filter((window) => window.kCGWindowOwnerPID === pid && window.kCGWindowLayer === 0)
-    .map((window) => window.kCGWindowNumber);
 }
 
 const { values: options } = parseArgs({
@@ -72,7 +53,7 @@ if (!Number.isInteger(frames) || frames < 1 || !(everyMs >= 0)) fail("bad --fram
 const shell = options.shell;
 if (!existsSync(shell)) fail(`no shell at ${shell}`);
 // An older shell would open the page in the user's own WebKit store, so it never opens.
-if (!readFileSync(shell).includes(PRIVATE_STORE))
+if (!keepsStoreApart(shell))
   fail(`${shell} predates captures kept apart from the user's window; capture a newer build`);
 
 // The scripted core comes from the shared build cache, so once its arguments and shell pass, the

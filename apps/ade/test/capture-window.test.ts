@@ -26,7 +26,10 @@ describe("capture-window", () => {
       readFileSync(join(ade, "src-tauri/src/measure.rs"), "utf8"),
       /const PRIVATE_STORE: &str = "([^"]+)";/u,
     );
-    const script = markIn(readFileSync(SCRIPT, "utf8"), /const PRIVATE_STORE = "([^"]+)";/u);
+    const script = markIn(
+      readFileSync(join(ade, "scripts/real-window.mjs"), "utf8"),
+      /const PRIVATE_STORE = "([^"]+)";/u,
+    );
     expect(shell).toBeDefined();
     expect(script).toBe(shell);
   });

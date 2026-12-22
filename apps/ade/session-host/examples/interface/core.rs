@@ -1,17 +1,15 @@
-//! The scripted core: four workspaces, their launches, and a decoder for the scripted providers.
+//! The scripted core: its workspaces and their launches.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, Decoded, Failure, FailureCode, Launch, StreamDecoder,
+    CommandOutcome, ConversationMode, Core, Failure, FailureCode, Launch,
 };
-use lervo_session_core::status::SessionEvent;
-use lervo_session_core::transcript::{Content, Input};
 use serde_json::{Map, Value, json};
 
-use crate::providers::{STOP_LINE, TURN_END};
+use crate::decoder::ScriptDecoder;
 
 /// The session whose index holds the seeded conversation.
 pub const HISTORY_SESSION: &str = "ses_history";
@@ -68,6 +66,18 @@ const WORKSPACES: [Workspace; 4] = [
     },
 ];
 
+/// The conversation `workspace.start` starts, listed from then on. Its instruction is its first
+/// turn, so an instruction that names a play runs it in a conversation that has just begun.
+const STARTED: Workspace = Workspace {
+    id: "wks_started",
+    session: "ses_started",
+    repository: "lervo",
+    project: "prj_interface_lervo",
+    branch: "started-work",
+    title: "Started work",
+    mode: ConversationMode::Native,
+};
+
 /// Whether the scripted providers can start. A core whose provider is missing refuses every open
 /// as the Lervo core does when the provider's CLI is not installed, so the open failure shows in
 /// the real window: on a first open, or on a reconnect to a core started in its place.
@@ -83,6 +93,8 @@ pub enum Provider {
 pub struct InterfaceCore {
     modes: Mutex<HashMap<&'static str, ConversationMode>>,
     provider: Provider,
+    /// Whether `workspace.start` started its conversation.
+    started: AtomicBool,
 }
 
 impl InterfaceCore {
@@ -90,7 +102,14 @@ impl InterfaceCore {
         Self {
             modes: Mutex::default(),
             provider,
+            started: AtomicBool::new(false),
         }
+    }
+
+    /// The workspaces the core lists now.
+    fn workspaces(&self) -> impl Iterator<Item = &'static Workspace> {
+        let started = self.started.load(Ordering::Relaxed).then_some(&STARTED);
+        WORKSPACES.iter().chain(started)
     }
 
     fn mode(&self, workspace: &Workspace) -> ConversationMode {
@@ -114,8 +133,8 @@ impl Core for InterfaceCore {
         workspace_id: &str,
         mode: Option<ConversationMode>,
     ) -> Result<Launch, Failure> {
-        let workspace = WORKSPACES
-            .iter()
+        let workspace = self
+            .workspaces()
             .find(|workspace| workspace.id == workspace_id)
             .ok_or(Failure::new(FailureCode::WorkspaceNotFound))?;
         if self.provider == Provider::Missing {
@@ -168,12 +187,12 @@ impl Core for InterfaceCore {
     async fn command(
         &self,
         command: &str,
-        _arguments: Map<String, Value>,
+        arguments: Map<String, Value>,
     ) -> Result<CommandOutcome, Failure> {
         let result = match command {
             "workspace.list" => {
-                let workspaces: Vec<Value> = WORKSPACES
-                    .iter()
+                let workspaces: Vec<Value> = self
+                    .workspaces()
                     .map(|workspace| listed(workspace, self.mode(workspace)))
                     .collect();
                 // Like a current core, it advertises stopping a turn and removing a workspace.
@@ -186,6 +205,18 @@ impl Core for InterfaceCore {
                 { "projectId": "prj_interface_lervo", "name": "lervo" },
                 { "projectId": "prj_interface_shiflo", "name": "shiflo" },
             ] }),
+            "workspace.start" => {
+                self.started.store(true, Ordering::Relaxed);
+                let mut launch = self.open(STARTED.id, None).await?;
+                launch.initial_input = arguments
+                    .get("instruction")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                return Ok(CommandOutcome {
+                    result: Map::from_iter([("workspaceId".to_owned(), json!(STARTED.id))]),
+                    launch: Some(launch),
+                });
+            }
             // It removes nothing: it refuses as the Lervo core does when a folder may hold an only
             // copy, so the refusal shows in the real window's header.
             "workspace.retire" => {
@@ -218,86 +249,6 @@ fn listed(workspace: &Workspace, mode: ConversationMode) -> Value {
         "sessionId": workspace.session,
         "preparedAt": "2026-11-23T00:00:00.000Z",
     })
-}
-
-/// Decodes the scripted providers: each reply starts a turn with the user's message and a
-/// streaming agent message, each output line extends it, and the turn-end line completes it. A
-/// stopped turn ends with the `turn_stopped` notice, as the Claude decoder's does.
-#[derive(Default)]
-pub struct ScriptDecoder {
-    /// Bytes after the last complete line.
-    partial: Vec<u8>,
-    in_turn: bool,
-    stopping: bool,
-}
-
-impl StreamDecoder for ScriptDecoder {
-    async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
-        let now = now_ms();
-        self.in_turn = true;
-        (
-            format!("{text}\n").into_bytes(),
-            vec![
-                Decoded::Status(SessionEvent::TurnStarted),
-                Decoded::Conversation(Input::Item {
-                    content: Content::UserMessage {
-                        text: text.to_owned(),
-                        images: None,
-                    },
-                    created_at_ms: now,
-                }),
-                Decoded::Conversation(Input::Start {
-                    content: Content::AgentMessage(String::new()),
-                    created_at_ms: now,
-                }),
-            ],
-        )
-    }
-
-    async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
-        self.partial.extend_from_slice(bytes);
-        let Some(end) = self.partial.iter().rposition(|byte| *byte == b'\n') else {
-            return Vec::new();
-        };
-        let complete: Vec<u8> = self.partial.drain(..=end).collect();
-        let text = String::from_utf8_lossy(&complete);
-        let mut decoded = Vec::new();
-        for line in text.split_inclusive('\n') {
-            if line.trim_end() == TURN_END {
-                decoded.push(Decoded::Conversation(Input::Finish));
-                if std::mem::take(&mut self.stopping) {
-                    decoded.push(Decoded::Conversation(Input::Item {
-                        content: Content::LervoNotice {
-                            code: "turn_stopped".to_owned(),
-                            parameters: Default::default(),
-                        },
-                        created_at_ms: now_ms(),
-                    }));
-                }
-                self.in_turn = false;
-                decoded.push(Decoded::Status(SessionEvent::TurnFinished));
-            } else {
-                decoded.push(Decoded::Conversation(Input::Delta(line.to_owned())));
-            }
-        }
-        decoded
-    }
-
-    async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        if !self.in_turn {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        self.stopping = true;
-        Ok((format!("{STOP_LINE}\n").into_bytes(), Vec::new()))
-    }
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 #[cfg(test)]
@@ -334,6 +285,23 @@ mod tests {
         assert_eq!(
             failure.and_then(|failure| failure.core_code).as_deref(),
             Some(REMOVAL_REFUSAL)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_started_conversation_is_listed_and_its_instruction_is_its_first_turn() {
+        let core = InterfaceCore::new(Provider::Present);
+        assert!(core.open(STARTED.id, None).await.is_err());
+        let arguments = Map::from_iter([("instruction".to_owned(), json!("play tools"))]);
+        let started = core.command("workspace.start", arguments).await;
+        let first = started
+            .ok()
+            .and_then(|outcome| outcome.launch)
+            .and_then(|launch| launch.initial_input);
+        assert_eq!(first.as_deref(), Some("play tools"));
+        assert!(
+            core.workspaces()
+                .any(|workspace| workspace.id == STARTED.id)
         );
     }
 

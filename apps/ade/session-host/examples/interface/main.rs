@@ -14,9 +14,13 @@
 //! - `wks_deploy`, an empty native conversation in a second repository.
 //!
 //! The providers are this example itself: `emit` streams, and `echo` answers each reply with
-//! itself, or slowly until stopped for a reply that starts with `slow`.
+//! itself, slowly until stopped for a reply that starts with `slow`, or with a scripted run of
+//! messages and tool lines for `play <name> [<lead ms>]` (`plays.rs`). `workspace.start` starts one
+//! more native conversation, `wks_started`, whose first turn is the instruction it was given.
 
 mod core;
+mod decoder;
+mod plays;
 mod providers;
 mod seed;
 

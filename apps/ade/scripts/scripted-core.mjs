@@ -28,7 +28,7 @@ export async function waitForFile(path, limitMs, isReady = existsSync) {
 
 /**
  * Serves the scripted core at `binary` in a new state directory, once its socket is up. `close`
- * stops it and removes the directory.
+ * stops it and removes the directory; `pid` is its process.
  */
 export async function serveScriptedCore(binary) {
   const state = mkdtempSync(join(tmpdir(), "lervo-measure-"));
@@ -47,5 +47,5 @@ export async function serveScriptedCore(binary) {
     await close();
     throw error;
   }
-  return { state, close };
+  return { state, close, pid: core.pid };
 }

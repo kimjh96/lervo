@@ -93,7 +93,7 @@ fn item(position: u64, sequence: &mut Sequence) -> Result<ConversationItem, serd
 }
 
 /// What each seeded tool call acted on and showed.
-fn detail(name: &str) -> serde_json::Value {
+pub fn detail(name: &str) -> serde_json::Value {
     match name {
         "Read" => {
             json!({ "subject": { "kind": "path", "text": "src/session/index.ts" }, "counts": { "lines": 42 } })

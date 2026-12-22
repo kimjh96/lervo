@@ -7,6 +7,8 @@ use std::process::ExitCode;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::plays;
+
 /// Deltas the streaming provider writes after each reply, one every `STREAM_INTERVAL`.
 const STREAM_DELTAS: u32 = 1_000;
 const STREAM_INTERVAL: Duration = Duration::from_millis(2);
@@ -28,7 +30,7 @@ fn now_us() -> u128 {
 
 /// The echoing provider. It answers each reply with the reply itself. A reply that starts with
 /// `slow` writes a line every `SLOW_INTERVAL` instead, until the stop line arrives, so Stop can
-/// be checked in the real window.
+/// be checked in the real window. A reply that names a play runs it to its end (`plays.rs`).
 pub fn echo() -> ExitCode {
     let (sender, lines) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
@@ -50,6 +52,12 @@ pub fn echo() -> ExitCode {
             },
         };
         if line == STOP_LINE {
+            continue;
+        }
+        if let Some(play) = plays::named(&line) {
+            if play.write(&mut out).is_err() {
+                return ExitCode::FAILURE;
+            }
             continue;
         }
         if !line.starts_with(SLOW_REPLY) {

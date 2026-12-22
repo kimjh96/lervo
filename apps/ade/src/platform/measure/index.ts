@@ -20,6 +20,7 @@ import {
   type,
   waitFor,
 } from "./page";
+import { scrollScenes } from "./scroll/scenes";
 import { watchStartup } from "./startup";
 
 /** The session host's messages, as the composition root's client delivers them. */
@@ -298,6 +299,7 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   streaming,
   keystroke,
   ...captureScenes,
+  ...scrollScenes,
 };
 
 /**

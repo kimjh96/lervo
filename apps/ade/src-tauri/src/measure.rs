@@ -6,6 +6,10 @@
 //! reads and the project that holds it, so the same scenes read a room of the app's own session
 //! host, which the harness never writes into.
 
+#[cfg(target_os = "macos")]
+mod web_view;
+pub mod wheel;
+
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -124,36 +128,16 @@ fn store_name(persistent: Option<bool>) -> Result<&'static str, String> {
     }
 }
 
-/// Whether the window's webview keeps its website data on disk. The shell finds its `NSWindow`
-/// among the application's windows by pointer and its `WKWebView` among that window's views, and
-/// reads `configuration.websiteDataStore.persistent` by key, so it dereferences no raw pointer.
+/// Whether the window's webview keeps its website data on disk, read by key from the web view.
 #[cfg(target_os = "macos")]
 fn persistent(window: &WebviewWindow) -> Option<bool> {
-    use objc2::runtime::{AnyClass, NSObjectProtocol};
     use objc2_foundation::{NSNumber, NSObjectNSKeyValueCoding, ns_string};
 
-    let main_thread = objc2::MainThreadMarker::new()?;
-    let pointer = window.ns_window().ok()?;
-    let ns_window = objc2_app_kit::NSApplication::sharedApplication(main_thread)
-        .windows()
-        .iter()
-        .find(|ns_window| {
-            objc2::rc::Retained::as_ptr(ns_window).cast::<std::ffi::c_void>()
-                == pointer.cast_const()
-        })?;
-    let web_view = AnyClass::get(c"WKWebView")?;
-    let mut views = vec![ns_window.contentView()?];
-    while let Some(view) = views.pop() {
-        if view.isKindOfClass(web_view) {
-            return view
-                .valueForKeyPath(ns_string!("configuration.websiteDataStore.persistent"))?
-                .downcast::<NSNumber>()
-                .ok()
-                .map(|persistent| persistent.boolValue());
-        }
-        views.extend(view.subviews().iter());
-    }
-    None
+    web_view::web_view(&*web_view::ns_window(window)?)?
+        .valueForKeyPath(ns_string!("configuration.websiteDataStore.persistent"))?
+        .downcast::<NSNumber>()
+        .ok()
+        .map(|persistent| persistent.boolValue())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -201,6 +185,43 @@ pub fn measure_opaque(
         .set_effects(None::<tauri::utils::config::WindowEffectsConfig>)
         .and_then(|()| window.set_background_color(Some(Color(255, 255, 255, 255))))
         .map_err(|_| "measure_opaque_failed".to_owned())
+}
+
+/// Puts the window in front of the others without taking the keyboard. A measured launch takes no
+/// focus, so its window can open behind the active app, where WebKit stops its frames.
+#[tauri::command]
+pub fn measure_front(
+    state: tauri::State<'_, Option<Measurement>>,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    state.inner().as_ref().ok_or("measurement_off")?;
+    order_front(&window).ok_or_else(|| "measure_front_failed".to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn order_front(window: &WebviewWindow) -> Option<()> {
+    web_view::ns_window(window)?.orderFrontRegardless();
+    Some(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn order_front(_window: &WebviewWindow) -> Option<()> {
+    None
+}
+
+/// Gives the window the size a scene names, as a person dragging its corner does. The window keeps
+/// the smallest size its configuration sets.
+#[tauri::command]
+pub fn measure_resize(
+    state: tauri::State<'_, Option<Measurement>>,
+    window: WebviewWindow,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    state.inner().as_ref().ok_or("measurement_off")?;
+    window
+        .set_size(tauri::LogicalSize::new(width, height))
+        .map_err(|_| "measure_resize_failed".to_owned())
 }
 
 /// Gives the window the smallest size its configuration lets a person drag it to, for a scene that
