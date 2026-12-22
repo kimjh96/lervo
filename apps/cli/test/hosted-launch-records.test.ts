@@ -2,8 +2,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
+
+import { hostedLaunchEvictionsPath } from "../src/hosted-launch-evictions.js";
 import {
   HOSTED_LAUNCH_RECORD_LIMIT,
   type HostedLaunchRecord,
@@ -20,6 +23,11 @@ import {
   conversationsLedBy,
 } from "../src/hosted-launch-conversations.js";
 import { resolveHostedSessionAdapter } from "../src/hosted-session-adapters.js";
+
+vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/repository-knowledge-runtime")>();
+  return { ...actual, readPrivateJsonFile: vi.fn(actual.readPrivateJsonFile) };
+});
 
 const roots: string[] = [];
 
@@ -257,6 +265,39 @@ describe("a write over launch records it cannot read or does not know", () => {
     expect(await readFile(resolve(path, "..", aside[0]!), "utf8")).toBe(torn);
     await recordHostedLaunch(path, record(2));
     expect((await written(path)).since).toBe(since);
+  });
+
+  it("goes on from the file, and moves nothing, when only the first read of it failed", async () => {
+    const path = await recordsPath();
+    await recordHostedLaunch(path, record(1));
+    const { since } = await written(path);
+    vi.mocked(readPrivateJsonFile).mockResolvedValueOnce({ status: "invalid" });
+    await recordHostedLaunch(path, record(2));
+    expect(await written(path)).toEqual({
+      schemaVersion: 1,
+      since,
+      records: [record(1), record(2)],
+    });
+    expect(await readdir(resolve(path, ".."))).not.toContainEqual(
+      expect.stringContaining(".unread-"),
+    );
+  });
+
+  it("leaves notes of records that left as they are when they do not read", async () => {
+    const path = await recordsPath();
+    const full = Array.from({ length: HOSTED_LAUNCH_RECORD_LIMIT }, (_value, index) =>
+      record(index),
+    );
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, records: full }), { mode: 0o600 });
+    const notes = hostedLaunchEvictionsPath(path);
+    await writeFile(notes, '{"evictions":[', { mode: 0o600 });
+    await recordHostedLaunch(path, record(HOSTED_LAUNCH_RECORD_LIMIT));
+    // The oldest conversation's record left, which is what a note would have said.
+    expect((await written(path)).records).toEqual([
+      ...full.slice(1),
+      record(HOSTED_LAUNCH_RECORD_LIMIT),
+    ]);
+    expect(await readFile(notes, "utf8")).toBe('{"evictions":[');
   });
 
   it("keeps an entry of an unknown shape as it is, in its place and past the bound", async () => {

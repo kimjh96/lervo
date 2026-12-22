@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { execFile } from "../src/index.js";
 
@@ -92,6 +92,28 @@ describe("a time limit that passes while this process is blocked", () => {
     blockUntilEnded(marked);
     expect(await settled).toMatchObject({ killed: true });
   }, 15_000);
+});
+
+describe("the timers of a call that ended", () => {
+  // Only the clock is fake: the processes are real, and `getTimerCount` sees every timer left.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it("leaves no limit timer after an answer within the limit", async () => {
+    const answer = execute("/bin/echo", ["said"], { timeout: 60_000 });
+    expect(vi.getTimerCount()).toBe(1);
+    expect((await answer).stdout).toBe("said\n");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves no cut timer after a stopped process ended", async () => {
+    const answer = execute("/bin/sleep", ["30"], { timeout: 60_000 });
+    const settled = answer.catch((error: unknown) => error);
+    vi.advanceTimersByTime(60_000);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(await settled).toMatchObject({ killed: true, signal: "SIGTERM" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe("the rest of execFile", () => {

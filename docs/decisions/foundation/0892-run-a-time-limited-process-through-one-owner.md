@@ -27,7 +27,8 @@ A longer limit does not remove the fault. It only takes a longer block, and whet
 ## Consequences
 
 - A call that passes its limit can take up to one second longer than before, only when a child process holds the output open.
+- A process that wrote its whole answer and exited 0, while a child it started keeps the output open for more than one second past the limit, was a success and is now an error with `killed` true. Whether more output was coming cannot be known, so the answer is not passed on as complete.
 - A caller that turns every error into an empty answer still does so. This decision removes the false success, not that reading.
 - The lint rule does not see a dynamic `import("node:child_process")`. One file used it and now imports the owner. Synchronous calls and `scripts/` are outside this decision.
 - What blocks the process for that long is a separate question (`pli_fbae14b875616cc0ecdf8abc`).
-- `packages/bounded-process/test/exec-file.test.ts` blocks its own process past the limit and checks both forms, the process's own failure, and cut output.
+- `packages/bounded-process/test/exec-file.test.ts` blocks its own process past the limit and checks both forms, the process's own failure, cut output, and that an ended call leaves no timer.

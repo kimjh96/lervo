@@ -178,7 +178,9 @@ export async function recordTerminalTurnSettlementFailure(
     await countTerminalTurnSettlementDrops(root, "attempts_exhausted", 1);
     return;
   }
-  await rewriteTerminalTurnSettlement(root, { ...request, attempts });
+  await rewriteTerminalTurnSettlement(root, { ...request, attempts }).catch(() => {
+    /* The request stays as it was; it is retried and still expires. */
+  });
 }
 
 /** Requests dropped without a record, by reason, since the directory was created. */

@@ -2,7 +2,11 @@ import { resolve } from "node:path";
 
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeGlobMatch, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import {
+  agentMemoryHoldsByItsPaths,
+  knowledgeGlobMatch,
+  type AgentMemoryEntry,
+} from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_ROOT, baseRef, git } from "./agent-memory-git.js";
 import {
@@ -16,7 +20,8 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
 /**
  * ADR-0726 decision 4: an entry goes to rest when every path it names is gone from the base
  * branch, and wakes when one is back. A path counts as gone only when the base branch held it
- * once: a file that so far lives only on an unmerged branch is not gone. Read once each time the
+ * once: a file that so far lives only on an unmerged branch is not gone. Paths taken from the turn
+ * an owner answered are not named by the entry, so it never rests on them. Read once each time the
  * base branch moves; nothing here calls an AI, and age alone retires nothing.
  */
 const STATE_FILE = "paths-gone.json";
@@ -149,7 +154,7 @@ export async function scanGonePaths(input: {
     const at = input.now.toISOString();
     let failedWrite = false;
     for (const stored of (await readAgentMemory(input.store, null)).entries) {
-      if (stored.entry.kind === "commitment" || stored.entry.scope.paths.length === 0) continue;
+      if (!agentMemoryHoldsByItsPaths(stored.entry)) continue;
       const dormant = await decide(input.root, tip, tree, stored, at);
       if (dormant === undefined) continue;
       try {

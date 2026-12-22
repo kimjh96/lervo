@@ -613,7 +613,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     });
     expect(text).toContain("The owner holds this work (it stopped), and you act for the owner.");
     expect(text).toContain(`\`lervo work done ${itemId}\``);
-    expect(text).toContain(`\`lervo work return ${itemId}\``);
+    expect(text).toContain(`\`lervo work return ${itemId} --reason <text>\``);
     expect(text).toContain(`\`lervo work drop ${itemId}\``);
     expect(text).toContain("What you leave stays in the owner's list.");
   }, 30_000);

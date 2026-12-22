@@ -49,6 +49,7 @@ async function project(): Promise<ProjectStorage> {
 }
 
 const itemId = `pli_${"c".repeat(24)}`;
+const reviewed = `pli_${"d".repeat(24)}`;
 const worker = { agentId, workspaceId: `wsp_${"b".repeat(24)}` };
 const commit = "e".repeat(40);
 
@@ -57,7 +58,7 @@ describe("agent memory from work (ADR-0701, ADR-0885)", () => {
   const sentBack = (words: string) => ({
     kind: "sent_back" as const,
     author: worker,
-    review: { itemId, commit, reason: words },
+    work: { itemId, reviewed, commit, reason: words },
     paths: ["apps/a.ts"],
   });
 
@@ -76,10 +77,11 @@ describe("agent memory from work (ADR-0701, ADR-0885)", () => {
           origin: "observed",
           evidence: [
             { kind: "plan_item", itemId },
+            { kind: "plan_item", itemId: reviewed },
             { kind: "commit", sha: commit },
           ],
         },
-        // An anchor on the review would mark the lesson stale once the review closes.
+        // An anchor on either record would mark the lesson stale once it closes.
         anchors: [],
       });
     expect(first.some(({ entry }) => entry.text.endsWith("Fix it in apps/a.ts."))).toBe(true);

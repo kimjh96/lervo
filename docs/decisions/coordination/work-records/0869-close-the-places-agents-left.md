@@ -32,4 +32,7 @@ We counted on the owner's Mac on 2026-12-22, reading only. Of 47 worktrees Lervo
 - A branch whose commits no default branch holds stays, as in every close.
 - A place that is left is in the owner's list with its reason, as a folder no agent works in, and is tried again at the next start. The list never calls its conversation finished.
 - After a launch-record file did not read, the worktrees from before it that no record names any more take up disk until someone removes them. We preferred that to closing a conversation the owner has open.
+- Two cases can still close the worktree of an open conversation after a launch-record file did not read. We accept both for now:
+  - The Mac's clock stood far back when the new file began. Its date is then earlier than the open conversations, so they read as begun while the records were whole.
+  - An older version of Lervo wrote the file afterwards. It drops the date, so a missing record counts as gone again.
 - A worktree nothing names is not removed by Lervo. On the day above there was one.
