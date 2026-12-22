@@ -150,7 +150,8 @@ async function run(group, theme, directory, capturer) {
     if (group === LATE) prompt = answerLate(served.pid);
     const ended = await report(reportPath, since, (read) => read.parts !== undefined);
     if (ended.store !== PRIVATE_STORE) throw new Error(`the page kept a ${ended.store} store`);
-    writeFileSync(join(directory, "report.json"), JSON.stringify(ended));
+    const { dockId } = staged;
+    writeFileSync(join(directory, "report.json"), JSON.stringify({ ...ended, dockId }));
   } finally {
     await prompt();
     capture?.stdin.end();
@@ -164,6 +165,8 @@ async function run(group, theme, directory, capturer) {
 function judged(directory) {
   const written = JSON.parse(readFileSync(join(directory, "report.json"), "utf8"));
   const { parts, samples, wheel } = readReport(written);
+  // Without it every shot would read the dock as one more row.
+  if (written.dockId === undefined) throw new Error(`${directory} does not name the dock's strip`);
   const shots = readFileSync(join(directory, "shots.jsonl"), "utf8")
     .split("\n")
     .flatMap((line) => {

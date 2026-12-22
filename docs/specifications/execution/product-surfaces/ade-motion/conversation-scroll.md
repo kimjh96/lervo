@@ -1,7 +1,7 @@
 # ADE conversation scroll
 
 Status: `active`
-As of: 2026-12-22
+As of: 2026-12-23
 
 Part of [ADE motion](../ade-motion.md), "Following the stream". It records how the conversation list is built, what was measured in the installed app's WebKit, and what the choice leaves moving (pli_ef44d94c, pli_50a93aec).
 
@@ -92,6 +92,37 @@ The same 800 rows laid out in a macOS web view at 1200 px now match their estima
 
 This makes the held amount smaller, not zero.
 
+## The scroll scenes in the real window
+
+Measured on 2026-12-23 in the ADE's own window, over a scripted core with made-up conversations, one long and one short, in light and dark (pli_9713a311). The window was captured about 90 times a second and each shot was judged by where its rows were painted. The scenes come from what the owner said of the scroll. Both apps carry the same measuring code. "0.27.12" has the screen code of `2b7767fa0`, "the fix" that of `61c6d285e`. Frames per second are counted over each part. This is a build for measuring, not the installed app.
+
+| Scene                                                           | 0.27.12                                                | The fix                                                               | The fix, frames per second |
+| --------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------- | -------------------------- |
+| 1. Messages arrive at the end                                   | 12 to 18 downward moves, up to 222 px                  | 0                                                                     | 56.7 to 59.5               |
+| 2. Tool lines arrive, group, and finish                         | 16 to 20, up to 236 px                                 | 0                                                                     | 54.7 to 59.3               |
+| 3. A reply grows, with code and a table                         | 9 to 10, up to 116 px                                  | 0                                                                     | 48.1 to 60.7               |
+| 4. Several agents within a second                               | 4 to 6, up to 127 px                                   | 0                                                                     | 53.4 to 59.3               |
+| 5, 6. Reading above while messages arrive or a reply grows      | 0 px                                                   | 0 px                                                                  | 54.4 to 60.5               |
+| 7. Up 5 to 30 px from the end, also while a reply grows         | as the wheel                                           | as the wheel                                                          | 50.7 to 59.5               |
+| 8. Slowly up and down                                           | as the wheel                                           | as the wheel                                                          | 52.4 to 59.7               |
+| 9. Flung up 5,832 px and down 4,374 px                          | as the wheel                                           | as the wheel, no blank                                                | 51 to 58.6                 |
+| 10. Through 5 pages and more                                    | 2 moves against the wheel, 2 shots blank, both in dark | 0 moves against the wheel, no blank over 86 px, stops as limit 6 says | 54.3 to 59.8               |
+| 11. Hands off after pages load                                  | 0 px                                                   | 0 px                                                                  | 55.3 to 59.8               |
+| 12. A message sent from above                                   | lands 120 px too far, comes back                       | lands once                                                            | 52.4 to 60.9               |
+| 13. "Jump to latest"                                            | no move after landing                                  | no move after landing                                                 | 46.4 to 58.9               |
+| 14. A long conversation opens first                             | moves 889 px as it fades in, under the opening text    | 0 px                                                                  | 50.1 to 59.8               |
+| 15. Between a long and a short one                              | "Jump to latest" flashes in the long one               | nothing flashes                                                       | 50.3 to 59.4               |
+| 16. A first turn starts and ends                                | no jump                                                | no jump                                                               | 50.5 to 58.5               |
+| 17. A line opened in the middle; at the end                     | 0 px; 142 px                                           | 0 px; 142 px                                                          | 47.7 to 58.9               |
+| 18. The message box or window resized in the middle; at the end | 0 px; follows the box 110 px, the window 160 px        | the same                                                              | 51 to 59.8                 |
+
+Runs whose frames were too few or too far apart to tell count as unknown, not as kept, and the scene was captured again. On the fix, every part has at least one run that could tell. Some have only one: message arrivals in the long conversation in dark, for example, had one of three.
+
+Two readings were first reported as breaks and were not:
+
+- **Scene 18, a blank of 160 to 210 px.** The judge took the dock's place from the page's record of a frame not painted yet. The dock now carries a strip of its own, so each shot tells where it was. Read that way, the gap above the dock is 20 px in every shot.
+- **Scenes 1 and 4 in dark, one shot each of 408 and 127 px.** Those runs had about 30 frames a second. In the long reply's shot, the reply had just arrived and stood at the start of its fade, and the rows above had risen by exactly its height. Later runs at 53 to 59 frames a second showed none.
+
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, moved to where the first of them starts, inside a box as tall as every row.
@@ -111,10 +142,12 @@ This makes the held amount smaller, not zero.
 These are limits, stated so a reader can test them. None has a correction of the interface's own.
 
 1. A swipe that starts just as a landed page's correction is written can show 1 to 3 blank frames (the last two rows of the table). Loading at the very start, pages of 30, a wider overscan, `scrollBy`, and a wheel listener that is not passive did not remove it. Pauses between swipes made it rarer: none in one run, one spell of 3 frames in the other.
-2. A line opened or closed at the live end moves by its details' height, 98 px in the measured case. Kept in place, its details would open behind the dock.
+2. A line opened or closed at the live end moves by its details' height, 98 px in one measured case and 142 px in the scroll scenes, the same as in 0.27.12. Kept in place, its details would open behind the dock.
 3. A row taller or shorter than its estimate still leaves a small correction when it is first measured above the reader. What is left is mostly a guess of where a line wraps, 24 px for one line. A window narrower than the reading column wraps more lines than the estimate counts.
 4. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
 5. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
+6. A scroll that never pauses stops for about 50 ms where an earlier page lands, 1 to 5 times over 5 pages, and once for 166 ms and once for 169 ms when pages were late. No row moves against the wheel. 0.27.12 stops in the same way.
+7. A window made taller by the system shows 1 or 2 shots of its old page before WebKit paints the new size. 0.27.12 does too, and the page's rows keep their gap to the dock.
 
 ## Checks
 
@@ -122,4 +155,6 @@ These are limits, stated so a reader can test them. None has a correction of the
 
 It opens a conversation in the app's own pane too, with a first window that lands before the wait is named and after. It fails when "Opening the conversation" stays over the messages, when "Jump to latest" shows in any frame, when the newest row is more than 1 px from its place in a frame that shows the list, or when an earlier page is asked for (`opening-checks.mjs`). The list of `b1dd4e556` fails it.
 
-No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, and `row-estimate.test.ts` checks the estimates. `estimate-checks.mjs`, which `check-main-area.mjs` runs, draws one row of each shape and fails when one is more than 1 px from its estimate. The harness rounds each line's height down as the app's WebKit does (`app-lines.ts`), so every check in it judges the rows a reader sees.
+`scroll-scenes.mjs` runs the scenes above in a real window and judges each shot (`scroll-shots.mjs`). It opens windows on the screen, so it runs by hand while nobody uses the Mac, not in CI. A live conversation whose window is full at `MAX_WINDOW_ITEMS` is not among its scenes.
+
+No automated check in CI judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, and `row-estimate.test.ts` checks the estimates. `estimate-checks.mjs`, which `check-main-area.mjs` runs, draws one row of each shape and fails when one is more than 1 px from its estimate. The harness rounds each line's height down as the app's WebKit does (`app-lines.ts`), so every check in it judges the rows a reader sees.
