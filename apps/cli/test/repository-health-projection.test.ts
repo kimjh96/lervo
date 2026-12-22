@@ -278,6 +278,19 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(gap, healthNow)).toContain(
       "0 broken links, 2 amendments not linked back, 5 canonical documents unlinked",
     );
+    // Amendments nobody could count are unknown: a gap that names why, never zero.
+    linked.linkWeb.missingBacklinkCount = null;
+    const uncounted = projectRepositoryHealth(linked);
+    expect(uncounted.measures.brokenLinks).toMatchObject({
+      status: "gap",
+      coverage: "partial",
+      reason: "relation_web_stale",
+      value: { count: 0, orphanCount: 5 },
+    });
+    expect(uncounted.measures.brokenLinks.value).not.toHaveProperty("missingBacklinkCount");
+    expect(formatRepositoryHealth(uncounted, healthNow)).toContain(
+      "0 broken links, amendments not linked back unknown (relation_web_stale)",
+    );
     linked.linkWeb.observedAt = "2026-10-01T00:00:00Z";
     expect(projectRepositoryHealth(linked).measures.brokenLinks.status).toBe("unknown");
     const missing = sources();

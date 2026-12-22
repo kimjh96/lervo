@@ -131,7 +131,10 @@ checked); see lervo knowledge convergence status.`
   that decides canonical and archive scopes. An unchanged digest is re-observed
   after an hour so an idle repository's measure does not expire.
   The first two findings are gaps. A summary older than one day, or a failed
-  rebuild, is unknown. This measure never invokes lint.
+  rebuild, is unknown. Amendments not linked back come from the relation web
+  ([ADR-0880](../../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md));
+  when it cannot refresh, only that count is unknown and coverage is partial.
+  This measure never invokes lint.
 - **Find:** the reader folds every stage record into a stop ledger of open stops
   and every stop that closed in the last eight days, and keeps every per-turn activity record of the
   last eight days in a reduced form. Each part has its own completeness, and

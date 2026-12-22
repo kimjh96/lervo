@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a1b3f046dc76b3e1dbe6a1c7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "When an agent asks several questions about the same work, it now receives the answer to each of them, not only the last one."

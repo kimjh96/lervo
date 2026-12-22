@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7a20d50214948f717cb55c39"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Write reverse header lines into records at the documentation bound: the bound no longer counts the ADR links that Lervo writes on Amended by and Superseded in part by lines"

@@ -28,7 +28,7 @@ ESLint owns automatable code quality; Prettier owns formatting. For source or co
 1. Local execution works without a Hub.
 2. Keep provider behavior behind adapters; core execution and evidence contracts must not depend on Codex or Claude.
 3. Keep `selected`, `loaded`, `injected`, and `used` distinct; claim only what telemetry proves.
-4. Reviewed repository documents, repository state, skill definitions kept in the repository, verification definitions and results, and execution events are canonical in the repository. Lervo knowledge (owner rules, learned skills, the knowledge catalog, normalization and canonicalization results, claims, relations, and citations) is canonical in the Lervo store, where one writer versions it. Graphs, search indexes, and embeddings are rebuildable projections.
+4. Reviewed repository documents, repository state, skill definitions kept in the repository, verification definitions and results, and execution events are canonical in the repository. Lervo knowledge (owner rules, learned skills, the knowledge catalog, normalization and canonicalization results, claims, relations, and citations) is canonical in the Lervo store, where one writer versions it ([ADR-0687](docs/decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)). Graphs, search indexes, and embeddings are rebuildable projections.
 5. Separate Lervo-managed and user-owned blocks; never automatically overwrite user-owned content.
 6. Mark unobservable direct provider work as `unmanaged`.
 7. Keep entrypoints short; move independent concerns into linked files.

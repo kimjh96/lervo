@@ -79,6 +79,23 @@ export function reverseHeaderDeclarations(
   );
 }
 
+/**
+ * Every amendment whose amended document does not name it back, sorted. It is the health count and
+ * the planner's own work list at once, so nothing is counted that no line would settle.
+ */
+export function missingAmendmentBacklinks(web: RelationWeb): { path: string; target: string }[] {
+  return [...web.documents.values()]
+    .flatMap((document) =>
+      reverseHeaderDeclarations(web, document)
+        .filter((declaration) => declaration.kind === "amended")
+        .map((declaration) => ({ path: declaration.by, target: document.path })),
+    )
+    .sort(
+      (left, right) =>
+        left.path.localeCompare(right.path) || left.target.localeCompare(right.target),
+    );
+}
+
 function link(path: string, declaration: ReverseHeaderDeclaration): string {
   return `[ADR-${declaration.adr}](${posix.relative(posix.dirname(path), declaration.by)})`;
 }

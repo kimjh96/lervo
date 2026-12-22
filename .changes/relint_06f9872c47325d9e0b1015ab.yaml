@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_06f9872c47325d9e0b1015ab"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Cut a learned summary in an agent's profile between characters, so an emoji at the 4,000-character bound no longer halves."

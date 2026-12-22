@@ -103,6 +103,8 @@ export function answerAt(
 export interface QuestionTold {
   readonly itemId: string;
   readonly title: string;
+  /** Whether the called agent asked it, so its session knows what the answer is to. */
+  readonly ownQuestion: boolean;
   /** Null when it was dropped, or when no words of its answer were kept. */
   readonly answer: KeptWords | null;
   /** What was asked, when it was asked in a conversation closed since (ADR-0879). */
@@ -134,7 +136,8 @@ export async function questionsTold(
       const by = ledger.causedBy.get(itemId);
       const text = by === undefined ? null : answerAt(own, revision, by);
       const answer = by?.kind === "agent" && text !== null ? { by, text } : null;
-      return { itemId, title, answer, asked: askedIn(question, own) };
+      const ownQuestion = sameParty(question.worker, to);
+      return { itemId, title, ownQuestion, answer, asked: askedIn(question, own) };
     }),
   );
   const answers = keptWordsFor(exchanges, ledger.called.get(record.itemId) ?? 0, to, "answer");
