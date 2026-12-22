@@ -837,4 +837,54 @@ describe("the conversation controller", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(host.sent.at(-1)).toEqual({ kind: "session.detach", sessionId: "ses_new" });
   });
+
+  // The attach repeats the reply that was still growing before the newest page loads. It counted as
+  // a live arrival, so its row rose inside the view that was fading in (pli_7a1de43e).
+  it("shows a reply that grew before the conversation opened without its entrance", async () => {
+    for (const recent of [false, true]) {
+      const host = await scriptedHost({ attachAnswers: true });
+      const windows = new RecentWindows();
+      if (recent)
+        windows.remember("ses_new", {
+          ...useConversationStore.getInitialState().window,
+          items: [item(1, "Earlier")],
+        });
+      const arrived: string[] = [];
+      const stop = useConversationStore.subscribe((state) => arrived.push(...state.arrived));
+      const controller = new ConversationController(
+        host.client,
+        { workspaceId: "wsp_1", sessionId: "ses_new" },
+        () => undefined,
+        windows,
+      );
+      await controller.open();
+      expect(useConversationStore.getState().window.items.map((entry) => entry.itemId)).toEqual([
+        "i1",
+        "i2",
+      ]);
+      expect(arrived).not.toContain("i2");
+      // What the session says once the conversation shows still arrives.
+      host.emit({
+        kind: "conversation.appended",
+        sessionId: "ses_new",
+        sequence: 3,
+        items: [item(3, "Done.")],
+      });
+      expect([...useConversationStore.getState().arrived]).toEqual(["i3"]);
+      stop();
+      controller.close();
+    }
+  });
+
+  it("lets the reply to a first message arrive, which its sender watches from the start", async () => {
+    const host = await scriptedHost({ attachAnswers: true });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new", firstMessage: "Earlier" },
+      () => undefined,
+    );
+    await controller.open();
+    expect([...useConversationStore.getState().arrived]).toEqual(["i2"]);
+    controller.close();
+  });
 });

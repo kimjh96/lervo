@@ -32,6 +32,11 @@ export class RoomMembers {
   private readonly members = new Map<string, RoomMember>();
   /** The sessions whose live items the lanes receive, attached while they ran. */
   private readonly live = new Set<string>();
+  /**
+   * The sessions whose lane showed what it opened with. Until then an item is part of what opens,
+   * such as the growing reply an attach repeats, and shows with the page instead of arriving.
+   */
+  private readonly shown = new Set<string>();
   /** The sessions being attached or read now. */
   private readonly loading = new Set<string>();
   private closed = false;
@@ -85,6 +90,7 @@ export class RoomMembers {
     for (const known of stale) {
       this.members.delete(known.sessionId);
       this.live.delete(known.sessionId);
+      this.shown.delete(known.sessionId);
       void this.client
         .send({ kind: "session.detach", sessionId: known.sessionId })
         .catch(() => undefined);
@@ -140,6 +146,7 @@ export class RoomMembers {
       else this.failed(member, code);
     } finally {
       this.loading.delete(sessionId);
+      this.shown.add(sessionId);
     }
   }
 
@@ -191,6 +198,7 @@ export class RoomMembers {
         useRoomStore.getState().members[member.sessionId]?.window.items.map((item) => item.itemId),
       );
       this.lane(member, (lane) => ({ ...lane, window: applyAppended(lane.window, message.items) }));
+      if (!this.shown.has(member.sessionId)) return;
       this.arrive(
         message.items
           .filter((item) => !known.has(item.itemId))

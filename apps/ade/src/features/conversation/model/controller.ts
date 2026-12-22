@@ -24,6 +24,7 @@ import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
 import { type ConversationStoreHold, holdConversationStore, useConversationStore } from "./store";
 import {
+  applyAppended,
   applyDelta,
   applyLatest,
   applyReaderAtLiveEnd,
@@ -245,6 +246,15 @@ export class ConversationController implements ConversationSource {
     return this.opening;
   }
 
+  /**
+   * Whether someone already watches what the session says: its live page showed, or the
+   * conversation starts here with the message just sent. Until then an item is part of what opens,
+   * such as the growing reply an attach repeats, and shows with the page instead of arriving.
+   */
+  private get watched(): boolean {
+    return this.live || this.target.firstMessage !== undefined;
+  }
+
   /** Attaches and loads the newest page, opening the session first when it does not run. */
   private async openOnce(): Promise<void> {
     try {
@@ -385,6 +395,10 @@ export class ConversationController implements ConversationSource {
     }
     this.deltas.release();
     const state = useConversationStore.getState();
+    if (!this.watched) {
+      this.hold.set({ window: applyAppended(state.window, message.items) });
+      return;
+    }
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
     this.hold.set({ window, arrived });
     forgetArrivals(added, (done) =>

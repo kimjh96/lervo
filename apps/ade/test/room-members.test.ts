@@ -1,3 +1,4 @@
+import type { HostMessage } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { RoomMembers } from "../src/features/conversation/model/room-members";
@@ -148,5 +149,37 @@ describe("a joined agent's session in the open conversation", () => {
     await settle();
     expect(Object.keys(useRoomStore.getState().members)).toEqual(["ses_arin_turn"]);
     expect(room.sessionOf("agt_arin")).toBe("ses_arin_turn");
+  });
+
+  // Attaching repeats the reply a member was still writing, before its newest page: the lane showed
+  // it as a live arrival though the conversation was only opening (pli_7a1de43e).
+  it("lets only what a member says after its lane showed arrive", async () => {
+    let receive: (message: HostMessage) => void = () => undefined;
+    const appended = (itemId: string): HostMessage => ({
+      kind: "conversation.appended",
+      sessionId: "ses_arin",
+      sequence: 1,
+      items: [{ kind: "agent_message", itemId, createdAtMs: 1, state: "streaming", text: "On" }],
+    });
+    const client = {
+      ...host(() => true),
+      async post() {
+        receive(appended("itm_1"));
+      },
+      onMessage: (listener: typeof receive) => {
+        receive = listener;
+        return () => undefined;
+      },
+    } as unknown as SessionHost;
+    const arrived: string[] = [];
+    const stop = useRoomStore.subscribe((state) => arrived.push(...state.arrived));
+    const members = new RoomMembers(client, "agt_elio", true);
+    members.follow(member);
+    await settle();
+    expect(arrived).toEqual([]);
+    receive(appended("itm_2"));
+    expect([...useRoomStore.getState().arrived]).toEqual(["ses_arin:itm_2"]);
+    stop();
+    members.close();
   });
 });
