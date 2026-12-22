@@ -12,6 +12,8 @@ mod login_path;
 mod material;
 mod measure;
 mod notifications;
+#[cfg(all(test, unix))]
+mod test_program;
 mod window;
 
 use std::process::ExitCode;

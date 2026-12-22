@@ -216,18 +216,16 @@ mod tests {
     /// writes its arguments to `ran` when it runs as the shell's start.
     #[cfg(unix)]
     fn stand_in(layout: &Layout, ran: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-        use std::os::unix::fs::PermissionsExt;
         let executable = layout.root.join("session-host");
-        std::fs::write(
+        crate::test_program::write_program(
             &executable,
-            format!(
+            &format!(
                 "#!/bin/sh\nprintf '%s' \"$*\" > '{ran}'\nexec /usr/bin/perl -MSocket -MIO::Socket::UNIX -e 'unlink $ARGV[0]; my $s = IO::Socket::UNIX->new(Type => SOCK_STREAM, Local => $ARGV[0], Listen => 5) or die; open(my $t, \">\", $ARGV[1]) or die; close $t; sleep 30' '{socket}' '{token}'\n",
                 ran = ran.display(),
                 socket = layout.socket.display(),
                 token = layout.token.display(),
             ),
         )?;
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))?;
         Ok(executable)
     }
 
