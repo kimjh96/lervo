@@ -100,11 +100,14 @@ export interface RepositoryHealthProjectionV1 {
        * not observe it. `stalledMilliseconds` is how long the stage has not run while findings
        * remain, once that passes six hours, else null. `lastUncheckedAt` is when the newest
        * unchecked change was missed, null when none is kept and absent from an older cycle.
+       * `residentUnchecked` is how many unchecked changes are ranges of the resident, the last
+       * check there is; absent from an older cycle.
        */
       suspicionQueue?: {
         findings: number;
         unchecked: number;
         lastUncheckedAt?: string | null;
+        residentUnchecked?: number;
         dropped: number;
         resident: string | null;
         stalledMilliseconds: number | null;

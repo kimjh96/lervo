@@ -57,6 +57,11 @@ export interface DocumentFreshnessQueueHealth {
   uncheckedCount: number;
   /** When the newest kept unchecked change was missed; null when none is kept. */
   lastUncheckedAt: string | null;
+  /**
+   * How many of them are ranges of the resident. The resident is the last check, so one it did not
+   * clear waits for its retry or, when its start is lost, is never checked.
+   */
+  residentUncheckedCount: number;
   /** Unchecked changes dropped past the bound since the store began; none is dropped silently. */
   droppedUncheckedCount: number;
 }
@@ -106,6 +111,9 @@ export async function queuedLivingSuspicions(
           .map((change) => change.occurredAt)
           .sort()
           .at(-1) ?? null,
+      residentUncheckedCount: unchecked.changes.filter(
+        (change) => change.enforcementPoint === "resident",
+      ).length,
       droppedUncheckedCount: unchecked.droppedCount,
     },
   };

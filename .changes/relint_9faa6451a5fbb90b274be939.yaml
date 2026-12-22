@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9faa6451a5fbb90b274be939"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Repository health no longer reports a lasting freshness gap for document checks missed more than a day ago; it still counts them, and says when the last resident check could not finish"

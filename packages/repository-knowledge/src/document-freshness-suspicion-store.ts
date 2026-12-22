@@ -325,8 +325,29 @@ function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
 }
 
 /**
- * Replaces the unchecked changes with `update(current)` under the store lock. Past
- * `MAXIMUM_UNCHECKED_CHANGES` the oldest go, and each one dropped is counted in `droppedCount`.
+ * The changes the bound keeps, in their order. The oldest misses of a gate go first, because the
+ * resident still checks those changes; a range of the resident has no later check, so it goes only
+ * when nothing else is left to drop.
+ */
+function withinUncheckedBound(
+  changes: DocumentFreshnessUncheckedChange[],
+): DocumentFreshnessUncheckedChange[] {
+  const excess = changes.length - MAXIMUM_UNCHECKED_CHANGES;
+  if (excess <= 0) return changes;
+  const resident = (change: DocumentFreshnessUncheckedChange) =>
+    change.enforcementPoint === "resident";
+  const dropped = new Set(
+    [...changes.filter((change) => !resident(change)), ...changes.filter(resident)].slice(
+      0,
+      excess,
+    ),
+  );
+  return changes.filter((change) => !dropped.has(change));
+}
+
+/**
+ * Replaces the unchecked changes with `update(current)` under the store lock. Each one the bound
+ * drops is counted in `droppedCount`.
  */
 async function updateUncheckedChanges(
   root: string,
@@ -339,7 +360,7 @@ async function updateUncheckedChanges(
   await withSuspicionStoreLock(root, async () => {
     const store = await readDocumentFreshnessUncheckedStore(root);
     const { changes: updated, covered } = update(store.changes);
-    const changes = updated.slice(-MAXIMUM_UNCHECKED_CHANGES);
+    const changes = withinUncheckedBound(updated);
     const dropped = updated.length - changes.length;
     await writeBounded(root, UNCHECKED_PATH, {
       schemaVersion: 1,
@@ -354,8 +375,8 @@ async function updateUncheckedChanges(
 /**
  * Records one unchecked change. A record for the same change, or for the same resident start,
  * is replaced, so a check that keeps failing stays one record. A commit's miss that names no start
- * is the exception: every attempt adds one, since two such misses may be two commits. The newest
- * `MAXIMUM_UNCHECKED_CHANGES` are kept, and the older ones are counted as dropped.
+ * is the exception: every attempt adds one, since two such misses may be two commits. At most
+ * `MAXIMUM_UNCHECKED_CHANGES` are kept, and the others are counted as dropped.
  */
 export async function recordDocumentFreshnessUncheckedChange(
   root: string,
