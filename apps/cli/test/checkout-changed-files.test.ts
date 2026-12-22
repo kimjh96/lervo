@@ -89,6 +89,34 @@ describe("the files a checkout shows as changed (ADR-0886)", () => {
     expect(await writtenSince(new Date(Date.now() + 5_000))).toEqual([]);
   });
 
+  it("names a renamed file by both its names, before its commit and after", async () => {
+    const since = await later();
+    await git("mv", "a.ts", "moved.ts");
+    expect((await changedNow())?.sort()).toEqual(["a.ts", "moved.ts"]);
+    await git("commit", "-q", "-m", "move");
+    expect((await writtenSince(since))?.sort()).toEqual(["a.ts", "moved.ts"]);
+  });
+
+  it("names both names of a file renamed while a merge waits", async () => {
+    await git("checkout", "-q", "-b", "side");
+    await put("side.ts", "side\n");
+    await git("add", ".");
+    await git("commit", "-q", "-m", "side");
+    await git("checkout", "-q", "main");
+    await git("merge", "-q", "--no-commit", "--no-ff", "side");
+    await git("mv", "a.ts", "moved.ts");
+    expect((await changedNow())?.sort()).toEqual(["a.ts", "moved.ts"]);
+  });
+
+  it("names the files of a commit without a parent when Git is set to leave them out", async () => {
+    await git("config", "log.showRoot", "false");
+    const since = await later();
+    await git("checkout", "-q", "--orphan", "fresh");
+    await put("a.ts", "b\n");
+    await git("commit", "-q", "-a", "-m", "root");
+    expect((await writtenSince(since))?.sort()).toEqual([".gitignore", "a.ts", "gone.ts"]);
+  });
+
   it("leaves out older commits HEAD moved to, and names a merge's own files only", async () => {
     await git("checkout", "-q", "-b", "side");
     await put("a.ts", "side\n");

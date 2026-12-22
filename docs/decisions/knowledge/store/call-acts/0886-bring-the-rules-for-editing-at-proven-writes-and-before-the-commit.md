@@ -23,7 +23,7 @@ A shell statement Lervo does not model still reads as one possible write, but it
 
 A later tool call looks at the checkout when the session has unproven writes, a rule for editing with no path is still to reach it, and at least 10 seconds passed since the first such command or the last failed look. The look asks Git for the changed and new files, never the ignored ones, and keeps those modified since that time, by the later of their write time and their change time, so an unpacked file that keeps an old write time counts. Files that a waiting merge brought unchanged are left out.
 
-The look also names the files of every commit made in the checkout since that time, read from Git's log of where `HEAD` has been. A script that commits its own writes is seen this way, also after its branch is left. A pulled or merged-in commit is older and is left out, and a merge names only the files it resolved. A checkout that has commits but keeps no such log gives an unfinished look, never an empty one.
+The look also names the files of every commit made in the checkout since that time, read from Git's log of where `HEAD` has been. A script that commits its own writes is seen this way, also after its branch is left. A pulled or merged-in commit is older and is left out, and a merge names only the files it resolved. A renamed file counts by both its names, in a commit and before it. A checkout that has commits but keeps no such log gives an unfinished look, never an empty one.
 
 For the files found, the call brings the rules a write of them would, with a line that names the files and asks the agent to check them. It is context, never a denial: the write already ran, and the current call may have nothing to do with it. Rules that do not fit come with later calls.
 
@@ -98,6 +98,7 @@ From schema 31 every emptied context has a `session_start` record, so the second
 - A commit considers every changed file, not only the staged ones, so it can bring a rule for a file it does not take.
 - A commit that lacks both its own rules and rules for its files is held more than once.
 - Not seen: ignored files, and a write that lands after the look and before the commit's own run. A deletion is seen only at a commit or once committed.
+- Not seen either: a commit whose committer date is set before the first unproven write, because the log is read by that date, and a commit `HEAD` never was at, such as one made with `git commit-tree` and put on another branch with `git update-ref`. No record names their files.
 - Lervo looks at the session's own checkout. `git -C <another checkout> commit` is held for the commit's rules, but the files it takes there are not looked at, and no record says so.
 - A file another process wrote in the same checkout counts as the session's. Parallel hooks of one session can lose `unprovenWrites`; the commit still looks.
 - A read that writes through its own expression (`awk '{print > "f"}'`, `find -delete`) sets no unproven write. The commit sees its files.
@@ -107,7 +108,7 @@ From schema 31 every emptied context has a `session_start` record, so the second
 
 - `packages/adapter-contract/test/shell-statement-calls.test.ts`: redirections are writes of their files; a target only the shell knows is a possible write; a descriptor, a device, and an input are neither.
 - `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: files already written bring the rules a write would, as context, and never deny.
-- `apps/cli/test/checkout-changed-files.test.ts`: changed, new, and deleted files are named, ignored ones are not; a waiting merge's own files are left out; a file that kept an old write time counts; committed files are named, older commits `HEAD` moved to are not; a checkout Git cannot read, or without a log of `HEAD`, is null.
+- `apps/cli/test/checkout-changed-files.test.ts`: changed, new, and deleted files are named, ignored ones are not; a waiting merge's own files are left out; a file that kept an old write time counts; committed files are named, a renamed one by both names and those of a commit without a parent too; older commits `HEAD` moved to are not; a checkout Git cannot read, or without a log of `HEAD`, is null.
 - `apps/cli/test/terminal-shell-writes.test.ts`: a possible write holds nothing; the interval; the commit's steps; the look right after a command that may write and commits; a failed look.
 - `apps/cli/test/terminal-knowledge-delivery.test.ts`: `python3 build.py` runs at once and the commit of what it wrote is held until the rules arrive; output kept outside the checkout holds nothing; a file one command wrote and committed brings its path rule with the next call.
 - `apps/cli/test/terminal-turn-rules-stop.test.ts`: `Stop` counts a file no tool call accounted for, committed or not, and an unreadable checkout as one unchecked write.

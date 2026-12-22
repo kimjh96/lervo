@@ -38,7 +38,7 @@ const named = (executionRoot: string, revision: string) =>
 
 /**
  * The repository-relative paths that differ from the last commit, untracked files included and
- * ignored ones not, or null when Git could not say in time. While a merge waits for its commit,
+ * ignored ones not, or null when Git could not say in time. A renamed file has both its names. While a merge waits for its commit,
  * a file that is as the merged branch has it is that branch's work and is left out.
  */
 async function changedCheckoutPaths(executionRoot: string): Promise<string[] | null> {
@@ -48,11 +48,12 @@ async function changedCheckoutPaths(executionRoot: string): Promise<string[] | n
       "--porcelain",
       "-z",
       "--untracked-files=all",
+      "--no-renames",
     ]);
     const paths = porcelainPaths(status);
     if (paths.length === 0 || !(await named(executionRoot, "MERGE_HEAD"))) return paths;
     const [differing, untracked] = await Promise.all([
-      git(executionRoot, ["diff", "--name-only", "-z", "MERGE_HEAD"]),
+      git(executionRoot, ["diff", "--name-only", "--no-renames", "-z", "MERGE_HEAD"]),
       git(executionRoot, ["ls-files", "--others", "--exclude-standard", "-z"]),
     ]);
     const own = new Set([...differing.split("\0"), ...untracked.split("\0")]);
@@ -77,11 +78,15 @@ async function pathsCommittedSince(executionRoot: string, since: Date): Promise<
   const [kept, read] = await Promise.allSettled([
     holds(executionRoot, ["reflog", "exists", "HEAD"]),
     git(executionRoot, [
+      // A setting of the owner's may leave out the files of a commit without a parent.
+      "-c",
+      "log.showRoot=true",
       "log",
       "--walk-reflogs",
       `--since=${String(from)}`,
       "-c",
       "--name-only",
+      "--no-renames",
       "-z",
       "--format=%x01%ct",
       "HEAD",
