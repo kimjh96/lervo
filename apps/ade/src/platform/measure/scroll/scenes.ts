@@ -178,19 +178,21 @@ async function opening(recording: Recording): Promise<void> {
   await recording.part(14, "first open", "opened", async () => {
     await open(HISTORY);
     await sleep(2_500);
-    return { saw: { atEnd: atEnd() } };
+    return { saw: { atEnd: atEnd(), jumpAsDue: jumpButton() === null } };
   });
   await openShort();
   await open(HISTORY);
   await sleep(REST_MS);
-  await recording.part(15, "long and short in turn", "shown", async () => {
-    for (let time = 0; time < 3; time += 1) {
-      await open(SHORT);
-      await sleep(REST_MS);
-      await open(HISTORY);
-      await sleep(REST_MS);
-    }
-  });
+  for (const time of [1, 2, 3])
+    for (const [length, title] of [
+      ["short", SHORT],
+      ["long", HISTORY],
+    ] as const)
+      await recording.part(15, `to the ${length} one, ${String(time)}`, "opened", async () => {
+        await open(title);
+        await sleep(REST_MS);
+        return { saw: { atEnd: atEnd(), jumpAsDue: jumpButton() === null } };
+      });
   await recording.part(13, "absent at the end", "still", async () => {
     await sleep(REST_MS);
     return { saw: { jumpAsDue: jumpButton() === null } };

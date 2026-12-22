@@ -146,7 +146,52 @@ describe("scroll shots", () => {
     expect(broken({ lastBottom: 680 })).toBe("kept");
     expect(broken({ lastBottom: 710 })).toBe("broken");
     expect(broken({ jumpOpacity: 0.5, jumpOffCenter: -8 })).toBe("broken");
-    expect(broken({ opening: 1, rows: 4 })).toBe("broken");
+    // The words leave as the rows come: each at half is a crossing, both strong is not.
+    expect(broken({ openingOpacity: 0.5, listOpacity: 0.5, rows: 4 })).not.toBe("broken");
+    expect(broken({ openingOpacity: 0.8, listOpacity: 1, rows: 4 })).toBe("broken");
+  });
+
+  /** A switch at 100 ms from a whole list to one that fades in until 300 ms. */
+  const crossing = (last: (at: number) => number = () => 680) =>
+    [0, 100, 200, 300, 400].map((at) => ({
+      ...SAMPLES[0],
+      at,
+      rows: 4,
+      lastBottom: last(at),
+      listOpacity: at < 100 || at >= 300 ? 1 : (at - 100) / 200,
+      leaving: at < 100 || at >= 300 ? 0 : 1,
+    }));
+  /** Shots 20 ms apart: the old list, misread rows while the two cross, then the new list. */
+  const crossed = (after: (at: number) => number) =>
+    Array.from({ length: 30 }, (_, step) => step * 20).map((at) =>
+      at < 100 ? rows(at, 300) : at < 350 ? rows(at, 300 - (at % 60)) : rows(at, after(at)),
+    );
+  const opened = part("opened", { to: 600 });
+
+  it("follows no row through a list that fades, but holds it to one place once it is whole", () => {
+    const kept = judge(opened, crossed(() => 200), crossing(), []); // prettier-ignore
+    expect(kept).toMatchObject({ verdict: "kept", moves: 0, listLeaves: 1 });
+    const moved = crossed((at) => (at < 500 ? 200 : 190));
+    expect(judge(opened, moved, crossing(), []).verdict).toBe("broken");
+  });
+
+  it("breaks a list that moves as it fades in, or goes away after it showed whole", () => {
+    const still = crossed(() => 200);
+    const slides = crossing((at) => (at === 200 ? 660 : 680));
+    expect(judge(opened, still, slides, [])).toMatchObject({ verdict: "broken", fadePx: 20 });
+    const flickers = [...crossing(), { ...crossing()[2], at: 450 }, { ...crossing()[4], at: 500 }];
+    expect(judge(opened, still, flickers, [])).toMatchObject({ verdict: "broken", listLeaves: 2 });
+    // Nothing opens in this part, so its list has no reason to leave at all.
+    expect(judge(part("still", { to: 600 }), still, crossing(), []).verdict).toBe("broken");
+  });
+
+  it("reads the one row of a list shorter than its view", () => {
+    const one = (at: number, top: number) => shot(at, [[-1, 0], [1, top], [-1, top + 60]]); // prettier-ignore
+    const short = [{ ...SAMPLES[0], logBottom: 800, scrollHeight: 400, lastBottom: 360 }];
+    const read = (...tops: number[]) =>
+      judge(part("end"), tops.map((top, at) => one(at * 16, top)), short, []).verdict; // prettier-ignore
+    expect(read(300, 300)).toBe("kept");
+    expect(read(300, 310)).toBe("broken");
   });
 
   it("keeps a part only when a run could tell and none broke", () => {

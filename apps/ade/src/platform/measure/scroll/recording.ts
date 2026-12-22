@@ -39,8 +39,10 @@ const SAMPLE_FIELDS = [
   "lastBottom",
   "jumpOpacity",
   "jumpOffCenter",
-  "opening",
+  "openingOpacity",
   "rows",
+  "listOpacity",
+  "leaving",
 ] as const;
 
 const JUMP = "Jump to latest";
@@ -65,13 +67,22 @@ export const rows = () =>
     (row) => row.offsetHeight > 0,
   );
 
-/** The opacity an element is painted with, its ancestors' up to the dock included. */
+/** The opacity an element is painted with, its ancestors' included. */
 function opacity(element: Element | null): number {
   let shown = element === null ? 0 : 1;
-  for (let at = element; at !== null && at !== dock(); at = at.parentElement)
+  for (let at = element; at !== null; at = at.parentElement)
     shown *= Number(getComputedStyle(at).opacity);
   return shown;
 }
+
+/** The innermost element that shows the opening words, outside a leaving view's still copy. */
+const openingWords = () =>
+  [...document.querySelectorAll('main [role="status"], main [role="status"] *')].findLast(
+    (element) =>
+      element.textContent === OPENING && element.closest("[inert] [role='log']") === null,
+  ) ?? null;
+/** Still copies of a conversation that leave, lying over the one that arrives. */
+const leavingLists = () => document.querySelectorAll(`[inert] ${LOG}`).length;
 
 function sample(): Sample {
   const view = log();
@@ -91,8 +102,11 @@ function sample(): Sample {
     jumpBox === undefined || box === undefined
       ? Number.NaN
       : (jumpBox.left + jumpBox.right - box.left - box.right) / 2,
-    document.querySelector("main")?.textContent?.includes(OPENING) === true ? 1 : 0,
+    opacity(openingWords()),
     mounted.length,
+    // The rows' own container, so one row that fades in as it arrives does not count.
+    mounted[0] === undefined ? Number.NaN : opacity(mounted[0].parentElement),
+    leavingLists(),
   ].map(tenth);
 }
 

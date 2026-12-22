@@ -14,6 +14,8 @@ const ENTRANCE_MS = 50;
 const GAP_MS = 60;
 /** The last part of an arrival, in which nothing may move. */
 const ARRIVED_MS = 1_000;
+/** Two things that cross are never both stronger than this; the samples are rounded to a tenth. */
+const CROSSING = 0.5;
 /** How long after a wheel step its movement may still be under way. */
 const WHEEL_LAG_MS = 120;
 
@@ -39,7 +41,7 @@ function rowsOf(shot) {
 /**
  * Each row's edges in a shot. The first row can start above the window and the last can end under
  * the dock, so the first one's top is its own only when a segment's edge tells it, and the last
- * one's bottom never is.
+ * one's bottom never is. A list shorter than its view cuts no row, so both are.
  */
 export function edges(shot) {
   const named = rowsOf(shot);
@@ -47,8 +49,8 @@ export function edges(shot) {
     named.map((run, at) => [
       run.id,
       {
-        top: at === 0 ? run.start : run.top,
-        bottom: at === named.length - 1 ? null : run.bottom,
+        top: at === 0 && shot.fits !== true ? run.start : run.top,
+        bottom: at === named.length - 1 && shot.fits !== true ? null : run.bottom,
       },
     ]),
   );
@@ -147,10 +149,55 @@ function topStops(samples, wheel) {
   return stops;
 }
 
+const fits = (sample) => sample.scrollHeight <= sample.logBottom - sample.logTop;
+const fades = (sample) => sample.listOpacity < 1 || sample.leaving > 0;
+
+/**
+ * The shot with what the page laid out in the frames it can show, since a shot shows a frame a
+ * little older than itself. `fits`: the list was shorter than its view. `fades`: the whole list
+ * faded, so its strips' colors are mixed with what is behind them and can name another row.
+ */
+function laidOut(shot, samples) {
+  const seen = samples.filter(
+    (sample) => sample.at > shot.at - ENTRANCE_MS && sample.at <= shot.at,
+  );
+  const held = sampleAt(samples, shot.at - ENTRANCE_MS);
+  const shown = held === undefined ? seen : [held, ...seen];
+  return { ...shot, fits: shown.length > 0 && shown.every(fits), fades: shown.some(fades) };
+}
+
+/**
+ * How the list came to be shown whole in `laid`: when it was so for good (`wholeAt`), how often it
+ * stopped being whole, and how far its last row and the dock moved while it faded in, which the
+ * shots cannot tell. A list that leaves for another one stops being whole once.
+ */
+function arrival(laid) {
+  const whole = laid.map((sample) => sample.rows !== 0 && !fades(sample));
+  const left = whole.flatMap((now, at) => (!now && whole[at - 1] === true ? [at] : []));
+  const from = whole.lastIndexOf(false) + 1;
+  const seen = laid
+    .slice(left.at(-1) ?? 0)
+    .filter((sample) => sample.rows > 0 && sample.listOpacity > 0);
+  const spread = (values) => (values.length === 0 ? 0 : Math.max(...values) - Math.min(...values));
+  return {
+    wholeAt: laid[from]?.at ?? Number.POSITIVE_INFINITY,
+    leaves: left.length,
+    fadePx: Math.max(
+      spread(seen.map((sample) => sample.lastBottom)),
+      spread(seen.map((sample) => sample.dockTop)),
+    ),
+  };
+}
+
+/** How strongly the opening words and the rows showed at once; a crossing's halves are 0.5. */
+const wordsOverRows = (sample) =>
+  sample.rows > 0 ? Math.min(sample.openingOpacity ?? 0, sample.listOpacity ?? 1) : 0;
+
 /** Where the list ends: at the dock, or at its last row while the list is shorter than its view. */
 function listEnd(sample) {
-  const fits = sample?.scrollHeight <= sample?.logBottom - sample?.logTop;
-  return fits ? Math.min(sample.lastBottom, sample.dockTop) : sample?.dockTop;
+  return sample !== undefined && fits(sample)
+    ? Math.min(sample.lastBottom, sample.dockTop)
+    : sample?.dockTop;
 }
 
 const tenth = (value) => Math.round(value * 10) / 10;
@@ -163,20 +210,29 @@ export function judge(part, allShots, samples, wheel) {
   // The last shot before the part shows where its first movement started.
   const stood = allShots.findLast((shot) => shot.at < part.from);
   const within = allShots.filter((shot) => shot.at >= part.from && shot.at <= part.to);
-  const shots = stood === undefined ? within : [stood, ...within];
+  const shots = (stood === undefined ? within : [stood, ...within]).map((shot) =>
+    laidOut(shot, samples),
+  );
+  const laid = samples.filter((sample) => sample.at >= part.from && sample.at <= part.to);
+  const arrived = arrival(laid);
+  const opens = part.owes === "opened";
   const seconds = (part.to - part.from) / 1000;
   const read = { scene: part.scene, part: part.part, owes: part.owes, saw: part.saw ?? {} };
   if (within.length < 2) return { ...read, verdict: "unknown", why: ["no shots"] };
   const moves = [];
   let lost = 0;
   let gaps = 0;
-  for (let at = 1; at < shots.length; at += 1) {
-    const before = shots[at - 1];
-    const after = shots[at];
-    if (after.at - before.at > GAP_MS) gaps += 1;
+  for (let at = 1; at < shots.length; at += 1)
+    if (shots[at].at - shots[at - 1].at > GAP_MS) gaps += 1;
+  // A shot of a fading list tells no row's place, so the rows are followed across it. What an
+  // opened conversation showed before it was whole is another conversation, or a fade.
+  const told = shots.filter((shot) => !shot.fades && !(opens && shot.at < arrived.wholeAt));
+  for (let at = 1; at < told.length; at += 1) {
+    const before = told[at - 1];
+    const after = told[at];
     const px = movement(before, after, part.row);
     // A conversation that opens has no rows before its first ones.
-    if (px === null && part.owes === "opened" && edges(before).size === 0) continue;
+    if (px === null && opens && edges(before).size === 0) continue;
     if (px === null) lost += 1;
     else if (Math.abs(px) >= MOVE_PX) moves.push({ at: after.at, px });
   }
@@ -192,13 +248,12 @@ export function judge(part, allShots, samples, wheel) {
   const blanks = shots.map((shot, at) => {
     const sample = sampleAt(samples, shot.at);
     // The opening text stands in for the rows; without a list there is nothing to be blank.
-    if (sample?.opening === 1 || Number.isNaN(sample?.logTop)) return 0;
+    if (sample?.openingOpacity > 0 || shot.fades || Number.isNaN(sample?.logTop)) return 0;
     const next = [];
     for (let later = at + 1; shots[later]?.at - shot.at <= ENTRANCE_MS; later += 1)
       next.push(shots[later]);
     return blank(shot, sample?.logTop ?? 0, listEnd(sample) ?? shot.h, next);
   });
-  const laid = samples.filter((sample) => sample.at >= part.from && sample.at <= part.to);
   const settled = sampleAt(samples, part.to);
   const offCenter = laid
     .filter((sample) => sample.jumpOpacity > 0 && !Number.isNaN(sample.jumpOffCenter))
@@ -218,7 +273,10 @@ export function judge(part, allShots, samples, wheel) {
     // Less than nothing is the room between the last row and the dock.
     coveredPx: tenth((settled?.lastBottom ?? Number.NaN) - (settled?.dockTop ?? Number.NaN)),
     jumpOffCenterPx: tenth(Math.max(0, ...offCenter)),
-    openingOverRows: laid.filter((sample) => sample.opening === 1 && sample.rows > 0).length,
+    openingOverRows: laid.filter((sample) => wordsOverRows(sample) > CROSSING).length,
+    fadingShots: shots.filter((shot) => shot.fades).length,
+    listLeaves: arrived.leaves,
+    fadePx: tenth(arrived.fadePx),
   };
   const why = [];
   const limits = [];
@@ -226,6 +284,10 @@ export function judge(part, allShots, samples, wheel) {
     why.push(`rows came back down ${String(downs.length)} times`);
   if (["still", "shown", "opened"].includes(part.owes) && drift >= MOVE_PX)
     why.push(`the rows drifted ${tenth(drift)} px`);
+  if (arrived.leaves > (opens ? 1 : 0)) why.push("the list went away after it showed whole");
+  if (opens && arrived.wholeAt > part.to) why.push("the list never showed whole");
+  if (opens && arrived.fadePx >= MOVE_PX)
+    why.push(`the list or the dock moved ${tenth(arrived.fadePx)} px as it faded in`);
   if (part.owes === "wheel") {
     const sent = sentBy(wheel, part.to) - sentBy(wheel, part.from);
     const strays = moves.filter((move) => {
