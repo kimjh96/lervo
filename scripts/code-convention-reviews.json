@@ -277,7 +277,7 @@
     },
     {
       "path": "packages/schemas/src/terminal-observation-event.ts",
-      "contentHash": "sha256:ff0d292a1f5a0c6456e1626645b1a99105488783b0366d6d7fcb92546e52dda7",
+      "contentHash": "sha256:769ed8a3aa520a1594153d9e5b89f60cf698a5d4563948c151cdaa53d1f6dcbc",
       "responsibility": "Declarative terminal observation event schemas",
       "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, paired counts, and the schema 28 `loaded` object with its unknown reasons, and the schema 32 `knowledgeLink` are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, transcript reading, persistence, privacy enforcement, and reporting remain separate.",
       "disposition": "cohesive"
