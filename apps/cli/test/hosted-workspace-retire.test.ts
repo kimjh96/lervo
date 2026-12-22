@@ -41,7 +41,7 @@ function effects(state: {
   checkedOut?: boolean;
   /** The conversation's refusal before anything is removed, such as a pending integration. */
   pending?: boolean;
-  /** The worktree the conversation's record names, when no worktree has the branch. */
+  /** The worktree the conversation's record names, when the one Lervo made is gone. */
   conversationWorktree?: string;
   /** Whether keeping a copy of the changes fails, or finds a nested repository's work. */
   keepFails?: boolean | "nested";
@@ -333,12 +333,17 @@ describe("retiring a hosted workspace", () => {
     ]);
   });
 
-  it("finds a conversation's worktree by its record when its branch moved", async () => {
-    const { port, changes } = effects({ worktree: null, conversationWorktree: "/repo-wt/moved" });
-    await expect(retireHostedWorkspace("wsp_a", port)).resolves.toMatchObject({
-      worktree: "removed",
-    });
-    expect(changes.slice(0, 2)).toEqual(["worktree /repo-wt/moved", "conversation wsp_a"]);
+  it("names a folder the conversation last worked in elsewhere, and removes nothing", async () => {
+    for (const finished of [false, true]) {
+      const elsewhere = { worktree: null, conversationWorktree: "/own/fix", finished: true };
+      const { port, changes, reports } = effects(elsewhere);
+      await expect(retireHostedWorkspace("wsp_a", port, { finished })).rejects.toMatchObject({
+        code: "workspace_worktree_unresolved",
+        details: { path: "/own/fix" },
+      });
+      expect(changes).toEqual([]);
+      expect(reports).toEqual(finished ? ["open not_removed"] : []);
+    }
   });
 
   it("knows no workspace without a launch record or a registered repository", async () => {

@@ -29,6 +29,7 @@ export interface WorkspaceRetireEffects extends OwnerRemovalEffects {
   /** The member workspaces of the conversation, by their own workspace IDs (ADR-0661). */
   membersOf(workspaceId: string): Promise<string[]>;
   repositoryRoot(projectId: string): Promise<string | null>;
+  /** The worktree Lervo made for the branch; never another folder that has it checked out. */
   worktreeOf(root: string, branch: string): Promise<string | null>;
   branchExists(root: string, branch: string): Promise<boolean>;
   /** Whether a worktree has the branch checked out, so Git deletes it for nobody. */
@@ -64,15 +65,25 @@ export interface WorkspaceRetireOptions {
   leaveWaitMs?: number;
 }
 
-/** A workspace's worktree, also when its branch moved. */
+/**
+ * The worktree Lervo made for a workspace, also when its branch moved. Refuses when the
+ * conversation last worked in a folder that stands elsewhere: it may be somebody's own, so it is
+ * named and never removed.
+ */
 async function worktreeOf(
   effects: WorkspaceRetireEffects,
   root: string,
   launch: HostedPlace,
 ): Promise<string | null> {
-  return (
-    (await effects.worktreeOf(root, launch.branch)) ??
-    (await effects.conversation.worktreeOf(root, launch.workspaceId))
+  const made = await effects.worktreeOf(root, launch.branch);
+  if (made !== null) return made;
+  const { workspaceId } = launch;
+  const elsewhere = await effects.conversation.worktreeOf(root, workspaceId);
+  if (elsewhere === null) return null;
+  throw new CommandFailure(
+    "workspace_worktree_unresolved",
+    `The conversation last worked in ${elsewhere}, which is not where Lervo makes its worktree, so nothing was removed. Remove that folder yourself, then retry.`,
+    { workspaceId, path: elsewhere },
   );
 }
 
@@ -159,7 +170,7 @@ async function closeConversation(
   options: WorkspaceRetireOptions,
 ): Promise<WorkspaceRetireResult> {
   const { launch, root } = await locate(workspaceId, effects);
-  const own = await worktreeOf(effects, root, launch);
+  const own = await effects.worktreeOf(root, launch.branch);
   const title = await effects.closing.title(launch, own);
   const assertDone = () => effects.closing.assertFinished(root, launch);
   const closing = { launch, title, assertDone };
