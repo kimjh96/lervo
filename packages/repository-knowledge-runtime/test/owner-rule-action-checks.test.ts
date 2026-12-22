@@ -121,12 +121,60 @@ describe("ownerRuleActionChecks", () => {
     expect(row).toMatchObject({ missed: 1, causes: { unknown: 1 }, neverFinished: 1 });
   });
 
-  it("counts a decided and a failed_open check at one point as one action and names it", () => {
+  it("names a check recorded both as decided and as failed_open under one check ID", () => {
     const [row] = count([
-      record(at(0), "provider_hook", "allowed"),
+      record(at(0), "provider_hook", "allowed", { checkId: "chk_1" }),
       deadline(at(1_000), "provider_hook", "chk_1"),
     ]);
     expect(row).toMatchObject({ actions: 1, decidedInTime: 1, decidedAndFailedOpen: 1 });
+  });
+
+  // Bora's review of 8bbd29e10 (pli_e5d3d1ee): two actions at one point within the pair window
+  // were joined into one that looked decided and failed open, hiding the missed one.
+  const merge = { action: "merge" };
+  it.each([
+    [
+      "a missed merge, then a decided one",
+      [
+        record(at(0), "provider_hook", "failed_open", { ...merge, failedOpenCause: "deadline" }),
+        record(at(3 * 60_000), "provider_hook", "allowed", merge),
+      ],
+    ],
+    [
+      "a decided merge, then a missed one",
+      [
+        record(at(0), "provider_hook", "allowed", merge),
+        record(at(3 * 60_000), "provider_hook", "failed_open", {
+          ...merge,
+          failedOpenCause: "deadline",
+        }),
+      ],
+    ],
+    [
+      "a commit both hooks missed, then one both decided",
+      [
+        deadline(at(0), "provider_hook", "chk_1"),
+        deadline(at(60_000), "git_hook", "chk_2"),
+        record(at(3 * 60_000), "provider_hook", "allowed", { checkId: "chk_3" }),
+        record(at(4 * 60_000), "git_hook", "allowed", { checkId: "chk_4" }),
+      ],
+    ],
+    [
+      "a missed merge, then a decided one past the pair window",
+      [
+        record(at(0), "provider_hook", "failed_open", { ...merge, failedOpenCause: "deadline" }),
+        record(at(ACTION_CHECK_PAIR_WINDOW_MS + 60_000), "provider_hook", "allowed", merge),
+      ],
+    ],
+  ])("counts %s as two actions, one of them missed", (_name, records) => {
+    const [row] = count(records);
+    expect(row).toMatchObject({
+      actions: 2,
+      decidedInTime: 1,
+      missed: 1,
+      causes: { deadline: 1 },
+      decidedAndFailedOpen: 0,
+    });
   });
 
   it("keeps sessions and checkouts apart and puts a session no judgment names last", () => {

@@ -528,11 +528,14 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(actionChecks).not.toHaveBeenCalled();
     expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
 
-    expect(await runOwnerRuleDayReportCycle({ root, now, rules: read, actionChecks })).toEqual({
+    const ci = vi.fn(async () => ({ status: "read" as const, results: 0, unresolved: [] }));
+    expect(await runOwnerRuleDayReportCycle({ root, now, rules: read, ci, actionChecks })).toEqual({
       status: "written",
       day: "2026-12-06",
       pruned: 0,
     });
+    // Scanned before the CI read, so the report's read time bounds when the scan ran (Bora).
+    expect(actionChecks.mock.invocationCallOrder[0]).toBeLessThan(ci.mock.invocationCallOrder[0]!);
     expect(actionChecks).toHaveBeenCalledWith({
       from: "2026-12-05T23:50:00.000Z",
       to: "2026-12-07T00:10:00.000Z",

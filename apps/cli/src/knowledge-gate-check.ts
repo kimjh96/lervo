@@ -157,7 +157,8 @@ export async function checkKnowledgeAction(input: {
         action: input.action,
         enforcementPoint: input.enforcementPoint,
         versionVerification: input.versionVerification ?? LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-        late,
+        checkId: input.claim?.id ?? null,
+        late: late !== null,
       }),
       input.now,
     );

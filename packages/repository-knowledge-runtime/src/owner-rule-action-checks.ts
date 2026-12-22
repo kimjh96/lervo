@@ -49,7 +49,10 @@ export interface OwnerRuleActionCheckRow {
   late: Record<ActionCheckLateOutcome, number>;
   /** Missed actions no check ever finished. */
   neverFinished: number;
-  /** Actions with both a decided and a `failed_open` check at the same point (ADR-0855: zero). */
+  /**
+   * Actions with a check recorded both as decided and as `failed_open` under one check ID
+   * (ADR-0855: zero). A check recorded without an ID cannot show it, so it is never counted here.
+   */
   decidedAndFailedOpen: number;
 }
 
@@ -71,7 +74,6 @@ interface Action {
   checkout: string;
   action: string;
   checks: Check[];
-  decidedAndFailedOpen: boolean;
 }
 
 const LATE_RANK: Record<ActionCheckLateOutcome, number> = { unidentified: 0, allowed: 1, held: 2 };
@@ -139,19 +141,15 @@ function checksOf(records: readonly ActionCheckRecord[]): Check[] {
 /**
  * Whether `check` joins `action`: the same checkout and action, a session that does not differ,
  * within the window of the action's first check, and a point the action has not checked yet. A
- * second check at a point already checked joins only as the double record ADR-0855 removes: one of
- * the two decided and the other let the action run. Otherwise it is another action, such as the
- * second of two commits one call makes.
+ * second check at a point already checked is always another action, such as the second of two
+ * commits one call makes: one action's records at one point share one check ID.
  */
-function joins(action: Action, check: Check): "point" | "double" | null {
-  if (action.checkout !== check.checkout || action.action !== check.action) return null;
-  if (check.start - action.start > ACTION_CHECK_PAIR_WINDOW_MS) return null;
+function joins(action: Action, check: Check): boolean {
+  if (action.checkout !== check.checkout || action.action !== check.action) return false;
+  if (check.start - action.start > ACTION_CHECK_PAIR_WINDOW_MS) return false;
   if (action.session !== null && check.session !== null && action.session !== check.session)
-    return null;
-  const atPoint = action.checks.filter((other) => other.point === check.point);
-  if (atPoint.length === 0) return "point";
-  if (atPoint.length === 1 && atPoint[0]!.decided !== check.decided) return "double";
-  return null;
+    return false;
+  return action.checks.every((other) => other.point !== check.point);
 }
 
 /** The actions the checks belong to: each check joins the newest action it can, or starts one. */
@@ -161,11 +159,9 @@ function actionsOf(checks: readonly Check[]): Action[] {
     const newest = actions.findLast(
       (action) => action.checkout === check.checkout && action.action === check.action,
     );
-    const joined = newest === undefined ? null : joins(newest, check);
-    if (newest !== undefined && joined !== null) {
+    if (newest !== undefined && joins(newest, check)) {
       newest.checks.push(check);
       newest.session ??= check.session;
-      if (joined === "double") newest.decidedAndFailedOpen = true;
       continue;
     }
     actions.push({
@@ -174,7 +170,6 @@ function actionsOf(checks: readonly Check[]): Action[] {
       checkout: check.checkout,
       action: check.action,
       checks: [check],
-      decidedAndFailedOpen: false,
     });
   }
   return actions;
@@ -194,7 +189,7 @@ const emptyRow = (agentId: string | null): OwnerRuleActionCheckRow => ({
 /** Counts one action into its agent's row. */
 function countAction(row: OwnerRuleActionCheckRow, action: Action): void {
   row.actions += 1;
-  if (action.decidedAndFailedOpen) row.decidedAndFailedOpen += 1;
+  if (action.checks.some((check) => check.decided && check.missed)) row.decidedAndFailedOpen += 1;
   if (action.checks.some((check) => check.decided)) {
     row.decidedInTime += 1;
     return;

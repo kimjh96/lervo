@@ -193,6 +193,8 @@ describe("the acknowledgement gate at the provider hook (delivery, Enforcement p
       outcome: "held",
       versionVerification: "verified",
     });
+    // Below schema 29 the store takes no check ID, so a reader counts the check as its own.
+    expect(first).not.toHaveProperty("checkId");
     expect((await deliveries(root)).at(-1)).toMatchObject({ trigger: "gate", decision: "deny" });
 
     const acknowledged = io(root);
@@ -985,8 +987,12 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     ]);
   });
 
-  /** Runs the pre-tool check of a commit after the hook stopped waiting, as `agent` says of it. */
-  async function lateCommitCheck(root: string, agent: SessionAgentLookup): Promise<void> {
+  /** Runs the pre-tool check of a commit, after the hook stopped waiting unless `answering`. */
+  async function lateCommitCheck(
+    root: string,
+    agent: SessionAgentLookup,
+    answering = false,
+  ): Promise<void> {
     const storage = await openKnowledgeStoreStorage(root);
     try {
       await enforceBeforeToolCall({
@@ -999,7 +1005,7 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
         executionRoot: root,
         characterLimit: 9000,
         versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-        answering: () => false,
+        answering: () => answering,
         checkId: (action) => providerCheckId(session, "toolu_late", action),
         now,
       });
@@ -1026,6 +1032,21 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
         checkId: lateCheck,
       },
     ]);
+  });
+
+  it("records a check decided in time under the call's check ID (ADR-0855)", async () => {
+    const root = await repository(29);
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    await lateCommitCheck(
+      root,
+      { status: "agent", agent: { agentId, conversationId: null } },
+      true,
+    );
+    const [check] = await checks(root);
+    expect(check).toMatchObject({ action: "commit", outcome: "held", checkId: lateCheck });
+    expect(check).not.toHaveProperty("failedOpenCause");
   });
 
   it("records a check finished past the hook's wait whose launch records do not read", async () => {
@@ -1198,9 +1219,10 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
     // reason is in the output before it, and only once.
     expect(await readlink(ran.claim)).toBe("held");
     expect(ran.stderr.join("").split("The commit did not run.")).toHaveLength(2);
+    // Decided in time, it names the claim's check ID, so the hook's record of the same check
+    // counts as the same action (ADR-0855).
     const [check] = await checks(root);
-    expect(check).toMatchObject({ action: "commit", outcome: "held" });
-    expect(check).not.toHaveProperty("checkId");
+    expect(check).toMatchObject({ action: "commit", outcome: "held", checkId: CHECK_ID });
   });
 
   it("records the hold it decided as late, holds nothing, and removes the hook's claim", async () => {

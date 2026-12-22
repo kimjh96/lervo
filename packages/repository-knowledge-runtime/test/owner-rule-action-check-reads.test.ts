@@ -63,7 +63,9 @@ const check = (outcome: "allowed" | "failed_open", checkId?: string): KnowledgeA
     outcome,
     ...(outcome === "failed_open"
       ? { failure: { cause: "deadline", ...(checkId === undefined ? {} : { checkId }) } }
-      : {}),
+      : checkId === undefined
+        ? {}
+        : { checkId }),
   }) as KnowledgeActionCheck;
 
 const window = { from: "2026-12-21T00:00:00.000Z", to: "2026-12-22T00:00:00.000Z" };
@@ -71,7 +73,11 @@ const window = { from: "2026-12-21T00:00:00.000Z", to: "2026-12-22T00:00:00.000Z
 it("reads the window's records after the start, a replay appended later with its earlier time included", async () => {
   const storage = await project();
   recordKnowledgeActionCheck(storage, check("allowed"), new Date("2026-12-20T23:00:00.000Z"));
-  recordKnowledgeActionCheck(storage, check("allowed"), new Date("2026-12-21T09:00:00.000Z"));
+  recordKnowledgeActionCheck(
+    storage,
+    check("allowed", "chk_0"),
+    new Date("2026-12-21T09:00:00.000Z"),
+  );
   recordKnowledgeActionCheck(
     storage,
     check("failed_open", "chk_1"),
@@ -86,7 +92,7 @@ it("reads the window's records after the start, a replay appended later with its
   );
   const all = scanActionCheckRecords(storage, { ...window, afterSeq: 0 });
   expect(all.records.map((record) => [record.occurredAt, record.outcome, record.checkId])).toEqual([
-    ["2026-12-21T09:00:00.000Z", "allowed", null],
+    ["2026-12-21T09:00:00.000Z", "allowed", "chk_0"],
     ["2026-12-21T10:00:00.000Z", "failed_open", "chk_1"],
     ["2026-12-21T08:00:00.000Z", "failed_open", null],
   ]);

@@ -142,7 +142,8 @@ export async function enforceBeforeToolCall(input: {
         action: trigger.action,
         enforcementPoint: "provider_hook",
         versionVerification: input.versionVerification,
-        late: input.answering() ? null : { checkId: input.checkId(trigger.action) },
+        checkId: input.checkId(trigger.action),
+        late: !input.answering(),
       },
       input.now,
     );

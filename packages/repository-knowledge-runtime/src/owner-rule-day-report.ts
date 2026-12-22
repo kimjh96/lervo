@@ -334,14 +334,8 @@ export async function runOwnerRuleDayReportCycle(input: {
     input.rules(),
   ]);
   if (record.status === "unreadable") return { status: "judgments_unreadable", day };
-  // The CI results go into the day's point results before they are read for the report.
-  const ci =
-    input.ci === undefined
-      ? undefined
-      : await input
-          .ci(day, rules.rules.filter(reportedRuleInForce))
-          .catch((): OwnerRuleCiRead => ({ status: "unreadable", reason: "the CI read failed" }));
-  const pointResults = await readOwnerRulePointResults(input.root, day);
+  // The store scan runs before the CI read, whose time has no bound: a later day's scan starts
+  // after this one's newest record only when this report's read time bounds when it ran.
   const scan = input.actionChecks;
   const actionChecks =
     scan === undefined
@@ -352,6 +346,14 @@ export async function runOwnerRuleDayReportCycle(input: {
           earlierReport: (earlier) => readOwnerRuleDayReport(input.root, earlier),
           scan,
         });
+  // The CI results go into the day's point results before they are read for the report.
+  const ci =
+    input.ci === undefined
+      ? undefined
+      : await input
+          .ci(day, rules.rules.filter(reportedRuleInForce))
+          .catch((): OwnerRuleCiRead => ({ status: "unreadable", reason: "the CI read failed" }));
+  const pointResults = await readOwnerRulePointResults(input.root, day);
   await writeReport(
     input.root,
     ownerRuleDayReport({

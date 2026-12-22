@@ -45,16 +45,24 @@ export type KnowledgeActionCheck = {
   currentRuleSetDigest: string | null;
   versionVerification: "verified" | "unverified";
 } & (
-  | { outcome: "allowed" | "held"; failure?: never }
-  | { outcome: "failed_open"; failure?: KnowledgeActionCheckFailure }
+  | {
+      outcome: "allowed" | "held";
+      /**
+       * The ID its hook minted for the check, so a reader tells one action's checks from another's;
+       * absent where none was minted. A `failed_open` check names it in its failure.
+       */
+      checkId?: string;
+      failure?: never;
+    }
+  | { outcome: "failed_open"; checkId?: never; failure?: KnowledgeActionCheckFailure }
 );
 
 /**
  * Records a checked action in the knowledge store. Each check is its own event, its time part of
  * its identity: two commits in one second at one checkout are both recorded, a retried record of
  * the same check is not. Only digests and enumerated values are recorded, never a path or command.
- * A failure is written at schema 29 where the writer selects it; below it the check is written
- * without one, and a reader reads its cause as unknown.
+ * A failure and a check ID are written at schema 29 where the writer selects it; below it the
+ * check is written without them, and a reader reads its cause as unknown and its check as its own.
  */
 export function recordKnowledgeActionCheck(
   storage: KnowledgeStoreStorage,
@@ -64,17 +72,19 @@ export function recordKnowledgeActionCheck(
   distinct: number | string = 0,
 ): string {
   requireWritable(storage);
-  const { failure, ...checked } = check;
-  const caused = failure !== undefined && actionCheckCauseWritable(storage);
+  const { failure, checkId, ...checked } = check;
+  const writable = actionCheckCauseWritable(storage);
+  const caused = failure !== undefined && writable;
+  const id = writable ? (failure?.checkId ?? checkId) : undefined;
   const payload = {
     ...checked,
     ...(caused
       ? {
           failedOpenCause: failure.cause,
-          ...(failure.checkId === undefined ? {} : { checkId: failure.checkId }),
           ...(failure.lateOutcome === undefined ? {} : { lateOutcome: failure.lateOutcome }),
         }
       : {}),
+    ...(id === undefined ? {} : { checkId: id }),
     occurredAt: now.toISOString(),
   };
   return appendKnowledgeStoreEvent(
@@ -82,6 +92,6 @@ export function recordKnowledgeActionCheck(
     "knowledge.action.checked",
     payload,
     [payload, distinct],
-    caused ? ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION : undefined,
+    caused || id !== undefined ? ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION : undefined,
   );
 }
