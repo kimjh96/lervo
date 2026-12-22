@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md) ("Retiring a workspace")
+Amended by: [ADR-0884](workspace-folders/0884-look-at-every-folder-before-an-owners-removal-takes-the-first.md) (every folder is looked at before the first goes)
 Related: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](0868-carry-out-what-git-ignores-instead-of-sorting-it.md)
 
 ## Context

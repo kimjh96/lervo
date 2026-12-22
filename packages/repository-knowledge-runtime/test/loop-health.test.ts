@@ -136,6 +136,45 @@ it.each(["skipped", "failed", "rejected"] as const)(
   },
 );
 
+it("reports a failed health refresh apart from a failed cycle", async () => {
+  vi.useFakeTimers();
+  const cycleError = new Error("Cycle failed");
+  const refreshError = new Error("Git timed out");
+  vi.mocked(runResidentCycle).mockResolvedValueOnce({
+    state: {
+      schemaVersion: 1 as const,
+      fingerprint: null,
+      lastCycleAt: new Date().toISOString(),
+      lastResult: "failed" as const,
+      idleStreak: 0,
+    },
+    earliestAvailableAt: null,
+    observedAt: 0,
+    outcome: { kind: "failed", error: cycleError },
+  });
+  const onFailure = vi.fn();
+  const stop = startAutonomousKnowledgeWorker({
+    storage: {
+      paths: { repositoryRoot: "/fixture" },
+      manifest: { projectId: "prj_fixture" },
+    } as unknown as ProjectStorage,
+    workerId: "resident",
+    provider: "codex",
+    admissionDirectory: admissionDirectory(),
+    subscribe: () => () => undefined,
+    refreshHealth: async () => {
+      throw refreshError;
+    },
+    onFailure,
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFailure.mock.calls).toEqual([[cycleError], [refreshError, "health_refresh"]]);
+  } finally {
+    await stop();
+  }
+});
+
 it("refreshes health by its age bound while a long cycle runs, one refresh at a time", async () => {
   vi.useFakeTimers();
   let finishCycle!: () => void;

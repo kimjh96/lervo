@@ -336,6 +336,7 @@ export { startAutonomousKnowledgeWorker } from "./loop.js";
 export type {
   AutonomousKnowledgeWorkerInput,
   AutonomousKnowledgeWorkerResult,
+  ResidentFailureSubject,
 } from "./loop-options.js";
 export { foreignEventsHead, RESIDENT_AUTHORED_EVENT_TYPES } from "./resident-authored-events.js";
 export { residentWakeKey } from "./convergence-queue-observation.js";

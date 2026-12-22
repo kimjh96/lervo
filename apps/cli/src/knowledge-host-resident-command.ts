@@ -81,7 +81,8 @@ export async function runHostKnowledgeResidentsCommand(
           readMemory: () => process.memoryUsage(),
         }),
       ),
-    onFailure: (root, error) => io.stderr(knowledgeWorkerFailureLine(error, root, stamp())),
+    onFailure: (root, error, subject) =>
+      io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), subject)),
   });
   try {
     await asCliResident("knowledge_host_worker", untilTerminated);

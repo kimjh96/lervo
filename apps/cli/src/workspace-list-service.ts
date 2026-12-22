@@ -22,7 +22,7 @@ import {
 } from "./hosted-launch-records.js";
 import { conversationAncestors } from "./conversation-ancestry.js";
 import { hostedProviderModes } from "./hosted-session-adapters.js";
-import { listWorktrees, type WorktreeListing } from "./workspace-start-effects.js";
+import { listWorktreesOrNone, type WorktreeListing } from "./workspace-start-effects.js";
 import { repositoryKnowledgeEmptyHost } from "./repository-knowledge-empty-host.js";
 import { worktreeIn } from "./workspace-worktree.js";
 import { workstreamTitle } from "./workstream-title.js";
@@ -211,7 +211,7 @@ export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[]
     const repository = registrations.get(record.projectId);
     if (repository === undefined) continue;
     if (!worktrees.has(record.projectId))
-      worktrees.set(record.projectId, listWorktrees(repository.repositoryRoot));
+      worktrees.set(record.projectId, listWorktreesOrNone(repository.repositoryRoot));
     // A conversation whose worktree checked out another branch is still that conversation.
     const listing = await worktrees.get(record.projectId);
     const worktree =

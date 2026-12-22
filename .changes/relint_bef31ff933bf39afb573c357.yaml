@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bef31ff933bf39afb573c357"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A failed repository health refresh is logged as itself instead of as failed knowledge convergence"

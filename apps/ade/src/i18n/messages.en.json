@@ -2191,6 +2191,10 @@
     "defaultMessage": "A process still runs in this workspace. Stop it and try again.",
     "description": "Removing refused because a process works in the workspace's folder."
   },
+  "workspace.retire.failed.workspace_partly_removed": {
+    "defaultMessage": "Lervo removed some of this workspace's folders and could not remove the rest. Try again. (workspace_partly_removed)",
+    "description": "Removing a workspace whose agents have folders of their own stopped after at least one folder was removed. Trying again removes the rest or names what stops it. The code in parentheses stays as it is."
+  },
   "workspace.retire.failed.workspace_worktree_unresolved": {
     "defaultMessage": "This workspace's folder was moved or switched to another branch. Remove that folder, then try again.",
     "description": "Removing refused because the conversation's checkout is still on disk or registered with Git but is no longer its worktree; nothing was released."

@@ -18,11 +18,15 @@ import {
   latestHostedLaunch,
   markHostedWorkspaceRetired,
 } from "./hosted-launch-records.js";
-import { hostedSessionsOfWorkspace, memberWorkspacesOf } from "./hosted-launch-conversations.js";
+import {
+  hostedSessionsOfWorkspace,
+  memberWorkspacesOf,
+  membersForgotten,
+} from "./hosted-launch-conversations.js";
 import { hostedSessionSettingsDirectory } from "./hosted-session-settings.js";
 import type { WorkspaceRetireEffects } from "./hosted-workspace-retire.js";
 import { branchMergedIntoDefault } from "./hosted-branch-merged.js";
-import { madeWorktreeOf } from "./made-worktrees.js";
+import { madeWorktreeOf, worktreesElsewhere } from "./made-worktrees.js";
 import { processDirectories, worksIn } from "./process-directories.js";
 import { keepRetiredChanges } from "./retired-workspace-changes.js";
 import { worktreeOfBranch } from "./workspace-start-effects.js";
@@ -46,12 +50,14 @@ export function hostedWorkspaceRetireEffects(): WorkspaceRetireEffects {
   return {
     latestLaunch: (workspaceId) => latestHostedLaunch(records, workspaceId),
     membersOf: (workspaceId) => memberWorkspacesOf(records, workspaceId),
+    membersForgotten: (workspaceId) => membersForgotten(records, workspaceId),
     sessionsOf: (workspaceId) => hostedSessionsOfWorkspace(records, workspaceId),
     async repositoryRoot(projectId) {
       const registrations = await listRegisteredRepositories(defaultRepositoryRegistryPath());
       return registrations.find((entry) => entry.projectId === projectId)?.repositoryRoot ?? null;
     },
     worktreeOf: madeWorktreeOf,
+    worktreesElsewhere,
     async inUse(worktree) {
       const target = await realpath(worktree).catch(() => resolve(worktree));
       return worksIn(await processDirectories(), target);
