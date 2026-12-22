@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openTurnJudgmentOffset, type OpenTerminalTurn } from "../src/terminal-open-turns.js";
 import {
   listTerminalTurnSettlements,
+  rewriteTerminalTurnSettlement,
   settledTerminalTurnEventId,
   type TerminalTurnSettlementRequest,
   writeTerminalTurnSettlement,
@@ -756,6 +757,23 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
     expect(await settleTerminalTurns(root, () => new Date(Date.now() + 60_000))).toBe(1);
     expect((await readTurnGovernance(root))?.pending).toMatchObject([{ unnamed: ["own.ts"] }]);
     expect((await readTurnGovernance(root))?.turns).toMatchObject([{ changedCount: 1 }]);
+  }, 60_000);
+
+  it("keeps and reads the owed check of a turn that changed hundreds of files", async () => {
+    const root = await repository(12);
+    await prompt(root, "turn-1");
+    const [context] = await events(root, ["terminal.context.prepared"]);
+    const first = request(context!.eventId, root);
+    expect(await writeTerminalTurnSettlement(root, first)).toBe(true);
+    const changedPaths = Array.from(
+      { length: 500 },
+      (_, index) => `packages/repository-knowledge/src/generated/changed-module-${index}.ts`,
+    );
+    const owed = { ...first, owedCheck: { changedPaths } };
+    // The bound was 16 KiB before a request kept its turn's paths.
+    expect(Buffer.byteLength(JSON.stringify(owed))).toBeGreaterThan(16 * 1024);
+    await rewriteTerminalTurnSettlement(root, owed);
+    expect(await listTerminalTurnSettlements(root)).toEqual([owed]);
   }, 60_000);
 });
 
