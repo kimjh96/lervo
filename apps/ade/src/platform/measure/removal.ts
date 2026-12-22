@@ -127,7 +127,10 @@ export async function foldersUnread(size: WindowSize): Promise<Report> {
       ) ?? null,
   );
   start.click();
-  const notice = await waitFor(() => document.querySelector<HTMLElement>('main [role="status"]'));
+  // The view that is leaving still holds its own empty status, so the note is told by its actions.
+  const notice = await waitFor(() =>
+    document.querySelector<HTMLElement>('main [role="status"]:has(button)'),
+  );
   await rest();
   return {
     ...refusal,
