@@ -4,7 +4,6 @@ import { fullCycleAdmissionDirectory } from "./full-cycle-admission.js";
 import { recordCasRetentionFailure } from "./cas-retention-observation.js";
 import { checkoutBaseHold } from "./checkout-base-branch.js";
 import { keepConvergenceDelegationHostLocal } from "./delegation-tracking.js";
-import { admittedBackgroundContext } from "./background-provider.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
@@ -17,11 +16,9 @@ import {
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
+import { changeReviewDeferred } from "./change-review-admission.js";
 import { createChangeReviewHost } from "./change-review-host.js";
 import { createConvergenceRuntimeHost } from "./host.js";
-import { knowledgeProviderAdmissionState } from "./provider-admission.js";
-import { providerAdmissionHolds } from "./foreground-share.js";
-import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
@@ -57,35 +54,6 @@ import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withLintFailureStatus } from "./stage-lint-failure.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
 import { convergenceStageAdmitted } from "./stage-admission-wait.js";
-
-async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise<boolean> {
-  let selected;
-  try {
-    selected = await admittedBackgroundContext(context);
-  } catch (error) {
-    if (
-      [
-        "provider_not_admitted",
-        "knowledge_provider_paused",
-        "knowledge_capacity_unavailable",
-        "knowledge_foreground_yield",
-        "knowledge_authority_unavailable",
-      ].includes((error as { code: string }).code)
-    )
-      return true;
-    throw error;
-  }
-  // ADR-0675: a running foreground turn defers the review only once its share is spent.
-  return providerAdmissionHolds(
-    await knowledgeProviderAdmissionState({
-      provider: selected.provider,
-      ...(context.admissionDirectory === undefined
-        ? {}
-        : { directory: context.admissionDirectory }),
-    }),
-    await context.liveWorkPending(),
-  );
-}
 
 /**
  * Startup, idle timer, event wakeups and detached CLI calls compose this same owner.
@@ -198,11 +166,12 @@ async function runKnowledgeWorkerCycle(
   if (!(await observeTerminalSkillsUnlessUpgradeWaits(input))) return yieldedToUpgrade;
   const signal = input.signal ?? new AbortController().signal;
   const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
-  const providerQuantum = {
-    remaining: input.maximumProviderCallsPerTurn ?? Number.MAX_SAFE_INTEGER,
-  };
-  const practiceContext = {
-    providerQuantum,
+  const callsPerTurn = input.maximumProviderCallsPerTurn ?? Number.MAX_SAFE_INTEGER;
+  // ADR-0881: owner-turn work runs before convergence in every turn and nearly always has a call to
+  // make, so it holds a quantum of its own and cannot spend the one convergence needs.
+  const ownerTurnQuantum = { remaining: callsPerTurn };
+  const providerQuantum = { remaining: callsPerTurn };
+  const callContext = {
     storage: input.storage,
     provider: input.provider,
     ...(input.executable === undefined ? {} : { executable: input.executable }),
@@ -211,21 +180,14 @@ async function runKnowledgeWorkerCycle(
       : { admissionDirectory: input.admissionDirectory }),
     signal,
     liveWorkPending,
-    now: () => new Date(),
   };
+  const practiceContext = { ...callContext, providerQuantum, now: () => new Date() };
   const ownerTurnWork = (applyOwnerStatedInstructions?: () => Promise<unknown>) =>
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
+        ...callContext,
         applyOwnerStatedInstructions,
-        storage: input.storage,
-        provider: input.provider,
-        ...(input.executable === undefined ? {} : { executable: input.executable }),
-        ...(input.admissionDirectory === undefined
-          ? {}
-          : { admissionDirectory: input.admissionDirectory }),
-        signal,
-        providerQuantum,
-        liveWorkPending,
+        providerQuantum: ownerTurnQuantum,
       }),
     );
   // ADR-0610, ADR-0704: every later stage can write or commit here, so the cycle stops off the base
@@ -261,14 +223,7 @@ async function runKnowledgeWorkerCycle(
     input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
   const shared = {
     ...upgradePreemption,
-    storage: input.storage,
-    provider: input.provider,
-    ...(input.executable === undefined ? {} : { executable: input.executable }),
-    ...(input.admissionDirectory === undefined
-      ? {}
-      : { admissionDirectory: input.admissionDirectory }),
-    signal,
-    liveWorkPending,
+    ...callContext,
     ...(input.sourceObservation === undefined
       ? {}
       : { sourceObservation: input.sourceObservation }),
@@ -278,12 +233,7 @@ async function runKnowledgeWorkerCycle(
   const context = contextFor(input.storage);
   const freshnessContext = {
     ...upgradePreemption,
-    storage: input.storage,
-    provider: input.provider,
-    ...(input.executable === undefined ? {} : { executable: input.executable }),
-    ...(input.admissionDirectory === undefined
-      ? {}
-      : { admissionDirectory: input.admissionDirectory }),
+    ...callContext,
     signal: context.signal,
     liveWorkPending: context.liveWorkPending,
     now: () => new Date(),

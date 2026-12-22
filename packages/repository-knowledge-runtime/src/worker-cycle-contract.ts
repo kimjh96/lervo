@@ -18,7 +18,10 @@ export interface KnowledgeWorkerCycleInput {
   executable?: string;
   signal?: AbortSignal;
   maximumStages?: number;
-  /** Residents yield after one provider call; explicit one-shot workers retain their stage ceiling. */
+  /**
+   * The provider calls owner-turn work may make in one turn, and the calls everything after it may
+   * make (ADR-0881). Residents pass one; explicit one-shot workers retain their stage ceiling.
+   */
   maximumProviderCallsPerTurn?: number;
   admissionDirectory?: string;
   liveWorkPending?: () => Promise<boolean>;
