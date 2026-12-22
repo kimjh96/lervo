@@ -12,7 +12,6 @@ const workstream: WorkstreamSnapshot = {
   objective: "Complete the bounded work.",
   nextActions: [],
   blockers: [],
-  notes: [],
   references: [],
   origin: {
     kind: "created",

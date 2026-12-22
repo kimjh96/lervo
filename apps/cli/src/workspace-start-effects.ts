@@ -138,7 +138,6 @@ export async function startWorkstreamIn(input: {
         status: "active",
         blockers: [],
         nextActions: [],
-        notes: [],
         references: [],
         pendingApprovals: [],
         pendingDecisions: [],

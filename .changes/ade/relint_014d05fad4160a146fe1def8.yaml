@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_014d05fad4160a146fe1def8"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Reading up a long conversation no longer jumps as rows and earlier pages load: the list keeps the row being read in place, and a tool line, a failed command, or a notice opens its details under it."

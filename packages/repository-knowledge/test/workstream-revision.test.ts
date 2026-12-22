@@ -85,6 +85,7 @@ describe("workstream revision derivation", () => {
       updatedAt: bookkeeping.recordedAt,
     });
     expect(derived.snapshot).not.toHaveProperty("repositoryHead");
+    expect(derived.snapshot).not.toHaveProperty("notes");
   });
 
   it("rejects a stale revision assertion and identity or origin rewrites", () => {
@@ -99,30 +100,32 @@ describe("workstream revision derivation", () => {
     expect(codes({ workstreamId: "wks_ffffffffffffffffffffffff" })).toEqual(["identity_changed"]);
     expect(codes({ origin: { kind: "successor" } })).toEqual(["origin_changed"]);
     expect(codes("not an object")).toEqual(["invalid_patch"]);
-    expect(codes({ appendNotes: [1] })).toEqual(["invalid_patch"]);
+    expect(codes({ appendNotes: ["A fact."] })).toEqual(["notes_retired"]);
+    expect(codes({ notes: ["A fact."] })).toEqual(["notes_retired"]);
+    expect(codes({ notes: null })).toEqual([]);
+    expect(codes({ notes: current.notes })).toEqual([]);
+    expect(codes({ notes: [...(current.notes ?? []), "A fact."] })).toEqual(["notes_retired"]);
   });
 
-  it("appends notes and keeps the newest 32 while recording the dropped count", () => {
-    const first = deriveWorkstreamRevision({
-      current,
-      change: {
-        kind: "patch",
-        value: { appendNotes: ["new 1", "new 2", "new 3", "new 4", "new 5"] },
-      },
+  it("drops the notes an earlier snapshot kept and counts them, since ADR-0866 retired notes", () => {
+    expect(validateSchema("workstreamSnapshot", { ...current, droppedNoteCount: 3 }).valid).toBe(
+      true,
+    );
+    const derived = deriveWorkstreamRevision({
+      current: { ...current, droppedNoteCount: 3 },
+      change: { kind: "patch", value: { nextActions: ["Only action."] } },
       bookkeeping,
     });
-    const notes = first.snapshot?.notes as string[];
-    expect(notes).toHaveLength(32);
-    expect(notes[0]).toBe("note 3");
-    expect(notes.at(-1)).toBe("new 5");
-    expect(first.droppedNotesThisRevision).toBe(3);
-    expect(first.snapshot?.droppedNoteCount).toBe(3);
-    const second = deriveWorkstreamRevision({
-      current: first.snapshot as WorkstreamSnapshot,
-      change: { kind: "patch", value: { appendNotes: ["newer"], droppedNoteCount: 0 } },
+    expect(derived.blockers).toEqual([]);
+    expect(derived.retiredNoteCount).toBe(30);
+    expect(derived.snapshot).not.toHaveProperty("notes");
+    expect(derived.snapshot).not.toHaveProperty("droppedNoteCount");
+    expect(validateSchema("workstreamSnapshot", derived.snapshot).valid).toBe(true);
+    const next = deriveWorkstreamRevision({
+      current: derived.snapshot as WorkstreamSnapshot,
+      change: { kind: "patch", value: { nextActions: ["Next action."] } },
       bookkeeping,
     });
-    expect(second.droppedNotesThisRevision).toBe(1);
-    expect(second.snapshot?.droppedNoteCount).toBe(4);
+    expect(next.retiredNoteCount).toBe(0);
   });
 });

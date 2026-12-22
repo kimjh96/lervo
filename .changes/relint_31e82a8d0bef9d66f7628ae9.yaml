@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_31e82a8d0bef9d66f7628ae9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Closing a finished sub-conversation now removes its worktree also when Git ignores files in it that no tool marked. Those files are kept for 30 days with the command that brings them back, and only another repository inside still keeps the folder."

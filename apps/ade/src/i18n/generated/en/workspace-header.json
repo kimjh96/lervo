@@ -61,6 +61,12 @@
       "value": "This workspace has uncommitted changes."
     }
   ],
+  "workspace.retire.failed.workspace_holds_only_copy": [
+    {
+      "type": 0,
+      "value": "Lervo could not keep everything here, such as a repository in an ignored folder. Move it out first. (workspace_holds_only_copy)"
+    }
+  ],
   "workspace.retire.failed.workspace_in_use": [
     {
       "type": 0,
@@ -94,7 +100,7 @@
   "workspace.retire.questionWithChanges": [
     {
       "type": 0,
-      "value": "Remove it with its changes? Lervo keeps them, not ignored files, for up to 14 days."
+      "value": "Remove it with its changes? Lervo keeps them for up to 14 days."
     }
   ],
   "workspace.retire.removing": [
