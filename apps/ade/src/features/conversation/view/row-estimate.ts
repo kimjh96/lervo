@@ -1,7 +1,8 @@
 // The height a conversation row is counted as before it is measured (conversation-scroll.md). It
 // reads a message line by line, without parsing its Markdown, because every row not yet measured
 // is estimated at once. Its sizes are what `Conversation.module.css`, `renderers.module.css`, and
-// `Markdown.module.css` draw at the conversation's full width.
+// `Markdown.module.css` draw at the conversation's full width. A line is a whole number of pixels
+// tall, because the WebKit of macOS rounds a line's height down to one, whatever the style asks for.
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { followedKind, showsNothing } from "../model/shown-items";
@@ -14,13 +15,13 @@ const TOOL_LINE_PX = 22;
 const OTHER_ROW_PX = 72;
 
 /** The owner's bubble: the room inside it, one line, and how many narrow characters that holds. */
-const BUBBLE = { roomPx: 20, linePx: 23.2, columns: 82 };
+const BUBBLE = { roomPx: 20, linePx: 23, columns: 82 };
 /** A reply's text: one line, the room between blocks, and between the items of a list. */
-const REPLY = { linePx: 24.65, blockGapPx: 12, itemGapPx: 4, columns: 110 };
+const REPLY = { linePx: 24, blockGapPx: 12, itemGapPx: 4, columns: 110 };
 /** A code block, whose long lines scroll instead of wrapping. */
-const CODE = { roomPx: 24, linePx: 23.16 };
+const CODE = { roomPx: 24, linePx: 22 };
 /** A table's row: what it keeps around its text, and a line of that text. */
-const TABLE = { rowRoomPx: 13, linePx: 17.5, columns: 124 };
+const TABLE = { rowRoomPx: 13, linePx: 17, columns: 124 };
 
 /** The first wide character, as Korean, Japanese, and Chinese are, and how many columns one takes. */
 const FIRST_WIDE = 0x2e80;
@@ -30,8 +31,8 @@ const FENCE = /^\s*(?:`{3,}|~{3,})/u;
 const LIST_ITEM = /^\s*(?:[-+*]|\d{1,9}[.)])\s/u;
 const TABLE_ROW = /^\s*\|/u;
 const TABLE_DELIMITER = /^\s*\|[\s|:-]+$/u;
-/** Marks that style the text around them and draw nothing themselves. */
-const STYLE_MARKS = /\*\*|`/gu;
+/** What draws nothing itself: the marks that style the text around them, and where a link goes. */
+const UNDRAWN = /\*\*|`|\]\([^)\s]*\)/gu;
 
 /**
  * The height the row of `items[index]` is counted as. The virtual list moves the scroll by what
@@ -95,7 +96,7 @@ function replyHeight(text: string): number {
       if (LIST_ITEM.test(line)) {
         if (!enter("list")) height += REPLY.itemGapPx;
       } else if (block !== "list") enter("text");
-      height += linesOf(line.replace(STYLE_MARKS, ""), REPLY.columns) * REPLY.linePx;
+      height += linesOf(line.replace(UNDRAWN, ""), REPLY.columns) * REPLY.linePx;
     }
   }
   return drawn ? height : REPLY.linePx;

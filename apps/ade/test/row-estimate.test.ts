@@ -17,7 +17,7 @@ const last = (...items: ConversationItem[]) => estimatedRowHeight(items, items.l
 /** How much taller a reply is than the one-line reply. */
 const over = (text: string) => last(reply(text)) - last(reply("ok"));
 
-const LINE = 24.65;
+const LINE = 24;
 const GAP = 12;
 
 describe("estimatedRowHeight", () => {
@@ -44,9 +44,9 @@ describe("estimatedRowHeight", () => {
   it("counts a code block by its own lines, unwrapped, and none for its fences", () => {
     const code = (lines: number) =>
       over(`\`\`\`ts\n${"a".repeat(300)}\n${"\n".repeat(lines)}\`\`\``);
-    expect(code(10) - code(0)).toBeCloseTo(231.6);
-    expect(code(0)).toBeCloseTo(24 + 23.16 - LINE);
-    expect(over("~~~\n| a |\n- b\n~~~")).toBeCloseTo(24 + 2 * 23.16 - LINE);
+    expect(code(10) - code(0)).toBeCloseTo(220);
+    expect(code(0)).toBeCloseTo(24 + 22 - LINE);
+    expect(over("~~~\n| a |\n- b\n~~~")).toBeCloseTo(24 + 2 * 22 - LINE);
   });
 
   it("counts a list's items closer together than paragraphs", () => {
@@ -55,16 +55,17 @@ describe("estimatedRowHeight", () => {
   });
 
   it("counts a table's rows, and none for the line under its header", () => {
-    const row = 13 + 17.5;
+    const row = 13 + 17;
     expect(over("| a | b |\n|---|:-:|\n| 1 | 2 |")).toBeCloseTo(2 * row - LINE);
   });
 
-  it("does not count the marks that style text", () => {
+  it("does not count the marks that style text, or where a link goes", () => {
     expect(over(`**${"a".repeat(108)}** \`b`)).toBe(0);
+    expect(over(`[${"a".repeat(100)}](https://example.com/a/long/path)`)).toBe(0);
   });
 
   it("keeps every line break of the owner's words, blank ones too", () => {
-    expect(last(message("a\n\nb")) - last(message("a"))).toBeCloseTo(2 * 23.2);
+    expect(last(message("a\n\nb")) - last(message("a"))).toBeCloseTo(2 * 23);
   });
 
   it("counts a row that shows nothing, or an over notice, as 0 px", () => {

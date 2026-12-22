@@ -11,7 +11,7 @@ The conversation list is a virtual list in reading order from the top, and the v
 
 The list before this one, merged as #2001, was laid out from its end (`column-reverse`) and turned the virtualizer's place keeping off. The owner rejected its preview (`a9369d69c`) on 2026-12-22: it still jumped, while the reference chat list they had given (`RoomMessageList.tsx`) did not when they tried it. That list had been described as the same as the reference without a comparison of the settings. The reference leaves the virtualizer's place keeping on. "Do not correct" ruled out the interface's own added code, not the library's default behavior (pli_50a93aec).
 
-The owner accepted the preview of this list (`f21b27c01`) on 2026-12-22. It merged in #2013 as `25b5a930b` and first shipped in ADE 0.27.12 (`2b7767fa0`), installed the same day. The owner rejected the installed app the same day: each time a message arrived, the view twitched upward ("스크롤 또 왜 망가졌냐. 메시지 새로 올라올때마다 위로 움찔거리잖아", pli_fccd7b72). The scroll code is the same in the accepted preview and in 0.27.12. The preview had been judged by reading up, and nothing had measured what arrives at the live end. [What arrives at the live end](#what-arrives-at-the-live-end) names the cause. The owner accepted the preview of the fix (`1d97306ec`) on 2026-12-22 (pli_24a68018). The list's code changed after that, for causes 3 to 9 there, so that acceptance does not cover the code as it stands and the owner judges it again (pli_04bf1b4c).
+The owner accepted the preview of this list (`f21b27c01`) on 2026-12-22. It merged in #2013 as `25b5a930b` and first shipped in ADE 0.27.12 (`2b7767fa0`), installed the same day. The owner rejected the installed app the same day: each time a message arrived, the view twitched upward ("스크롤 또 왜 망가졌냐. 메시지 새로 올라올때마다 위로 움찔거리잖아", pli_fccd7b72). The scroll code is the same in the accepted preview and in 0.27.12. The preview had been judged by reading up, and nothing had measured what arrives at the live end. [What arrives at the live end](#what-arrives-at-the-live-end) names the cause. The owner accepted the preview of the fix (`1d97306ec`) on 2026-12-22 (pli_24a68018). The list's code changed after that, for causes 3 to 10 there, so that acceptance does not cover the code as it stands and the owner judges it again (pli_04bf1b4c).
 
 The list runs on `@tanstack/react-virtual` 3.15.4 (virtual-core 3.22.2), whose `anchorTo` the earlier 3.13.12 did not have. The interface carries no patch of it.
 
@@ -83,15 +83,12 @@ One more was found by the fast reading scene with late pages, in a real window:
 
 10. **A hard scroll that never paused passed the top of the list and was pulled back.** Every line of a reply was estimated as a line of prose, 29 px, and the room above a row was left out. A code block was estimated up to 195 px too tall. While the wheel went on, the virtualizer held those corrections, 854 px in the measured run. The view passed the true top, came back 38 px, and moved 16 px more as the late page landed.
 
-A row is now estimated from the kinds of block in its text: prose, list, code, and table each have their own line height and room. Over 800 rows drawn in headless WebKit at 1200 px, the mean and largest errors became:
+A row is now estimated from the kinds of block in its text: prose, list, code, and table each have their own line height and room. That alone was not enough: the next real-window run (`dda0d9ccd`) still moved up to 41 px against the wheel. Two causes were left:
 
-| Row   | Before, mean / largest | After, mean / largest |
-| ----- | ---------------------- | --------------------- |
-| Code  | 121.6 / 195.2 px       | 1.7 / 24.7 px         |
-| Table | 21.3 / 72.8 px         | 1.0 / 24.7 px         |
-| Prose | 12.9 / 69.4 px         | 0.9 / 24.7 px         |
-| List  | 7.7 / 38.2 px          | 0.8 / 24.7 px         |
-| Tool  | 16.2 / 16.2 px         | 0.2 / 0.2 px          |
+- **The app draws whole-pixel lines.** The WebKit of macOS, which the app runs in, rounds a line's height down to a whole pixel. The WebKit that Playwright ships draws the fraction. The estimates had been fitted to Playwright's, so each line counted up to 0.7 px too tall in the app.
+- **A code block was drawn in two faces.** The browser gives `code` its own monospace face inside the block's face, which made each line 1 px taller than its token. The block now has one face, its token's.
+
+The same 800 rows laid out in a macOS web view at 1200 px now match their estimates exactly, except 16 rows where the guess of a line's wrap was one line (24 px) off, about as often over as under. With the estimates before, whole-pixel lines came out this much shorter than estimated, on average: code 13.4 px, table 5.7 px, list 5.5 px, and prose 2.5 px a row.
 
 This makes the held amount smaller, not zero.
 
@@ -115,7 +112,7 @@ These are limits, stated so a reader can test them. None has a correction of the
 
 1. A swipe that starts just as a landed page's correction is written can show 1 to 3 blank frames (the last two rows of the table). Loading at the very start, pages of 30, a wider overscan, `scrollBy`, and a wheel listener that is not passive did not remove it. Pauses between swipes made it rarer: none in one run, one spell of 3 frames in the other.
 2. A line opened or closed at the live end moves by its details' height, 98 px in the measured case. Kept in place, its details would open behind the dock.
-3. A row taller or shorter than its estimate still leaves a small correction when it is first measured above the reader. What is left is mostly a guess of where a line wraps, 24.7 px for one line. A window narrower than the reading column wraps more lines than the estimate counts.
+3. A row taller or shorter than its estimate still leaves a small correction when it is first measured above the reader. What is left is mostly a guess of where a line wraps, 24 px for one line. A window narrower than the reading column wraps more lines than the estimate counts.
 4. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
 5. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
 
@@ -125,4 +122,4 @@ These are limits, stated so a reader can test them. None has a correction of the
 
 It opens a conversation in the app's own pane too, with a first window that lands before the wait is named and after. It fails when "Opening the conversation" stays over the messages, when "Jump to latest" shows in any frame, when the newest row is more than 1 px from its place in a frame that shows the list, or when an earlier page is asked for (`opening-checks.mjs`). The list of `b1dd4e556` fails it.
 
-No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, and `row-estimate.test.ts` checks the estimates. `estimate-checks.mjs`, which `check-main-area.mjs` runs, draws one row of each shape and fails when one is more than 4 px from its estimate.
+No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, and `row-estimate.test.ts` checks the estimates. `estimate-checks.mjs`, which `check-main-area.mjs` runs, draws one row of each shape and fails when one is more than 1 px from its estimate. The harness rounds each line's height down as the app's WebKit does (`app-lines.ts`), so every check in it judges the rows a reader sees.

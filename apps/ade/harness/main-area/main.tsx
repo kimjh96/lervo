@@ -54,6 +54,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
+import { drawLinesAsTheApp } from "./app-lines";
 import { shapes } from "./block-shapes";
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
 
@@ -203,6 +204,7 @@ const CONVERSATION = {};
 await withMessages("conversation", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 startMotionsOnTheirFrame(document);
+drawLinesAsTheApp(document.styleSheets);
 const root = createRoot(document.getElementById("root")!);
 document.documentElement.dataset.material = "opaque";
 

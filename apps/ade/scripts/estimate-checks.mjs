@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 
 import { settle } from "./page-settle.mjs";
 
-/** The most an estimate may miss: far less than one line of text, which is 23 px or more. */
-const MISS_PX = 4;
+/** The most an estimate may miss: one line drawn 1 px off, in a block of 24, is far past it. */
+const MISS_PX = 1;
 /** A window that holds every row at once, so each one is drawn. */
 const TALL = { width: 1200, height: 2400 };
 
