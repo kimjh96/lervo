@@ -18,10 +18,32 @@ import { wholeObjectsIn } from "./hosted-launch-salvage.js";
  * so each says its conversation may have had other members.
  */
 export function restoredRecords(text: string): HostedLaunchRecord[] {
-  return wholeObjectsIn(text, isHostedLaunchRecord).map((record) => ({
+  return withoutLostSuccessors(wholeObjectsIn(text, isHostedLaunchRecord)).map((record) => ({
     ...record,
     membersForgotten: true,
   }));
+}
+
+/**
+ * `records` with `continuedBy` dropped where no later session of the same agent there came back, the
+ * one that took its place included. The mark would hide the last record the conversation, or the
+ * agent's part in it, still has.
+ */
+function withoutLostSuccessors(records: readonly HostedLaunchRecord[]): HostedLaunchRecord[] {
+  return records.map((record, index) => {
+    const { continuedBy, ...own } = record;
+    if (continuedBy === undefined) return record;
+    const replaced = records
+      .slice(index + 1)
+      .some(
+        (later) =>
+          later.workspaceId === record.workspaceId &&
+          later.agentId === record.agentId &&
+          later.access === record.access &&
+          later.room === record.room,
+      );
+    return replaced ? record : own;
+  });
 }
 
 /** A file that did not read, once it is set aside, and the records taken back from it. */
@@ -60,7 +82,7 @@ export async function restoreOf(
   const open = leads.filter(({ retiredAt }) => retiredAt === undefined);
   return {
     restored: new Set(open.map(({ workspaceId }) => workspaceId)).size,
-    lost: lost.length,
+    maybeLost: lost.length,
     named: lost.slice(0, NAMED_LOST_CONVERSATIONS).map(({ workspaceId, branch }) => ({
       workspaceId,
       title: profiles?.get(workspaceId)?.title ?? branch,

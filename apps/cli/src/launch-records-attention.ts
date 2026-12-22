@@ -12,18 +12,19 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 
 /** What came back from one file and what did not, in words. */
 export function launchRecordsRestoreText(file: LaunchRecordsRestoreV1): string {
-  if (file.restored === null || file.lost === null)
+  if (file.restored === null || file.maybeLost === null)
     return "how many conversations came back or were lost is unknown";
   const names = file.named.map(({ workspaceId, title }) =>
     title === null ? workspaceId : `"${title}" (${workspaceId})`,
   );
-  const unnamed = file.lost - names.length;
-  const lost =
-    file.lost === 0
+  const unnamed = file.maybeLost - names.length;
+  const maybeLost =
+    file.maybeLost === 0
       ? "none known to be lost"
-      : `${file.lost} lost: ${names.join(", ")}${unnamed > 0 ? `, and ${unnamed} more` : ""}`;
+      : `${file.maybeLost} may be lost: ${names.join(", ")}${unnamed > 0 ? `, and ${unnamed} more` : ""}` +
+        " (one may instead be an agent's part in a conversation, or a removed one)";
   return (
-    `${plural(file.restored, "conversation")} kept in the list, ${lost}` +
+    `${plural(file.restored, "conversation")} kept in the list, ${maybeLost}` +
     (file.mayMissMore ? "; whether others were lost is unknown" : "")
   );
 }
@@ -59,7 +60,7 @@ export function launchRecordsAttentionItems(
     path,
     setAsideAt: at.toISOString(),
     restored: restore?.restored ?? null,
-    lost: restore?.lost ?? null,
+    maybeLost: restore?.maybeLost ?? null,
     named: restore?.named.map((one) => ({ ...one })) ?? [],
     mayMissMore: restore?.mayMissMore ?? true,
   }));

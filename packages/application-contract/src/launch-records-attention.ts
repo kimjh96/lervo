@@ -8,9 +8,13 @@ export interface LaunchRecordsRestoreV1 {
   setAsideAt: string;
   /** Open conversations that stayed in the list; null when unknown. */
   restored: number | null;
-  /** Conversations the file still names whose record did not read; null when unknown. */
-  lost: number | null;
-  /** The first of the lost ones. The title is the owner's, else the branch; null when neither is known. */
+  /**
+   * Conversations that may be lost: those the file still names whose record did not read. One may
+   * instead be an agent's part in a conversation, or a removed one, when the damage took the field
+   * that says so. Null when unknown.
+   */
+  maybeLost: number | null;
+  /** The first of those. The title is the owner's, else the branch; null when neither is known. */
   named: { workspaceId: string; title: string | null }[];
   /** Whether more may be lost that nothing names. */
   mayMissMore: boolean;

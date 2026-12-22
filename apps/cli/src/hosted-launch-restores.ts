@@ -8,7 +8,7 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 import { SET_ASIDE_FILE_LIMIT, setAsideFiles } from "./hosted-launch-set-aside.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 
-/** The lost conversations one note names; `lost` counts them all. */
+/** The conversations one note names as maybe lost; `maybeLost` counts them all. */
 export const NAMED_LOST_CONVERSATIONS = 10;
 const MAX_FILE_BYTES = 256 * 1024;
 
@@ -16,7 +16,7 @@ export interface HostedLaunchRestore {
   /** Open conversations whose record still read, so they stayed in the list. */
   readonly restored: number;
   /** Conversations the file names whose record did not read. */
-  readonly lost: number;
+  readonly maybeLost: number;
   readonly named: readonly { readonly workspaceId: string; readonly title: string | null }[];
   /** Whether records may be gone that nothing in the file names any longer. */
   readonly mayMissMore: boolean;
@@ -43,7 +43,7 @@ function isNote(value: unknown): value is RestoreNotes["notes"][number] {
   return (
     typeof note?.file === "string" &&
     Number.isSafeInteger(note.restored) &&
-    Number.isSafeInteger(note.lost) &&
+    Number.isSafeInteger(note.maybeLost) &&
     typeof note.mayMissMore === "boolean" &&
     Array.isArray(note.named) &&
     note.named.every(
@@ -102,8 +102,8 @@ export async function unseenSetAsideReports(recordsPath: string): Promise<SetAsi
     .map(({ path, at }) => {
       const note = notes.find(({ file }) => file === basename(path));
       if (note === undefined) return { path, at, restore: null };
-      const { restored, lost, named, mayMissMore } = note;
-      return { path, at, restore: { restored, lost, named, mayMissMore } };
+      const { restored, maybeLost, named, mayMissMore } = note;
+      return { path, at, restore: { restored, maybeLost, named, mayMissMore } };
     });
 }
 

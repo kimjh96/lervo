@@ -33,14 +33,22 @@ function record(index: number, more: Partial<HostedLaunchRecord> = {}): HostedLa
     mcpConfigDigest: null,
     preparedAt: new Date(index * 1000).toISOString(),
     ...more,
+    listedAt: `listed-${index}`,
   };
+}
+
+/** The text without what stands from `from` in the record of `index` up to `to` in the next. */
+function joined(whole: string, index: number, from: string, to: string) {
+  const own = whole.indexOf(`"${id(index)}"`);
+  const next = whole.indexOf(`"${id(index + 1)}"`) - '"workspaceId": '.length;
+  return whole.slice(0, whole.indexOf(from, own)) + whole.slice(whole.indexOf(to, next));
 }
 
 const textOf = (records: readonly unknown[]) =>
   `${JSON.stringify({ schemaVersion: 1, records }, null, 2)}\n`;
-/** The record of `index` no longer parses, and everything it says stays legible. */
+/** The record of `index` no longer parses, and everything before its last field still does. */
 const breakRecord = (text: string, index: number) =>
-  text.replace(`"session-${index}"`, `"session-${index}`);
+  text.replace(`"listed-${index}"`, `"listed-${index}`);
 
 /** The host whose records hold `text`, after the next write set that file aside. */
 async function hostWith(text: string) {
@@ -82,7 +90,7 @@ it("reports what came back and names what did not, and asks nothing of the owner
       {
         path: kept!.path,
         restored: 2,
-        lost: 1,
+        maybeLost: 1,
         named: [{ workspaceId: id(2), title: "lervo/work-2" }],
         mayMissMore: true,
       },
@@ -90,7 +98,7 @@ it("reports what came back and names what did not, and asks nothing of the owner
     attribution: { actor: "hosted launch", consequence: null, requiresUserAction: false },
   });
   expect(item!.instruction).toContain(
-    `2 conversations kept in the list, 1 lost: "lervo/work-2" (${id(2)}); whether others were lost is unknown`,
+    `2 conversations kept in the list, 1 may be lost: "lervo/work-2" (${id(2)}) (one may instead be an agent's part in a conversation, or a removed one); whether others were lost is unknown`,
   );
 });
 
@@ -115,7 +123,70 @@ it("counts no member, reader, or removed conversation among the lost", async () 
   ];
   const text = [2, 3, 4].reduce(breakRecord, textOf([record(1), ...lost]));
   const { told } = await hostWith(text);
-  expect(await told()).toMatchObject([{ files: [{ restored: 1, lost: 0, named: [] }] }]);
+  expect(await told()).toMatchObject([{ files: [{ restored: 1, maybeLost: 0, named: [] }] }]);
+});
+
+it("says a member's record cut before the field that tells it may be a conversation's", async () => {
+  const text = textOf([record(1), record(2, { room: id(1) })]);
+  const { told } = await hostWith(text.replace('"session-2"', '"session-2'));
+  const [item] = await told();
+  expect(item).toMatchObject({
+    files: [{ restored: 1, maybeLost: 1, named: [{ workspaceId: id(2), title: null }] }],
+  });
+  expect(item!.instruction).toContain("1 may be lost");
+});
+
+it("never gives a lost conversation the fields of the record after it", async () => {
+  const text = textOf([
+    record(1),
+    record(2),
+    record(3, { retiredAt: "2026-12-22T00:00:00.000Z" }),
+    record(4),
+    record(5),
+  ]);
+  // The open 2 runs on into the removed 3, and 4 into the branch of 5.
+  const { told } = await hostWith(
+    joined(joined(text, 4, '"branch"', '"projectId"'), 2, '"listedAt"', '"provider"').slice(0, -6),
+  );
+  expect(await told()).toMatchObject([
+    {
+      files: [
+        {
+          restored: 1,
+          maybeLost: 2,
+          named: [
+            { workspaceId: id(2), title: "lervo/work-2" },
+            { workspaceId: id(4), title: null },
+          ],
+        },
+      ],
+    },
+  ]);
+});
+
+it("names no branch for a record that another one's fields complete or follow", async () => {
+  const text = textOf([record(1), record(2), record(3), record(4), record(5)]);
+  // 2 takes the branch of 3 and repeats no key; the whole 4 runs on into the workspace of 5.
+  const { told } = await hostWith(
+    joined(joined(text, 4, '"listedAt"', '"workspaceId"'), 2, '"sessionId"', '"branch"').slice(
+      0,
+      -6,
+    ),
+  );
+  expect(await told()).toMatchObject([
+    {
+      files: [
+        {
+          maybeLost: 3,
+          named: [
+            { workspaceId: id(2), title: null },
+            { workspaceId: id(4), title: "lervo/work-4" },
+            { workspaceId: id(5), title: null },
+          ],
+        },
+      ],
+    },
+  ]);
 });
 
 it("says nothing more was lost only when every record came back", async () => {
@@ -125,8 +196,8 @@ it("says nothing more was lost only when every record came back", async () => {
   expect(await told()).toMatchObject([
     {
       files: [
-        { restored: 2, lost: 0, mayMissMore: false },
-        { restored: 1, lost: 0, mayMissMore: true },
+        { restored: 2, maybeLost: 0, mayMissMore: false },
+        { restored: 1, maybeLost: 0, mayMissMore: true },
       ],
     },
   ]);
@@ -137,7 +208,7 @@ it("says unknown for a kept file whose note is missing", async () => {
   await rm(resolve(dirname(path), "hosted-launch-restores.json"));
   const [item] = await told();
   expect(item).toMatchObject({
-    files: [{ restored: null, lost: null, named: [], mayMissMore: true }],
+    files: [{ restored: null, maybeLost: null, named: [], mayMissMore: true }],
   });
   expect(item!.instruction).toContain("came back or were lost is unknown");
 });
