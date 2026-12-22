@@ -71,6 +71,15 @@ describe("scroll shots", () => {
     });
   });
 
+  it("takes a move painted just before the page heard its wheel step", () => {
+    const early = [[0, 0], [16.4, 10]]; // prettier-ignore
+    expect(judge(part("wheel"), shots(300, 310), SAMPLES, early).verdict).toBe("kept");
+    const against = judge(part("wheel"), shots(300, 290), SAMPLES, early);
+    expect(against).toMatchObject({ verdict: "broken", strays: 1 });
+    const later = [[0, 0], [40, 10]]; // prettier-ignore
+    expect(judge(part("wheel"), shots(300, 310), SAMPLES, later).strays).toBe(1);
+  });
+
   it("writes down a stop at a landed page, and breaks a shortfall no stop explains", () => {
     const sent = [[10, 10], [26, 40], [42, 70]]; // prettier-ignore
     const stopped = [300, 0, 0, 900].map((scrollTop, at) => ({

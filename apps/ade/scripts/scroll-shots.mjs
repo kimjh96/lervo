@@ -18,6 +18,11 @@ const ARRIVED_MS = 1_000;
 const CROSSING = 0.5;
 /** How long after a wheel step its movement may still be under way. */
 const WHEEL_LAG_MS = 120;
+/**
+ * How long before the page hears a wheel step its movement may already be painted: WebKit scrolls
+ * on a thread of its own, and a shot was seen 0.4 ms ahead of the page's record. One frame.
+ */
+const WHEEL_LEAD_MS = 17;
 
 /** The rows a shot shows, each with the first place that tells where the row starts. */
 function rowsOf(shot) {
@@ -302,7 +307,8 @@ export function judge(part, allShots, samples, wheel) {
   if (part.owes === "wheel") {
     const sent = sentBy(wheel, part.to) - sentBy(wheel, part.from);
     const strays = moves.filter((move) => {
-      const pushed = sentBy(wheel, move.at) - sentBy(wheel, move.at - WHEEL_LAG_MS);
+      const heard = sentBy(wheel, move.at + WHEEL_LEAD_MS);
+      const pushed = heard - sentBy(wheel, move.at - WHEEL_LAG_MS);
       return pushed === 0 || Math.sign(pushed) !== Math.sign(move.px);
     });
     Object.assign(numbers, {
