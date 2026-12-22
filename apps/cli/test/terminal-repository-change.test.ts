@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +9,10 @@ import { afterEach, expect, it } from "vitest";
 
 import { rememberLifecycleRepositorySnapshot } from "../src/terminal-lifecycle-snapshot.js";
 import { writePreparedRepositorySnapshot } from "../src/terminal-prepared-snapshot.js";
-import { plannedTerminalRepositoryChange } from "../src/terminal-repository-change.js";
+import {
+  changedTerminalPaths,
+  plannedTerminalRepositoryChange,
+} from "../src/terminal-repository-change.js";
 import type { TerminalLifecycleInspection } from "../src/terminal-hook-contract.js";
 
 const roots: string[] = [];
@@ -121,4 +125,140 @@ it("records the change from the snapshot lifecycle inspection captured, without 
       occurredAt: "2026-09-25T09:00:00.000Z",
     }),
   ).toBeNull();
+});
+
+/**
+ * A turn prepared on `main` whose repository also holds `other`, a branch made before the turn that
+ * changes `src/other.ts`. `end` gives the paths the turn is recorded to have changed.
+ */
+async function gitTurn() {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-terminal-change-git-"));
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args],
+      { encoding: "utf8" },
+    );
+  const write = (path: string, content: string) => writeFile(resolve(root, path), content);
+  git("init", "-q", "-b", "main");
+  await mkdir(resolve(root, "src"));
+  await write("src/a.ts", "export const a = 0;\n");
+  await write("src/other.ts", "export const other = 1;\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  git("checkout", "-q", "-b", "other");
+  await write("src/other.ts", "export const other = 2;\n");
+  git("commit", "-q", "-am", "work from before the turn");
+  git("checkout", "-q", "main");
+  await write("src/a.ts", "export const a = 1;\n");
+  git("commit", "-q", "-am", "the last work on main");
+  // The reflog keeps whole seconds, so the turn starts in a later one than its setup.
+  await new Promise((done) => setTimeout(done, 1100));
+  const turnStartedAt = new Date();
+  const before = await captureRepositorySnapshot(root);
+  await writePreparedRepositorySnapshot(root, { schemaVersion: 1, observationId, ...before });
+  const end = async () => {
+    const after = await captureRepositorySnapshot(root);
+    const lifecycle = {
+      repositoryChange: {
+        beforeRevision: before.revision,
+        afterRevision: after.revision,
+        changed: before.revision !== after.revision,
+      },
+    } as TerminalLifecycleInspection;
+    rememberLifecycleRepositorySnapshot(lifecycle, root, after);
+    return changedTerminalPaths(root, { observationId }, lifecycle, turnStartedAt);
+  };
+  return { git, write, end };
+}
+
+it("counts no path a branch switch alone changed as the turn's (pli_c670f2c3)", async () => {
+  const { git, end } = await gitTurn();
+  git("checkout", "-q", "other");
+  expect(await end()).toEqual([]);
+});
+
+it("counts the turn's commits and uncommitted edits beside a merge of older work", async () => {
+  const { git, write, end } = await gitTurn();
+  await write("src/a.ts", "export const a = 2;\n");
+  git("commit", "-q", "-am", "the turn's commit");
+  git("merge", "-q", "--no-edit", "other");
+  await write("src/new.ts", "export const added = 1;\n");
+  expect(await end()).toEqual(["src/a.ts", "src/new.ts"]);
+});
+
+it("counts a path whose merge conflict the turn resolved", async () => {
+  const { git, write, end } = await gitTurn();
+  await write("src/other.ts", "export const other = 3;\n");
+  git("commit", "-q", "-am", "the turn's commit");
+  expect(() => git("merge", "-q", "--no-edit", "other")).toThrow();
+  await write("src/other.ts", "export const other = 4;\n");
+  git("commit", "-q", "-am", "resolve the conflict");
+  expect(await end()).toEqual(["src/other.ts"]);
+});
+
+/** Puts the checked-out commit on `main` elsewhere, as a pull request does, and pulls it back. */
+function mergedElsewhere(git: (...args: string[]) => string, ...how: string[]) {
+  const branch = git("branch", "--show-current").trim();
+  const elsewhere = git("rev-parse", "--show-toplevel").trim() + "-elsewhere";
+  roots.push(elsewhere);
+  git("worktree", "add", "-q", "--detach", elsewhere, "main");
+  git("-C", elsewhere, "merge", "-q", ...how, branch);
+  if (how.includes("--squash")) git("-C", elsewhere, "commit", "-q", "-m", "squashed");
+  const merged = git("-C", elsewhere, "rev-parse", "HEAD").trim();
+  git("update-ref", `refs/remotes/origin/${branch}`, branch);
+  git("update-ref", "refs/remotes/origin/main", merged);
+  git("checkout", "-q", "main");
+  git("merge", "-q", "--ff-only", "origin/main");
+}
+
+it.each([
+  ["a merge commit", ["--no-ff", "--no-edit"]],
+  ["a squash", ["--squash"]],
+])("keeps the turn's commit after %s brought it back from main", async (_name, how) => {
+  const { git, write, end } = await gitTurn();
+  git("checkout", "-q", "-b", "mine");
+  await write("src/a.ts", "export const a = 2;\n");
+  git("commit", "-q", "-am", "the turn's commit");
+  mergedElsewhere(git, ...how);
+  expect(await end()).toEqual(["src/a.ts"]);
+});
+
+it("keeps a conflict the turn resolved after its merge came back from main", async () => {
+  const { git, write, end } = await gitTurn();
+  git("checkout", "-q", "-b", "mine");
+  await write("src/other.ts", "export const other = 3;\n");
+  await write("src/a.ts", "export const a = 2;\n");
+  git("commit", "-q", "-am", "the turn's commit");
+  expect(() => git("merge", "-q", "--no-edit", "other")).toThrow();
+  await write("src/other.ts", "export const other = 4;\n");
+  git("commit", "-q", "-am", "resolve the conflict");
+  mergedElsewhere(git, "--no-ff", "--no-edit");
+  expect(await end()).toEqual(["src/a.ts", "src/other.ts"]);
+});
+
+it("counts a published revert the turn made", async () => {
+  const { git, end } = await gitTurn();
+  git("revert", "--no-edit", "HEAD");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  expect(await end()).toEqual(["src/a.ts"]);
+});
+
+it("counts only the amendment of an older commit that came back from main", async () => {
+  const { git, write, end } = await gitTurn();
+  git("checkout", "-q", "other");
+  await write("src/new.ts", "export const added = 1;\n");
+  git("add", ".");
+  git("commit", "-q", "--amend", "--no-edit");
+  mergedElsewhere(git, "--no-ff", "--no-edit");
+  expect(await end()).toEqual(["src/new.ts"]);
+});
+
+it("counts no file of an older branch the turn rebased and pulled back from main", async () => {
+  const { git, end } = await gitTurn();
+  git("checkout", "-q", "other");
+  git("rebase", "-q", "main");
+  mergedElsewhere(git, "--no-ff", "--no-edit");
+  expect(await end()).toEqual([]);
 });

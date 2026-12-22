@@ -15,6 +15,7 @@ import {
   readInstalledDefinitions,
   recordInstalledDefinitions,
 } from "./delegation-definition-ledger.js";
+import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { recordConvergenceMaterialization } from "./materialization-event.js";
 
 /** The default suite's ID: outside `repository.default*`, so an owner's suite always wins. */
@@ -223,11 +224,16 @@ export async function restoreDefaultKnowledgeSuite(root: string): Promise<boolea
   return true;
 }
 
-/** A suite convergence binds or runs, with Lervo's default put back first if Lervo installed it. */
+/**
+ * A suite convergence binds or runs, with Lervo's default put back first if Lervo installed it.
+ * A store view reads it from the checkout it serves, as it does the delegation that binds it:
+ * Git does not carry an installed suite, so the view's own tree lacks it (ADR-0477, ADR-0655).
+ */
 export async function loadConvergenceSuite(
   root: string,
   suiteId: string,
 ): ReturnType<typeof loadVerificationSuite> {
-  if (suiteId === DEFAULT_KNOWLEDGE_SUITE_ID) await restoreDefaultKnowledgeSuite(root);
-  return loadVerificationSuite(root, suiteId);
+  const bindingRoot = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? root;
+  if (suiteId === DEFAULT_KNOWLEDGE_SUITE_ID) await restoreDefaultKnowledgeSuite(bindingRoot);
+  return loadVerificationSuite(bindingRoot, suiteId);
 }
