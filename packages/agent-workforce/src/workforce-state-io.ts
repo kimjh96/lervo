@@ -148,57 +148,51 @@ export async function transition<T>(input: {
   }
 }
 
-/**
- * Retries a transition that lost a race. A transition that rereads every input under the lock can
- * pass only `workforce_busy`, so a stable refusal such as an inactive agent is not retried.
- */
-export async function retryConcurrent<T>(
-  operation: () => Promise<T>,
-  retryCodes: readonly AgentWorkforceError["code"][] = ["workforce_busy", "agent_state_conflict"],
-): Promise<T> {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    try {
-      return await operation();
-    } catch (error) {
-      if (
-        !(error instanceof AgentWorkforceError) ||
-        !retryCodes.includes(error.code) ||
-        attempt === 7
-      )
-        throw error;
-      await new Promise<void>((resolvePromise) => setTimeout(resolvePromise, 5 * (attempt + 1)));
-    }
-  }
-  throw new AgentWorkforceError(
-    "workforce_busy",
-    "The workforce transition could not acquire a stable snapshot.",
-  );
-}
+/** How long a transition waits for a lock another writer holds before it ends `workforce_busy`. */
+const LOCK_WAIT_MS = 3_000;
+const LOCK_RETRY_MS = 25;
+/** How often a transition rereads its inputs after another writer changed them first. */
+const MAXIMUM_CONFLICT_ATTEMPTS = 8;
+const CONFLICT_RETRY_MS = 5;
 
-/** How long a conversation claim waits for the scheduler lock before it ends `workforce_busy`. */
-export const CLAIM_LOCK_WAIT_MS = 3_000;
-const CLAIM_LOCK_RETRY_MS = 25;
+const pause = (milliseconds: number) =>
+  new Promise<void>((resolvePromise) => setTimeout(resolvePromise, milliseconds));
 
 /**
- * Runs `operation` until it takes the lock, for at most `CLAIM_LOCK_WAIT_MS`. A holder can keep the
- * lock for over a second on a busy host, longer than `retryConcurrent` waits. The operation checks
- * its own deadline and signal before each try, so its caller's limit can end the wait sooner. The
- * wait is spread, so that claims waiting together do not try at the same moments.
+ * Runs `operation` until it takes the lock, for at most `LOCK_WAIT_MS`. A holder can keep the lock
+ * for over a second on a busy host, so the wait is bounded by time, never by a number of tries. An
+ * operation that checks its own deadline or signal before each try ends the wait sooner. The wait
+ * is spread, so that writers waiting together do not try at the same moments.
  */
-export async function waitForClaimLock<T>(operation: () => Promise<T>): Promise<T> {
-  const until = performance.now() + CLAIM_LOCK_WAIT_MS;
+export async function waitForLock<T>(operation: () => Promise<T>): Promise<T> {
+  const until = performance.now() + LOCK_WAIT_MS;
   for (;;) {
     try {
       return await operation();
     } catch (error) {
-      if (
-        !(error instanceof AgentWorkforceError) ||
-        error.code !== "workforce_busy" ||
-        performance.now() >= until
-      )
-        throw error;
-      const delay = CLAIM_LOCK_RETRY_MS * (1 + Math.random());
-      await new Promise<void>((resolvePromise) => setTimeout(resolvePromise, delay));
+      if (!hasCode(error, "workforce_busy") || performance.now() >= until) throw error;
+      await pause(LOCK_RETRY_MS * (1 + Math.random()));
     }
   }
+}
+
+/**
+ * Waits for the lock, and runs a transition again when another writer changed what it read before
+ * the lock. Some conflicts are stable, such as an inactive agent, so those attempts are few. A
+ * transition that rereads every input under the lock needs only `waitForLock`.
+ */
+export async function retryConcurrent<T>(operation: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await waitForLock(operation);
+    } catch (error) {
+      if (!hasCode(error, "agent_state_conflict") || attempt >= MAXIMUM_CONFLICT_ATTEMPTS)
+        throw error;
+      await pause(CONFLICT_RETRY_MS * attempt);
+    }
+  }
+}
+
+function hasCode(error: unknown, code: AgentWorkforceError["code"]): boolean {
+  return error instanceof AgentWorkforceError && error.code === code;
 }
