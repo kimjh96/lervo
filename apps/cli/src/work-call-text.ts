@@ -157,7 +157,7 @@ export function workCallText(input: {
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** ADR-0882: the owner's words the record and its shown results come from, as lines. */
   readonly ownerWords?: string | null;
-  /** ADR-0888: by verdict, of the record or of a shown result, what it said of the owner rules, as one clause. */
+  /** ADR-0889: by verdict, of the record or of a shown result, what it said of the owner rules, as one clause. */
   readonly ruleWords?: ReadonlyMap<string, string>;
   /** Each question it waited for that ended since its last call, in the order they ended. */
   readonly questions?: readonly QuestionTold[];

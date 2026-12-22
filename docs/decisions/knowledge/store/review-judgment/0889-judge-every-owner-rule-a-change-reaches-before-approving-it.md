@@ -1,4 +1,4 @@
-# ADR-0888: Judge every owner rule a change reaches before approving it
+# ADR-0889: Judge every owner rule a change reaches before approving it
 
 Status: `accepted`
 Decision date: 2026-12-22

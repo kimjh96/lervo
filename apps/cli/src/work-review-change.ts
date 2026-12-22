@@ -1,4 +1,4 @@
-// ADR-0888: the change a reviewed commit makes, as Git says it: what it adds to the default branch,
+// ADR-0889: the change a reviewed commit makes, as Git says it: what it adds to the default branch,
 // or what it added when it landed. The rules a reviewer must judge and the lines a verdict names as
 // evidence are read from it. Every failure of Git throws; none reads as an unchanged file.
 import { DEFAULT_TRACKING_REF, within } from "./work-default-branch.js";

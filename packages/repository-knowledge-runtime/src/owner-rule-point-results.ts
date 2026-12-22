@@ -26,7 +26,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * What a point did for a rule: `refused`, it stopped the action before it ran; `kept`, it checked
  * the action and let it pass; `violated`, it found the rule broken, as a `problem` verdict that
  * names the rule or a failed CI job does; `untouched`, a reviewer found nothing in the change that
- * is the rule's subject (ADR-0888).
+ * is the rule's subject (ADR-0889).
  */
 export const OWNER_RULE_POINT_OUTCOMES = ["refused", "kept", "violated", "untouched"] as const;
 export type OwnerRulePointOutcome = (typeof OWNER_RULE_POINT_OUTCOMES)[number];
@@ -57,7 +57,7 @@ export interface OwnerRulePointResult {
    * subject, the last one written.
    */
   subject?: string;
-  /** The line a review verdict rests on, as `<repository path>:<line>` at its commit (ADR-0888). */
+  /** The line a review verdict rests on, as `<repository path>:<line>` at its commit (ADR-0889). */
   evidence?: string;
 }
 

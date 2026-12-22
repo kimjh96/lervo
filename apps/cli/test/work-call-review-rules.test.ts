@@ -1,4 +1,4 @@
-// ADR-0888: the requester's call carries what each shown verdict on a commit said of the owner
+// ADR-0889: the requester's call carries what each shown verdict on a commit said of the owner
 // rules, read through the call's port.
 import {
   assignWork,
@@ -113,7 +113,7 @@ async function callText(
   return made.text;
 }
 
-describe("the owner rules a verdict judged, in the requester's call (ADR-0888)", () => {
+describe("the owner rules a verdict judged, in the requester's call (ADR-0889)", () => {
   it.each(["approve", "problem"] as const)(
     "says what a %s on a commit recorded",
     async (verdict) => {

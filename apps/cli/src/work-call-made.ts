@@ -81,7 +81,7 @@ export class CallTexts {
     return originWordsText(words, left);
   }
 
-  /** ADR-0888: what each verdict on a commit said of the owner rules, by its record. */
+  /** ADR-0889: what each verdict on a commit said of the owner rules, by its record. */
   private async ruleWordsOf(
     root: string,
     records: readonly WorkRecord[],
