@@ -1,8 +1,9 @@
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
+import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
 import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
@@ -139,6 +140,24 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
   });
 
+  it("keeps a compaction's reset when the store cannot open, and says the start could not deliver (pli_9928a4a4)", async () => {
+    const root = await repository();
+    await sessionStart(root, "startup");
+    const read = () => tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+    const putBack = await breakStore(root);
+    let start: string | undefined;
+    try {
+      start = (await sessionStart(root, "compact")).hookSpecificOutput?.additionalContext;
+    } finally {
+      await putBack();
+    }
+    expect(start).toMatch(
+      /Lervo could not deliver knowledge at this start \([a-z_]+\)\. Read the owner rules now with `lervo knowledge rules`\./u,
+    );
+    expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+  });
+
   it("carries every rule a denied write selects in one denial, so the next write runs (ADR-0823)", async () => {
     const root = await repository();
     // Four more path rules, 2,900 characters with the fixture's: two denials under ADR-0729 alone.
@@ -215,3 +234,24 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect(await prompt()).toBeNull();
   });
 });
+
+/** Puts a file that is no database in place of the store's, so the store cannot open; returns its undo. */
+async function breakStore(root: string): Promise<() => Promise<void>> {
+  const database = join(await knowledgeStoreDirectoryOf(root), "events.sqlite");
+  const files = ["", "-wal", "-shm"].map((suffix) => `${database}${suffix}`);
+  const present: string[] = [];
+  for (const file of files)
+    if (
+      await access(file).then(
+        () => true,
+        () => false,
+      )
+    )
+      present.push(file);
+  for (const file of present) await rename(file, `${file}.kept`);
+  await writeFile(database, "not a database, so the store cannot open\n".repeat(200));
+  return async () => {
+    for (const file of files) await rm(file, { force: true });
+    for (const file of present) await rename(`${file}.kept`, file);
+  };
+}

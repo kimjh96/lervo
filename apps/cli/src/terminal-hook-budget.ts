@@ -37,6 +37,10 @@ export class TerminalHookFailure extends Error {
 }
 
 export function terminalHookFailureReason(error: unknown): TerminalHookFailureReason {
+  // A failure thrown together with the failure of its recovery, such as a delivery whose session
+  // adjustment could not be kept either, names the first: the one that failed the hook's work.
+  if (error instanceof AggregateError && error.errors.length > 0)
+    return terminalHookFailureReason(error.errors[0]);
   if (error instanceof TerminalHookFailure || error instanceof RepositorySnapshotError)
     return error.code;
   // ADR-0680: a history move refuses the write; the turn stays direct provider work, unmanaged.
