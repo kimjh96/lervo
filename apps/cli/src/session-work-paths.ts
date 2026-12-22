@@ -3,8 +3,9 @@
 // first. A Git read that fails, or a checkout with no `main`, gives none, never an error. Paths are
 // read NUL-separated, so a name with spaces or non-ASCII letters arrives as it is, never quoted, and
 // each untracked file is listed, not only its new directory (Bora, #1241).
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 const run = promisify(execFile);
 /** At most this many paths rank lessons; a larger change still ranks by its first files. */

@@ -1,8 +1,9 @@
+import { execFile } from "@lervo/bounded-process";
+
 import {
   repositoryUpgradeFailureDetail,
   type RepositoryUpgradeFailureDetail,
 } from "./host-follow-failure-detail.js";
-import { execFile } from "node:child_process";
 
 import { UPGRADE_ACTOR_VARIABLE } from "./upgrade-actor.js";
 

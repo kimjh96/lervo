@@ -1,8 +1,9 @@
-import { execFile } from "node:child_process";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { documentFreshnessKind } from "./document-freshness-kind.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";

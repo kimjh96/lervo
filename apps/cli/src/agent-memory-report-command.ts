@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_FLATNESS,
