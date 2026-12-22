@@ -199,7 +199,6 @@ export async function verifyInstalledCrossProviderContinuation(
       objective: "Create an initial result and refine it in a fresh provider session.",
       nextActions: ["Codex creates the initial result.", "Claude resumes and refines it."],
       blockers: [],
-      notes: [],
       references: [],
       updatedAt: "2026-09-05T00:01:00.000Z",
     },
@@ -250,15 +249,16 @@ export async function verifyInstalledCrossProviderContinuation(
     {
       ...firstWorkstream,
       revision: 2,
-      nextActions: ["Claude resumes and refines the verified initial result."],
-      notes: [`Codex completed ${initial.resultArtifact.contentHash}.`],
+      nextActions: [
+        `Claude resumes and refines the verified initial result ${initial.resultArtifact.contentHash}.`,
+      ],
       updatedAt: "2026-09-05T00:02:00.000Z",
     },
     "codex",
   );
   const continuationBytes = await readFile(resolve(root, workstreamPath), "utf8");
   const tampered = JSON.parse(continuationBytes);
-  tampered.notes = ["This projection no longer matches its recorded snapshot."];
+  tampered.nextActions = ["This projection no longer matches its recorded snapshot."];
   await writeFile(resolve(root, workstreamPath), `${JSON.stringify(tampered)}\n`, "utf8");
   await copyFile(claudeFixture, nativeClaudeExecutable);
   await chmod(nativeClaudeExecutable, 0o755);

@@ -10,11 +10,11 @@
    line stands where the agent's next item would, so the room above it is the room between a
    message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
    It lays out from its end, as the owner's reference chat list does: its scroll is 0 at the end,
-   so rows that are measured and pages that land above the reader move nothing they read, and the
-   virtual list keeps what changes below them (conversation-list.ts). Scroll anchoring is off: the
+   so rows that are measured and pages that land above the reader move nothing they read; what
+   changes below them moves the rows in view, and the list writes no scroll to keep them
+   (conversation-scroll.md, "What still moves"). Scroll anchoring is off, as in the reference: the
    WebKit the app runs on has none (`CSS.supports("overflow-anchor", "auto")` is false in the
-   installed app), while the WebKit of the headless checks anchors, so the checks would pass on a
-   keeper the app lacks. */
+   installed app). */
 .scroller {
   display: flex;
   flex-direction: column-reverse;

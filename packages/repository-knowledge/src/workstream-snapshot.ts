@@ -2,7 +2,7 @@ import { validateSchema, type ValidationResult, type WorkstreamSnapshot } from "
 
 import { stableId } from "./integrity.js";
 import {
-  retainRecentNotes,
+  RETIRED_FIELDS,
   stampWorkstreamBookkeeping,
   withoutStampedFields,
   type WorkstreamBookkeeping,
@@ -57,8 +57,8 @@ const START_DRAFT_FIELDS = new Set([
   "objective",
   "nextActions",
   "blockers",
-  "notes",
   "references",
+  "standingSuccessor",
   "pendingDecisions",
   "pendingApprovals",
   "updatedAt",
@@ -105,7 +105,10 @@ function unsupportedFieldProblem(unsupported: string[]): string {
   const serviceSet = unsupported.some((key) => SERVICE_SET_FIELDS.includes(key))
     ? `; the service sets ${SERVICE_SET_FIELDS.join(", ")}`
     : "";
-  return `unsupported field ${boundedList(unsupported.map(reportedName), ", ")}${serviceSet}`;
+  const retired = unsupported.some((key) => (RETIRED_FIELDS as readonly string[]).includes(key))
+    ? "; workstream notes are retired (ADR-0866), so record a fact on its work record or in a document"
+    : "";
+  return `unsupported field ${boundedList(unsupported.map(reportedName), ", ")}${serviceSet}${retired}`;
 }
 
 function validatedSnapshot(snapshot: Record<string, unknown>): StartDraftResult {
@@ -121,8 +124,8 @@ function validatedSnapshot(snapshot: Record<string, unknown>): StartDraftResult 
 
 /**
  * Without bookkeeping the draft is exact, including its caller-supplied `updatedAt`, which then
- * participates in identity. With bookkeeping the service stamps update time and HEAD, retains the
- * newest notes, and derives identity from the semantic draft alone so plan and apply agree.
+ * participates in identity. With bookkeeping the service stamps update time and HEAD and derives
+ * identity from the semantic draft alone so plan and apply agree.
  */
 export function startDraftResult(
   projectId: string,
@@ -132,9 +135,7 @@ export function startDraftResult(
 ): StartDraftResult {
   if (!isRecord(value)) return { problem: "the draft is not a JSON object" };
   if (bookkeeping !== null) {
-    const { droppedNoteCount: _callerDroppedCount, ...supplied } = withoutStampedFields(value);
-    const retained = retainRecentNotes(supplied.notes, 0);
-    const semantic = { ...supplied, notes: retained.notes };
+    const semantic = withoutStampedFields(value);
     const exact = startDraftResult(
       projectId,
       { ...semantic, updatedAt: bookkeeping.recordedAt },
@@ -143,14 +144,7 @@ export function startDraftResult(
     if (!("snapshot" in exact)) return exact;
     const { workstreamId } = snapshotIdentity(projectId, semantic, predecessor);
     return validatedSnapshot(
-      stampWorkstreamBookkeeping(
-        {
-          ...exact.snapshot,
-          workstreamId,
-          ...(retained.droppedNoteCount > 0 ? { droppedNoteCount: retained.droppedNoteCount } : {}),
-        },
-        bookkeeping,
-      ),
+      stampWorkstreamBookkeeping({ ...exact.snapshot, workstreamId }, bookkeeping),
     );
   }
   const unsupported = Object.keys(value).filter((key) => !START_DRAFT_FIELDS.has(key));

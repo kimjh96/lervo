@@ -45,13 +45,14 @@ export const workstreamUsage = [currentUsage, startUsage, updateUsage].join("\n"
 const RETIRED_HUB_SUBCOMMANDS =
   "lervo workstream sync and reconcile copied workstreams through the Hub, which is retired (ADR-0694). The local workstream is the only one; read it with lervo workstream current.";
 
-const applyDetails = `Notes keep the newest 32; droppedNoteCount records the rest.
+const applyDetails = `Workstream notes are retired (ADR-0866): a draft or patch that supplies notes or
+appendNotes is refused, so record a fact on its work record or in a document.
 Without --apply or --apply-now the command only plans and changes nothing. --apply <plan-id> applies
 the exact plan the same input reproduces; --apply-now plans and applies that plan in one call.`;
 
 const startDetails = `
 A start draft is a JSON object with schemaVersion 1, status, title, objective, nextActions, blockers,
-notes, and references (each { path, label }); pendingDecisions and pendingApprovals are optional.
+and references (each { path, label }); pendingDecisions and pendingApprovals are optional.
 The service sets workstreamId, revision 1, origin, updatedAt, and the observed repository HEAD; a
 draft that supplies workstreamId, revision, or origin is refused, and caller values for updatedAt and
 repositoryHead are ignored. A refused draft names the first field that failed.
@@ -62,12 +63,21 @@ The service sets revision (current + 1), updatedAt, and the observed repository 
 schemaVersion, workstreamId, and origin. Caller values for updatedAt and repositoryHead are ignored;
 a supplied revision must equal current + 1. ${applyDetails}`;
 
+/** Names where notes an older revision still carried remain, once, on the revision that leaves them. */
+function retiredNotesLine(plan: {
+  retiredNoteCount: number;
+  snapshot: { revision: number } | null;
+}): string {
+  if (plan.retiredNoteCount === 0 || plan.snapshot === null) return "";
+  return `notes left in revision ${plan.snapshot.revision - 1}: ${plan.retiredNoteCount} (retired by ADR-0866; its snapshot artifact keeps them)\n`;
+}
+
 const subcommandHelp = {
   current: `Usage:\n${currentUsage}\n`,
   start: `Usage:\n${startUsage}\n${startDetails}\n`,
   update: `Usage:\n${updateUsage}\n${updateDetails}
 --patch and --stdin-patch take an RFC 7386 JSON merge patch over the current snapshot: objects
-merge, arrays replace, and null deletes. A top-level "appendNotes" string array appends notes.\n`,
+merge, arrays replace, and null deletes.\n`,
 } as const;
 
 function wantsHelp(args: string[]): boolean {
@@ -251,7 +261,7 @@ async function runUpdate(args: string[], io: CliIo): Promise<number> {
           ? `${JSON.stringify(printablePlan(plan), null, 2)}\n`
           : plan.status === "blocked"
             ? blockedText("update", plan.blockers)
-            : `Workstream update plan created.\nplan: ${plan.planId}\nworkstream: ${plan.snapshot?.workstreamId}\nrevision: ${plan.snapshot?.revision}\n${plan.droppedNotesThisRevision === 0 ? "" : `notes dropped by retention: ${plan.droppedNotesThisRevision}\n`}No state or event has been changed. Apply with --apply ${plan.planId}, or plan and apply in one call with --apply-now.\n`,
+            : `Workstream update plan created.\nplan: ${plan.planId}\nworkstream: ${plan.snapshot?.workstreamId}\nrevision: ${plan.snapshot?.revision}\n${retiredNotesLine(plan)}No state or event has been changed. Apply with --apply ${plan.planId}, or plan and apply in one call with --apply-now.\n`,
       );
       return plan.status === "ready" ? 0 : 1;
     }
@@ -265,7 +275,7 @@ async function runUpdate(args: string[], io: CliIo): Promise<number> {
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify(receipt, null, 2)}\n`
-        : `Workstream updated.\nplan: ${receipt.planId}\nworkstream: ${receipt.workstreamId}\nrevision: ${receipt.revision}\nstatus: ${receipt.status}\n${plan.droppedNotesThisRevision === 0 ? "" : `notes dropped by retention: ${plan.droppedNotesThisRevision}\n`}`,
+        : `Workstream updated.\nplan: ${receipt.planId}\nworkstream: ${receipt.workstreamId}\nrevision: ${receipt.revision}\nstatus: ${receipt.status}\n${retiredNotesLine(plan)}`,
     );
     return 0;
   } finally {

@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-05
-Amended by: [ADR-0526](../orchestration/governed-work/workstream-concurrency/0526-bind-workstreams-to-branches.md) (each branch records its own HEAD), [ADR-0535](0535-project-core-health-with-actor-owned-attention.md) (unclassified questions require principal-proxy classification, not owner action)
+Amended by: [ADR-0526](../orchestration/governed-work/workstream-concurrency/0526-bind-workstreams-to-branches.md) (each branch records its own HEAD), [ADR-0535](0535-project-core-health-with-actor-owned-attention.md) (unclassified questions require principal-proxy classification, not owner action), [ADR-0866](0866-retire-workstream-notes.md) (notes, `droppedNoteCount`, and `appendNotes` are retired)
 Amends: [ADR-0199](../../knowledge/repository/0199-structured-workstream-continuation-state.md), [ADR-0361](0361-project-operating-attention-without-new-authority.md), and [ADR-0451](../../knowledge/repository/canonicalization/0451-keep-terminal-hooks-off-the-developer-critical-path.md)
 
 ## Context

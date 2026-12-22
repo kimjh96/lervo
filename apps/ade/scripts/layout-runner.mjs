@@ -1,9 +1,8 @@
 // Runs layout scenes on the page of `harness/layout` in a headless WebKit: each scene gets a fresh
-// page in one browser, and a page error fails the scene that raised it. `check-layout.mjs` and
-// `check-scroll.mjs` each run their own scenes with it, so each fits one CI job's limit. Each
-// scene's line says how long it took, and a scene that outruns `SCENE_MS` fails with where its
-// list stood: the scroll suite's second scene ran silent until CI cancelled the job at its limit,
-// four times, and left no evidence of where it stopped (CI on #1678).
+// page in one browser, and a page error fails the scene that raised it. Each scene's line says how
+// long it took, and a scene that outruns `SCENE_MS` fails with where its list stood: a scene once
+// ran silent until CI cancelled the job at its limit, four times, and left no evidence of where it
+// stopped (CI on #1678).
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,10 +14,10 @@ import { HEIGHT, WIDE } from "./layout-working-line.mjs";
 /* global document, getComputedStyle -- handed to the page */
 
 /**
- * The most one scene may take: a quarter of the scroll suite's 40 minutes on CI, so a scene that
- * hangs fails with its line before the job is cancelled.
+ * The most one scene may take: a third of a layout job's 15 minutes on CI, so a scene that hangs
+ * fails with its line before the job is cancelled.
  */
-const SCENE_MS = 10 * 60 * 1000;
+const SCENE_MS = 5 * 60 * 1000;
 /** How long a page that outran its scene has to say where its list stood. */
 const STANDING_MS = 10 * 1000;
 
