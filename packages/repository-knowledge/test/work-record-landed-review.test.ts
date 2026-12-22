@@ -56,6 +56,8 @@ describe("a result that landed past its approval (pli_78809554)", () => {
     const itemId = landedReviewId(work, merge, orin.agentId);
     expect(started).toMatchObject({ ok: true, itemId });
     startedByLervo(move, room, itemId);
+    // Juno asks for it, in Lervo's words: only Lervo's record is marked so (ADR-0877).
+    expect([...room.ledger.lervoWritten]).toEqual([itemId]);
     expect(room.record(itemId)).toMatchObject({
       reviews: work,
       parentId: work,

@@ -11,6 +11,7 @@
 // whose words cannot be read spends one attempt, as `transcript_unreadable` when the file names
 // nothing or `transcript_read_failed` when the read failed in a way that can pass, and the drain
 // goes on to the next target instead of stopping on it (ADR-0852).
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import {
   canonicalJson,
   sha256,
@@ -30,6 +31,7 @@ import { writeJudgedCorrection } from "./owner-rule-turn-correction.js";
 import {
   readTurnTranscriptOutcome,
   turnJudgmentEvidence,
+  type TurnTranscript,
   type TurnTranscriptRead,
 } from "./owner-rule-turn-evidence.js";
 import {
@@ -51,6 +53,11 @@ import {
   turnReadings,
   type ResidentTarget,
 } from "./owner-rule-turn-rejudge-target.js";
+import {
+  agentWrittenRecords,
+  turnWrittenRecords,
+  type TurnWrittenRecord,
+} from "./owner-rule-turn-written-records.js";
 import { agentOpenWorkRecords } from "./turn-promise-open-work.js";
 
 export const OWNER_RULE_TURN_JUDGMENT_STAGE = "owner_rule_turn_judgment";
@@ -62,7 +69,7 @@ export type OwnerRuleTurnHold = Extract<
 
 /**
  * `judgments_unreadable`: the record exists and cannot be read, so no turn is judged or written.
- * `unavailable`: the rules or the agent's open work records could not be read, which no other
+ * `unavailable`: the rules or the agent's work records could not be read, which no other
  * target would read either. A `deferred` result names `hold` when the host held a call back;
  * without it the judgment ran and did not settle, or a `Stop` changed the entry meanwhile.
  * `unreadable`: the target's words could not be read, so no call was made and one attempt was
@@ -85,6 +92,27 @@ export type OwnerRuleTurnResidentAsk = (
   entry: TurnJudgmentEntry,
   call: Parameters<OwnerRuleTurnAsk>[0],
 ) => Promise<OwnerRuleTurnResidentAnswer>;
+
+/** The work records the turn's agent wrote in what was read of it (ADR-0877). */
+async function writtenIn(
+  storage: InstructionCaptureContext["storage"],
+  entry: TurnJudgmentEntry,
+  reading: KnowledgeDeliveryReading,
+  path: string,
+  transcript: TurnTranscript,
+): Promise<TurnWrittenRecord[]> {
+  const { agentId } = entry;
+  const conversationId = entry.session?.conversationId ?? null;
+  if (agentId === null || conversationId === null) return [];
+  return turnWrittenRecords({
+    reading,
+    path,
+    lines: transcript.lines,
+    starts: transcript.starts,
+    read: (span) =>
+      agentWrittenRecords(storage, { kind: "agent", agentId, workspaceId: conversationId }, span),
+  });
+}
 
 /** The resident's call: governed by the delegation, the host admission, and the budget. */
 function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentAsk {
@@ -151,6 +179,11 @@ export async function runOwnerRuleTurnRejudgeCycle(
   if (repositoryRules === null || openWork === null) return { status: "unavailable" };
   if (read.status !== "read") return settleUnreadable(context, root, target, read);
   const { transcript } = read;
+  // ADR-0877: a turn is never judged as if it wrote no records because they could not be read.
+  const records = await writtenIn(context.storage, entry, reading, range.path, transcript).catch(
+    () => null,
+  );
+  if (records === null) return { status: "unavailable" };
   const rules =
     openWork === "skip" ? repositoryRules : [...repositoryRules, TURN_PROMISE_REQUIREMENT];
   const residentAsk = options.ask ?? governedAsk(context);
@@ -180,6 +213,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
       lastMessage: null,
       executionRoot: root,
       openWork: openWork === "skip" ? [] : openWork,
+      records,
     }),
     ask,
     checks: "sequential",
