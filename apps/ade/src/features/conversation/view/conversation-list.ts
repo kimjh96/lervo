@@ -13,8 +13,10 @@ import {
 import { grownEdges } from "../model/grown-edges";
 import { useDockRoom } from "./dock-room";
 import { END_PX, standsAtEnd } from "./live-end";
-import { estimatedRowHeight } from "./row-estimate";
+import { useListWidth } from "./list-width";
+import { rowEstimate } from "./row-estimate";
 import { useShownItems } from "./shown-rows";
+import { pageTextWidth } from "./text-width";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -82,13 +84,17 @@ export function useConversationList<W extends ShownWindow>(input: {
   const { behind, shown } = useShownItems(window);
   const startsConversation = !window.hasEarlier;
   const count = shown.length;
+  const [estimate] = useState(() => rowEstimate(pageTextWidth()));
+  const listPx = useListWidth(scroller);
   // The conversation's first item keeps one key, so the session's copy of the first message
   // replaces the stand-in of work just sent in place instead of mounting its row again.
   const getItemKey = useCallback(
     (index: number) => {
       return index === 0 && startsConversation ? FIRST_ROW : (shown[index]?.itemId ?? index);
     },
-    [shown, startsConversation],
+    // A new function has the virtualizer estimate every unmeasured row again, as a new width needs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown, startsConversation, listPx],
   );
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
@@ -99,7 +105,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: (index) => estimatedRowHeight(shown, index, input.over),
+    // From the window's items, as the rows are drawn: the first row shown follows one kept behind.
+    estimateSize: (index) => estimate(window.items, index + behind, input.over, listPx),
     getItemKey,
     overscan: OVERSCAN_ROWS,
     paddingStart: input.startRoom,

@@ -48,7 +48,8 @@ import type { ConversationSource } from "../../src/features/conversation/model/s
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
-import { estimatedRowHeight } from "../../src/features/conversation/view/row-estimate";
+import { listWidth, rowEstimate } from "../../src/features/conversation/view/row-estimate";
+import { pageTextWidth } from "../../src/features/conversation/view/text-width";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -275,9 +276,9 @@ function deliver(messages: number, ending?: Ending): void {
   );
 }
 
-/** Brings the newest page of a conversation `open` opened, which has earlier ones. */
-function deliverPage(messages: number): void {
-  const items = itemsOf(messages).slice(-PAGE_ITEMS);
+/** Brings the newest `pages` of a conversation `open` opened, which has earlier ones. */
+function deliverPage(messages: number, pages = 1): void {
+  const items = itemsOf(messages).slice(-PAGE_ITEMS * pages);
   flushSync(() =>
     useConversationStore.setState({
       sessionId: `ses_${messages}`,
@@ -353,17 +354,27 @@ function hold(messages: number, hasLater: boolean): void {
 
 const asked = () => earlierAsked;
 
-/** Shows a row of every shape, and answers what each is and the height it was estimated at. */
-function showShapes(theme: "light" | "dark"): { name: string; estimatedPx: number }[] {
+/** Shows a row of every shape, and answers what each is. */
+function showShapes(theme: "light" | "dark"): readonly string[] {
   show(0, theme);
   const { names, items } = shapes();
   useConversationStore.setState({ window: { items, hasEarlier: false, hasLater: false } });
-  return names.map((name, at) => ({ name, estimatedPx: estimatedRowHeight(items, at, new Set()) }));
+  return names;
+}
+
+/** The height each row shown is estimated at, in the width its list has now. */
+function estimates(): number[] {
+  const log = document.querySelector('main [role="log"]');
+  const { items } = useConversationStore.getState().window;
+  const estimate = rowEstimate(pageTextWidth());
+  const listPx = listWidth(log?.clientWidth ?? 0);
+  return items.map((_, at) => estimate(items, at, new Set(), listPx));
 }
 
 const page = {
   show,
   showShapes,
+  estimates,
   open,
   asked,
   deliver,
