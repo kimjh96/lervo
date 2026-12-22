@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amends: [ADR-0785](0785-count-review-ci-and-work-record-results-in-the-daily-owner-rule-report.md) ("review: a verdict names the rules it judged"), [work commands](../../../specifications/knowledge/work-records/commands.md) (a verdict's rules), [approvals](../../../specifications/knowledge/work-records/approvals.md) (what the requester's call says), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (review results, the daily report)
-Related: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md), owner rules `rule_9936d27281e12b4a2528e9f9`, `rule_26281f8c0532b97305b79591`, `rule_aef224f32b419f422573acf9`, and `rule_71ba2fb394f82b0827829cd2`
+Amends: [ADR-0785](../0785-count-review-ci-and-work-record-results-in-the-daily-owner-rule-report.md) ("review: a verdict names the rules it judged"), [work commands](../../../../specifications/knowledge/work-records/commands.md) (a verdict's rules), [approvals](../../../../specifications/knowledge/work-records/approvals.md) (what the requester's call says), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (review results, the daily report)
+Related: [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md), owner rules `rule_9936d27281e12b4a2528e9f9`, `rule_26281f8c0532b97305b79591`, `rule_aef224f32b419f422573acf9`, and `rule_71ba2fb394f82b0827829cd2`
 
 ## Context
 

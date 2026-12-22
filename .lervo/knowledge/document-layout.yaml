@@ -37,6 +37,10 @@ routes:
     path: knowledge/store/call-acts
     priority: 97
     description: "How Lervo reads what a tool call does, the files it reads or writes and the shell statements it runs, and brings the owner rules for those acts before the call runs."
+  - id: knowledge.store.review-judgment
+    path: knowledge/store/review-judgment
+    priority: 97
+    description: "How a review judges a change against the owner rules it reaches, with the line that shows each rule kept or broken, before the change is approved."
   - id: knowledge.store.turn-judgment
     path: knowledge/store/turn-judgment
     priority: 97
