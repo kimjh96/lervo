@@ -3,6 +3,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
+import { boundedDocumentSize, defaultDocumentBound } from "./lib/document-bound.mjs";
+
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const lifecycleDocuments = [
   "docs/product/vision.md",
@@ -175,7 +177,6 @@ const documentBounds = new Map([
   ["AGENTS.md", { bytes: 8_192, lines: 120 }],
   ["CLAUDE.md", { bytes: 2_048, lines: 40 }],
 ]);
-const defaultBounds = { bytes: 16_384, lines: 240 };
 
 for (const path of rootMarkdown) {
   if (!approvedRootMarkdown.has(path)) {
@@ -198,9 +199,8 @@ for (const document of lifecycleDocuments) {
 for (const document of markdownDocuments) {
   const absoluteDocument = resolve(repositoryRoot, document);
   const content = await readFile(absoluteDocument, "utf8");
-  const bounds = documentBounds.get(document) ?? defaultBounds;
-  const byteCount = Buffer.byteLength(content);
-  const lineCount = content === "" ? 0 : content.split(/\r?\n/u).length;
+  const bounds = documentBounds.get(document) ?? defaultDocumentBound;
+  const { bytes: byteCount, lines: lineCount } = boundedDocumentSize(content);
   if (byteCount > bounds.bytes) {
     failures.push(
       `${document}: ${byteCount} bytes exceeds the ${bounds.bytes}-byte document bound; split independent concerns.`,
