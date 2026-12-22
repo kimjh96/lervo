@@ -1,7 +1,8 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+
+import { execFile } from "@lervo/bounded-process";
 import { sha256 } from "./integrity.js";
 import type { DocumentFreshnessAssessmentV1 } from "./document-freshness-assessment.js";
 

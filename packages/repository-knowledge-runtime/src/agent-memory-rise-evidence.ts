@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile } from "@lervo/bounded-process";
 
 import type { StoredAgentMemory } from "./agent-memory-store.js";
 

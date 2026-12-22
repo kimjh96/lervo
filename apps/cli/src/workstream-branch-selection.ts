@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { gitCheckedOutBranchFromFiles } from "@lervo/orchestrator";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 import {

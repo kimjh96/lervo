@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile } from "@lervo/bounded-process";
 
 import type { QueuedAgentMemoryTurn } from "./agent-memory-queue.js";
 import { extractPracticeSteps } from "./practice-transcript.js";

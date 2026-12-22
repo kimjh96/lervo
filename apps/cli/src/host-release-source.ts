@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile } from "@lervo/bounded-process";
 
 import { CommandFailure } from "./command-error-output.js";
 import { publishedReleases } from "./host-follow-policy.js";

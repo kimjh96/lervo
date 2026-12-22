@@ -1,0 +1,98 @@
+// Node's `execFile`, with a time limit that never loses an answer the process already gave
+// (ADR-0892).
+import {
+  execFile as nodeExecFile,
+  type ChildProcess,
+  type ExecFileOptions,
+} from "node:child_process";
+import { promisify } from "node:util";
+
+/** How long a stopped process may take to end and close its output before the output is cut. */
+const STOPPED_PROCESS_CLOSE_MS = 1_000;
+
+type Output = string | Buffer;
+type Callback = (error: Error | null, stdout: Output, stderr: Output) => void;
+
+interface Call {
+  file: string;
+  args: readonly string[];
+  options: ExecFileOptions;
+  callback: Callback;
+}
+
+/** Reads `execFile`'s overloads: the arguments, the options, and the callback are each optional. */
+function readCall(file: string, rest: readonly unknown[]): Call {
+  const callback = rest.find((value): value is Callback => typeof value === "function");
+  const args = rest.find((value): value is readonly string[] => Array.isArray(value));
+  const options = rest.find(
+    (value): value is ExecFileOptions =>
+      typeof value === "object" && value !== null && !Array.isArray(value),
+  );
+  return {
+    file,
+    args: args ?? [],
+    options: options ?? {},
+    callback: callback ?? (() => undefined),
+  };
+}
+
+/**
+ * Node's own `timeout` closes the output before it stops the process. When this process was
+ * blocked past the limit, that timer runs before the output is read, so a process that had already
+ * answered and exited 0 came back as a success with empty output. Here the limit only stops the
+ * process: an answer already written is still read, and output that had to be cut is an error with
+ * `killed` true, never an answer.
+ */
+function runWithinLimit(call: Call, limitMs: number): ChildProcess {
+  let cut = false;
+  let closing: NodeJS.Timeout | undefined;
+  const child = nodeExecFile(
+    call.file,
+    call.args,
+    { ...call.options, timeout: 0 },
+    (error, stdout, stderr) => {
+      clearTimeout(limit);
+      clearTimeout(closing);
+      const lost =
+        cut && error === null
+          ? Object.assign(new Error(`${call.file} output was cut at its limit`), { killed: true })
+          : error;
+      call.callback(lost, stdout, stderr);
+    },
+  );
+  const limit = setTimeout(() => {
+    child.kill(call.options.killSignal);
+    // A process it started can keep the output open after it ended itself.
+    closing = setTimeout(() => {
+      cut = true;
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, STOPPED_PROCESS_CLOSE_MS);
+  }, limitMs);
+  return child;
+}
+
+function run(file: string, ...rest: unknown[]): ChildProcess {
+  const call = readCall(file, rest);
+  const limitMs = call.options.timeout ?? 0;
+  return limitMs > 0
+    ? runWithinLimit(call, limitMs)
+    : nodeExecFile(call.file, call.args, call.options, call.callback);
+}
+
+/** As Node's: the promise carries `child`, and a rejection carries `stdout` and `stderr`. */
+function runAsPromise(file: string, ...rest: unknown[]) {
+  let child: ChildProcess | undefined;
+  const answer = new Promise<{ stdout: Output; stderr: Output }>((resolve, reject) => {
+    child = run(file, ...rest, (error: Error | null, stdout: Output, stderr: Output) => {
+      if (error === null) resolve({ stdout, stderr });
+      else reject(Object.assign(error, { stdout, stderr }));
+    });
+  });
+  return Object.assign(answer, { child });
+}
+
+/** Takes the place of `execFile` from `node:child_process`, its `promisify` form included. */
+export const execFile = Object.assign(run, {
+  [promisify.custom]: runAsPromise,
+}) as unknown as typeof nodeExecFile;

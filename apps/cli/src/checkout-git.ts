@@ -1,7 +1,7 @@
 // Git reads in a conversation's checkout (Lervo ADE coordination, "Reconciliation"): bounded by
 // the caller's deadline, never redirected to another repository, and without optional locks, so a
 // read never races the agent's own Git.
-import { execFile } from "node:child_process";
+import { execFile } from "@lervo/bounded-process";
 
 /** Enough for well past 10,000 paths of ordinary length; a larger listing fails as unavailable. */
 const MAXIMUM_GIT_OUTPUT_BYTES = 16 * 1024 * 1024;

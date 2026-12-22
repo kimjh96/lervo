@@ -15,6 +15,7 @@
     "build": "tsc --project tsconfig.json && node ../../scripts/distribution/mark-build-output.mjs ."
   },
   "dependencies": {
+    "@lervo/bounded-process": "workspace:*",
     "@lervo/cas": "workspace:*",
     "@lervo/event-contract": "workspace:*",
     "@lervo/event-store-sqlite": "workspace:*",

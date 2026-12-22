@@ -1,8 +1,9 @@
 // What a turn committed, as the Git of its session's worktree says (ADR-0700). A read that cannot
 // finish answers why, never "nothing committed": rule 2 must not send work up on a read it could not
 // make (pli_16a8adf0).
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import type { TurnCommits, TurnCommitsUnread } from "./work-room-port-contract.js";
 import { readFailureLine } from "./work-save-failures.js";

@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { projectTaskQuery } from "@lervo/context";
 import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 import { productDefaultRepositoryKnowledgeRanker } from "@lervo/repository-context";
