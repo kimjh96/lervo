@@ -42,6 +42,8 @@ export type AgentMemoryCycleResult =
       /** Lessons from checks that failed on pushed commits (ADR-0896), and commits given up unread. */
       failedChecks: number;
       pushedHeadsGivenUp: number;
+      /** Pushed commits let go because the repository is on no forge Lervo reads. */
+      pushedHeadsWithoutForge: number;
       rose: number;
       /** Lessons the once-per-checkout backfill marked as named from their paths (#1381). */
       subjectOrigins: number;
@@ -73,6 +75,7 @@ export async function runAgentMemoryCycle(
       releasedByCanon: 0,
       failedChecks: 0,
       pushedHeadsGivenUp: 0,
+      pushedHeadsWithoutForge: 0,
       rose: 0,
       subjectOrigins: 0,
       subjectOriginsFailure: null as string | null,
@@ -135,6 +138,7 @@ export async function runAgentMemoryCycle(
     });
     result.failedChecks = checks?.kept ?? 0;
     result.pushedHeadsGivenUp = checks?.givenUp ?? 0;
+    result.pushedHeadsWithoutForge = checks?.withoutForge ?? 0;
     // ADR-0693 decision 8: team levels and growth, every 6 hours.
     // A failed rise is kept like the anchor steps' failures and runs again when next due.
     const rise = await runAgentMemoryStep({
@@ -147,7 +151,7 @@ export async function runAgentMemoryCycle(
     const idle =
       turns.length === 0 &&
       expired === 0 &&
-      result.failedChecks + result.pushedHeadsGivenUp === 0 &&
+      result.failedChecks + result.pushedHeadsGivenUp + result.pushedHeadsWithoutForge === 0 &&
       result.rose === 0 &&
       result.subjectOrigins === 0 &&
       result.subjectOriginsFailure === null &&

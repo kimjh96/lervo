@@ -17,8 +17,10 @@ const FOLLOWER_LIMIT = 3;
 /** One run of a check on a commit, as any forge reports it. */
 export interface CheckRun {
   readonly id: string;
-  /** The runs started together, whose later checks may only report the earlier ones. */
+  /** The attempt it ran in: the runs started together, whose later checks may only report the earlier. */
   readonly group: string;
+  /** Which check this is a run of. Two checks that only share a name differ in it; reruns do not. */
+  readonly check: string;
   readonly name: string;
   /** Whether it ran nothing itself and only repeats what other runs found. */
   readonly report: boolean;
@@ -74,7 +76,7 @@ export function failedChecks(runs: readonly CheckRun[]): CheckRun[] {
       !runs.some(
         (other) =>
           other.id !== run.id &&
-          other.name === run.name &&
+          other.check === run.check &&
           (other.outcome === "passed" || other.outcome === "failed") &&
           startedAfter(other, run),
       ),
@@ -82,7 +84,7 @@ export function failedChecks(runs: readonly CheckRun[]): CheckRun[] {
   const own = failed.filter(({ report }) => !report);
   if (own.length > 0) return own;
   const newest = new Map<string, CheckRun>();
-  for (const run of [...failed].sort(byStart)) newest.set(run.name, run);
+  for (const run of [...failed].sort(byStart)) newest.set(run.check, run);
   return [...newest.values()];
 }
 
@@ -121,20 +123,24 @@ function followersText(names: readonly string[]): string {
 /**
  * The failures as lessons, each with the checks that only followed it: one that started after
  * another of its group had failed and names no file of the change, such as a summary of the jobs
- * before it. Failures that say the same are one lesson.
+ * before it. One that followed only a cancelled run of its group teaches nothing. Failures that say
+ * the same are one lesson. `runs` are all runs of the commit.
  */
 export function failedCheckLessons(
   commit: string,
   failures: readonly FailedCheck[],
+  runs: readonly CheckRun[],
 ): FailedCheckLesson[] {
+  const cancelled = runs.filter(({ outcome }) => outcome === "cancelled");
   const causes: { readonly failure: FailedCheck; readonly followers: string[] }[] = [];
   for (const failure of [...failures].sort((left, right) => byStart(left.check, right.check))) {
-    const cause = causes.find(
-      ({ failure: earlier }) =>
-        earlier.check.group === failure.check.group && startedAfter(failure.check, earlier.check),
-    );
-    if (failure.files.length > 0 || cause === undefined) causes.push({ failure, followers: [] });
-    else cause.followers.push(failure.check.name);
+    const follows = (earlier: CheckRun) =>
+      failure.files.length === 0 &&
+      earlier.group === failure.check.group &&
+      startedAfter(failure.check, earlier);
+    const cause = causes.find(({ failure: earlier }) => follows(earlier.check));
+    if (cause !== undefined) cause.followers.push(failure.check.name);
+    else if (!cancelled.some(follows)) causes.push({ failure, followers: [] });
   }
   const lessons = causes.map(({ failure, followers }) => {
     const { check, reason, unread, files } = failure;

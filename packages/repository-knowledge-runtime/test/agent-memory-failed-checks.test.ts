@@ -15,7 +15,7 @@ import {
   listPushedHeads,
   PUSHED_HEADS,
 } from "../src/agent-memory-pushed-heads.js";
-import type { CheckForge } from "../src/check-forge.js";
+import { CheckForgeError, type CheckForge } from "../src/check-forge.js";
 
 vi.mock("../src/agent-memory-from-work.js", () => ({ recordWorkMemory: vi.fn() }));
 const record = vi.mocked(recordWorkMemory);
@@ -73,6 +73,7 @@ async function repository() {
 const failed: CheckRun = {
   id: "1",
   group: "g",
+  check: "Test",
   name: "Test",
   report: false,
   outcome: "failed",
@@ -105,7 +106,12 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     const forge = forgeOf([failed]);
     await push(root, [first]);
     // The newest push of its branch, not merged: its checks may still be answered by another push.
-    expect(await step(root, forge, minutes(60))).toEqual({ kept: 0, givenUp: 0, unread: null });
+    expect(await step(root, forge, minutes(60))).toEqual({
+      kept: 0,
+      givenUp: 0,
+      withoutForge: 0,
+      unread: null,
+    });
     await push(root, [await commit("src/a.ts")], 61);
     expect(forge.checks).not.toHaveBeenCalled();
     expect((await step(root, forge, minutes(65))).kept).toBe(1);
@@ -161,18 +167,67 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect(written()[0]!.paths).toEqual(["src/a.ts", "src/fix.ts"]);
   });
 
+  it.each([
+    ["the whole change when the next push left it alone", "broke", ["src/a.ts", "src/b.ts"]],
+    ["the file the reason names in the fix", "docs/unrelated.md:3 is wrong", ["docs/unrelated.md"]],
+    [
+      "the change when it names a file neither touched",
+      "src/outside.ts:3",
+      ["src/a.ts", "src/b.ts"],
+    ],
+  ])("names %s", async (_what, reason, paths) => {
+    const { root, commit } = await repository();
+    await push(root, [await commit("src/a.ts", "src/b.ts"), await commit("docs/unrelated.md")]);
+    const forge = forgeOf([failed], async () => reason);
+    await step(root, forge, minutes(10));
+    expect(written()[0]!.paths).toEqual(paths);
+  });
+
+  it("lets every head go, with a count, when no forge holds the repository", async () => {
+    const { root, commit } = await repository();
+    await push(root, [await commit("a.ts"), await commit("b.ts")]);
+    const none = forgeOf([failed]);
+    none.checks.mockRejectedValue(new CheckForgeError("forge_unsupported"));
+    const gone = { kept: 0, givenUp: 0, withoutForge: 2, unread: null };
+    expect(await step(root, none, minutes(10))).toEqual(gone);
+    expect(failedChecksUnread(gone)).toBeNull();
+    expect((await step(root, none, minutes(1_440))).withoutForge).toBe(0);
+    expect(none.checks).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a head while nobody is signed in to the forge", async () => {
+    const { root, commit } = await repository();
+    await push(root, [await commit("a.ts"), await commit("b.ts")]);
+    const signedOut = forgeOf([failed]);
+    signedOut.checks.mockRejectedValue(new CheckForgeError("forge_signed_out"));
+    const { unread } = await step(root, signedOut, minutes(10));
+    expect(unread).toMatchObject({
+      heads: 1,
+      reason: expect.stringMatching(/^forge_signed_out: /u),
+    });
+    expect((await listPushedHeads(root, minutes(10))).heads).toHaveLength(2);
+  });
+
   it("keeps nothing and lets the head go when no check failed", async () => {
     const { root, commit } = await repository();
     await push(root, [await commit("a.ts")]);
     const passed = forgeOf([{ ...failed, outcome: "passed" }]);
-    expect(await step(root, passed, minutes(1_440))).toEqual({ kept: 0, givenUp: 0, unread: null });
+    expect(await step(root, passed, minutes(1_440))).toEqual({
+      kept: 0,
+      givenUp: 0,
+      withoutForge: 0,
+      unread: null,
+    });
     expect(await readdir(resolve(root, PUSHED_HEADS))).toEqual([]);
   });
 
   it("waits for running checks an hour at a time, and a day at most", async () => {
     const { root, commit } = await repository();
     await push(root, [await commit("a.ts"), await commit("b.ts")]);
-    const forge = forgeOf([failed, { ...failed, id: "2", name: "Slow", outcome: null }]);
+    const forge = forgeOf([
+      failed,
+      { ...failed, id: "2", check: "Slow", name: "Slow", outcome: null },
+    ]);
     expect((await step(root, forge, minutes(10))).unread).toBeNull();
     await step(root, forge, minutes(69));
     expect(forge.checks).toHaveBeenCalledTimes(1);
@@ -189,7 +244,12 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
       checks: async () => Promise.reject(new Error("forge down")),
       reason: async () => null,
     };
-    const unread = { kept: 0, givenUp: 0, unread: { heads: 1, reason: "forge down" } };
+    const unread = {
+      kept: 0,
+      givenUp: 0,
+      withoutForge: 0,
+      unread: { heads: 1, reason: "forge down" },
+    };
     expect(await step(root, down, minutes(10))).toEqual(unread);
     // A cycle that reads nothing still reports the wait, so the failure is not cleared unread.
     expect(await step(root, down, minutes(15))).toEqual(unread);
@@ -197,6 +257,7 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect(await step(root, forgeOf([failed]), minutes(70))).toEqual({
       kept: 1,
       givenUp: 0,
+      withoutForge: 0,
       unread: null,
     });
   });

@@ -14,6 +14,7 @@ const minute = (at: number) => new Date(Date.UTC(2026, 11, 22, 10, at)).toISOStr
 const run = (id: string, over: Partial<CheckRun> = {}): CheckRun => ({
   id,
   group: "g1",
+  check: over.name ?? "Test",
   name: "Test",
   report: false,
   outcome: "failed",
@@ -28,6 +29,10 @@ const failure = (check: CheckRun, over: Partial<FailedCheck> = {}): FailedCheck 
   files: ["src/a.ts"],
   ...over,
 });
+
+/** The lessons of failures among the runs of the commit, which are the failures alone by default. */
+const lessonsOf = (failures: readonly FailedCheck[], others: readonly CheckRun[] = []) =>
+  failedCheckLessons(commit, failures, [...failures.map(({ check }) => check), ...others]);
 
 describe("the checks that failed on a commit (ADR-0896)", () => {
   const later = { startedAt: minute(6), completedAt: minute(9) };
@@ -44,6 +49,11 @@ describe("the checks that failed on a commit (ADR-0896)", () => {
       run("other", { name: "Lint" }),
     ];
     expect(failedChecks(runs).map(({ id }) => id)).toEqual(ids);
+  });
+
+  it("keeps a failure when another check of the same name passed later", () => {
+    const namesake = run("2", { ...later, group: "g2", check: "other/Test", outcome: "passed" });
+    expect(failedChecks([run("1"), namesake]).map(({ id }) => id)).toEqual(["1"]);
   });
 
   it("leaves out runs that were only cancelled, skipped, or passed", () => {
@@ -80,7 +90,7 @@ describe("a check that only reports other runs (ADR-0896)", () => {
 
 describe("what a failed check teaches (ADR-0896)", () => {
   it("names the check, the commit, and the reason, under a subject of its own", () => {
-    const [lesson, ...rest] = failedCheckLessons(commit, [failure(run("1"))]);
+    const [lesson, ...rest] = lessonsOf([failure(run("1"))]);
     expect(rest).toEqual([]);
     expect(lesson).toMatchObject({
       text: 'Check "Test" failed at eeeeeeeee: src/a.ts:1 broke',
@@ -90,15 +100,14 @@ describe("what a failed check teaches (ADR-0896)", () => {
   });
 
   it("keeps one subject when only a line number or a duration changed", () => {
-    const subject = (reason: string) =>
-      failedCheckLessons(commit, [failure(run("1"), { reason })])[0]!.subject;
+    const subject = (reason: string) => lessonsOf([failure(run("1"), { reason })])[0]!.subject;
     expect(subject("a.ts:1 took 20ms")).toBe(subject("a.ts:7 took 31ms"));
     expect(subject("a.ts:1 took 20ms")).not.toBe(subject("b.ts:1 took 20ms"));
   });
 
   it("keeps the last whole lines within the bound and says how many it left out", () => {
     const reason = Array.from({ length: 60 }, (_, at) => `line ${at} ${"x".repeat(40)}`).join("\n");
-    const { text } = failedCheckLessons(commit, [failure(run("1"), { reason })])[0]!;
+    const { text } = lessonsOf([failure(run("1"), { reason })])[0]!;
     expect([...text].length).toBeLessThanOrEqual(AGENT_MEMORY_TEXT_LIMIT);
     const kept = text.match(/line \d+/gu)!;
     expect(kept.at(-1)).toBe("line 59");
@@ -107,7 +116,7 @@ describe("what a failed check teaches (ADR-0896)", () => {
 
   it("tells a reason that could not be read from one that was not given", () => {
     const text = (over: Partial<FailedCheck>) =>
-      failedCheckLessons(commit, [failure(run("1"), { reason: null, ...over })])[0]!.text;
+      lessonsOf([failure(run("1"), { reason: null, ...over })])[0]!.text;
     expect(text({ unread: true })).toContain("its reason could not be read.");
     expect(text({ unread: false })).toContain("it gave no reason.");
   });
@@ -115,7 +124,7 @@ describe("what a failed check teaches (ADR-0896)", () => {
   it("names a later check of the group with no file as a follower, not a lesson", () => {
     const after = { startedAt: minute(6), completedAt: minute(7) };
     const summary = failure(run("2", { ...after, name: "Summary" }), { files: [] });
-    const lessons = failedCheckLessons(commit, [summary, failure(run("1"))]);
+    const lessons = lessonsOf([summary, failure(run("1"))]);
     expect(lessons.map(({ text }) => text)).toEqual([
       'Check "Test" failed at eeeeeeeee: src/a.ts:1 broke Then failed: Summary.',
     ]);
@@ -123,23 +132,51 @@ describe("what a failed check teaches (ADR-0896)", () => {
 
   it("keeps one subject when only the commit a reason prints differs", () => {
     const subjectOf = (sha: string) =>
-      failedCheckLessons(commit, [failure(run("1"), { reason: `${sha} does not merge` })])[0]
-        ?.subject;
+      lessonsOf([failure(run("1"), { reason: `${sha} does not merge` })])[0]?.subject;
     expect(subjectOf("a4346cf58de4")).toBe(subjectOf("bd9c0f8e1277"));
   });
 
   it("keeps two failures that say the same as one lesson", () => {
     const again = failure(run("2", { group: "g2" }), { reason: "src/a.ts:9 broke" });
-    expect(failedCheckLessons(commit, [failure(run("1")), again])).toHaveLength(1);
+    expect(lessonsOf([failure(run("1")), again])).toHaveLength(1);
   });
 
   it("keeps a later check that names a file, and one whose start is unknown", () => {
     const after = { startedAt: minute(6), completedAt: minute(7) };
     const own = failure(run("2", { ...after, name: "Lint" }));
     const unknown = failure(run("3", { startedAt: null, name: "Audit" }), { files: [] });
-    const names = failedCheckLessons(commit, [own, failure(run("1")), unknown]).map(
+    const names = lessonsOf([own, failure(run("1")), unknown]).map(
       ({ text }) => /"(.+?)"/u.exec(text)?.[1],
     );
     expect(names).toEqual(["Audit", "Test", "Lint"]);
+  });
+});
+
+describe("a check that failed after a cancelled run (ADR-0896)", () => {
+  const cancelled = (over: Partial<CheckRun> = {}) =>
+    run("0", { name: "Build", outcome: "cancelled", completedAt: minute(2), ...over });
+  const summary = (over: Partial<FailedCheck> = {}) =>
+    failure(run("2", { name: "Summary", startedAt: minute(3) }), {
+      reason: "a job did not pass",
+      files: [],
+      ...over,
+    });
+
+  it("teaches nothing when it only followed the cancelled run", () => {
+    expect(lessonsOf([summary()], [cancelled()])).toEqual([]);
+  });
+
+  it.each([
+    ["names a file", summary({ files: ["src/a.ts"] }), cancelled()],
+    ["ran in another attempt", summary(), cancelled({ group: "g0" })],
+    ["started before the cancelled run ended", summary(), cancelled({ completedAt: minute(4) })],
+  ])("keeps its lesson when it %s", (_what, failed, other) => {
+    expect(lessonsOf([failed], [other])).toHaveLength(1);
+  });
+
+  it("is still named by the failure it followed", () => {
+    const cause = failure(run("1", { completedAt: minute(1) }));
+    const texts = lessonsOf([summary(), cause], [cancelled()]).map(({ text }) => text);
+    expect(texts).toEqual([expect.stringContaining("Then failed: Summary.")]);
   });
 });

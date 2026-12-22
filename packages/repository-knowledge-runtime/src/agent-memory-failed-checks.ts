@@ -19,7 +19,7 @@ import {
   type PushedHead,
 } from "./agent-memory-pushed-heads.js";
 import type { AgentMemoryEvidenceCheck } from "./agent-memory-store.js";
-import type { CheckForge } from "./check-forge.js";
+import { CheckForgeError, type CheckForge } from "./check-forge.js";
 
 /**
  * Keeps the checks that failed on a pushed commit as lessons of the agent that pushed it (ADR-0896).
@@ -33,7 +33,7 @@ const SETTLE_MS = 10 * 60_000;
 const LATEST_MS = 24 * 3_600_000;
 /** A head whose read settled nothing is not read again sooner. */
 const RETRY_MS = 3_600_000;
-/** Heads one cycle reads, so a queue that grew offline does not hold the cycle: one took 4 to 13 s. */
+/** Heads one cycle reads, so a queue that grew offline does not hold the cycle: one took 1 to 24 s. */
 const HEADS_PER_CYCLE = 4;
 
 export interface KeptFailedChecks {
@@ -41,6 +41,8 @@ export interface KeptFailedChecks {
   readonly kept: number;
   /** Heads given up before their checks were read. */
   readonly givenUp: number;
+  /** Heads let go because no forge Lervo reads holds the repository: no check of theirs exists. */
+  readonly withoutForge: number;
   /** Heads whose last read failed, and why the newest did; null when none did. */
   readonly unread: { readonly heads: number; readonly reason: string } | null;
 }
@@ -61,13 +63,13 @@ function pushedAfter(head: PushedHead, heads: readonly PushedHead[]): PushedHead
 }
 
 /**
- * What the failed runs said, with the change's files each names. A log also names the tools it ran,
- * so a file outside the change says nothing of what to fix; the push that fixed it does.
+ * What the failed runs said, with the files each names among those the change and its fix touched. A
+ * log also names the tools it ran, so any other file says nothing of what to fix.
  */
 async function readFailures(
   forge: CheckForge,
   runs: readonly CheckRun[],
-  changed: readonly string[],
+  touched: readonly string[],
   late: boolean,
 ): Promise<FailedCheck[]> {
   const failures: FailedCheck[] = [];
@@ -84,20 +86,24 @@ async function readFailures(
       check,
       reason,
       unread,
-      files: namedFiles(reason ?? "", { changed, repository: [] }),
+      files: namedFiles(reason ?? "", { changed: touched, repository: [] }),
     });
   }
   return failures;
 }
 
-/** The files a lesson is delivered on: the ones it names and the fix touched, else the change's. */
+/**
+ * The files a lesson is delivered on: the ones it names and the fix touched. When it names none and
+ * the next push left the change's files alone, that push fixed nothing known, so the change's.
+ */
 function lessonFiles(
   named: readonly string[],
   fixed: readonly string[],
   changed: readonly string[],
 ): string[] {
+  if (named.length === 0 && !fixed.some((path) => changed.includes(path)))
+    return lessonPaths(changed);
   const about = [...new Set([...named, ...fixed])];
-  if (about.length === 0) return lessonPaths(changed);
   return lessonPaths(about.length > AGENT_MEMORY_LIST_LIMIT && named.length > 0 ? named : about);
 }
 
@@ -116,8 +122,8 @@ async function settleHead(
   if (failed.length === 0) return 0;
   const changed = await changedFiles(root, head.commit, base);
   const fixed = next === undefined ? [] : await fixedFiles(root, head.commit, next.commit);
-  const failures = await readFailures(forge, failed, changed, late);
-  const lessons = failedCheckLessons(head.commit, failures);
+  const failures = await readFailures(forge, failed, [...new Set([...changed, ...fixed])], late);
+  const lessons = failedCheckLessons(head.commit, failures, runs);
   for (const { subject, text, files } of lessons) {
     const refused = await recordWorkMemory(
       store,
@@ -139,7 +145,7 @@ async function settleHead(
 export async function keepFailedChecks(input: FailedChecksInput): Promise<KeptFailedChecks> {
   const { root, now } = input;
   const { heads, givenUp } = await listPushedHeads(root, now);
-  if (heads.length === 0) return { kept: 0, givenUp, unread: null };
+  if (heads.length === 0) return { kept: 0, givenUp, withoutForge: 0, unread: null };
   const base = await baseRef(root);
   const unread = new Map(
     heads.flatMap((head) =>
@@ -171,6 +177,10 @@ export async function keepFailedChecks(input: FailedChecksInput): Promise<KeptFa
         await removePushedHead(root, head);
       }
     } catch (error) {
+      if (error instanceof CheckForgeError && error.code === "forge_unsupported") {
+        for (const waiting of heads) await removePushedHead(root, waiting);
+        return { kept, givenUp, withoutForge: heads.length, unread: null };
+      }
       const reason = said(error);
       unread.set(head.commit, reason);
       await holdPushedHead(root, head, reason, now);
@@ -180,6 +190,7 @@ export async function keepFailedChecks(input: FailedChecksInput): Promise<KeptFa
   return {
     kept,
     givenUp,
+    withoutForge: 0,
     unread: reason === undefined ? null : { heads: unread.size, reason },
   };
 }

@@ -13,22 +13,25 @@ A pull request check that fails says what was wrong and where. The agent that pu
 
 1. **A push is queued, not watched.** When a turn ends, Lervo already looks at the commits it pushed. It now also queues each of them with the agent and the branch. A push that cannot be queued keeps the turn's marker, so the next turn end tries again.
 2. **A commit is read once its checks are settled.** That is when a later push replaced it, the default branch holds it, or a day passed, and never within ten minutes of the push. The knowledge resident reads it in the background, at most four commits a cycle.
-3. **Only a failure that stood counts.** A cancelled or skipped run judged nothing. A failure that a later run of the same check passed is left out.
-4. **A report is not a cause.** A check that ran no job, only posted a result, is left out when a job failed. A job that started after another job of its group failed, and that names no file of the change, is named in that job's lesson.
-5. **The lesson is in the check's own words:** its name, the commit, and the end of its reason. It is on the files of the change that the reason names and those the next push fixed, else on the files of the change. A file outside the change is not used, because a log also names the tools it ran.
+3. **Only a failure that stood counts.** A cancelled or skipped run judged nothing. A failure that a later run of the same check passed is left out. A run is of the same check when the same workflow ran the same job, in any attempt or for any event. Two checks that only share a name are not, and when the workflow is unknown the failure stays.
+4. **A report is not a cause.** A check that ran no job, only posted a result, is left out when a job failed. A job that started after another job of its group failed, and that names no file of the change, is named in that job's lesson. One that started after a cancelled job of its attempt ended, names no file, and followed no failure teaches nothing: it repeats the cancellation.
+5. **The lesson is in the check's own words:** its name, the commit, and the end of its reason. It is on the files that the reason names, among those the change or the next push touched, and on those the next push touched. When the reason names none and the next push left the change's files alone, it is on the whole change. A file neither touched is not used, because a log also names the tools it ran.
 6. **It is delivered as a review's reason is,** before an edit of its files: after what a review sent back, and before other memory.
-7. **GitHub is behind a port** (`CheckForge`: the runs of a commit, and the reason of one run). One adapter runs `gh`. The rest names no forge.
-8. **Unread is said.** While a commit's checks cannot be read, the step counts as failed and `agent_memory_step_failed` shows it. The commit is tried again after an hour, and given up, with a count, after seven days or past 256 waiting commits.
+7. **GitHub is behind a port** (`CheckForge`: the runs of a commit, and the reason of one run). One adapter runs `gh`. The rest names no forge. A read that fails gives a fixed code, never what `gh` printed: `forge_unsupported`, `forge_tool_missing`, `forge_signed_out`, `forge_refused`, or `forge_unanswered`.
+8. **Unread is said.** While a commit's checks cannot be read, the step counts as failed and `agent_memory_step_failed` shows it. The commit is tried again after an hour, and given up, with a count, after seven days or past 256 waiting commits. A repository with no remote on GitHub has no check to read: its waiting commits are let go with a count, and the step does not fail.
 
 **What this keeps of ADR-0700.** No agent is called, no record moves, and nothing waits for a check. A check that fails later is still new work. Only a lesson is written.
 
 ## Consequences
 
-- A repository whose remote is not on GitHub, or a host where `gh` is not signed in, shows the unread failure after an agent pushes there.
+- A host where `gh` is not signed in shows `forge_signed_out` after an agent pushes there, even for a repository that is not on GitHub: `gh` asks for the sign-in before it looks at the remote.
+- A real failure that names no file is lost when its job started after a cancelled job of the same attempt. Its commit shows only the cancellation, and nothing in the runs tells the two apart.
+- A test that broke outside the change and its fix is named in the lesson's text, not in its files.
 - A job that only followed another keeps its name in the lesson, not its reason.
 - A merge conflict names no file, so its lesson is on the files, or the directories, of the whole change.
-- Four real failed commits took 3.5 to 13.1 seconds each to read on 2026-12-23, nearly all of it waiting for GitHub.
+- Knowing the workflow and the attempt costs one more GitHub read for a commit with a failure, and one for each failing workflow run that was run again. Sixteen real failed commits took 1.1 to 24.0 seconds each to list on 2026-12-23, three at a time; the slowest had 334 runs. One of them went unanswered once and was read the next time.
+- Of those sixteen, twelve had failed only after a cancellation and give no lesson; the other four give five lessons.
 
 ## Verification
 
-Tests cover the queue and its bounds, when a commit is due, reruns, cancelled runs, reports and followers, the files of a lesson, the `gh` adapter, the resident's step with its unread failure, and the order before an edit. How many failed checks become lessons over seven days, and whether the same failure returns less, is measured on the installed build; until then it is unknown.
+Tests cover the queue and its bounds, when a commit is due, reruns, namesakes, cancelled runs, reports and followers, the files of a lesson, the `gh` adapter, the resident's step with its unread failure, and the order before an edit. How many failed checks become lessons over seven days, and whether the same failure returns less, is measured on the installed build; until then it is unknown.
