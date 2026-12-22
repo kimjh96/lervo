@@ -125,7 +125,7 @@ function effects(state: {
       notOpen: async () => void reports.push("not open"),
       closing: async (_launch, { worktree, carry }) => {
         if (state.carryFails === true)
-          throw Object.assign(new Error("not carried"), { code: "lervo_files_not_carried" });
+          throw Object.assign(new Error("not carried"), { code: "worktree_files_not_carried" });
         changes.push(
           `recorded ${worktree}${carry.length === 0 ? "" : ` carrying ${carry.join(",")}`}`,
         );

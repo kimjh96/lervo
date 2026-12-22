@@ -14,13 +14,13 @@ import {
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
 
 const carrying = vi.hoisted(() => ({ fails: false }));
-vi.mock("../src/conversation-worktree-lervo-files.js", async (original) => {
-  const actual = await original<typeof import("../src/conversation-worktree-lervo-files.js")>();
+vi.mock("../src/conversation-worktree-carry.js", async (original) => {
+  const actual = await original<typeof import("../src/conversation-worktree-carry.js")>();
   return {
     ...actual,
-    carryLervoFiles: (...arguments_: Parameters<typeof actual.carryLervoFiles>) => {
-      if (carrying.fails) return Promise.reject(new actual.LervoFilesNotCarried(false));
-      return actual.carryLervoFiles(...arguments_);
+    carryFiles: (...arguments_: Parameters<typeof actual.carryFiles>) => {
+      if (carrying.fails) return Promise.reject(new actual.FilesNotCarried(false));
+      return actual.carryFiles(...arguments_);
     },
   };
 });
@@ -86,7 +86,7 @@ describe("recording a worktree as its conversation closes (ADR-0703)", () => {
     carrying.fails = true;
     await mkdir(resolve(worktree, ".lervo/state"), { recursive: true });
     await expect(closing([".lervo/state"], dropped())).rejects.toMatchObject({
-      code: "lervo_files_not_carried",
+      code: "worktree_files_not_carried",
       details: { kept: expect.stringContaining(closedWorktreeFilesDirectory(environment)) },
     });
     const reading = await readConversationCleanupReport(conversationCleanupReportPath(environment));

@@ -36,7 +36,7 @@ export interface RemovedWorktree {
   headRef: string;
   /** Refs that keep the commits only the worktree's reflog reached, for as long. */
   commitRefs?: string[];
-  /** Where Lervo's own files of the worktree were carried, at their paths in it, for as long. */
+  /** Where the files carried out of the worktree are, at their paths in it, for as long. */
   lervoFiles?: string;
 }
 
@@ -94,7 +94,7 @@ export function conversationCleanupReportPath(
   return resolve(dirname(defaultRepositoryRegistryPath(environment)), "conversation-cleanup.json");
 }
 
-/** Where Lervo's own files of removed worktrees are kept, one directory per worktree. */
+/** Where the files carried out of removed worktrees are kept, one directory per worktree. */
 export function closedWorktreeFilesDirectory(environment: NodeJS.ProcessEnv = process.env): string {
   return resolve(dirname(conversationCleanupReportPath(environment)), "closed-worktrees");
 }
@@ -168,7 +168,7 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /**
  * The command that brings a removed worktree back, at its path: on its branch while that holds the
- * commit it had, and else on that commit. Lervo's own files carried out of it come back with it.
+ * commit it had, and else on that commit. The files carried out of it come back with it.
  */
 export function restoreCommand(worktree: RemovedWorktree): string {
   const git = `git -C ${quote(worktree.repositoryRoot)}`;
@@ -222,7 +222,7 @@ export async function recordClosing(
     const stays = current(report, now, dropped);
     const last = stays.at(-1);
     const open = last?.workspaceId === closed.workspaceId ? last : null;
-    // A close that stopped after it carried Lervo's files out keeps where they went.
+    // A close that stopped after it carried files out keeps where they went.
     const { lervoFiles } = open?.worktrees.find((entry) => entry.path === worktree.path) ?? {};
     const worktrees = [
       ...(open?.worktrees.filter((entry) => entry.path !== worktree.path) ?? []),

@@ -105,8 +105,6 @@ async function worktreeOf(
 interface Closing {
   readonly launch: HostedLaunchRecord;
   readonly title: string;
-  /** A close again of what an earlier close left, which also carries out old build output. */
-  readonly again: boolean;
 }
 
 /** Refuses to close a conversation whose worktree still holds work that goes on. */
@@ -153,8 +151,7 @@ async function assertClosable(
     const worktree = own === null ? null : await worktreeOf(effects, root, own);
     if (worktree === null) continue;
     await assertLeft(effects, worktree, workspaceId, waitMs);
-    const check = { buildOutput: closing.again };
-    assertNotOpen(closing, worktree, await effects.closing.state(worktree, check));
+    assertNotOpen(closing, worktree, await effects.closing.state(worktree));
   }
 }
 
@@ -194,7 +191,7 @@ async function closeConversation(
   const { launch, root } = await locate(workspaceId, effects);
   const own = await worktreeOf(effects, root, launch);
   const title = await effects.closing.title(launch, own);
-  const closing = { launch, title, again: options.again === true };
+  const closing = { launch, title };
   try {
     await assertClosable(effects, root, closing, options.leaveWaitMs ?? LEAVE_WAIT_MS);
     // What the owner may discard is never discarded here.
@@ -215,7 +212,7 @@ const NOTHING_UNCOMMITTED: ReadonlySet<ConversationKeptReasonV1> = new Set([
 
 /**
  * A worktree of a closing conversation, looked at once more: removed, recorded before it goes, or
- * left and listed, because something in it may be the only copy. One that is left holds no file any
+ * left and listed, because it holds what the close cannot keep. One that is left holds no file any
  * more when nothing in it is uncommitted, so no other agent waits for a conversation that is closed.
  */
 async function removeOrLeave(
@@ -232,7 +229,7 @@ async function removeOrLeave(
   // Work or a file may have come in since the first look.
   await effects.closing.assertFinished(root, launch);
   const endHolds = await effects.conversation.holds(root, workspaceId);
-  const state = await effects.closing.state(worktree, { buildOutput: closing.again });
+  const state = await effects.closing.state(worktree);
   assertNotOpen(closing, worktree, state);
   if (state.kind === "leave") {
     if (NOTHING_UNCOMMITTED.has(state.reason)) await endHolds();
@@ -243,7 +240,7 @@ async function removeOrLeave(
     const { carry, commits } = state;
     recorded = await effects.closing.closing(launch, { root, title, worktree, carry, commits });
   } catch (error) {
-    if (errorCode(error) === "lervo_files_not_carried") return leave("not_removed");
+    if (errorCode(error) === "worktree_files_not_carried") return leave("not_removed");
     throw error;
   }
   try {
