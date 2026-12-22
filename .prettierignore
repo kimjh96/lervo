@@ -582,8 +582,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0175-bounded-git-head-revision-source.md
 # sha256:2f43189c5a9410e6ee0e59c4f07c237d0feba6b32f8bb92336d47d74faaca85f
 /docs/decisions/knowledge/repository/0179-bounded-parser-grade-css-symbol-units.md
-# sha256:ac4b3b1c0d6b6cfd115d7ba2d30936953941556d691537f4ccc4a556fa12ea47
-/docs/decisions/knowledge/repository/0185-profiled-provider-instruction-bridge.md
 # sha256:126e8e6b1f32c7b32e062b1d3ec8391b7348b894715c3605d2d857ac58434e65
 /docs/decisions/knowledge/repository/0188-command-driven-repository-layout-migration.md
 # sha256:80f1f50c17546ed09acc9b08bd816278e82aebc640b1b3f1e81a3a3dca510bd6
@@ -2776,8 +2774,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/integrated-draft-evidence.md
 # sha256:c715a4b9597fefafaa29bea0eb6c99627be1c38c1c8c607e0e2ae87dbd13e7d8
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/integration-preflight.md
-# sha256:613ab4ac3789e135d5972e755170d30f024f448ad37245b7d6c1c059cfe127da
-/docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/lifecycle-ordering-and-settlement.md
 # sha256:ce76cf6eb60d643feeee13118e3b995b8613b32dab311d6af2fe7c27292583b6
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/output-selection-and-git-mutation.md
 # sha256:9f449a8ebd317ca4e845f764dcc6606daa5b30b79f6e0a907ccb8d7f37aba052

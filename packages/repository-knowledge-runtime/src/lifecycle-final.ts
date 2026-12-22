@@ -27,7 +27,7 @@ import {
   sha256,
   createKnowledgeMigrationPlan,
   applyKnowledgeMigrationPlan,
-  createKnowledgeInstructionBridgePlan,
+  planInstructionBridgeAfterMigration,
   applyKnowledgeInstructionBridgePlan,
   inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
@@ -80,24 +80,7 @@ export async function verifyConvergenceLifecycle(
   // Publication and instruction bridges bind HEAD, so they are planned only after this commit.
   const committed = await commitSettledOutputsAtBoundary(context, state, "lifecycle_verification");
   if (committed !== null) return committed;
-  const bridge = await createKnowledgeInstructionBridgePlan({
-    repositoryRoot: root,
-    provider: "claude",
-  });
-  const migration = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
-  // ADR-0485: a parked exact bridge plan yields to the remaining lifecycle work.
-  const parkedPlans = mergeParkedSources(
-    await carriedParkedSources(context.storage, state),
-    obligationParkedSources(state),
-  );
-  const bridgePending =
-    bridge.status !== "current" &&
-    !lifecyclePlanParked(parkedPlans, "instruction_bridge", sha256(canonicalJson(bridge)));
-  const plan = bridgePending
-    ? bridge
-    : migration.operations.some((operation) => operation.action !== "unchanged")
-      ? migration
-      : null;
+  const plan = await nextLifecyclePlan(context, state);
   if (plan) {
     const bridgePlan = "profile" in plan;
     const paths = plan.operations
@@ -394,4 +377,33 @@ async function currentParkedSources(
       : hashes.get(item.path) === item.contentHash &&
         (item.stage === "canonical" ? assessed.has(item.path) : pending.has(item.path)),
   );
+}
+
+/**
+ * The lifecycle plan this stage applies next: a non-current bridge that is not parked, otherwise a
+ * migration with changed operations. The bridge waits while the migration creates its canonical
+ * entrypoint (ADR-0872); a parked exact bridge plan yields to the remaining work (ADR-0485).
+ */
+async function nextLifecyclePlan(
+  context: ConvergenceRuntimeContext,
+  state: KnowledgeConvergenceInput,
+) {
+  const root = context.storage.paths.repositoryRoot;
+  const migration = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
+  const bridge = await planInstructionBridgeAfterMigration(migration, {
+    repositoryRoot: root,
+    provider: "claude",
+  });
+  const parkedPlans = mergeParkedSources(
+    await carriedParkedSources(context.storage, state),
+    obligationParkedSources(state),
+  );
+  const bridgePending =
+    bridge !== null &&
+    bridge.status !== "current" &&
+    !lifecyclePlanParked(parkedPlans, "instruction_bridge", sha256(canonicalJson(bridge)));
+  if (bridgePending) return bridge;
+  return migration.operations.some((operation) => operation.action !== "unchanged")
+    ? migration
+    : null;
 }
