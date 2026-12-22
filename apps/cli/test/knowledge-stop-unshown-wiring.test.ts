@@ -22,12 +22,15 @@ vi.mock("../src/repository-health-events.js", async (original) => {
       schemaVersion: 1,
       payload: { obligationId: "one", state, failureCode: "knowledge_verification_failed" },
     }) as unknown as EventEnvelope;
+  const stored = [stage(1, ended.since, "attention_required"), stage(2, ended.until, "current")];
   return {
     ...actual,
-    readHealthEventHistoryIncrementally: vi.fn(() => ({
-      complete: true,
-      events: [stage(1, ended.since, "attention_required"), stage(2, ended.until, "current")],
-    })),
+    readHealthEventHistoryIncrementally: vi.fn((_key: string, _events: unknown, now: Date) =>
+      actual.readHealthEventHistory(
+        { list: ({ afterSeq = 0 } = {}) => stored.filter((item) => item.seq > afterSeq) },
+        now,
+      ),
+    ),
   };
 });
 

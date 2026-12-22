@@ -212,6 +212,44 @@ it("reads live heartbeat through the 15-minute reconcile interval and expires ab
   ).toBe("unknown");
 });
 
+it("keeps the recorded convergence across idle and running and drops it on a stop or a recovery", async () => {
+  const path = await root();
+  const live = (state: "idle" | "running" | "busy" | "attention" | "waiting" | "stopped") =>
+    vi.mocked(inspectKnowledgeResidentHealth).mockResolvedValue({
+      status: state === "attention" ? "degraded" : "healthy",
+      state,
+      heartbeatAt: healthNow.toISOString(),
+      reason: null,
+    });
+  const read = async () =>
+    (await readRepositoryHealth({ root: path, now: healthNow, repositoryRevision: healthRevision }))
+      .measures.convergence;
+  // Projected while idle, read while the resident runs the queued work it just woke for.
+  await publishRepositoryHealth(path, healthyProjection());
+  for (const state of ["running", "busy", "idle"] as const) {
+    live(state);
+    expect(await read()).toMatchObject({
+      status: "within_target",
+      value: { residentState: "idle" },
+    });
+  }
+  for (const state of ["attention", "waiting", "stopped"] as const) {
+    live(state);
+    expect(await read()).toMatchObject({
+      status: "unknown",
+      reason: "resident_observation_stale_or_changed",
+    });
+  }
+  const stopped = healthyProjection();
+  stopped.measures.convergence.status = "gap";
+  stopped.measures.convergence.value!.residentState = "attention";
+  await publishRepositoryHealth(path, stopped);
+  live("waiting");
+  expect(await read()).toMatchObject({ status: "gap", value: { residentState: "attention" } });
+  live("running");
+  expect(await read()).toMatchObject({ status: "unknown" });
+});
+
 it("fences an older calculation even when it finishes after a newer same-revision publication", async () => {
   const path = await root();
   const old = await beginRepositoryHealthProjection(path);
