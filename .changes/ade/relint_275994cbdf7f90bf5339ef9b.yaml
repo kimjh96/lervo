@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_275994cbdf7f90bf5339ef9b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The conversation list keeps the reader's place the way the reference chat list does, with the virtualizer's own size adjustments and none of the list's earlier correction logic."
