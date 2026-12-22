@@ -8,14 +8,14 @@
 // It needs the scripted core and two programs, each built with the preview identifier, so the run
 // keeps its own WebKit storage:
 //
-//   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
-//   node scripts/with-shared-target.mjs tauri build --no-bundle \
+//   cargo build --release --locked -p lervo-session-host --example interface
+//   pnpm tauri build --no-bundle \
 //     --config '{"identifier":"dev.lervo.ade.preview","productName":"Lervo Preview"}'
-//   cp <shared target>/release/Lervo <complete>
+//   cp target/release/Lervo <complete>
 //   rm dist/assets/WorkspaceConversation-*.js dist/assets/WorkspaceConversation-*.js.map
-//   node scripts/with-shared-target.mjs tauri build --no-bundle --config \
+//   pnpm tauri build --no-bundle --config \
 //     '{"identifier":"dev.lervo.ade.preview","productName":"Lervo Preview","build":{"beforeBuildCommand":""}}'
-//   cp <shared target>/release/Lervo <missing>
+//   cp target/release/Lervo <missing>
 //
 // Usage: node scripts/measure-restart.mjs <missing> <complete> [light|dark...] > results.json
 // It opens a window on the screen for each theme, so run it while nobody is using the Mac. It
@@ -34,13 +34,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { sharedTargetDir, targetDir } from "./shared-target.mjs";
-import { rerunHolding } from "./target-lock.mjs";
+import { programsDirectory } from "./finished-programs.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const scriptedCore = join(targetDir(root), "release/examples/interface");
+const scriptedCore = join(programsDirectory, "release/examples/interface");
 const THEMES = ["light", "dark"];
 /** The preview build's identity, apart from the installed app's, so the run keeps its own storage. */
 const PREVIEW_NAME = "Lervo Preview";
@@ -175,16 +172,6 @@ async function measure(theme, missing, complete) {
     rmSync(run, { recursive: true, force: true });
   }
 }
-
-// The run serves the shared build cache's scripted core, so it holds the cache while it runs
-// (`target-lock.mjs`).
-const held = rerunHolding(
-  fileURLToPath(import.meta.url),
-  process.argv.slice(2),
-  process.env,
-  sharedTargetDir(root),
-);
-if (held !== null) process.exit(held);
 
 const [missing, complete, ...asked] = process.argv.slice(2);
 if (missing === undefined || complete === undefined || !existsSync(scriptedCore)) {

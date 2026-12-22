@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,11 +15,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   INCREMENTAL_UNUSED_MS,
   pruneDue,
-  pruneSharedTarget,
+  pruneBuildCache,
   UNIT_UNUSED_MS,
   unusedIn,
   // @ts-expect-error The prune is a plain build script without type declarations.
-} from "../scripts/shared-target-prune.mjs";
+} from "../scripts/build-cache-prune.mjs";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -63,7 +71,7 @@ function cache(profile: string, name: string, at: number, bytes = 10) {
 const now = Date.now();
 const day = 24 * 60 * 60 * 1000;
 
-describe("pruning the shared Rust build cache (pli_8be15a11)", () => {
+describe("pruning the shared Rust build cache (ADR-0870)", () => {
   it("drops incremental caches untouched for three days and builds a newer one followed", () => {
     const target = directory();
     const profile = join(target, "debug");
@@ -75,7 +83,7 @@ describe("pruning the shared Rust build cache (pli_8be15a11)", () => {
       caches: ["lervo_session_host-stale"],
       units: [{ place: "deps", stem: "serde-old" }],
     });
-    expect(pruneSharedTarget(target, { now })).toMatchObject({ caches: 1, units: 1 });
+    expect(pruneBuildCache(target, { now })).toMatchObject({ caches: 1, units: 1 });
     expect(existsSync(join(profile, "deps", "libserde-old.rlib"))).toBe(false);
     expect(existsSync(join(profile, ".fingerprint", "serde-old"))).toBe(false);
     expect(existsSync(join(profile, "deps", "libserde-new.rlib"))).toBe(true);
@@ -88,7 +96,7 @@ describe("pruning the shared Rust build cache (pli_8be15a11)", () => {
     const profile = join(target, "debug");
     unit(profile, "serde-only", now - UNIT_UNUSED_MS - day);
     expect(unusedIn(profile, now).units).toEqual([]);
-    pruneSharedTarget(target, { now });
+    pruneBuildCache(target, { now });
     expect(existsSync(join(profile, "deps", "libserde-only.rlib"))).toBe(true);
   });
 
@@ -106,7 +114,7 @@ describe("pruning the shared Rust build cache (pli_8be15a11)", () => {
     // Once its fingerprint is old too, both its output and its fingerprint go.
     unit(profile, "proc_macro2-aaaa", old, { packageStem: "proc-macro2-aaaa" });
     expect(unusedIn(profile, now).units).toEqual([{ place: "deps", stem: "proc_macro2-aaaa" }]);
-    pruneSharedTarget(target, { now });
+    pruneBuildCache(target, { now });
     expect(existsSync(join(profile, "deps", "libproc_macro2-aaaa.rlib"))).toBe(false);
     expect(existsSync(join(profile, ".fingerprint", "proc-macro2-aaaa"))).toBe(false);
     expect(existsSync(join(profile, ".fingerprint", "proc-macro2-bbbb"))).toBe(true);
@@ -117,18 +125,56 @@ describe("pruning the shared Rust build cache (pli_8be15a11)", () => {
     const profile = join(target, "debug");
     unit(profile, "serde-fresh", now, { bytes: 100 });
     cache(profile, "a-1", now, 1000);
-    const trimmed = pruneSharedTarget(target, { bound: 500, now });
+    const trimmed = pruneBuildCache(target, { bound: 500, now });
     expect(existsSync(join(profile, "incremental"))).toBe(false);
     expect(existsSync(join(profile, "deps"))).toBe(true);
     expect(trimmed.after).toBeLessThanOrEqual(500);
-    pruneSharedTarget(target, { bound: 10, now });
-    expect(existsSync(profile)).toBe(false);
+    writeFileSync(join(profile, ".cargo-build-lock"), "");
+    pruneBuildCache(target, { bound: 10, now });
+    expect(readdirSync(profile)).toEqual([".cargo-build-lock"]);
+  });
+
+  it("over the bound, drops another worktree's older builds before the ones in use", () => {
+    const target = directory();
+    const profile = join(target, "debug");
+    unit(profile, "lervo_ade-removed", now - 2 * day, { bytes: 1000 });
+    unit(profile, "lervo_ade-current", now, { bytes: 100 });
+    unit(profile, "serde-only", now - 30 * day, { bytes: 100 });
+    pruneBuildCache(target, { bound: 5000, now });
+    expect(existsSync(join(profile, "deps", "liblervo_ade-removed.rlib"))).toBe(true);
+    pruneBuildCache(target, { bound: 800, now });
+    expect(existsSync(join(profile, "deps", "liblervo_ade-removed.rlib"))).toBe(false);
+    expect(existsSync(join(profile, "deps", "liblervo_ade-current.rlib"))).toBe(true);
+    expect(existsSync(join(profile, "deps", "libserde-only.rlib"))).toBe(true);
+  });
+
+  it("drops an older run of a build script, and keeps the script a newer run used", () => {
+    const target = directory();
+    const profile = join(target, "debug");
+    const old = now - UNIT_UNUSED_MS - day;
+    const script = join(profile, "build", "lervo-ade-script");
+    mkdirSync(script, { recursive: true });
+    age(old, script);
+    for (const [name, at] of [
+      ["lervo-ade-old", old],
+      ["lervo-ade-new", now],
+    ] as const) {
+      const out = join(profile, "build", name, "out");
+      mkdirSync(out, { recursive: true });
+      age(at, out, join(profile, "build", name));
+    }
+    expect(unusedIn(profile, now).units).toEqual([{ place: "build", stem: "lervo-ade-old" }]);
+    pruneBuildCache(target, { now });
+    expect(readdirSync(join(profile, "build")).sort()).toEqual([
+      "lervo-ade-new",
+      "lervo-ade-script",
+    ]);
   });
 
   it("prunes at most once a day", () => {
     const target = directory();
     expect(pruneDue(target)).toBe(true);
-    pruneSharedTarget(target);
+    pruneBuildCache(target);
     expect(pruneDue(target)).toBe(false);
     age(now - day - 60_000, join(target, ".lervo-pruned"));
     expect(pruneDue(target)).toBe(true);
@@ -139,7 +185,7 @@ describe("the shared cache's size", () => {
   it("counts a file Cargo hard-linked into two places once", async () => {
     const { linkSync } = await import("node:fs");
     // @ts-expect-error The prune is a plain build script without type declarations.
-    const { sizeOf } = await import("../scripts/shared-target-prune.mjs");
+    const { sizeOf } = await import("../scripts/build-cache-prune.mjs");
     const target = directory();
     writeFileSync(join(target, "a"), "x".repeat(100));
     linkSync(join(target, "a"), join(target, "b"));

@@ -12,22 +12,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { GATE_SCENARIOS, judgeRealApp } from "./real-app-gate.mjs";
-import { sharedTargetDir } from "./shared-target.mjs";
-import { rerunHolding } from "./target-lock.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const shared = join(root, "scripts/with-shared-target.mjs");
-
-// The whole check holds the shared build cache, so what it measures is what it built: between
-// steps that each took the lock, another worktree's build could replace `release/Lervo` (Orin on
-// #1185). The steps inside run at once, since they already hold it.
-const held = rerunHolding(
-  fileURLToPath(import.meta.url),
-  process.argv.slice(2),
-  process.env,
-  sharedTargetDir(root),
-);
-if (held !== null) process.exit(held);
 
 /** Runs one build step in the ADE package, and stops the check when it fails. */
 function step(command, args) {
@@ -40,9 +26,7 @@ function step(command, args) {
 }
 
 step("pnpm", ["build"]);
-step(process.execPath, [
-  shared,
-  "cargo",
+step("cargo", [
   "build",
   "--release",
   "--locked",
@@ -51,9 +35,7 @@ step(process.execPath, [
   "--example",
   "interface",
 ]);
-step(process.execPath, [
-  shared,
-  "cargo",
+step("cargo", [
   "build",
   "--release",
   "--locked",

@@ -1,6 +1,7 @@
 // The lervo repository's pre-push check (ADR-0704). Lervo's pre-push hook runs it through
 // `.lervo/hooks/pre-push` with Git's arguments and the pushed refs on standard input. Run by hand,
 // it reads no input and checks the checked-out branch as a push of it would.
+import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
 import { checkPush } from "./lib/pre-push-check.mjs";
@@ -58,3 +59,14 @@ else {
   report(`pre-push: the push is refused. ${result.message}\n`);
   process.exitCode = 1;
 }
+
+// Agents build the ADE with plain Cargo and nothing else runs regularly on this Mac's checkouts, so
+// a push is where the shared Rust build cache is kept under its bound, at most once a day
+// (ADR-0870). It never decides the push.
+const upkeep = spawnSync(
+  process.execPath,
+  [resolve(repositoryRoot, "apps/ade/scripts/prune-build-cache.mjs"), "--when-due"],
+  { stdio: ["ignore", "ignore", "inherit"] },
+);
+if (upkeep.status !== 0)
+  report("pre-push: could not prune the Rust build cache; the next push tries again.\n");

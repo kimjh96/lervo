@@ -5,8 +5,8 @@
 //
 //   pnpm --filter @lervo/ade install:app ade-v0.26.2
 //
-// The whole install holds the shared build cache's lock, so the bundle it copies is the one it
-// built from the tag, and no other worktree's build replaces it between the check and the copy.
+// The clean worktree keeps its finished programs in its own `target`, so the bundle it copies is the
+// one it built from the tag, whatever other worktrees build meanwhile.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -21,10 +21,8 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { installApp, stopMessage } from "./install-steps.mjs";
-import { rerunHolding } from "./target-lock.mjs";
 
 const here = import.meta.dirname;
 const gitPath = (...args) =>
@@ -32,18 +30,6 @@ const gitPath = (...args) =>
     cwd: here,
     encoding: "utf8",
   }).trim();
-
-// The clean worktree is a linked worktree of this checkout, so it builds into the checkout's shared
-// cache (`shared-target.mjs`) unless `CARGO_TARGET_DIR` names another.
-const target =
-  process.env.CARGO_TARGET_DIR || join(gitPath("--git-common-dir"), "lervo-cargo-target", "ade");
-const held = rerunHolding(
-  fileURLToPath(import.meta.url),
-  process.argv.slice(2),
-  process.env,
-  target,
-);
-if (held !== null) process.exit(held);
 
 const [tag] = process.argv.slice(2);
 if (process.platform !== "darwin") {
@@ -98,7 +84,6 @@ try {
     tag ?? "",
     {
       root: gitPath("--show-toplevel"),
-      target,
       applications: "/Applications",
       releases: join(homedir(), "Library/Application Support/Lervo/releases"),
     },

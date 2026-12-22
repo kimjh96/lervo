@@ -4,8 +4,8 @@
 // runs in. It needs the release builds first:
 //
 //   pnpm build
-//   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
-//   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-ade --features tauri/custom-protocol
+//   cargo build --release --locked -p lervo-session-host --example interface
+//   cargo build --release --locked -p lervo-ade --features tauri/custom-protocol
 //
 // Usage: node scripts/measure-webview.mjs [scenario...] > results.json
 // It opens a window on the screen for each scenario, so run it while nobody is using the Mac.
@@ -13,18 +13,14 @@
 // samples, which separates the JavaScript heap from graphics memory.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
+import { programsDirectory } from "./finished-programs.mjs";
 import { comparisons, verdicts } from "./measure-verdicts.mjs";
 import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
-import { sharedTargetDir, targetDir } from "./shared-target.mjs";
-import { rerunHolding } from "./target-lock.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// Cargo builds into the shared target in a linked worktree (`shared-target.mjs`).
-const shell = join(targetDir(root), "release/Lervo");
-const scriptedCore = join(targetDir(root), "release/examples/interface");
+const shell = join(programsDirectory, "release/Lervo");
+const scriptedCore = join(programsDirectory, "release/examples/interface");
 const scenarios = [
   "cold-start",
   "idle-visible",
@@ -160,16 +156,6 @@ async function measure(scenario) {
     await close();
   }
 }
-
-// The measurement runs the shared build cache's release binaries, so it holds the cache while it
-// runs and another worktree cannot rebuild them under it (`target-lock.mjs`).
-const held = rerunHolding(
-  fileURLToPath(import.meta.url),
-  process.argv.slice(2),
-  process.env,
-  sharedTargetDir(root),
-);
-if (held !== null) process.exit(held);
 
 if (!existsSync(shell) || !existsSync(scriptedCore)) {
   process.stderr.write(

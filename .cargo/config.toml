@@ -1,0 +1,15 @@
+# One Rust build cache for every worktree on this Mac (ADE performance, "Build cache"; ADR-0870).
+# It sits at the repository's root because Cargo looks for its configuration from the directory a
+# command runs in, so a plain `cargo test` anywhere in the repository uses it, with no wrapper.
+[build]
+# What Cargo compiles on the way goes here. Only the finished programs go to `apps/ade/target`.
+build-dir = "{cargo-cache-home}/lervo-ade-build"
+# Cargo names a workspace crate's build after its path inside the workspace and judges it by file
+# times, so one worktree took another's build of a crate as its own. This wrapper only runs rustc,
+# but its absolute path is part of that name, so each worktree builds the workspace's crates apart.
+rustc-workspace-wrapper = ".cargo/rustc-in-this-worktree.sh"
+
+[env]
+# Clippy puts its own driver in the wrapper's place. It records this directory with what it checked,
+# so a worktree never shows another's findings. It is also where `clippy.toml` is.
+CLIPPY_CONF_DIR = { value = "apps/ade", relative = true }

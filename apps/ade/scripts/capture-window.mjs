@@ -6,7 +6,7 @@
 //
 // It needs the scripted core first:
 //
-//   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
+//   cargo build --release --locked -p lervo-session-host --example interface
 //
 // Usage: node scripts/capture-window.mjs --theme light|dark --out <directory>
 //          [--scene start] [--frames 1] [--every-ms 100] [--shell <path>]
@@ -15,15 +15,12 @@
 // the terminal's Screen Recording permission.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
-import { fileURLToPath } from "node:url";
 
+import { programsDirectory } from "./finished-programs.mjs";
 import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
-import { sharedTargetDir, targetDir } from "./shared-target.mjs";
-import { rerunHolding } from "./target-lock.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALLED = "/Applications/Lervo.app/Contents/MacOS/Lervo";
 /** What the shell reports when it reads the page's WebKit store in memory only (`measure.rs`). */
 const PRIVATE_STORE = "lervo-measure-private-store";
@@ -75,18 +72,7 @@ if (!existsSync(shell)) fail(`no shell at ${shell}`);
 if (!readFileSync(shell).includes(PRIVATE_STORE))
   fail(`${shell} predates captures kept apart from the user's window; capture a newer build`);
 
-// The scripted core comes from the shared build cache, so once its arguments and shell pass, the
-// capture holds the cache while it runs and another worktree cannot rebuild it underneath
-// (`target-lock.mjs`).
-const held = rerunHolding(
-  fileURLToPath(import.meta.url),
-  process.argv.slice(2),
-  process.env,
-  sharedTargetDir(root),
-);
-if (held !== null) process.exit(held);
-
-const scriptedCore = join(targetDir(root), "release/examples/interface");
+const scriptedCore = join(programsDirectory, "release/examples/interface");
 if (!existsSync(scriptedCore)) fail("Build the scripted core first; see the header.");
 
 const scenario = `${options.scene}-${options.theme}`;

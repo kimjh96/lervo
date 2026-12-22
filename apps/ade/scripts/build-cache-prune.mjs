@@ -1,25 +1,28 @@
-// Pruning the shared Rust build cache (ADE performance, "Build cache"; pli_8be15a11). Cargo hashes
-// the workspace's crates relative to the workspace root, so every linked worktree builds into the
-// same units and a removed worktree leaves nothing of its own. What grows is what builds leave
-// behind: incremental caches and older builds of a crate, from other branches, features, or test
-// targets. The directory grew from 2.5 GB to 7.4 GB in a day. A prune drops what has gone unused
-// and keeps the directory under a bound. It runs under the directory's lock (`target-lock.mjs`),
-// so no build or test reads what it removes; a unit removed too early is built again once, for all.
+// Pruning the Rust build cache every worktree shares (ADR-0870; ADE performance, "Build cache").
+// Worktrees share the builds of dependencies, and each leaves its own builds of the workspace's
+// crates, which a removed worktree never comes back for. Builds also leave incremental caches and
+// older builds from other features or test targets. A prune drops what has gone unused and keeps
+// the cache under a bound. It runs while no Cargo build does (`prune-build-cache.mjs`); a build
+// removed too early is made again once.
 import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The most the shared directory may hold after a prune. */
-export const SHARED_TARGET_BOUND = 16 * 1024 ** 3;
-/** How often the wrapper prunes, at most. */
-export const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
+/** The most the cache may hold after a prune. */
+export const BUILD_CACHE_BOUND = 16 * 1024 ** 3;
+/** How often the cache is pruned, at most. */
+const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
 /** How long an incremental cache may go untouched before it is dropped. */
 export const INCREMENTAL_UNUSED_MS = 3 * 24 * 60 * 60 * 1000;
 /** How long an older build of a crate may stay once a newer build of it came. */
 export const UNIT_UNUSED_MS = 14 * 24 * 60 * 60 * 1000;
+/** The same once the cache is over its bound: long enough to keep every build of one day's work. */
+const UNIT_UNUSED_OVER_BOUND_MS = 24 * 60 * 60 * 1000;
 /** The file whose time says when the directory was last pruned. */
 const STAMP = ".lervo-pruned";
 /** The build profiles Cargo keeps in the directory. */
-const PROFILES = ["debug", "release"];
+export const PROFILES = ["debug", "release"];
+/** The file in a profile that Cargo locks while it builds. */
+export const CARGO_LOCK = ".cargo-build-lock";
 
 /** The newest modification time under `path`, without following links. */
 function newestUnder(path) {
@@ -51,14 +54,31 @@ function fingerprintsOf(profile, stem) {
     .map((name) => join(fingerprints, name));
 }
 
+/** The builds of crates in `directory`, each named by its dep-info file. */
+const crates = (directory) =>
+  readdirSync(directory)
+    .filter((name) => name.endsWith(".d"))
+    .map((name) => name.slice(0, -2))
+    .map((stem) => ({ stem, crate: crateOf(stem), path: join(directory, `${stem}.d`) }));
+
+/**
+ * The build scripts in `directory`. A package has one directory for the script and another for what
+ * running it wrote; a new run does not replace the script, so the two are told apart.
+ */
+const buildScripts = (directory) =>
+  readdirSync(directory).map((stem) => {
+    const path = join(directory, stem);
+    return { stem, crate: `${crateOf(stem)}${existsSync(join(path, "out")) ? " run" : ""}`, path };
+  });
+
 /**
  * What a profile holds that has gone unused at `now`: incremental caches untouched for
  * `INCREMENTAL_UNUSED_MS`, and builds of a crate, by their `<crate>-<hash>` stem, that a newer
- * build of the same crate followed `UNIT_UNUSED_MS` ago or more. Cargo rewrites nothing of a
+ * build of the same crate followed `unitUnusedMs` later or more. Cargo rewrites nothing of a
  * build it reuses, so a crate's only build, or its newest, stays however old it is: a dependency
  * used every day is never rebuilt (Bora on #1186).
  */
-export function unusedIn(profile, now = Date.now()) {
+export function unusedIn(profile, now = Date.now(), unitUnusedMs = UNIT_UNUSED_MS) {
   const incremental = join(profile, "incremental");
   const caches = existsSync(incremental)
     ? readdirSync(incremental).filter(
@@ -66,26 +86,23 @@ export function unusedIn(profile, now = Date.now()) {
       )
     : [];
   const units = [];
-  for (const place of ["deps", "examples"]) {
+  for (const place of ["deps", "examples", "build"]) {
     const directory = join(profile, place);
     if (!existsSync(directory)) continue;
-    const builds = readdirSync(directory)
-      .filter((name) => name.endsWith(".d"))
-      .map((name) => {
-        const stem = name.slice(0, -2);
-        const built = Math.max(
-          newestUnder(join(directory, name)),
-          ...fingerprintsOf(profile, stem).map((path) => newestUnder(path)),
-        );
-        return { stem, crate: crateOf(stem), built };
-      });
+    const builds = (place === "build" ? buildScripts : crates)(directory).map((build) => ({
+      ...build,
+      built: Math.max(
+        newestUnder(build.path),
+        ...fingerprintsOf(profile, build.stem).map((path) => newestUnder(path)),
+      ),
+    }));
     const newest = new Map();
     for (const build of builds)
       newest.set(build.crate, Math.max(newest.get(build.crate) ?? 0, build.built));
     for (const build of builds)
       if (
-        newest.get(build.crate) - build.built >= UNIT_UNUSED_MS &&
-        now - build.built >= UNIT_UNUSED_MS
+        newest.get(build.crate) - build.built >= unitUnusedMs &&
+        now - build.built >= unitUnusedMs
       )
         units.push({ place, stem: build.stem });
   }
@@ -126,31 +143,45 @@ export function pruneDue(target, now = Date.now()) {
   return status === undefined || now - status.mtimeMs >= PRUNE_EVERY_MS;
 }
 
-/**
- * Prunes the shared directory at `target` at `now`: what has gone unused, then, while it holds
- * more than `bound`, the remaining incremental caches, and then the profiles themselves, which the
- * next build makes again. Answers the bytes before and after, and how many caches and units it
- * dropped as unused.
- */
-export function pruneSharedTarget(target, { bound = SHARED_TARGET_BOUND, now = Date.now() } = {}) {
-  const before = sizeOf(target);
+/** Removes what a profile holds, except the lock file: Cargo may be waiting on it. */
+function emptyProfile(profile) {
+  if (!existsSync(profile)) return;
+  for (const name of readdirSync(profile))
+    if (name !== CARGO_LOCK) rmSync(join(profile, name), { recursive: true, force: true });
+}
+
+/** Drops what `unusedIn` finds in every profile and answers how much that was. */
+function dropUnused(target, now, unitUnusedMs) {
   let caches = 0;
   let units = 0;
   for (const name of PROFILES) {
     const profile = join(target, name);
     if (!existsSync(profile)) continue;
-    const unused = unusedIn(profile, now);
+    const unused = unusedIn(profile, now, unitUnusedMs);
     for (const cache of unused.caches)
       rmSync(join(profile, "incremental", cache), { recursive: true, force: true });
     for (const unit of unused.units) removeUnit(profile, unit);
     caches += unused.caches.length;
     units += unused.units.length;
   }
+  return { caches, units };
+}
+
+/**
+ * Prunes the cache at `target` at `now`: what has gone unused, then, while it holds more than
+ * `bound`, the remaining incremental caches, the builds a newer one followed a day later or more,
+ * and last everything, which the next build makes again. Answers the bytes before and after, and
+ * how many caches and builds it dropped as unused.
+ */
+export function pruneBuildCache(target, { bound = BUILD_CACHE_BOUND, now = Date.now() } = {}) {
+  const before = sizeOf(target);
+  const { caches, units } = dropUnused(target, now, UNIT_UNUSED_MS);
   if (sizeOf(target) > bound)
     for (const name of PROFILES)
       rmSync(join(target, name, "incremental"), { recursive: true, force: true });
-  if (sizeOf(target) > bound)
-    for (const name of PROFILES) rmSync(join(target, name), { recursive: true, force: true });
+  const superseded =
+    sizeOf(target) > bound ? dropUnused(target, now, UNIT_UNUSED_OVER_BOUND_MS).units : 0;
+  if (sizeOf(target) > bound) for (const name of PROFILES) emptyProfile(join(target, name));
   writeFileSync(join(target, STAMP), `${new Date(now).toISOString()}\n`);
-  return { before, after: sizeOf(target), caches, units };
+  return { before, after: sizeOf(target), caches, units: units + superseded };
 }

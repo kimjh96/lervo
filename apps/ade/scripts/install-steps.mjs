@@ -56,7 +56,7 @@ const tail = (text, count = 8) => (text ?? "").trimEnd().split("\n").slice(-coun
 
 /**
  * Installs the ADE at `tag` and answers the install record. `paths` gives the checkout (`root`),
- * the shared build cache (`target`), `/Applications` (`applications`), and the release directory
+ * `/Applications` (`applications`), and the release directory
  * (`releases`). `effects.run(command, args, { cwd, env })` answers `{ status, stdout }`; the rest
  * create, rename, remove, write, and hash files. The clean worktree is removed however the install ends.
  */
@@ -92,6 +92,8 @@ export function installApp(tag, paths, effects) {
 /** Builds, checks, and installs from the clean worktree `tree` at `release.commit`. */
 function installFrom(tree, release, paths, effects) {
   const ade = `${tree}/apps/ade`;
+  // Named, so a `CARGO_TARGET_DIR` around the install cannot send the build elsewhere.
+  const programs = `${ade}/target`;
   const step = (code, command, args, options = {}) => {
     const run = effects.run(command, args, { cwd: options.cwd ?? tree, env: options.env });
     if (run.status !== 0) throw new InstallRefused(code, tail(run.stdout) || `${command} failed`);
@@ -115,6 +117,7 @@ function installFrom(tree, release, paths, effects) {
   ]);
   const gate = step("ade_install_gate_failed", process.execPath, ["scripts/check-real-app.mjs"], {
     cwd: ade,
+    env: { CARGO_TARGET_DIR: programs },
   });
   step(
     "ade_install_bundle_failed",
@@ -122,12 +125,12 @@ function installFrom(tree, release, paths, effects) {
     ["scripts/bundle-app.mjs", "--bundles", "app"],
     {
       cwd: ade,
-      env: { LERVO_ADE_REQUIRE_SIGNING: "1" },
+      env: { CARGO_TARGET_DIR: programs, LERVO_ADE_REQUIRE_SIGNING: "1" },
     },
   );
   clean("after building");
 
-  const built = `${paths.target}/release/bundle/macos/Lervo.app`;
+  const built = `${programs}/release/bundle/macos/Lervo.app`;
   step("ade_install_signature_invalid", "codesign", ["--verify", "--deep", "--strict", built]);
   const plist = `${built}/Contents/Info.plist`;
   const shown = step("ade_install_version_mismatch", "/usr/libexec/PlistBuddy", [

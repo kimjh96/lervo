@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d5cf4fb297b69ddda44867d8"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Rust builds in every worktree share one bounded cache under Cargo's home, and each worktree keeps only the programs its own source built."

@@ -11,11 +11,11 @@ const COMMIT = "3d9aef82f0a1b2c3d4e5f60718293a4b5c6d7e8f";
 const STAMP = "20261208T0215Z";
 const PATHS = {
   root: "/repo",
-  target: "/target",
   applications: "/Applications",
   releases: "/releases",
 };
-const BUILT = "/target/release/bundle/macos/Lervo.app";
+const PROGRAMS = "/scratch/tree/apps/ade/target";
+const BUILT = `${PROGRAMS}/release/bundle/macos/Lervo.app`;
 const INSTALLED = "/Applications/Lervo.app";
 const STAGED = `/Applications/.Lervo.app.installing-${STAMP}`;
 const RELEASE = "/releases/ade-0.26.2";
@@ -146,7 +146,11 @@ describe("the ADE install command (pli_770246de)", () => {
       "pnpm install --frozen-lockfile --prefer-offline",
     ]);
     expect(fake.effects[gate + 1]).toBe("node scripts/bundle-app.mjs");
+    expect(fake.environments["node scripts/check-real-app.mjs"]).toEqual({
+      CARGO_TARGET_DIR: PROGRAMS,
+    });
     expect(fake.environments["node scripts/bundle-app.mjs"]).toEqual({
+      CARGO_TARGET_DIR: PROGRAMS,
       LERVO_ADE_REQUIRE_SIGNING: "1",
     });
   });
