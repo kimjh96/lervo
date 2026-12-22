@@ -2180,7 +2180,7 @@
     "description": "Removing refused because the workspace holds uncommitted changes or new files."
   },
   "workspace.retire.failed.workspace_holds_only_copy": {
-    "defaultMessage": "Lervo could not remove this workspace, because it may hold the only copy of something, such as another repository in an ignored folder. Move it out, then try again. (workspace_holds_only_copy)",
+    "defaultMessage": "Lervo could not keep everything here, such as a repository in an ignored folder. Move it out first. (workspace_holds_only_copy)",
     "description": "Removing refused because the workspace holds something Lervo cannot keep a copy of: another repository in a folder Git ignores, an unfinished rebase or merge, or hidden changes. The code in parentheses stays as it is."
   },
   "workspace.retire.failed.workspace_integration_pending": {
