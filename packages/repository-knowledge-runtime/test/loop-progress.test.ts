@@ -2,6 +2,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
+import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 
@@ -108,6 +109,38 @@ it("moves with a long cycle's boundaries, stands still between them, and moves o
     finish();
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(still.at(-1)).toBe(0);
+  } finally {
+    finish();
+    await stop();
+  }
+});
+
+it("moves while its cycle waits behind other repositories, and stands still once admitted and stuck", async () => {
+  let admit!: () => void;
+  vi.mocked(acquireFullCycleAdmission).mockImplementationOnce(({ onWait, signal }) => {
+    onWait!();
+    return new Promise((resolve, reject) => {
+      admit = () =>
+        resolve({ release: async () => undefined } as Awaited<
+          ReturnType<typeof acquireFullCycleAdmission>
+        >);
+      signal?.addEventListener("abort", () => reject(new Error("stopped")));
+    });
+  });
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementation(
+    () => new Promise((resolve) => (finish = () => resolve(done))),
+  );
+  const { still, stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(runAutonomousKnowledgeWorker).not.toHaveBeenCalled();
+    expect(still.length).toBeGreaterThan(2);
+    expect(Math.max(...still)).toBe(0);
+    admit();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(1);
+    expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
   } finally {
     finish();
     await stop();
