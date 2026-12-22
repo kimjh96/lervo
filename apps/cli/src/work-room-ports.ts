@@ -5,7 +5,12 @@ import { randomBytes } from "node:crypto";
 
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 import { openProjectStorage } from "@lervo/project-storage";
-import { moveWork, readWorkLedger, WorkLedgerRead } from "@lervo/repository-knowledge-runtime";
+import {
+  keepPushedHeads,
+  moveWork,
+  readWorkLedger,
+  WorkLedgerRead,
+} from "@lervo/repository-knowledge-runtime";
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
@@ -181,6 +186,7 @@ export function workRoomPorts(
     landed: (root, commits, approved) => landedBy(root, commits, approved, landedJudgments),
     onMain: (root, commits) => onDefaultBranch(root, commits, mainAnswers),
     pushed: (sessionId) => sessionPushes(worktreeOf, sessionId),
+    keepPushed: (root, pushed) => keepPushedHeads(root, { ...pushed, at: new Date(now()) }),
     lastMessage: callWordsReader(sessionTranscript),
     reasons: readProblemReasons,
     ownerWords: (root, origin) => readOriginWords(root, origin, new Date(now())),

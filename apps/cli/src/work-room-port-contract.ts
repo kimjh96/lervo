@@ -15,6 +15,7 @@ import type { WorkLook } from "./work-look-cost.js";
 import type { WorkTurnEndCost } from "./work-turn-end-cost.js";
 import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes, TurnPushesUnread } from "./work-pushed-marker.js";
+import type { KeepPushed } from "./work-pushed-checks.js";
 import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
 import type { HandedRunFiles, HandedRunnerStop, HandedRunReading } from "./work-wait-files.js";
 import type { WorkExchange } from "./work-words-store.js";
@@ -164,8 +165,10 @@ export interface WorkRoomPorts {
    * session's worktree could not be looked up or its marker could not be claimed.
    */
   pushed?(sessionId: string): Promise<ClaimedPushes | null>;
+  /** Keeps the heads a saved turn end pushed until their checks are read (ADR-0896). */
+  keepPushed?: KeepPushed;
   /**
-   * A turn end whose pushed heads could not be read (pli_9fdc9c26). The marker stays, so the next
+   * A turn end whose pushed heads could not be read or kept (pli_9fdc9c26). The marker stays, so the next
    * end reads it again. Absent where nothing keeps it.
    */
   pushesUnknown?(unread: TurnPushesUnread): void;

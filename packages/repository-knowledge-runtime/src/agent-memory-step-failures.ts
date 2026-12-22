@@ -19,6 +19,7 @@ export const AGENT_MEMORY_STEPS = [
   "unused",
   "growth",
   "anchors",
+  "failed_checks",
   "rise",
   "cycle",
 ] as const;

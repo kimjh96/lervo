@@ -1,5 +1,6 @@
-// ADR-0701 and ADR-0885: agent memory from work, written by the command that changes it, with no AI
-// call: a closed plan item's reason, and the reason a review sent work back for.
+// ADR-0701 and ADR-0885: agent memory from work, written by what changes or reads it, with no AI
+// call: a closed plan item's reason, the reason a review sent work back for, and a check that failed
+// on a pushed commit (ADR-0896).
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_TEXT_LIMIT,
@@ -30,6 +31,14 @@ export type WorkMemoryChange =
       author: WorkMemoryAgent;
       work: SentBackWork;
       /** The files the reason is about, within an entry's bound. */
+      paths: readonly string[];
+    }
+  | {
+      /** A check that failed on a commit the agent pushed. */
+      kind: "check_failed";
+      agent: WorkMemoryAgent;
+      commit: string;
+      lesson: { subject: string; text: string };
       paths: readonly string[];
     }
   | {
@@ -97,6 +106,11 @@ export function workMemoryEntries(change: WorkMemoryChange, now: Date): AgentMem
         entry(change.author, "feedback", subject, text, { evidence, paths: change.paths }),
       );
     }
+    case "check_failed":
+      return entry(change.agent, "feedback", change.lesson.subject, change.lesson.text, {
+        evidence: [{ kind: "commit", sha: change.commit }],
+        paths: change.paths,
+      });
     case "plan_closed": {
       const planItem = { kind: "plan_item" as const, itemId: change.item.itemId };
       const subject = `plan/${short(change.item.itemId)}`;

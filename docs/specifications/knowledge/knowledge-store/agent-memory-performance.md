@@ -112,6 +112,7 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 
 - **A committed work** is a work record, not a review, whose first change with a result commit falls in the window. Changes from an older copy of a record are skipped, as the ledger skips them.
 - **Corrected** means a `plan.work.changed` event with `cause` `problem` or `returned` on that record before `until`.
+- **Failed checks** are not corrections here: a lesson from one ([ADR-0896](../../../decisions/knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md)) counts as a lesson, and the failure itself changes no rate.
 - **A work's paths** are the files its result commits changed, a merge's against its first parent, as Git reports them. A work with any commit this clone does not have is counted in the overall rate and reported as unread, never as a work with or without a lesson.
 - **A lesson** is a memory entry with scope paths whose text reached a session of its own agent before the work's first result, in a delivery event that names that agent. A delivery of the entry to another agent does not count. A work is **with a lesson** when one of its paths matches one of those scope globs.
 - **Before the lesson** counts works by any worker, from any time, on the paths of the lessons held in the window, whose first result came before the lesson was said.

@@ -88,17 +88,3 @@ export function sentBackPaths(
   const about = namedFiles(reason, files);
   return about.length === 0 ? [...files.changed] : about;
 }
-
-/** Lessons of a review first, the newest review first and its parts in order; the rest as given. */
-export function sentBackFirst<Stored extends { readonly entry: AgentMemoryEntry }>(
-  entries: readonly Stored[],
-): Stored[] {
-  const lessons = entries.filter(({ entry }) => isSentBackLesson(entry));
-  if (lessons.length === 0) return [...entries];
-  lessons.sort(
-    ({ entry: left }, { entry: right }) =>
-      Date.parse(right.recordedAt) - Date.parse(left.recordedAt) ||
-      (left.subject < right.subject ? -1 : 1),
-  );
-  return [...lessons, ...entries.filter(({ entry }) => !isSentBackLesson(entry))];
-}

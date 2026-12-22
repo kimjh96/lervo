@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-22
 Amends: [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (returns, evidence, and the repeat measure)
+Amended by: [ADR-0896](0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (failed checks are kept)
 Related: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md), [agent memory performance](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#how-the-report-counts), [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-review-sent-back), pli_744874952e21e2d1277e1db0, pli_e7c5e7356c4db0a7ec5f8064
 
 ## Context
@@ -27,7 +28,7 @@ Related: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it
 5. **A lesson names the work it is about.** A review's lesson has the reviewed record as evidence, beside the review, so the effect of earlier entries on that work can be read.
 6. **An owner's correction is on files.** They are those the owner's words or the stored text name, else those the answered agent turn names. The answered turn's files only say where to bring the entry, so it is marked (`pathsFrom`) and does not rest when they are gone (ADR-0726 decision 4); an entry on files the owner or the text named still does. When the files cannot be listed, the notice says that no edit brings the entry.
 
-**Failed checks are left out.** Lervo does not read pull request checks, so keeping their failures needs a reader of an external system with its own contract. That is separate work.
+**Failed checks are left out.** Lervo does not read pull request checks, so keeping their failures needs a reader of an external system with its own contract. [ADR-0896](0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) adds it.
 
 ## Consequences
 
