@@ -3,12 +3,11 @@ import styles from "./DisclosureCaret.module.css";
 
 /**
  * How a caret turns, named as where it points while closed, then while open.
- * `end-down`: toward the line's end, turning down to what opens under it, as a sidebar fold does.
- * `end-up`: toward the line's end, turning up to what opens above it, as a conversation line
- * whose details open above it so the line stays where it was pressed.
+ * `end-down`: toward the line's end, turning down to what opens under it, as a sidebar fold or a
+ * conversation line does.
  * `down-up`: down, turning up, as a list that drops from its control does.
  */
-type DisclosureTurn = "end-down" | "end-up" | "down-up";
+type DisclosureTurn = "end-down" | "down-up";
 
 /**
  * The caret of something that opens and closes in place, such as a tool line's details or a

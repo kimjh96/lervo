@@ -21,10 +21,13 @@ describe("what removing a workspace says when the core refuses", () => {
     );
     expect(say("workspace.retire.withChanges")).toBe("Remove with changes");
     expect(say("workspace.retire.questionWithChanges")).toBe(
-      "Remove it with its changes? Lervo keeps them, not ignored files, for up to 14 days.",
+      "Remove it with its changes? Lervo keeps them for up to 14 days.",
     );
     expect(say("workspace.retire.failed.workspace_nested_repository")).toBe(
       "A nested repository or submodule here has work Lervo cannot keep. Commit and push it, or remove it, first.",
+    );
+    expect(say("workspace.retire.failed.workspace_holds_only_copy")).toBe(
+      "Lervo could not keep everything here, such as a repository in an ignored folder. Move it out first. (workspace_holds_only_copy)",
     );
     expect(say("start.keptChanges")).toBe("Removed. Lervo keeps its changes for up to 14 days.");
     expect(say("workspace.retire.failed.workspace_changes_not_kept")).toBe(
