@@ -10,6 +10,7 @@ import {
   KnowledgeStageLintError,
   replayKnowledgeConvergence,
   sha256,
+  type KnowledgeConvergenceReplay,
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 
@@ -79,9 +80,10 @@ export async function lintFailureHolds(
 export async function withLintFailureStatus(
   storage: Pick<ProjectStorage, "artifacts" | "events">,
   status: KnowledgeConvergenceStatus,
+  replay: KnowledgeConvergenceReplay = () => replayKnowledgeConvergence(storage.events),
 ): Promise<KnowledgeConvergenceStatus> {
   if (status.reason !== LINT_FAILED) return status;
-  const active = replayKnowledgeConvergence(storage.events).find((row) => row.outcome === null);
+  const active = replay().find((row) => row.outcome === null);
   const evidence = await readEvidenceArtifact(
     storage.artifacts,
     active?.latest?.payload.dependencyHash,

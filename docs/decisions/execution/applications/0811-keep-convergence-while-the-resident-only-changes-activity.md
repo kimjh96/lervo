@@ -32,3 +32,15 @@ No event or state is added. The reason `resident_observation_stale_or_changed` k
 ## Verification
 
 - `apps/cli/test/repository-health.test.ts`: a projection recorded while `idle` keeps `within_target` when the live resident is `running`, `busy` or `idle`, and becomes `unknown` when it is `attention`, `waiting` or `stopped`. A gap recorded while `attention` stays a gap when the resident is `waiting` and becomes `unknown` when it is `running`. With the earlier equality check, the `running` case fails.
+
+## Amendment: the projection reads the queue again between cycles
+
+The projection took the convergence state from the record a full cycle writes when it ends. One host runs one full cycle at a time, so a repository waits while the others run. On 2026-12-22 at 18:19Z this repository's record was 54 minutes old, the resident was running and had refreshed the projection 11 minutes before, and convergence was still `unknown` with `source_stale`. Over the 24 hours before 2026-12-22 18:40Z, the records of this repository's processed cycles were inside their 20 minutes for 42% of the time.
+
+The state itself is in the event store, which stays readable between cycles. The projection now reads it there each time a running resident prepares health. Only the debt counts need a repository scan, so they stay those of the last full cycle, together with its time.
+
+- **Validity stays 20 minutes.** Only a running resident prepares health, so a resident that stopped or hangs still ends as `unknown`.
+- **An empty queue is not proof.** A change that the due cycle has not looked at is not in the queue. While the resident is `running` or `busy` and the last scan is older than 20 minutes, a measure within target is `partial` with reason `repository_scan_pending`. The compact line lists it as unknown, and the stored measure keeps the state and its time.
+- **Cost follows what is new.** The repeated read resumes from the last convergence event it folded and starts over when that event is gone. On this repository's live store (707 MB, about 2,650 convergence events), 60 paired reads took 186 ms at p95 from the start and 0.55 ms resumed, on a busy Mac, with equal rows each time.
+
+`repository_scan_pending` is a new reason with no new field. It holds no repository content, so privacy handling does not change. The tests are `apps/cli/test/repository-health-reobservation.test.ts`, `packages/repository-knowledge-runtime/test/convergence-reobservation.test.ts` and `packages/repository-knowledge/test/knowledge-convergence-replay.test.ts`.

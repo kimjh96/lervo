@@ -1,9 +1,6 @@
 import type { EventEnvelope } from "@lervo/schemas";
 import type { OutboxStore } from "@lervo/storage-contract";
-import type {
-  KnowledgeConvergenceHost,
-  KnowledgeConvergenceStatus,
-} from "./knowledge-convergence-contract.js";
+import type { KnowledgeConvergenceStatus } from "./knowledge-convergence-contract.js";
 import { convergenceRetryLimit } from "./knowledge-convergence-failure.js";
 import { carriedAttempts } from "./knowledge-convergence-settlement.js";
 import {
@@ -13,7 +10,7 @@ import {
 
 export function convergenceStatus(
   input: { events: OutboxStore },
-  baseline: Awaited<ReturnType<KnowledgeConvergenceHost["discover"]>>,
+  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts">,
   now: Date,
   transport: KnowledgeConvergenceStatus["transport"],
   rows: readonly KnowledgeConvergenceProjection[] = replayKnowledgeConvergence(input.events),

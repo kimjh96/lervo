@@ -8,6 +8,7 @@ import {
   inspectKnowledgeResidentHealth,
   readConvergenceContinuityState,
   readConvergenceOwnerFence,
+  reobserveConvergence,
 } from "@lervo/repository-knowledge-runtime";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { readHealthEventHistoryIncrementally } from "./repository-health-events.js";
@@ -64,8 +65,8 @@ export interface RepositoryHealthPrefetch {
 }
 
 /**
- * Called only by detached prefetch or after a resident cycle. No provider, lint or mutation
- * authority.
+ * Called only by a running resident, between and after its cycles, so a refresh proves the resident
+ * still turns. No provider, lint or mutation authority.
  */
 export async function prefetchRepositoryHealth(root: string): Promise<RepositoryHealthPrefetch> {
   const generation = await beginRepositoryHealthProjection(root);
@@ -101,10 +102,8 @@ export async function prefetchRepositoryHealth(root: string): Promise<Repository
     ] = await Promise.all([
       observeRepositoryHead(root, now),
       inspectKnowledgeResidentHealth(root, now).catch(() => null),
-      state<NonNullable<HealthProjectionSources["maintenance"]>>(
-        root,
-        ".lervo/state/knowledge/maintenance-observation.json",
-      ),
+      // The last cycle's record alone expires while the resident waits for other repositories.
+      reobserveConvergence(storage, now).catch(() => null),
       readConvergenceContinuityState(root).catch(() => null),
       readConvergenceOwnerFence(root)
         .then((fence) =>

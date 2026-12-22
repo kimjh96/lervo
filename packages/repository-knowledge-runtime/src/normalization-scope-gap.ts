@@ -4,6 +4,7 @@ import {
   replayKnowledgeConvergence,
   sha256,
   type KnowledgeConvergenceInput,
+  type KnowledgeConvergenceReplay,
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 
@@ -48,9 +49,10 @@ export function normalizationScopeGap(state: KnowledgeConvergenceInput, pending:
 export async function withNormalizationScopeGap(
   storage: ProjectStorage,
   status: KnowledgeConvergenceStatus,
+  replay: KnowledgeConvergenceReplay = () => replayKnowledgeConvergence(storage.events),
 ): Promise<KnowledgeConvergenceStatus> {
   if (status.reason !== NORMALIZATION_OUTSIDE_DELEGATION) return status;
-  const active = replayKnowledgeConvergence(storage.events).find((row) => row.outcome === null);
+  const active = replay().find((row) => row.outcome === null);
   const hash = active?.latest?.payload.dependencyHash;
   if (typeof hash !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(hash)) return status;
   try {
