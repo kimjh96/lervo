@@ -166,7 +166,8 @@ describe("the conversation window", () => {
         "after",
         agent(from - 1).itemId,
       );
-      expect(window.items).toHaveLength(MAX_WINDOW_ITEMS);
+      // The list lays out from its top, so dropping the oldest would move every row read.
+      expect(window.items).toEqual(range(0, to));
     }
     window = applyReaderAtLiveEnd(window, true);
     expect(window.readBack).toBe(false);
@@ -241,7 +242,7 @@ describe("the conversation window", () => {
     expect(window.items.at(-1)).toEqual(agent(653));
   });
 
-  it("keeps the bound from the oldest items through the later pages read while away", () => {
+  it("drops no item for a later page read while away, and keeps the bound at the live end", () => {
     let window = applyPage(
       emptyWindow,
       { items: range(0, MAX_WINDOW_ITEMS), hasEarlier: false, hasLater: true },
@@ -254,11 +255,14 @@ describe("the conversation window", () => {
       "after",
       agent(MAX_WINDOW_ITEMS - 1).itemId,
     );
-    // The reader asked for it from the window's end, the far side from the items it drops.
+    // The list lays out from its top, so the oldest items dropped above the reader would move
+    // every row they read up by those rows' height.
     expect(window.readBack).toBe(true);
+    expect(window.items).toEqual(range(0, MAX_WINDOW_ITEMS + 100));
+    expect(window.hasLater).toBe(false);
+    window = applyReaderAtLiveEnd(window, true);
     expect(window.items).toEqual(range(100, MAX_WINDOW_ITEMS + 100));
     expect(window.hasEarlier).toBe(true);
-    expect(window.hasLater).toBe(false);
   });
 
   it("keeps every earlier page read while away, and keeps the bound again at the live end", () => {

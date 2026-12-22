@@ -6,10 +6,10 @@ import { shownItem } from "./delivered";
  * Items the window holds at the live end; the items beyond it stay in the session host's index.
  * What arrives at its end, live or in a later page, drops the oldest items. While the reader stands
  * away from the live end (`ConversationWindow.readBack`), what arrives stops at the bound instead,
- * and the rest waits in the index for the later page they read down to. The earlier pages they read
- * stay whole until they stand at the live end again: dropping the oldest would move every row they
- * read, and the newest stay below them, so reading down needs no later page. The window then keeps
- * the bound from its oldest items once more (`applyReaderAtLiveEnd`).
+ * and the rest waits in the index for the later page they read down to. The earlier and later pages
+ * they read stay whole until they stand at the live end again: the list lays out from its top, so
+ * dropping the oldest would move every row they read up by the dropped rows' height. The window
+ * then keeps the bound from its oldest items once more (`applyReaderAtLiveEnd`).
  */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
@@ -62,8 +62,9 @@ type Page = { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater:
 
 /**
  * Applies a `conversation.page`. The newest page replaces the window. A page before or after an
- * item extends the window on that side: a later page drops the oldest items past the bound, and an
- * earlier page drops none (`beforePage`).
+ * item extends the window on that side: a later page drops the oldest items past the bound while
+ * the reader stands at the live end, and none while they read away from it (`readBack`); an earlier
+ * page drops none (`beforePage`).
  * Each extends the window only while its item is still the
  * window's edge there: the window can change while the page is read, as when a jump shows the
  * newest page or the far side trims it away, and a page read from an edge the window no longer has
@@ -95,7 +96,10 @@ export function applyPage(
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
   const { items, fresh } = replaceKnown(window.items, page.items);
-  if (side === "after") return trim(afterPage(window, [...items, ...fresh], page));
+  if (side === "after") {
+    const later = afterPage(window, [...items, ...fresh], page);
+    return window.readBack === true ? later : trim(later);
+  }
   return beforePage(window, [...fresh, ...items], page);
 }
 
@@ -216,7 +220,8 @@ export function applyDelta(
 
 /**
  * Keeps at most `MAX_WINDOW_ITEMS`, dropping the oldest. Only what the window takes at its end
- * calls it, where the oldest items stand farthest from the reader.
+ * while the reader stands at the live end calls it, where the view follows the end, so the rows it
+ * drops at the list's start move none the reader sees.
  */
 function trim(window: ConversationWindow): ConversationWindow {
   const excess = window.items.length - MAX_WINDOW_ITEMS;
