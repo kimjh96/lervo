@@ -134,7 +134,8 @@ export const planWorkChangedEventPayloadSchema = {
     record: {
       type: "object",
       additionalProperties: false,
-      properties: recordProperties,
+      // ADR-0882: the owner's message the work comes from, by its item ID; absent where none is.
+      properties: { ...recordProperties, origin: itemId },
       required: Object.keys(recordProperties),
     },
     cause: {

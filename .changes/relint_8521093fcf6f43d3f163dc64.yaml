@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8521093fcf6f43d3f163dc64"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Work handed on from an owner's message now carries the owner's words: each call shows what the owner wrote to that agent, newest first, within 2,000 characters a message and 8,000 in all, and says owner_words_not_kept, owner_words_unreadable, or owner_words_unread when it cannot."
