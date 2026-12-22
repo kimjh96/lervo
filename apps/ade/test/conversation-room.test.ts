@@ -266,6 +266,23 @@ describe("a conversation of several agents' sessions", () => {
     expect([...view.changes]).toEqual(["p1"]);
   });
 
+  it("names one item held by two sessions for each of them, with the items an earlier view kept", () => {
+    const shared = said("i1", 2000, "Read it.");
+    const window = { items: [shared], hasEarlier: false, hasLater: false };
+    const lead = { items: [said("i1", 1000, "Asked.")], hasEarlier: false, hasLater: false };
+    const known: MemberItems = new WeakMap();
+    const ids = (sessionId: string) =>
+      roomView(
+        lead,
+        "agt_lead",
+        [{ agentId: "agt_arin", sessionId, window }],
+        recordedSender,
+        known,
+      ).window.items.map((entry) => entry.itemId);
+    expect(ids("ses_one")).toEqual(["i1", "ses_one:i1"]);
+    expect(ids("ses_two")).toEqual(["i1", "ses_two:i1"]);
+  });
+
   it("keeps a member's items that did not change, so a streamed word wraps only its own row", () => {
     const window = (...items: ConversationItem[]) => ({
       items,

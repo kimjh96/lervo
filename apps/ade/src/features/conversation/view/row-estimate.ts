@@ -17,8 +17,8 @@ const OTHER_ROW_PX = 72;
 
 /** The list at its full width, and the room it keeps on each side of a narrower view. */
 const LIST = { fullPx: 720, sidePx: 32 };
-/** The owner's bubble: its share of the list, the room inside it, and one line. */
-const BUBBLE = { share: 0.8, sidePx: 14, roomPx: 20, linePx: 23 };
+/** The owner's bubble: the share of the list its words get, the room over and under them, and one line. */
+const BUBBLE = { share: 0.8, roomPx: 20, linePx: 23 };
 /** A reply's text: one line, the room between blocks, and between the items of a list. */
 const REPLY = { linePx: 24, blockGapPx: 12, itemGapPx: 4, indentPx: 20 };
 /** The room inline code keeps on each side. */
@@ -91,9 +91,12 @@ function roomAbove(kind: Kind, follows: Kind | undefined): number {
   return kind === "user_message" && follows !== "tool_activity" ? ROOM_PX.message : ROOM_PX.answer;
 }
 
-/** The owner's words, which keep every line break they were written with. */
+/**
+ * The owner's words, which keep every line break they were written with. The bubble's widest is
+ * its words' own width: the room beside them (`padding-inline`) lies outside it.
+ */
 function bubbleHeight(text: string, listPx: number, width: TextWidth): number {
-  const roomPx = listPx * BUBBLE.share - 2 * BUBBLE.sidePx;
+  const roomPx = listPx * BUBBLE.share;
   const lines = text
     .split("\n")
     .reduce((sum, line) => sum + wrappedLines([{ text: line, face: "body" }], roomPx, width), 0);

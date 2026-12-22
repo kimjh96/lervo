@@ -95,6 +95,14 @@ describe("rowEstimate", () => {
     expect(last(message("a\n\nb")) - last(message("a"))).toBeCloseTo(2 * 23);
   });
 
+  it("gives the owner's words the bubble's full share of the list, its side room outside it", () => {
+    const tallerThanOneLine = (characters: number) =>
+      last(message("a".repeat(characters))) - last(message("a"));
+    // 80% of 720 px is 576 px.
+    expect(tallerThanOneLine(57)).toBe(0);
+    expect(tallerThanOneLine(58)).toBe(23);
+  });
+
   it("counts a row that shows nothing, or an over notice, as 0 px", () => {
     const notice = (itemId: string, code: string): ConversationItem => ({
       ...base,

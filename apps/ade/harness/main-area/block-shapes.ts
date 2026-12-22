@@ -25,6 +25,13 @@ const REPLIES: Readonly<Record<string, string>> = {
   code: `It runs this:\n\n\`\`\`ts\n${lines(24, (at) => `const step${at} = run();`)}\n\`\`\``,
 };
 
+/**
+ * How many short words the owner's messages near the end of their first line hold. Each is one word
+ * longer than the last, so in either window some end just short of the bubble's edge and some just
+ * past it: a bubble estimated narrower than it is drawn counts a line too many for one of them.
+ */
+const EDGE_WORDS = { from: 30, count: 26 };
+
 /** What a row of these shows, apart from what names it. */
 type Shown =
   | { readonly kind: "user_message" | "agent_message"; readonly text: string }
@@ -45,6 +52,10 @@ export function shapes(): {
   add("first message", { kind: "user_message", text: "Read the logs." });
   for (const [name, text] of Object.entries(REPLIES)) add(name, { kind: "agent_message", text });
   add("message of two lines", { kind: "user_message", text: "Read them.\nThen stop." });
+  for (let at = 0; at < EDGE_WORDS.count; at += 1) {
+    const count = EDGE_WORDS.from + at;
+    add(`message of ${count} short words`, { kind: "user_message", text: "it ".repeat(count) });
+  }
   add("tool line", { kind: "tool_activity", tool: read(1) });
   add("tool line in a run", { kind: "tool_activity", tool: read(2) });
   add("reply after a run", { kind: "agent_message", text: "Done." });
