@@ -105,7 +105,7 @@ describe("agent memory delivery (ADR-0693)", () => {
     expect(selection.text).not.toContain("review/");
   });
 
-  // ADR-0889: a review's reason came after older entries, so the short room before an edit cut it.
+  // ADR-0885: a review's reason came after older entries, so the short room before an edit cut it.
   describe("what a review sent back", () => {
     const file = "apps/cli/src/work-words-store.ts";
     const scope = { paths: [file], actions: [] };

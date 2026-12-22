@@ -12,7 +12,7 @@ const commit = "e".repeat(40);
 const lessons = (reason: string) => sentBackLessons({ itemId, commit, reason });
 const words = (text: string) => text.replace(/^A review sent this back[^:]*: /u, "");
 
-describe("what a review's reason becomes (ADR-0889)", () => {
+describe("what a review's reason becomes (ADR-0885)", () => {
   it("keeps a short reason as one lesson", () => {
     expect(lessons("Keep the last line.")).toEqual([
       {
@@ -49,14 +49,36 @@ describe("what a review's reason becomes (ADR-0889)", () => {
       expect([...text].length).toBeLessThanOrEqual(AGENT_MEMORY_TEXT_LIMIT);
   });
 
-  it("is about the changed files the reason names, else all of them", () => {
+  describe("the files a reason is about", () => {
     const changed = ["apps/a/index.ts", "packages/b/index.ts", "apps/a/index.tsx", "docs/x.md"];
-    expect(sentBackPaths("`a/index.ts:12`를 고쳐요", changed)).toEqual(["apps/a/index.ts"]);
-    expect(sentBackPaths("index.ts의 갈래와 docs/x.md.", changed)).toEqual([
-      "apps/a/index.ts",
-      "packages/b/index.ts",
-      "docs/x.md",
-    ]);
-    expect(sentBackPaths("시험이 없어요", changed)).toEqual(changed);
+    const repository = [...changed, "packages/zzz.ts", "packages/c/index.ts", "apps/c/main.ts"];
+    const about = (reason: string) => sentBackPaths(reason, { changed, repository });
+
+    it("are the changed ones it names", () => {
+      expect(about("`a/index.ts:12`를 고쳐요")).toEqual(["apps/a/index.ts"]);
+      expect(about("index.ts의 갈래와 docs/x.md.")).toEqual([
+        "apps/a/index.ts",
+        "packages/b/index.ts",
+        "docs/x.md",
+      ]);
+    });
+
+    it("are the repository's when it names one outside the change", () => {
+      expect(about("원인은 packages/zzz.ts:3이에요")).toEqual(["packages/zzz.ts"]);
+      const readmes = { changed, repository: ["README.md", "apps/a/README.md"] };
+      expect(sentBackPaths("README.md를 고쳐요", readmes)).toEqual(["README.md"]);
+      expect(about("main.ts가 docs/x.md와 달라요")).toEqual(["apps/c/main.ts", "docs/x.md"]);
+    });
+
+    it("are the whole change only when it names no file of the repository", () => {
+      expect(about("시험이 없어요")).toEqual(changed);
+      expect(about("packages/gone.ts가 없어요")).toEqual(changed);
+    });
+
+    it("are not guessed from a name many files outside the change share, or a plain word", () => {
+      const files = { changed: ["docs/x.md"], repository: [...repository, "tools/release"] };
+      expect(sentBackPaths("index.ts를 고쳐요", files)).toEqual(["docs/x.md"]);
+      expect(sentBackPaths("release 전에 고쳐요", files)).toEqual(["docs/x.md"]);
+    });
   });
 });

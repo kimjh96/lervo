@@ -1,4 +1,4 @@
-# ADR-0889: Keep why a review sent work back as its author's lesson
+# ADR-0885: Keep why a review sent work back as its author's lesson
 
 Status: `proposed`
 Decision date: 2026-12-22
@@ -28,9 +28,9 @@ The rise to 85.6% therefore comes from the growing history, not from more repeat
 
 1. **The reason is the author's lesson, in the reviewer's words.** `lervo work done --problem` writes it as `feedback` for the reviewed record's worker, or for the agent that asked when the review names no record. No AI call is made. The reviewer gets no entry.
 2. **It is kept in parts, not cut.** A reason longer than one entry becomes up to four entries, split where a sentence ends, each saying its place, such as `(2/3)`. Four parts held 414 of the 435 reasons whole; three held 357. The last part says how many characters were not kept.
-3. **It is on the files it is about.** Those are the files of the whole reviewed change, compared with the default branch, that the reason names; all of them when it names none.
+3. **It is on the files it is about.** Those are the files the reason names by path or by the end of one: in the whole reviewed change, compared with the default branch, else in the repository at the judged commit. A reason often blames a file the change did not touch. Outside the change a name counts only when it has a slash or a dot and is a file's whole path or an end only one file has, so a shared `index.ts` or a plain word names nothing there. The lesson is on the whole change only when the reason names no file.
 4. **It comes first before an edit of those files.** Memory shares 1,500 characters with rules at each action, so the newest review's parts go ahead of other entries, and what does not fit comes at the next edit. A session start names such a lesson only when the session's work touches its files.
-5. **What was not kept is said.** The verdict stands when the lesson cannot be written or has no files, and the command says which.
+5. **What was not kept is said.** The verdict stands when the lesson cannot be written or has no files, and the command says which. It also says when Git could not compare the change, so that only the last commit's files counted, or could not list the repository's files.
 
 The review's record and commit are evidence, not anchors: an anchor would mark the lesson stale as soon as the review closes. The retirement rules of ADR-0726 apply as to any entry.
 

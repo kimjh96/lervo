@@ -247,7 +247,7 @@ function textSelection(
 
 /**
  * Before a read or action: the text of entries whose scope matches, once per session. What a review
- * sent back on these files comes first, since the room is short and that is what repeats (ADR-0889).
+ * sent back on these files comes first, since the room is short and that is what repeats (ADR-0885).
  */
 export function selectAgentMemoryForAction(input: {
   entries: readonly DeliverableAgentMemory[];

@@ -1,14 +1,14 @@
 /**
- * What a review that sends work back teaches its author (ADR-0889): the reason in the reviewer's
+ * What a review that sends work back teaches its author (ADR-0885): the reason in the reviewer's
  * own words, on the files it is about. A reason is often longer than one entry's text, and what to
  * change usually stands at its end, so it is kept in parts rather than cut at the first entry's
- * bound. Pure: callers read the review, the change's files, and the store.
+ * bound. Pure: callers read the review, the files, and the store.
  */
 import { AGENT_MEMORY_TEXT_LIMIT, type AgentMemoryEntry } from "./agent-memory-entry.js";
 import { sha256 } from "./integrity.js";
 
 const SUBJECT_PREFIX = "sent-back/";
-/** Parts one reason takes at most: four held 414 of 435 reasons whole (ADR-0889). */
+/** Parts one reason takes at most: four held 414 of 435 reasons whole (ADR-0885). */
 const SENT_BACK_PART_LIMIT = 4;
 const REASON_KEY_LENGTH = 8;
 
@@ -75,19 +75,44 @@ export function sentBackLessons(review: SentBackReview): { subject: string; text
   }));
 }
 
+/** The files a token names by their whole path or the end of it, such as a file name. */
+function filesByEnding(files: readonly string[]): Map<string, string[]> {
+  const byEnding = new Map<string, string[]>();
+  for (const file of files) {
+    const parts = file.split("/");
+    for (const from of parts.keys()) {
+      const ending = parts.slice(from).join("/");
+      const named = byEnding.get(ending);
+      if (named === undefined) byEnding.set(ending, [file]);
+      else named.push(file);
+    }
+  }
+  return byEnding;
+}
+
 /**
- * The files of the reviewed change the reason is about: those it names, by their whole path or the
- * end of it, such as a file name; all of them when it names none.
+ * The files the reason is about: those it names by their whole path or the end of it, in the change
+ * first, else in the repository; the whole change only when it names no file. Outside the change a
+ * name needs a slash or a dot, since a plain word may only happen to be a file's name, and an end
+ * that several files share, such as `index.ts`, names none of them.
  */
-export function sentBackPaths(reason: string, changed: readonly string[]): string[] {
-  const named = new Set(
-    (reason.match(/[\w@./-]+/gu) ?? []).map((token) => token.replace(/^\.?\/|[./]+$/gu, "")),
-  );
-  const about = changed.filter((path) => {
-    const parts = path.split("/");
-    return parts.some((_, from) => named.has(parts.slice(from).join("/")));
-  });
-  return about.length === 0 ? [...changed] : about;
+export function sentBackPaths(
+  reason: string,
+  files: { readonly changed: readonly string[]; readonly repository: readonly string[] },
+): string[] {
+  const inChange = filesByEnding(files.changed);
+  const inRepository = filesByEnding(files.repository);
+  const outside = (name: string): readonly string[] => {
+    const named = /[./]/u.test(name) ? (inRepository.get(name) ?? []) : [];
+    if (named.includes(name)) return [name];
+    return named.length === 1 ? named : [];
+  };
+  const about = new Set<string>();
+  for (const token of reason.match(/[\w@./-]+/gu) ?? []) {
+    const name = token.replace(/^\.?\/|[./]+$/gu, "");
+    for (const file of inChange.get(name) ?? outside(name)) about.add(file);
+  }
+  return about.size === 0 ? [...files.changed] : [...about];
 }
 
 /** Lessons of a review first, the newest review first and its parts in order; the rest as given. */

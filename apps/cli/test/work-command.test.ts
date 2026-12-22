@@ -613,7 +613,7 @@ describe("lervo work (ADR-0700)", () => {
     ]);
   });
 
-  // ADR-0889: the reason reached its author once, with the call, and no later edit of the files.
+  // ADR-0885: the reason reached its author once, with the call, and no later edit of the files.
   describe("the lesson of a problem verdict", () => {
     /** Juno's change on a branch, and Orin's review of it. */
     async function reviewed() {
@@ -652,6 +652,26 @@ describe("lervo work (ADR-0700)", () => {
         },
       ]);
       expect(await memory(at.root, at.orin)).toEqual([]);
+    });
+
+    it("goes on a file the reason names outside the change", async () => {
+      const { at, head } = await reviewed();
+      const [outside] = (await at.git("ls-tree", "-r", "--name-only", "main")).split("\n");
+      const reason = `${outside}:1 still says the old thing.`;
+      const problem = await at.run(at.orin, "done", "--problem", reason, "--commit", head);
+      expect(problem.code, problem.text).toBe(0);
+      expect(await memory(at.root, at.juno)).toMatchObject([{ scope: { paths: [outside] } }]);
+    });
+
+    it("says that only the last commit's files count when the change cannot be compared", async () => {
+      const { at, head } = await reviewed();
+      await at.git("update-ref", "-d", "refs/remotes/origin/main");
+      const reason = "It drops the last line.";
+      const problem = await at.run(at.orin, "done", "--problem", reason, "--commit", head);
+      expect(problem.code, problem.text).toBe(0);
+      expect(problem.text).toContain("could not be compared with");
+      expect(problem.text).toContain(`only the files of ${head} count as changed`);
+      expect(await memory(at.root, at.juno)).toMatchObject([{ scope: { paths: ["printer.ts"] } }]);
     });
 
     it("is said when it was kept on no files, and the verdict stands", async () => {

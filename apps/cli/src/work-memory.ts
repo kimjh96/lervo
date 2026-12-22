@@ -1,6 +1,6 @@
 // Memory a command writes beside its own change, with no AI call: the decision a cancelled or
 // superseded plan item makes (ADR-0701 decision 3), and the reason a review sent work back for
-// (ADR-0889). The change itself is already made: a memory that cannot be written is said with its
+// (ADR-0885). The change itself is already made: a memory that cannot be written is said with its
 // reason and never fails the command.
 import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
