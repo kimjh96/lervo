@@ -257,8 +257,9 @@ function noteGone(draft: WorkDraft, party: WorkAgent): void {
 /**
  * ADR-0879: a finished conversation closed while records of it wait for the owner. Each goes on
  * with the same agent in the conversation above, in the same write, so the owner's answer reaches an
- * agent that is there. What a record waits for, and whose move it is, do not change, so the move
- * calls no agent; a call that was still to come goes to where the record is now.
+ * agent that is there. What a record waits for, and whose move it is, do not change. A call that was
+ * still to come goes to where the record is now, and the owner's delegate is called once more on
+ * what the owner holds, since its revision is new (ADR-0768).
  */
 export function continueParty(
   ledger: WorkLedger,

@@ -165,6 +165,7 @@ async function closeConversation(
   const closing = { launch, title, assertDone };
   try {
     await assertClosable(effects, root, closing, options.leaveWaitMs);
+    await effects.closing.keepWords(root, launch, title);
     // What the owner may discard is never discarded here.
     const kept = { ...options, discardChanges: false };
     return await removeWorkspace(workspaceId, effects, kept, closing);

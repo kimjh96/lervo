@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -52,7 +53,9 @@ import {
   type WorkspaceRetireEffects,
 } from "../src/hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-effects.js";
+import type { ReadSessionTranscript } from "../src/room-session-transcript.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
 import { worktreeState } from "../src/conversation-worktree-state.js";
 import { retryLeftWorktrees } from "../src/left-worktree-retry.js";
 import {
@@ -377,6 +380,35 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
       worker: above,
       with: OWNER,
     });
+  });
+
+  it("keeps what its question said while its worktree still stands (ADR-0879)", async () => {
+    const at = await setup();
+    const { question } = await onlyAsks(at);
+    // A session's transcript is read through its worktree, as `sessionTranscript` does.
+    const transcript: ReadSessionTranscript = async (_sessionId, sinceMs) =>
+      existsSync(at.worktree)
+        ? (async function* () {
+            const content = { kind: "agent_message", text: "A keeps old files." } as const;
+            yield { content, createdAtMs: sinceMs + 1, endsTurn: true } as const;
+          })()
+        : null;
+    const closing = conversationClosingEffects(at.environment, transcript);
+    await retireHostedWorkspace(SUB, { ...at.effects, closing }, { finished: true });
+    expect(existsSync(at.worktree)).toBe(false);
+    expect(await readWorkWords(question, workWordsDirectory(at.environment))).toMatchObject([
+      { text: "A keeps old files.", closed: { branch: "lervo/sub-abcdef" } },
+    ]);
+  });
+
+  it("removes nothing when what its question said cannot be kept (ADR-0879)", async () => {
+    const at = await setup();
+    await onlyAsks(at);
+    // A file where the words' folder belongs, so no word can be written.
+    await writeFile(workWordsDirectory(at.environment), "");
+    await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_recorded" });
+    expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
+    expect(conversationParties(await readWork(at.root), SUB)).not.toEqual([]);
   });
 
   it("tries a left worktree again although all its work went on above (ADR-0879)", async () => {

@@ -16,13 +16,14 @@ The records were bound to the place where the question was asked, while the ques
 
 1. **A record rests with the owner when only the owner's word can move it.** The owner holds it, or its worker waits only for records that rest, or it is a result shown with a record that rests. Work the owner stopped, a call still to come, and a wait its worker handed Lervo do not rest.
 2. **Records that rest do not keep a sub-conversation open** when an open conversation is above it and each of their agents there is not gone. Otherwise the earlier rule holds.
-3. **When the finished conversation closes, its open records go on with the same agents in the nearest open conversation above.** The move is one write by Lervo with the cause `gone`. It calls no agent. The records stay open, so the owner's answer reaches the agent there.
-4. **An owner who removes a conversation still hands its records back** to whoever asked, as before.
-5. **Nothing is filtered from a list.** A conversation leaves the list because it closed.
+3. **When the finished conversation closes, its open records go on with the same agents in the nearest open conversation above.** The move is one write by Lervo with the cause `gone`. The records stay open, so the owner's answer reaches the agent there.
+4. **What was said on those records is kept before anything is removed.** A session's transcript cannot be read once its worktree is gone, and Lervo's own move says nothing. So the close first keeps the words of each record's last change with the record, and the calls that follow carry them. When the words cannot be written, nothing closes.
+5. **An owner who removes a conversation still hands its records back** to whoever asked, as before.
+6. **Nothing is filtered from a list.** A conversation leaves the list because it closed.
 
 ## Consequences
 
-- A question outlives the conversation it was asked in, and its answer starts the agent in the conversation above, which reads the record there and not the closed session.
-- The owner's delegate is called once more on each question that moves, since its revision is new.
+- A question outlives the conversation it was asked in, and its answer starts the agent in the conversation above, which never asked it. Its call therefore shows the question, its words, and the closed conversation with its branch.
+- The owner's delegate is called once more on each question that moves, since its revision is new. That call carries the asking agent's words again.
 - A closed conversation may have no record that names it as its worker's any more. Its agent's `gone` hold says it had work, so a worktree that was left is still tried again.
-- No event, field, or cause is new. A reader from before this change folds the same records.
+- No event, record field, or cause is new. The host's words file gains the optional `closed` field. A reader from before this change folds the same records.

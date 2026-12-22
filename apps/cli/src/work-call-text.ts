@@ -14,6 +14,7 @@ import {
   MAXIMUM_WAIT_MINUTES,
 } from "@lervo/repository-knowledge";
 
+import { type AskedBeforeClose, askedHead } from "./work-closed-words.js";
 import { holdingText } from "./work-holding-text.js";
 import { type LandedReading, landedMissText } from "./work-landed.js";
 import { handedWaitWhy } from "./work-wait-text.js";
@@ -133,6 +134,8 @@ export function workCallText(input: {
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each answer kept for this record since its last call (pli_d1c21572). */
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
+  /** Each ended question it waited for that was asked in a conversation closed since (ADR-0879). */
+  readonly asked?: readonly AskedBeforeClose[];
 }): string {
   const { ledger, record, shown, landed, message, nameOf } = input;
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
@@ -144,6 +147,9 @@ export function workCallText(input: {
     ),
     ...(input.answers ?? []).map(
       ({ by, text }) => `${MARK} Answer from ${nameOf(by)}:\n${text.trim()}`,
+    ),
+    ...(input.asked ?? []).map(
+      (question) => `${MARK} ${askedHead(question, nameOf(question.by))}:\n${question.text.trim()}`,
     ),
     [
       `${MARK} Work ${record.itemId}: "${record.title}"`,

@@ -80,11 +80,16 @@ function goesOnAbove(
   );
 }
 
+/** The open records that name anyone in the conversation, whoever must move them. */
+export function conversationOpenWork(ledger: WorkLedger, workspaceId: string): WorkRecord[] {
+  return openRecords(ledger).filter((record) =>
+    partiesOf(record).some((party) => inConversation(party, workspaceId)),
+  );
+}
+
 /** Whether an open record names anyone in the conversation, whoever must move it. */
 export function conversationHoldsWork(ledger: WorkLedger, workspaceId: string): boolean {
-  for (const record of openRecords(ledger))
-    if (partiesOf(record).some((party) => inConversation(party, workspaceId))) return true;
-  return false;
+  return conversationOpenWork(ledger, workspaceId).length > 0;
 }
 
 /**

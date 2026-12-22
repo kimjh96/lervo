@@ -170,6 +170,21 @@ export function questionClosed(ledger: WorkLedger, record: WorkRecord): Question
 }
 
 /**
+ * The questions the record waited for that have ended: those asked about it, those it came after, and
+ * the record itself while its last change is an answer to it. Oldest first, each once.
+ */
+export function endedQuestions(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  const waited = [
+    ...childrenOf(ledger, record.itemId),
+    ...record.after.flatMap((itemId) => ledger.records.get(itemId) ?? []),
+  ].filter(({ itemId, state }) => state !== "open" && ledger.questions.has(itemId));
+  const own = answeredBy(ledger, record) === null ? [] : [record];
+  return [...new Map([...waited, ...own].map((item) => [item.itemId, item])).values()].sort(
+    (left, right) => left.createdAt.localeCompare(right.createdAt),
+  );
+}
+
+/**
  * pli_293d7c2c: the worker that asked takes back a question the owner has not answered. A question
  * record ends as an answer ends it; a question asked on the record itself gives the move back to
  * the session that does the work. Both are `answered`: nothing in the records is new.

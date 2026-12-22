@@ -17,6 +17,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { answerTextOf, WorkUsageError } from "./work-command-arguments.js";
+import { type AskedBeforeClose, askedHead, askedIn } from "./work-closed-words.js";
 import { keepMoveWords, type MoveWordsInput } from "./work-move-words.js";
 import { readWorkWords, type WorkExchange } from "./work-words-store.js";
 
@@ -113,6 +114,8 @@ export function answerText(head: string, words: string | null): string {
 /** A record's question another agent ended, with the answer's words when it was answered. */
 export interface QuestionEnded extends QuestionClosed {
   readonly words: string | null;
+  /** What was asked, when it was asked in a conversation closed since (ADR-0879). */
+  readonly asked?: AskedBeforeClose;
 }
 
 /** The question the record's last change ended, read with its words; null when there is none. */
@@ -125,15 +128,20 @@ export async function questionEnded(
   const closed = current === undefined ? null : questionClosed(ledger, current);
   if (closed === null) return null;
   const question = ledger.records.get(closed.questionId)!;
-  const words = closed.how === "answered" ? await readAnswer(question, closed.by, directory) : null;
-  return { ...closed, words };
+  const exchanges = await readWorkWords(question.itemId, directory);
+  const words =
+    closed.how === "answered" ? answerAt(exchanges, question.revision, closed.by) : null;
+  const asked = askedIn(question, exchanges);
+  return { ...closed, words, ...(asked === null ? {} : { asked }) };
 }
 
 /** What the asker reads on the record whose question another agent ended. */
 export function questionEndedText(ended: QuestionEnded): string {
   const question = ended.questionId === ended.itemId ? "" : ` ${ended.questionId}`;
   const head = `${who(ended.by)} ${ended.how} your question${question}`;
-  return ended.how === "dropped" ? head : answerText(head, ended.words);
+  const said = ended.how === "dropped" ? head : answerText(head, ended.words);
+  if (ended.asked === undefined) return said;
+  return `${said}\n  ${answerText(askedHead(ended.asked, partyName(ended.asked.by)), ended.asked.text)}`;
 }
 
 const who = (party: WorkParty): string => partyName(party);

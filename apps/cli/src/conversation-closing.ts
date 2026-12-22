@@ -4,6 +4,7 @@
 import { mkdir, mkdtemp, rm, rmdir } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
+import { listAgents } from "@lervo/agent-workforce";
 import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
 import { partyKey, sha256, type WorkAgent, type WorkLedger } from "@lervo/repository-knowledge";
 
@@ -19,6 +20,7 @@ import {
   type RemovedWorktree,
 } from "./conversation-cleanup-report.js";
 import {
+  conversationOpenWork,
   conversationParties,
   conversationWorkFinished,
   conversationWorkWentOn,
@@ -43,6 +45,9 @@ import {
   readHostedLaunchRecords,
 } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
+import { type ReadSessionTranscript, sessionTranscript } from "./room-session-transcript.js";
+import { keepClosedWords } from "./work-closed-words.js";
+import { workWordsDirectory } from "./work-words-store.js";
 import { runGit } from "./workspace-base-git.js";
 import { workstreamTitle } from "./workstream-title.js";
 
@@ -63,6 +68,12 @@ export interface ConversationClosingEffects {
   /** What becomes of the worktree as it is now; `uncommitted` is `open` unless said otherwise. */
   state(worktree: string, uncommitted?: UncommittedChanges): Promise<WorktreeState>;
   title(launch: HostedPlace, worktree: string | null): Promise<string>;
+  /**
+   * Keeps what was said on each open record of the conversation, before anything is removed: no
+   * transcript of its sessions can be read once their worktrees are gone. Refuses with
+   * `conversation_not_recorded` when the words cannot be written.
+   */
+  keepWords(root: string, launch: HostedPlace, title: string): Promise<void>;
   /** Lists why the conversation stays open, or that a worktree was left when it closed. */
   kept(launch: HostedPlace, kept: KeptWorktree): Promise<void>;
   /** Nothing keeps the conversation open any more: it closed, or it has work again. */
@@ -213,6 +224,7 @@ async function partiesOf(ledger: WorkLedger, path: string, workspaceId: string) 
 
 export function conversationClosingEffects(
   environment: NodeJS.ProcessEnv = process.env,
+  transcript: ReadSessionTranscript = sessionTranscript,
 ): ConversationClosingEffects {
   const records = hostedLaunchRecordsPath(environment);
   const report = conversationCleanupReportPath(environment);
@@ -243,6 +255,22 @@ export function conversationClosingEffects(
         (worktree === null ? null : await workstreamTitle(worktree).catch(() => null)) ??
         launch.branch
       );
+    },
+    async keepWords(root, { workspaceId }, title) {
+      const ledger = await readWork(root);
+      await keepClosedWords(ledger, conversationOpenWork(ledger, workspaceId), {
+        title,
+        launches: await readHostedLaunchRecords(records),
+        team: await listAgents(root).catch(() => []),
+        transcript,
+        directory: workWordsDirectory(environment),
+      }).catch(() => {
+        throw new CommandFailure(
+          "conversation_not_recorded",
+          "Lervo cannot keep what was said on the conversation's open work, so it closes nothing.",
+          { workspaceId },
+        );
+      });
     },
     async kept(launch, kept) {
       const { workspaceId, projectId } = launch;
