@@ -110,8 +110,23 @@ function markForgotten<T extends RetainedRecord>(records: readonly T[], kept: re
 /** What a rewrite keeps, and the open conversations' records it still had to drop. */
 export interface Retention<T> {
   readonly kept: T[];
+  /** Where each of `kept` stood in the records given: a kept record may be a marked copy. */
+  readonly keptAt: number[];
   /** Records of conversations not retired that left only because the bound was full. */
   readonly evicted: T[];
+}
+
+function retention<T extends RetainedRecord>(
+  records: readonly T[],
+  kept: readonly T[],
+  evicted: T[],
+): Retention<T> {
+  const stays = new Set(kept);
+  return {
+    kept: markForgotten(records, kept),
+    keptAt: records.flatMap((record, index) => (stays.has(record) ? [index] : [])),
+    evicted,
+  };
 }
 
 /**
@@ -134,9 +149,9 @@ export function retainRecords<T extends RetainedRecord>(
 ): Retention<T> {
   const sessions = lastOf(records, sessionKey);
   const latest = records.filter((_record, index) => sessions.has(index));
-  if (latest.length <= limit) return { kept: markForgotten(records, latest), evicted: [] };
+  if (latest.length <= limit) return retention(records, latest, []);
   const places = lastOf(latest, placeKey);
   const open = dropOldest(latest, limit, (index) => places.has(index) && !retired(latest[index]));
   const { kept, evicted } = dropIdlestConversations(open, limit);
-  return { kept: markForgotten(records, kept), evicted };
+  return retention(records, kept, evicted);
 }
