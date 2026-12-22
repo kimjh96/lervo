@@ -120,4 +120,63 @@ describe("ADR-0716 suspicion queue in repository health", () => {
       "Lervo health: 2 freshness findings, 1 changes unchecked, 3 suspicion sets dropped; freshness cycle. The stage has not run for 8h (resident checked); see lervo knowledge convergence status.",
     );
   });
+
+  it.each([
+    ["a miss within the day", { lastUncheckedAt: "2026-12-05T01:00:00.000Z" }, "gap"],
+    ["a miss exactly a day old", { lastUncheckedAt: "2026-12-04T12:00:00.000Z" }, "gap"],
+    ["only older misses", { lastUncheckedAt: "2026-12-04T11:59:59.999Z" }, "within_target"],
+    ["misses an older cycle state gave no time", {}, "gap"],
+    [
+      "a resident range that waits for its retry",
+      { lastUncheckedAt: "2026-12-01T00:00:00.000Z", resident: { status: "unchecked" } },
+      "gap",
+    ],
+    [
+      "a resident check whose miss could not be recorded",
+      { uncheckedCount: 0, lastUncheckedAt: null, resident: { status: "unchecked" } },
+      "gap",
+    ],
+    ["no miss", { uncheckedCount: 0, lastUncheckedAt: null }, "within_target"],
+  ])(
+    "decides the status from %s, keeps the count, and says why it is a gap",
+    (_, queue, status) => {
+      const now = new Date("2026-12-05T12:00:00.000Z");
+      const suspicionQueue = {
+        resident: { status: "checked" },
+        droppedSetCount: 0,
+        uncheckedCount: 4,
+        ...queue,
+      };
+      const measure = projectHealthFreshness({
+        now,
+        staleness: null,
+        headRevision: null,
+        lifecycle: null,
+        freshnessCycle: {
+          lastCycleAt: "2026-12-05T11:00:00.000Z",
+          observationKey: null,
+          summary: {
+            staleCount: 0,
+            safetyCount: 0,
+            awaitingReviewCount: 0,
+            appliedRecentPaths: [],
+            blocked: false,
+          },
+          suspicionQueue,
+        },
+      } as unknown as HealthProjectionSources);
+      expect(measure.status).toBe(status);
+      expect(measure.value?.suspicionQueue?.unchecked).toBe(suspicionQueue.uncheckedCount);
+      const projection = healthyProjection();
+      projection.measures.freshness = measure;
+      const shown = formatRepositoryHealth(projection, now);
+      // A gap says why; without one the count stays in the projection and costs the line nothing.
+      expect(shown.includes("4 changes unchecked")).toBe(
+        status === "gap" && suspicionQueue.uncheckedCount > 0,
+      );
+      expect(shown.includes("the last resident check could not finish")).toBe(
+        suspicionQueue.resident.status === "unchecked",
+      );
+    },
+  );
 });

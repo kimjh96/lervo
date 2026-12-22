@@ -351,7 +351,8 @@ async function updateUncheckedChanges(
 
 /**
  * Records one unchecked change. A record for the same change, or for the same resident start,
- * is replaced, so a check that keeps failing stays one record; the newest
+ * is replaced, so a check that keeps failing stays one record. A commit's miss that names no start
+ * is the exception: every attempt adds one, since two such misses may be two commits. The newest
  * `MAXIMUM_UNCHECKED_CHANGES` are kept, and the older ones are counted as dropped.
  */
 export async function recordDocumentFreshnessUncheckedChange(

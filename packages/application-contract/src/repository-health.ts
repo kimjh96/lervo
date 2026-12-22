@@ -98,11 +98,13 @@ export interface RepositoryHealthProjectionV1 {
       /**
        * Additive (ADR-0716): the suspicion queue behind the last cycle, null when the cycle did
        * not observe it. `stalledMilliseconds` is how long the stage has not run while findings
-       * remain, once that passes six hours, else null.
+       * remain, once that passes six hours, else null. `lastUncheckedAt` is when the newest
+       * unchecked change was missed, null when none is kept and absent from an older cycle.
        */
       suspicionQueue?: {
         findings: number;
         unchecked: number;
+        lastUncheckedAt?: string | null;
         dropped: number;
         resident: string | null;
         stalledMilliseconds: number | null;

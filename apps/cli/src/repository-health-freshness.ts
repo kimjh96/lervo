@@ -6,6 +6,7 @@ import type { HealthProjectionSources } from "./repository-health-projection.js"
 import { unknownHealthMeasure } from "./repository-health-measure.js";
 
 type Measure = RepositoryHealthProjectionV1["measures"]["freshness"];
+type SuspicionQueue = NonNullable<NonNullable<Measure["value"]>["suspicionQueue"]>;
 
 /** The freshness cycle state the projection reads, in the fields health uses. */
 export interface HealthFreshnessCycleSource {
@@ -26,6 +27,8 @@ export interface HealthFreshnessCycleSource {
     resident: { status: string };
     droppedSetCount: number;
     uncheckedCount: number;
+    /** Absent from a cycle state an older version wrote. */
+    lastUncheckedAt?: string | null;
   } | null;
 }
 
@@ -40,6 +43,19 @@ const SOURCES = [
 function current(at: string | null, now: Date): boolean {
   const elapsed = now.getTime() - Date.parse(at ?? "");
   return Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= DAY;
+}
+
+/**
+ * Whether unchecked changes make a gap now: the resident's range still waits for its retry, or a
+ * check was missed within the last day. An older miss stays counted but may never be matched to
+ * the later check that covered it, so alone it is no gap. A miss of unknown time counts as recent.
+ */
+function uncheckedGap(queue: SuspicionQueue | null | undefined, now: Date): boolean {
+  if (queue == null) return false;
+  if (queue.resident === "unchecked") return true;
+  if (queue.unchecked === 0) return false;
+  const age = now.getTime() - Date.parse(queue.lastUncheckedAt ?? "");
+  return !(age > DAY);
 }
 
 /** Each source survives loss or expiry of the other; neither supplies the other's denominator. */
@@ -82,9 +98,8 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     // ADR-0716: the staleness report is no longer what the stage acts on, so only the cycle and
     // its suspicion queue decide a gap.
     status:
-      [v.cycleStale, v.safety, v.awaitingReview, v.suspicionQueue?.unchecked].some(
-        (n) => (n ?? 0) > 0,
-      ) ||
+      [v.cycleStale, v.safety, v.awaitingReview].some((n) => (n ?? 0) > 0) ||
+      uncheckedGap(v.suspicionQueue, now) ||
       v.blocked === true ||
       (v.debt?.length ?? 0) > 0 ||
       (v.suspicionQueue?.stalledMilliseconds ?? null) !== null
@@ -129,10 +144,7 @@ function lifecycleCounts(
  * per-cycle count, a pending cross-check) wanted the next cycle; a closed fence waits for a change,
  * a hold, or a retry by design and writes nothing meanwhile, so its age is no stall.
  */
-function queueHealth(
-  cycle: HealthFreshnessCycleSource,
-  now: Date,
-): NonNullable<NonNullable<Measure["value"]>["suspicionQueue"]> | null {
+function queueHealth(cycle: HealthFreshnessCycleSource, now: Date): SuspicionQueue | null {
   const queue = cycle.suspicionQueue;
   if (queue === undefined || queue === null) return null;
   const idle = now.getTime() - Date.parse(cycle.lastCycleAt ?? "");
@@ -144,6 +156,7 @@ function queueHealth(
   return {
     findings: cycle.summary.staleCount,
     unchecked: queue.uncheckedCount,
+    ...(queue.lastUncheckedAt === undefined ? {} : { lastUncheckedAt: queue.lastUncheckedAt }),
     dropped: queue.droppedSetCount,
     resident: queue.resident.status,
     stalledMilliseconds: stalled ? idle : null,

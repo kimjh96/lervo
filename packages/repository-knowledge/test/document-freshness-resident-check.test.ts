@@ -543,6 +543,7 @@ describe("ADR-0716 resident check", () => {
     });
     expect(observed.suspicionQueue).toMatchObject({
       uncheckedCount: 256,
+      lastUncheckedAt: "2026-12-05T01:00:00.000Z",
       droppedUncheckedCount: 2,
     });
   });

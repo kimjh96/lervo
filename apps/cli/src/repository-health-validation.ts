@@ -84,6 +84,7 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
               object(queue) &&
               count(queue.findings) &&
               count(queue.unchecked) &&
+              (queue.lastUncheckedAt === undefined || nullable(queue.lastUncheckedAt, time)) &&
               count(queue.dropped) &&
               nullable(queue.resident, text) &&
               nullable(queue.stalledMilliseconds, count),

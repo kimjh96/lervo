@@ -59,7 +59,7 @@ The section 7 events (`document.freshness.suspicion.recorded`, `.suspicion.settl
 
 ## Implementation limits
 
-- Where Lervo's `pre-commit` hook is not installed, the turn end never removes the provider hook's misses, even those of commits it checked. The unchecked count there can therefore include commits that a turn end or the resident checked later.
+- Where Lervo's `pre-commit` hook is not installed, the turn end never removes the provider hook's misses, even those of commits it checked. The unchecked count there can therefore include commits that a turn end or the resident checked later. `lervo application attention --json` and `lervo knowledge freshness status` keep showing the count, but a miss older than a day is no freshness gap by itself.
 - The second `Stop` does not bind its open entries to the session's work record, so the next-turn line reaches the same provider session only. A new session for the same work is not told. The queue still takes the entries after 24 hours.
 - The resident does not report summary-set changes. It has no web from before the range, and the `summary_set.changed` event that would carry its notice is not in the schema yet.
 - A stage that dies after a cycle that closed its fence is not reported as stalled, even while HEAD moves on. The resident check runs inside the stage, so the queue stops filling too, and health shows `within_target` until the cycle value expires after 24 hours. Comparing the last cycle's HEAD with the current HEAD would catch it.
