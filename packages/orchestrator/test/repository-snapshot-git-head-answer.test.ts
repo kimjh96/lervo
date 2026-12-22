@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -69,29 +69,76 @@ async function committed(refFormat: "files" | "reftable" = "files", root?: strin
   return at;
 }
 
-const unreadable = { code: "repository_snapshot_failed", message: expect.stringMatching(/HEAD/u) };
+/** Every way a HEAD file is damaged: text Git cannot parse, a file nobody can read, or none. */
+const HEAD_DAMAGE: Record<string, (head: string) => Promise<void>> = {
+  "is not a ref": (head) => writeFile(head, "garbage\n"),
+  "is empty": (head) => writeFile(head, ""),
+  "names a ref outside refs": (head) => writeFile(head, "ref: ../outside\n"),
+  "has a commit and more text": (head) => writeFile(head, `${"a".repeat(40)}zz\n`),
+  "cannot be opened": (head) => chmod(head, 0),
+  "is a directory": async (head) => {
+    await rm(head);
+    await mkdir(head);
+  },
+  "is gone": (head) => rm(head),
+};
 
-it.each(["garbage\n", "", "ref: ../outside\n"])(
-  "rejects a HEAD file Git cannot parse (%j), also inside another repository",
-  async (content) => {
-    const root = await committed();
-    await writeFile(resolve(root, ".git", "HEAD"), content);
-    await expect(repositorySnapshotGitHead(root)).rejects.toMatchObject(unreadable);
-    // Git would answer with the outer repository's commit here.
+it.each(Object.keys(HEAD_DAMAGE))(
+  "rejects a repository whose HEAD %s, also inside another repository",
+  async (damage) => {
+    const alone = await committed();
+    // Git would walk up from this one and answer with the outer repository's commit.
     const nested = resolve(await committed(), "nested");
     await mkdir(nested);
     await committed("files", nested);
-    await writeFile(resolve(nested, ".git", "HEAD"), content);
-    await expect(repositorySnapshotGitHead(nested)).rejects.toMatchObject(unreadable);
+    for (const root of [alone, nested]) {
+      await HEAD_DAMAGE[damage]!(resolve(root, ".git", "HEAD"));
+      await expect(repositorySnapshotGitHead(root)).rejects.toMatchObject({
+        code: "repository_snapshot_failed",
+        message: expect.stringMatching(/^Git (?:reads no repository|could not read HEAD)/u),
+      });
+    }
   },
 );
 
-it("rejects a repository Git no longer recognizes but whose HEAD file is there", async () => {
+it("rejects a damaged repository reached through a symbolic link", async () => {
+  const outer = await committed();
+  const nested = resolve(outer, "nested");
+  await mkdir(nested);
+  await committed("files", nested);
+  await rm(resolve(nested, ".git", "HEAD"));
+  const link = resolve(await directory(), "link");
+  await symlink(nested, link);
+  await expect(repositorySnapshotGitHead(link)).rejects.toMatchObject({
+    message: "Git reads no repository at a root that has a .git entry.",
+  });
+});
+
+it("reads the outer repository's commit from a directory without its own .git", async () => {
   const root = await committed();
-  await rm(resolve(root, ".git", "refs"), { recursive: true });
-  await rm(resolve(root, ".git", "objects"), { recursive: true });
+  await mkdir(resolve(root, "sub"));
+  expect(await repositorySnapshotGitHead(resolve(root, "sub"))).toBe(
+    git(root, "rev-parse", "HEAD"),
+  );
+});
+
+it("reads every HEAD spelling Git reads", async () => {
+  const root = await committed();
+  const head = resolve(root, ".git", "HEAD");
+  const commit = git(root, "rev-parse", "HEAD");
+  for (const text of [commit.toUpperCase(), "ref:refs/heads/main", "ref:\trefs/heads/main"]) {
+    await writeFile(head, `${text}\n`);
+    expect(await repositorySnapshotGitHead(root)).toBe(commit);
+  }
+});
+
+it("rejects an unreadable branch ref instead of answering its older packed commit", async () => {
+  const root = await committed();
+  git(root, "pack-refs", "--all");
+  git(root, "commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "b");
+  await chmod(resolve(root, ".git", "refs", "heads", "main"), 0);
   await expect(repositorySnapshotGitHead(root)).rejects.toMatchObject({
-    message: "Git reads no repository at a root that has a HEAD file.",
+    message: "Git could not read HEAD or the ref it names.",
   });
 });
 
