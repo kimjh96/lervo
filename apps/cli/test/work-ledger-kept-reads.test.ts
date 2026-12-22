@@ -243,8 +243,8 @@ describe("work commands over a ledger kept as rows (pli_2ca233a9)", () => {
       expect(ownWork(kept, each)).toEqual(ownWork(memory, each));
     // After a move, `lervo work` notes each finished sub-conversation (noteFinishedConversations).
     for (const workspaceId of ["wsp_room", "wsp_other"])
-      expect(conversationWorkFinished(kept, workspaceId)).toBe(
-        conversationWorkFinished(memory, workspaceId),
+      expect(conversationWorkFinished(kept, workspaceId, "wsp_above")).toBe(
+        conversationWorkFinished(memory, workspaceId, "wsp_above"),
       );
     // What a keep writes follows the moves, not the rows.
     const changed = workLedgerChanges(kept).maps.reduce((sum, map) => sum + map.changed.length, 0);

@@ -28,7 +28,8 @@ export async function callMessage(
   const { by, call, opening, kept } = change;
   if (by === undefined || by.kind !== "agent" || sameParty(by, call.agent))
     return { from: null, text: "Lervo gives you this work again." };
-  const context = await contextOf(by.workspaceId);
+  // A closed conversation may not load any more; the called agent's knows the same team.
+  const context = (await contextOf(by.workspaceId)) ?? (await contextOf(call.agent.workspaceId));
   const text =
     opening ??
     kept ??

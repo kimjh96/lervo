@@ -391,6 +391,7 @@ export * from "./work-record-pushed.js";
 export * from "./work-record-shown.js";
 export * from "./work-record-owner.js";
 export * from "./work-record-questions.js";
+export { restsWithOwner } from "./work-record-rests.js";
 export * from "./work-record-turns.js";
 export * from "./work-record-owner-acts.js";
 export * from "./work-record-told.js";
