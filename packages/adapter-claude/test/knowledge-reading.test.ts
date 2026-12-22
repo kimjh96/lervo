@@ -177,6 +177,45 @@ describe("Claude Code model contexts (ADR-0687)", () => {
     ];
     expect(claudeModelContexts(lines)).toEqual(["A", "B"]);
   });
+
+  it("returns the reason a pre-tool hook held a call with, and no other failed result (ADR-0900)", () => {
+    const result = (content: unknown, fields: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        type: "user",
+        message: { content: [{ type: "tool_result", is_error: true, content }] },
+        toolDenialKind: "permission-rule",
+        ...fields,
+      });
+    const lines = [
+      result("PreToolUse:Bash hook error: Read this rule first.\nPreToolUse:Bash hook error: x"),
+      // Refused by the person or a permission rule, not by a hook.
+      result("The user doesn't want to proceed with this tool use."),
+      // A command's own output that repeats a hook's words.
+      result("PreToolUse:Bash hook error: printed", { toolDenialKind: undefined }),
+      // The denial kind is the record's own field, not one a tool's result happens to carry.
+      result("PreToolUse:Bash hook error: nested", {
+        toolDenialKind: undefined,
+        toolUseResult: { toolDenialKind: "permission-rule" },
+      }),
+      result("PreToolUse:Bash hook error: said", { type: "assistant" }),
+      result([{ type: "text", text: "PreToolUse:Bash hook error: parts" }]),
+      JSON.stringify({
+        type: "user",
+        toolDenialKind: "permission-rule",
+        message: {
+          content: [
+            null,
+            { type: "tool_result", content: "PreToolUse:Bash hook error: not an error" },
+            { type: "text", is_error: true, content: "PreToolUse:Bash hook error: text" },
+          ],
+        },
+      }),
+      JSON.stringify({ type: "user", toolDenialKind: "permission-rule", message: "plain" }),
+    ];
+    expect(claudeModelContexts(lines)).toEqual([
+      "Read this rule first.\nPreToolUse:Bash hook error: x",
+    ]);
+  });
 });
 
 describe("where a Claude Code tool call reaches (ADR-0743)", () => {

@@ -154,10 +154,12 @@ export interface KnowledgeDeliveryReading {
    */
   namedPaths(toolName: string, input: unknown, workingDirectory: string, home: string): string[];
   /**
-   * The hook context the provider recorded as given to the model, from the transcript lines a
-   * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
-   * rule found here reached the model whole (`provider_transcript_match`). Absent for a provider
-   * whose transcript shows no hook context Lervo can read: its deliveries are never observed.
+   * The hook text the provider recorded as given to the model, from the transcript lines a delivery
+   * was followed by: context a hook added, and the reason a hook held a call for. Each line is read
+   * alone, so its place says when the model received it. Output the provider cut or moved to a file
+   * is not returned, so a rule found here reached the model whole (`provider_transcript_match`).
+   * Absent for a provider whose transcript shows no hook context Lervo can read: its deliveries are
+   * never observed.
    */
   modelContexts?(transcriptLines: readonly string[]): string[];
   /**

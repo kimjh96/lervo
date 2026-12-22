@@ -15,6 +15,7 @@ describe("observing delivered memory (ADR-0693)", () => {
         {
           turnDigest: hash("1"),
           version: 3,
+          deliveredAt: "2026-12-22T00:00:00.000Z",
           transcriptOffset: 0,
           rules: [],
           memory: [
@@ -24,33 +25,41 @@ describe("observing delivered memory (ADR-0693)", () => {
           ],
         },
       ],
-      transcriptSize: 100,
-      contexts: [
-        "From your memory (non-canonical):\n- decision apps/layout: Keep one command per module.\n- commitment review/888 (waiting on ci_completed PR #888)",
-      ],
-      currentRules: new Map(),
-      currentMemory: new Map([
-        [
-          memoryId,
+      now: new Date("2026-12-22T00:01:00.000Z"),
+      transcript: {
+        end: 100,
+        contexts: [
           {
-            contentHash: hash("2"),
-            subjectLine: "decision apps/layout",
-            text: "Keep one command per module.",
+            at: 0,
+            text: "From your memory (non-canonical):\n- decision apps/layout: Keep one command per module.\n- commitment review/888 (waiting on ci_completed PR #888)",
           },
         ],
-        [
-          changedId,
-          {
-            contentHash: hash("4"),
-            subjectLine: "decision x",
-            text: "Keep one command per module.",
-          },
-        ],
-        [
-          subjectId,
-          { contentHash: hash("5"), subjectLine: "commitment review/888", text: "Merge it." },
-        ],
-      ]),
+      },
+      current: {
+        rules: new Map(),
+        memory: new Map([
+          [
+            memoryId,
+            {
+              contentHash: hash("2"),
+              subjectLine: "decision apps/layout",
+              text: "Keep one command per module.",
+            },
+          ],
+          [
+            changedId,
+            {
+              contentHash: hash("4"),
+              subjectLine: "decision x",
+              text: "Keep one command per module.",
+            },
+          ],
+          [
+            subjectId,
+            { contentHash: hash("5"), subjectLine: "commitment review/888", text: "Merge it." },
+          ],
+        ]),
+      },
     });
     expect(settled).toMatchObject({
       observedMemory: [memoryId, subjectId],

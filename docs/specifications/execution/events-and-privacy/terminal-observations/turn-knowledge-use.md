@@ -40,16 +40,17 @@ Each turn's `knowledgeUse` has `rules` and `documents`, each with `injected` and
 
 `unobservedRuleIds` lists the rules delivered in full and not found in the transcript. A rule sent by its title or ID alone is not counted as delivered in full.
 
-| Reason                       | When                                                                                |
-| ---------------------------- | ----------------------------------------------------------------------------------- |
-| `turn_not_observed`          | No end of the turn was recorded.                                                    |
-| `no_knowledge_link`          | The turn's record has no link: it is below schema 32, or it ended without a `Stop`. |
-| `turn_start_unknown`         | The link's `startSeq` is null.                                                      |
-| `knowledge_store_unreadable` | The knowledge store did not open. The rest of the report is still shown.            |
-| `no_rule_delivery`           | No delivery of the turn carried a rule in full.                                     |
-| `not_observed_yet`           | A delivery carried rules, and no observation has settled it.                        |
-| `transcript_unmatched`       | Every delivery was settled, and none of its rules was found.                        |
-| `no_acknowledgement`         | The agent named no rule it applied.                                                 |
+| Reason                       | When                                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `turn_not_observed`          | No end of the turn was recorded.                                                                            |
+| `no_knowledge_link`          | The turn's record has no link: it is below schema 32, or it ended without a `Stop`.                         |
+| `turn_start_unknown`         | The link's `startSeq` is null.                                                                              |
+| `knowledge_store_unreadable` | The knowledge store did not open. The rest of the report is still shown.                                    |
+| `no_rule_delivery`           | No delivery of the turn carried a rule in full.                                                             |
+| `not_observed_yet`           | A delivery carried rules, and no observation has settled it.                                                |
+| `delivery_not_observable`    | A delivery carried rules, and Lervo cannot read its provider's transcript, so nothing will settle it.       |
+| `transcript_unmatched`       | Every delivery was settled, and none of its rules was found, or a day passed with nothing written after it. |
+| `no_acknowledgement`         | The agent named no rule it applied.                                                                         |
 
 Documents are always `unknown`: `injected` with `unmanaged_no_adapter_receipt`, and `used` with `internal_use_unsupported`. A document the turn read stays in `loaded`, and one it named stays in `referenced`.
 

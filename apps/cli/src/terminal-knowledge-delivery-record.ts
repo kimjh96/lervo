@@ -21,10 +21,10 @@ import {
 import { retainDeliveredRuleTexts } from "./terminal-knowledge-enforcement.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
-  withPendingObservation,
+  keepPendingKnowledgeObservation,
   type PendingKnowledgeObservation,
-  type TerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+} from "./terminal-knowledge-pending-observations.js";
+import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import type { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import type { MemorySelectionMeter } from "./terminal-memory-meter.js";
 
@@ -59,15 +59,17 @@ export type TerminalDeliveryRecord = Pick<
  * (ADR-0853), one that carried the rules for every reply or answers the start of an emptied
  * context, so the emptying is on record even when nothing was given. Records only while the hook
  * still answers with it, names when the context was last emptied, keeps
- * each loaded rule file's text where a later change can show it, and queues a context delivery to
- * observe. A deny reason is not context the hook
- * adds, so only context deliveries wait to be observed. A recorded delivery carries the memory
- * selection time the meter holds since the hook's previous recorded delivery (ADR-0726).
+ * each loaded rule file's text where a later change can show it, and keeps the delivery to observe,
+ * a held call's as well, since the provider gives the model the reason (ADR-0900). It is kept
+ * before the event is written, so no recorded delivery is left without one. A recorded delivery
+ * carries the memory selection time the meter holds since the hook's previous recorded delivery
+ * (ADR-0726).
  */
 export function knowledgeDeliveryRecorder(
   storage: KnowledgeStoreStorage,
   rules: DeliverableKnowledgeRules,
   input: {
+    evidenceRoot: string;
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
     occasion: string;
@@ -97,38 +99,44 @@ export function knowledgeDeliveryRecorder(
       return session;
     await retainDeliveredRuleTexts(storage, rules, delivery.loadedRuleIds).catch(() => undefined);
     const memorySelection = meter?.take();
-    if (knowledgeStoreWritable(storage))
-      recordKnowledgeDelivery(
-        storage,
+    if (!knowledgeStoreWritable(storage)) return session;
+    // Only a hook that knows the transcript keeps a delivery to observe, whoever gave the text.
+    const offset = input.transcriptPath === undefined ? null : (at ?? (await transcriptOffset));
+    if (offset !== null && observe !== false)
+      await keepPendingKnowledgeObservation(
+        input.evidenceRoot,
         {
-          ...delivery,
-          ...(memorySelection === undefined ? {} : { memorySelection }),
-          ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
-          sessionDigest: sha256(input.providerSessionId),
-          agentId: input.agentId,
-          adapter: input.provider,
+          provider: input.provider,
+          providerSessionId: input.providerSessionId,
+          transcriptPath: input.transcriptPath!,
+          storeSeq: storage.events.latestSeq?.() ?? 0,
+        },
+        {
           turnDigest,
           version: rules.version,
+          deliveredAt: input.now.toISOString(),
+          transcriptOffset: offset,
+          rules: rules.rules
+            .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
+            .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+          ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
         },
-        input.now,
       );
-    // Only a hook that knows the transcript queues an observation, whoever gave the text.
-    const offset = input.transcriptPath === undefined ? null : (at ?? (await transcriptOffset));
-    if (offset === null || delivery.decision !== "context" || observe === false) return session;
-    return withPendingObservation(session, {
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      transcriptPath: input.transcriptPath!,
-      pending: {
+    recordKnowledgeDelivery(
+      storage,
+      {
+        ...delivery,
+        ...(memorySelection === undefined ? {} : { memorySelection }),
+        ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
+        sessionDigest: sha256(input.providerSessionId),
+        agentId: input.agentId,
+        adapter: input.provider,
         turnDigest,
         version: rules.version,
-        transcriptOffset: offset,
-        rules: rules.rules
-          .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
-          .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
-        ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
       },
-    });
+      input.now,
+    );
+    return session;
   };
 }
 

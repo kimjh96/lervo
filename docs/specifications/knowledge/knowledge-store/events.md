@@ -86,7 +86,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 ### `knowledge.delivery.observed`
 
 - **Required fields:** `sessionDigest`, `turnDigest`, `version`, `observedRuleIds`, `unknownRuleIds`, and `evidence` (`provider_transcript_match`). From schema 21, optional: `observedMemoryIds` and `unknownMemoryIds`, the same for loaded memory entries.
-- **Failure meaning:** absence means injection is unknown. An adapter that cannot observe injection never writes `observed`.
+- **Failure meaning:** absence means injection is unknown: the delivery still waits, or it is one that is never observed ([delivery](delivery.md#observing-injection-and-use)). A delivery the transcript never passed for a day is recorded with its items in the unknown lists. An adapter that cannot observe injection never writes `observed`.
 
 ### `knowledge.delivery.acknowledged`
 

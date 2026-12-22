@@ -135,20 +135,31 @@ export function claudeTurnCall(toolName: string, input: unknown): KnowledgeTurnC
 
 /**
  * Claude Code records each hook's added context as an `attachment` of type
- * `hook_additional_context`, whose `content` is what the model received. A line that is not JSON,
- * or any other record, contributes nothing.
+ * `hook_additional_context`, whose `content` is what the model received, and a call a hook held as
+ * that call's failed result, whose `content` is the reason the model received. A command that
+ * printed the same words is not one: only a refused call names a `toolDenialKind`. A line that is
+ * not JSON, or any other record, contributes nothing.
  */
 export function claudeModelContexts(transcriptLines: readonly string[]): string[] {
   const contexts: string[] = [];
   for (const line of transcriptLines) {
-    if (!line.includes('"hook_additional_context"')) continue;
-    let record: { type?: unknown; attachment?: { type?: unknown; content?: unknown } };
+    if (!line.includes('"hook_additional_context"') && !line.includes('"toolDenialKind"')) continue;
+    let record: {
+      type?: unknown;
+      attachment?: { type?: unknown; content?: unknown };
+      toolDenialKind?: unknown;
+      message?: { content?: unknown };
+    } | null;
     try {
       record = JSON.parse(line) as typeof record;
     } catch {
       continue;
     }
-    if (record.type !== "attachment" || record.attachment?.type !== "hook_additional_context")
+    if (record?.type === "user" && typeof record.toolDenialKind === "string") {
+      contexts.push(...heldCallReasons(record.message?.content));
+      continue;
+    }
+    if (record?.type !== "attachment" || record.attachment?.type !== "hook_additional_context")
       continue;
     const content = record.attachment.content;
     if (typeof content === "string") contexts.push(content);
@@ -156,6 +167,23 @@ export function claudeModelContexts(transcriptLines: readonly string[]): string[
       for (const part of content) if (typeof part === "string") contexts.push(part);
   }
   return contexts;
+}
+
+/** How Claude Code starts the result of a call a pre-tool hook held, before the hook's reason. */
+const HELD_CALL_RESULT = /^PreToolUse:\S+ hook error: /u;
+
+/** The reasons among one refused call's results that a pre-tool hook gave. */
+function heldCallReasons(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return (content as ({ type?: unknown; is_error?: unknown; content?: unknown } | null)[]).flatMap(
+    (part) =>
+      part?.type === "tool_result" &&
+      part.is_error === true &&
+      typeof part.content === "string" &&
+      HELD_CALL_RESULT.test(part.content)
+        ? [part.content.replace(HELD_CALL_RESULT, "")]
+        : [],
+  );
 }
 
 /** Claude Code's knowledge reading, for the terminal hook runtime. */

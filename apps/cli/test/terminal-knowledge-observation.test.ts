@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -12,6 +12,10 @@ import {
 import { readKnowledgeObserverFailures } from "../src/knowledge-observer-failures.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { withKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.js";
+import {
+  keepPendingKnowledgeObservation,
+  listPendingKnowledgeObservations,
+} from "../src/terminal-knowledge-pending-observations.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import {
   knowledgeDeliveryStateDirectory,
@@ -23,7 +27,14 @@ import {
   MAXIMUM_REDELIVERIES,
   withoutUnobservedDeliveries,
 } from "../src/terminal-knowledge-unobserved.js";
-import { pathRule, repository, required, storeEvents, tool } from "./knowledge-delivery-fixture.js";
+import {
+  commitRule,
+  pathRule,
+  repository,
+  required,
+  storeEvents,
+  tool,
+} from "./knowledge-delivery-fixture.js";
 
 /** The kept failures; a record that does not read fails the test. */
 const keptFailures = async (root: string) => {
@@ -41,11 +52,55 @@ function contextRecord(content: string): string {
   })}\n`;
 }
 
+/** Claude Code's record of a call a pre-tool hook held, with the reason the model received. */
+const heldCallRecord = (reason: string) =>
+  `${JSON.stringify({
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_Bash",
+          is_error: true,
+          content: `PreToolUse:Bash hook error: ${reason}`,
+        },
+      ],
+    },
+    toolDenialKind: "permission-rule",
+  })}\n`;
+
+/** An empty transcript of `session-1`, outside the checkout as a provider keeps it. */
+async function transcript(): Promise<string> {
+  const path = resolve(
+    await mkdtemp(resolve(tmpdir(), "lervo-observe-transcript-")),
+    "session-1.jsonl",
+  );
+  await writeFile(path, "");
+  return path;
+}
+
+/** Reads the path rule's file, as the tool use `id`, and returns the context the hook added. */
+const readFileCall = async (root: string, transcriptPath: string, id = "toolu_Read") =>
+  (
+    await tool(
+      root,
+      "Read",
+      { file_path: resolve(root, "apps/a.ts") },
+      { transcript_path: transcriptPath, tool_use_id: id },
+    )
+  ).hookSpecificOutput?.additionalContext ?? "";
+
+const waitingIn = async (root: string) => (await listPendingKnowledgeObservations(root)).waiting;
+const observations = (root: string) => storeEvents(root, "knowledge.delivery.observed");
+const later = (hours: number) => new Date(Date.now() + hours * 60 * 60 * 1000);
+
 describe("observing which delivered rules reached the model (ADR-0687)", () => {
   it("records observed only for rule text found whole in context the model received", () => {
     const pending = {
       turnDigest: `sha256:${"a".repeat(64)}`,
       version: 2,
+      deliveredAt: "2026-12-22T00:00:00.000Z",
       transcriptOffset: 10,
       rules: [
         { ruleId: "rule_a", contentHash: "sha256:a" },
@@ -59,16 +114,21 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       ["rule_c", { contentHash: "sha256:new", text: "# C\n\nGamma body.\n" }],
     ]);
     const contexts = [
-      "Owner rule rule_a:\n# A\n\nAlpha body.\n\nOwner rule rule_c:\n# C\n\nGamma body.",
+      // Given before this delivery, so it shows nothing of it.
+      { at: 9, text: "Owner rule rule_b:\n# B\n\nBeta body." },
+      {
+        at: 10,
+        text: "Owner rule rule_a:\n# A\n\nAlpha body.\n\nOwner rule rule_c:\n# C\n\nGamma body.",
+      },
     ];
-    expect(
+    const settle = (end: number | null, now: string) =>
       settleKnowledgeObservations({
         pending: [pending],
-        transcriptSize: 99,
-        contexts,
-        currentRules,
-      }),
-    ).toEqual([
+        transcript: end === null ? null : { end, contexts },
+        current: { rules: currentRules, memory: new Map() },
+        now: new Date(now),
+      });
+    expect(settle(99, "2026-12-22T00:01:00.000Z")).toEqual([
       {
         pending,
         observed: ["rule_a"],
@@ -78,14 +138,12 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       },
     ]);
     // Nothing was written after the delivery yet, so it stays pending.
-    expect(
-      settleKnowledgeObservations({
-        pending: [pending],
-        transcriptSize: 10,
-        contexts,
-        currentRules,
-      }),
-    ).toEqual([]);
+    expect(settle(10, "2026-12-22T23:59:59.999Z")).toEqual([]);
+    expect(settle(null, "2026-12-22T23:59:59.999Z")).toEqual([]);
+    // A day without that ends the wait: what never showed is recorded as unknown.
+    expect(settle(null, "2026-12-23T00:00:00.000Z")).toMatchObject([
+      { observed: [], unknown: ["rule_a", "rule_b", "rule_c"] },
+    ]);
   });
 
   it("observes a pre-tool delivery from the session's transcript, once", async () => {
@@ -102,9 +160,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       { transcript_path: transcriptPath },
     );
     const delivered = read.hookSpecificOutput!.additionalContext!;
-    expect(
-      (await readTerminalKnowledgeSession(root, "claude", "session-1")).observation?.pending,
-    ).toHaveLength(1);
+    expect(await waitingIn(root)).toHaveLength(1);
 
     // The provider writes the context it gave the model after the hook answered.
     await appendFile(transcriptPath, contextRecord(delivered));
@@ -116,14 +172,12 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       unknownRuleIds: [],
       evidence: "provider_transcript_match",
     });
-    expect(
-      (await readTerminalKnowledgeSession(root, "claude", "session-1")).observation?.pending,
-    ).toEqual([]);
+    expect(await waitingIn(root)).toEqual([]);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(0);
     expect(await storeEvents(root, "knowledge.delivery.observed")).toHaveLength(1);
   });
 
-  it("records a delivery once, however many observers run or a hook rewrites the state", async () => {
+  it("records a delivery once, however many observers run or a failed run left it waiting", async () => {
     const root = await repository();
     const transcriptPath = resolve(
       await mkdtemp(resolve(tmpdir(), "lervo-observe-transcript-")),
@@ -137,7 +191,8 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       { transcript_path: transcriptPath },
     );
     await appendFile(transcriptPath, contextRecord(read.hookSpecificOutput!.additionalContext!));
-    const waiting = await readTerminalKnowledgeSession(root, "claude", "session-1");
+    const [first] = await waitingIn(root);
+    const { name: _name, pending, ...target } = first!;
 
     // Two observers at once: one runs, the other leaves the work to it.
     const counts = await Promise.all([
@@ -147,13 +202,11 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     expect(counts.reduce((sum, count) => sum + count, 0)).toBe(1);
     expect(await storeEvents(root, "knowledge.delivery.observed")).toHaveLength(1);
 
-    // A hook that read the state before the observer settled it writes the entry back.
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", waiting);
+    // A run that recorded it and ended before it removed the file leaves the file waiting.
+    await keepPendingKnowledgeObservation(root, target, pending);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(0);
     expect(await storeEvents(root, "knowledge.delivery.observed")).toHaveLength(1);
-    expect(
-      (await readTerminalKnowledgeSession(root, "claude", "session-1")).observation?.pending,
-    ).toEqual([]);
+    expect(await waitingIn(root)).toEqual([]);
   });
 
   it("keeps a run that cannot open the observer slot lock until a run succeeds (pli_85ab3e21)", async () => {
@@ -219,9 +272,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
         now: new Date(),
       }),
     ).toContain("Respond in Korean.");
-    expect(
-      (await readTerminalKnowledgeSession(root, "codex", "codex-1")).observation,
-    ).toBeUndefined();
+    expect(await waitingIn(root)).toEqual([]);
   });
 
   it("leaves a rule unknown when the transcript shows it cut short", async () => {
@@ -291,6 +342,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     const pending = {
       turnDigest: `sha256:${"b".repeat(64)}`,
       version: 3,
+      deliveredAt: "2026-12-22T00:00:00.000Z",
       transcriptOffset: 0,
       rules: [
         { ruleId: "rule_a", contentHash: "sha256:a" },
@@ -384,5 +436,190 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       (await readTerminalKnowledgeSession(root, "claude", "session-late")).delivered[required],
     ).toBeDefined();
     expect(await storeEvents(root, "knowledge.delivery.recorded")).toHaveLength(1);
+  });
+});
+
+describe("settling every delivery (ADR-0900)", () => {
+  it("observes the reason of a held call, and no output that repeats it", async () => {
+    const root = await repository();
+    const transcriptPath = await transcript();
+    const held = await tool(
+      root,
+      "Bash",
+      { command: "git commit -m x" },
+      { transcript_path: transcriptPath },
+    );
+    expect(held.hookSpecificOutput?.permissionDecision).toBe("deny");
+    const reason = held.hookSpecificOutput!.permissionDecisionReason!;
+    expect(reason).toContain(`Owner rule ${commitRule}:`);
+    // A command that printed the same words proves nothing of what the hook gave.
+    const printed = JSON.parse(heldCallRecord(reason)) as Record<string, unknown>;
+    delete printed.toolDenialKind;
+    await appendFile(transcriptPath, `${JSON.stringify(printed)}\n${heldCallRecord(reason)}`);
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
+    const [observed] = await observations(root);
+    expect(observed!.observedRuleIds).toContain(commitRule);
+    expect(observed!.unknownRuleIds).toEqual([]);
+  });
+
+  it("leaves a held call unknown when only a command's output shows its words", async () => {
+    const root = await repository();
+    const transcriptPath = await transcript();
+    const held = await tool(
+      root,
+      "Bash",
+      { command: "git commit -m x" },
+      { transcript_path: transcriptPath },
+    );
+    const printed = JSON.parse(
+      heldCallRecord(held.hookSpecificOutput!.permissionDecisionReason!),
+    ) as Record<string, unknown>;
+    delete printed.toolDenialKind;
+    await appendFile(transcriptPath, `${JSON.stringify(printed)}\n`);
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
+    expect((await observations(root))[0]).toMatchObject({ observedRuleIds: [] });
+  });
+
+  it("settles every delivery of a turn that made more than sixteen", async () => {
+    const root = await repository();
+    const transcriptPath = await transcript();
+    await readFileCall(root, transcriptPath);
+    const [first] = await waitingIn(root);
+    const { name: _name, pending, ...target } = first!;
+    for (let index = 1; index < 20; index += 1)
+      await keepPendingKnowledgeObservation(root, target, {
+        ...pending,
+        turnDigest: `sha256:${String(index).padStart(64, "0")}`,
+      });
+    await appendFile(transcriptPath, `${JSON.stringify({ type: "user", message: "ran" })}\n`);
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(20);
+    const digests = (await observations(root)).map(({ turnDigest }) => turnDigest);
+    expect(new Set(digests).size).toBe(20);
+    expect(await waitingIn(root)).toEqual([]);
+  });
+
+  it("keeps both deliveries of two hooks that answer at once", async () => {
+    const root = await repository();
+    const transcriptPath = await transcript();
+    const shown = await Promise.all([
+      readFileCall(root, transcriptPath, "toolu_one"),
+      readFileCall(root, transcriptPath, "toolu_two"),
+    ]);
+    const carried = shown.filter((text) => text !== "");
+    const recorded = (await storeEvents(root, "knowledge.delivery.recorded")).filter(
+      ({ loadedRuleIds }) => (loadedRuleIds as string[]).length > 0,
+    );
+    expect(await waitingIn(root)).toHaveLength(recorded.length);
+    await appendFile(transcriptPath, carried.map(contextRecord).join(""));
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(recorded.length);
+  });
+
+  it("does not take an earlier delivery's text for a later one of the same hook answer", async () => {
+    const root = await repository();
+    const transcriptPath = await transcript();
+    const text = await readFileCall(root, transcriptPath);
+    const [first] = await waitingIn(root);
+    const { name: _name, pending, ...target } = first!;
+    const record = contextRecord(text);
+    await appendFile(transcriptPath, record);
+    // The same answer's digest, given again where the transcript now stands.
+    await keepPendingKnowledgeObservation(root, target, {
+      ...pending,
+      deliveredAt: new Date(Date.parse(pending.deliveredAt) + 1000).toISOString(),
+      transcriptOffset: Buffer.byteLength(record),
+    });
+    await appendFile(transcriptPath, `${JSON.stringify({ type: "user", message: "ran" })}\n`);
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(2);
+    expect(await observations(root)).toMatchObject([
+      { turnDigest: pending.turnDigest, observedRuleIds: [required, pathRule] },
+      { turnDigest: pending.turnDigest, observedRuleIds: [] },
+    ]);
+  });
+
+  it("settles one hook answer's deliveries apart, each once the transcript passed it", async () => {
+    const root = await repository();
+    const transcriptPath = await transcript();
+    const text = await readFileCall(root, transcriptPath);
+    const [first] = await waitingIn(root);
+    const { name: _name, pending, ...target } = first!;
+    const record = contextRecord(text);
+    await appendFile(transcriptPath, record);
+    await keepPendingKnowledgeObservation(root, target, {
+      ...pending,
+      transcriptOffset: Buffer.byteLength(record),
+      rules: [{ ruleId: commitRule, contentHash: "sha256:changed-since" }],
+    });
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
+    expect(await waitingIn(root)).toMatchObject([{ pending: { rules: [{ ruleId: commitRule }] } }]);
+    // The answer has a record already, but not of this delivery's rule.
+    await appendFile(transcriptPath, `${JSON.stringify({ type: "user", message: "ran" })}\n`);
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
+    expect(await observations(root)).toMatchObject([
+      { turnDigest: pending.turnDigest, observedRuleIds: [required, pathRule] },
+      { turnDigest: pending.turnDigest, unknownRuleIds: [commitRule] },
+    ]);
+    expect(await waitingIn(root)).toEqual([]);
+  });
+
+  it.each([
+    { name: "is gone", after: async () => "/nonexistent/lervo/session-1.jsonl", code: null },
+    { name: "never grew", after: async (path: string) => path, code: null },
+    {
+      name: "does not read",
+      after: async (path: string) => {
+        await symlink(path, `${path}.link`);
+        return `${path}.link`;
+      },
+      code: "ELOOP",
+    },
+  ])("records unknown after a day when the transcript $name", async ({ after, code }) => {
+    const root = await repository();
+    await readFileCall(root, await after(await transcript()));
+    expect(await observeTerminalKnowledgeDeliveries(root, later(23))).toBe(0);
+    expect(await waitingIn(root)).toHaveLength(1);
+    const failure = [{ step: "session", code: expect.stringContaining(code ?? "") as string }];
+    expect(await keptFailures(root)).toMatchObject(code === null ? [] : failure);
+    expect(await observeTerminalKnowledgeDeliveries(root, later(25))).toBe(1);
+    expect((await observations(root))[0]).toMatchObject({
+      observedRuleIds: [],
+      unknownRuleIds: [required, pathRule],
+    });
+    expect(await waitingIn(root)).toEqual([]);
+    // The unread transcript's failure outlives its delivery until a run finds nothing waiting.
+    expect(await keptFailures(root)).toMatchObject(code === null ? [] : failure);
+    await observeTerminalKnowledgeDeliveries(root, later(26));
+    expect(await keptFailures(root)).toEqual([]);
+  });
+
+  it("reads one session's transcript although another's does not read", async () => {
+    const root = await repository();
+    const broken = await transcript();
+    await symlink(broken, `${broken}.link`);
+    await readFileCall(root, `${broken}.link`);
+    const transcriptPath = await transcript();
+    const other = await tool(
+      root,
+      "Read",
+      { file_path: resolve(root, "apps/a.ts") },
+      { transcript_path: transcriptPath, session_id: "session-2" },
+    );
+    await appendFile(transcriptPath, contextRecord(other.hookSpecificOutput!.additionalContext!));
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
+    expect(await waitingIn(root)).toMatchObject([{ providerSessionId: "session-1" }]);
+    expect(await keptFailures(root)).toMatchObject([{ step: "session" }]);
+  });
+
+  it("keeps a waiting file that does not read as a failure, and removes it after a day", async () => {
+    const root = await repository();
+    await readFileCall(root, await transcript());
+    const [first] = await waitingIn(root);
+    const folder = resolve((await knowledgeDeliveryStateDirectory(root, false))!, "pending");
+    await truncate(resolve(folder, first!.name), 5);
+    expect(await observeTerminalKnowledgeDeliveries(root, later(23))).toBe(0);
+    expect(await keptFailures(root)).toMatchObject([{ step: "session", failures: 1 }]);
+    expect((await listPendingKnowledgeObservations(root)).unreadable).toHaveLength(1);
+    await observeTerminalKnowledgeDeliveries(root, later(25));
+    expect(await listPendingKnowledgeObservations(root)).toEqual({ waiting: [], unreadable: [] });
+    expect(await observations(root)).toEqual([]);
   });
 });
