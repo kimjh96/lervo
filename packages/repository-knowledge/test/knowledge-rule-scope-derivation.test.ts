@@ -238,6 +238,21 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     );
   });
 
+  it("has both sessions keep an area in doubt, and leave out only what the rule excludes", () => {
+    // Told to settle doubt by leaving the area out, both agreed on scopes without the CLI for rules
+    // about the whole interface (ADR-0891).
+    expect(knowledgeRuleScopeInstruction).toContain(
+      "include that area whole and keep confidence high",
+    );
+    expect(knowledgeRuleScopeInstruction).toContain("never because you doubt it");
+    expect(knowledgeRuleScopeCheckInstruction).toContain("its absence misses governed work");
+    const general = knowledgeRuleScopeInstruction
+      .split("\n")
+      .find((line) => line.includes("in general words governs it in every area that does it"));
+    expect(general).toBeDefined();
+    expect(knowledgeRuleScopeCheckInstruction.split("\n")).toContain(general);
+  });
+
   it("has the check read the map and the actions as the proposal does", () => {
     // A check without the actions' meanings disputed `edit` for a rule that constrains any change.
     const lines = (instruction: string) => instruction.split("\n");

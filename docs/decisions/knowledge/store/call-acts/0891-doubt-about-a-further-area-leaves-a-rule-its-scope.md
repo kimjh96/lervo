@@ -16,13 +16,15 @@ Twelve rules about how Lervo shows things were derived again with one added fiel
 
 ## Decision
 
-- **Confidence is about the rule's main work.** When the words settle that work and leave open only whether a further area is governed, the proposal decides that area by whether the rule's words describe work it does. It includes the area whole or leaves it out, and keeps confidence `high`. `medium` and `low` are for a rule whose main work is open, or an entry the map does not support.
-- **The check is told what the proposal was told.** A scope of paths is not missing an act. Its paths rightly include the tests of the governed work and the documents that specify it. Only the `documents` entries must be documents the rule names.
+- **Confidence is about the rule's main work.** When the words settle that work and leave open only whether a further area is governed, the proposal includes that area whole and keeps confidence `high`: one delivery too many costs less than a change made without the rule. It leaves an area out only when the rule plainly does not govern work done there. `medium` and `low` are for a rule whose main work is open, whose areas in doubt are too many to list, or whose entry the map does not support.
+- **A general word is not narrowed.** A rule that names an application governs that one. A rule that names a kind of work in general words governs it in every area that does it, not only where it is most usual. Both sessions are told this.
+- **The check is told what the proposal was told.** A scope of paths is not missing an act. Its paths rightly include the tests of the governed work and the documents that specify it. Only the `documents` entries must be documents the rule names. An area in doubt belongs in the scope: its absence misses governed work.
 
 The code still accepts only `high` confidence with an agreeing check, and the check still refuses a scope that misses governed work or includes other work. No rule is listed in code, and no scope is written by hand.
 
 ## Rejected alternatives
 
+- **Settle doubt by leaving the area out.** The first version said to leave out a further area when the rule's words do not describe its work. It derived 6 and 5 of the 12 rules, but two rules about the whole interface got scopes without `apps/cli`, and nothing in the result showed the doubt. A derived scope is not derived again, so the miss would have stayed.
 - **Accept `medium`.** It would accept guesses, as ADR-0739 says.
 - **Write the scopes by hand, or list interface rules in code.** Each new rule would need another entry.
 - **Derive the unsure rules at once.** The 7-day wait keeps a judgment from being drawn again until it comes out differently. The changed instructions are new inputs, so each rule becomes due once 7 days have passed since its last attempt.
@@ -33,16 +35,28 @@ The instructions were replayed against the same rules on 2026-12-22, writing not
 
 | Rules derived                                   | Old instructions, two runs | New instructions, two runs |
 | ----------------------------------------------- | -------------------------- | -------------------------- |
-| 12 rules about how Lervo shows things           | 1, 2                       | 6, 5                       |
-| 2 rules that already hold a scope, as a control | 0, 0                       | 1, 0                       |
+| 12 rules about how Lervo shows things           | 1, 2                       | 4, 4                       |
+| 2 rules that already hold a scope, as a control | 0, 0                       | 0, 0                       |
 
-- Four of the 12 were derived in both new runs, and seven in at least one. None of the derived scopes reached the 19 files of the change that the reviewer had judged.
-- Five of the 12 stayed `unsure` in all four runs, because their words leave open which screens or areas they govern. They still reach every action.
+What the derived scopes leave out, and how many of the 19 files of the change the reviewer had judged (#2051) they reach:
 
+| Rule                                    | Runs derived | `apps/cli` | `packages/ui` | Files of #2051 |
+| --------------------------------------- | ------------ | ---------- | ------------- | -------------- |
+| `rule_32ee0807` host identity           | 1, 2         | covered    | left out      | 4              |
+| `rule_482902df` design tokens           | 1, 2         | left out   | covered       | 0              |
+| `rule_8dbb7749` ADE keeps the essential | 1            | left out   | covered       | 0              |
+| `rule_91a2d91c` ADE acts first          | 1            | left out   | left out      | 0              |
+| `rule_60478b8d` interface text          | 2            | left out   | covered       | 0              |
+| `rule_8d673d34` shared controls         | 2            | left out   | covered       | 0              |
+
+- `rule_20ae4d45`, about the whole interface, stayed `unsure` in both runs. In the first the check refused the scope because it left out the CLI.
+- `rule_60478b8d` shows the limit. In run 1 the proposal doubted the CLI and the rule stayed `unsure`. In run 2 it left the CLI out, naming the rule's words about JSX, buttons, and the ICU catalog, and the check agreed.
+- `rule_91a2d91c` was derived without `packages/ui` in run 1. In run 2 the check refused the same omission.
+- Six of the 12 stayed `unsure` in both runs because the proposal's confidence was not `high` or the check refused the scope. They still reach every action.
 - A model's answers vary between runs, so which rules get a scope is not certain.
 - A derived scope is not derived again when the instructions change, so no rule loses the scope it has.
 
 ## Verification
 
-- `packages/repository-knowledge/test/knowledge-rule-scope-derivation.test.ts`: the check is told what the proposal was told to give.
+- `packages/repository-knowledge/test/knowledge-rule-scope-derivation.test.ts`: the check is told what the proposal was told to give, and both sessions are told to keep an area in doubt.
 - Not yet done: the rules derived again by an installed resident.
