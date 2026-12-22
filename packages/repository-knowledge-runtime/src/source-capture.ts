@@ -92,7 +92,7 @@ function captureNow<T>(root: string, steps: CaptureSteps<T>): T {
   return next.value;
 }
 
-/** ADR-0893: runs the same steps while the resident's other repositories go on. */
+/** ADR-0894: runs the same steps while the resident's other repositories go on. */
 async function captureAwaited<T>(root: string, steps: CaptureSteps<T>): Promise<T> {
   let next = steps.next();
   while (!next.done) {

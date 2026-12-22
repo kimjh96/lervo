@@ -92,7 +92,7 @@ exec '${real}' "$@"
   return commands;
 }
 
-it("reads the change fence while a slow Git leaves the event loop free (ADR-0893)", async () => {
+it("reads the change fence while a slow Git leaves the event loop free (ADR-0894)", async () => {
   const f = await repository();
   const input = {
     repositoryRoot: f.root,
@@ -108,7 +108,7 @@ it("reads the change fence while a slow Git leaves the event loop free (ADR-0893
   expect(commands.map((args) => args.split(" ")[3])).toEqual(["rev-parse", "status"]);
 });
 
-it("captures discovery's sources while a slow Git leaves the event loop free (ADR-0893)", async () => {
+it("captures discovery's sources while a slow Git leaves the event loop free (ADR-0894)", async () => {
   const f = await repository();
   await writeFile(resolve(f.root, "docs/specs/new.md"), "# New\n");
   const exact = captureConvergenceSources(f.root, "policy");
@@ -119,7 +119,7 @@ it("captures discovery's sources while a slow Git leaves the event loop free (AD
   expect(commands).toHaveLength(5);
 });
 
-it("gives other work a turn at least every 64 captured sources (ADR-0893)", async () => {
+it("gives other work a turn at least every 64 captured sources (ADR-0894)", async () => {
   const f = await repository();
   for (let index = 0; index < 200; index++)
     await writeFile(resolve(f.root, `docs/specs/many-${index}.md`), `# Many ${index}\n`);
@@ -145,7 +145,7 @@ it("gives other work a turn at least every 64 captured sources (ADR-0893)", asyn
   expect(longest).toBeLessThanOrEqual(128);
 });
 
-it("captures again when a source changes after it was read (ADR-0893)", async () => {
+it("captures again when a source changes after it was read (ADR-0894)", async () => {
   const f = await repository();
   const edited = "# Repository\n\nEdited while the capture ran.\n";
   let heads = 0;

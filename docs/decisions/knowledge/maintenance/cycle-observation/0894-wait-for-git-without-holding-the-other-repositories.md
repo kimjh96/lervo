@@ -1,4 +1,4 @@
-# ADR-0893: Wait for Git without holding the other repositories
+# ADR-0894: Wait for Git without holding the other repositories
 
 Status: `accepted`
 Decision date: 2026-12-23

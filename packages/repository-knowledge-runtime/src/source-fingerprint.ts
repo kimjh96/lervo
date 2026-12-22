@@ -39,7 +39,7 @@ export interface ConvergenceSourceFingerprint {
 export { earliestMoment };
 
 /**
- * ADR-0893: awaited, because one resident process serves every repository, and a slow Git here
+ * ADR-0894: awaited, because one resident process serves every repository, and a slow Git here
  * would hold them all. It has no time limit, so no answer is lost to one (ADR-0892).
  */
 async function git(root: string, args: string[]): Promise<string> {
