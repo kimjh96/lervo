@@ -52,7 +52,7 @@ const itemId = `pli_${"c".repeat(24)}`;
 const worker = { agentId, workspaceId: `wsp_${"b".repeat(24)}` };
 const commit = "e".repeat(40);
 
-describe("agent memory from work (ADR-0701, ADR-0885)", () => {
+describe("agent memory from work (ADR-0701, ADR-0889)", () => {
   const reason = `R1: ${"the cache drops its oldest entry. ".repeat(30)}Fix it in apps/a.ts.`;
   const sentBack = (words: string) => ({
     kind: "sent_back" as const,

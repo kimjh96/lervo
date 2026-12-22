@@ -260,7 +260,7 @@ async function judgedRoleChecks(
  * What a written move keeps beside it, each in its own store: what the agent learned (ADR-0726
  * decision 1, in its own words; the record and its verdicts already say what was done), a
  * problem's reason for each record it sends back (pli_58e7f215) and as its author's lesson
- * (ADR-0885), and the owner rule results the
+ * (ADR-0889), and the owner rule results the
  * move gathered (ADR-0743, counted only for a move that was written). Each note says what could not
  * be kept; the move stands either way.
  */

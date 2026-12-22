@@ -1,4 +1,4 @@
-// ADR-0885: the reason `lervo work done --problem` gives is also its author's lesson, on the files
+// ADR-0889: the reason `lervo work done --problem` gives is also its author's lesson, on the files
 // it is about, so the next edit there brings it. The call that sends the work back carries the
 // reason once; the lesson is what later sessions on the same files are given.
 import type { ProjectStorage } from "@lervo/project-storage";

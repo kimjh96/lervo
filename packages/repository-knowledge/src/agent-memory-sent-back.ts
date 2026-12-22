@@ -1,5 +1,5 @@
 /**
- * What a review that sends work back teaches its author (ADR-0885): the reason in the reviewer's
+ * What a review that sends work back teaches its author (ADR-0889): the reason in the reviewer's
  * own words, on the files it is about. A reason is often longer than one entry's text, and what to
  * change usually stands at its end, so it is kept in parts rather than cut at the first entry's
  * bound. Pure: callers read the review, the change's files, and the store.
@@ -8,7 +8,7 @@ import { AGENT_MEMORY_TEXT_LIMIT, type AgentMemoryEntry } from "./agent-memory-e
 import { sha256 } from "./integrity.js";
 
 const SUBJECT_PREFIX = "sent-back/";
-/** Parts one reason takes at most: four held 414 of 435 reasons whole (ADR-0885). */
+/** Parts one reason takes at most: four held 414 of 435 reasons whole (ADR-0889). */
 const SENT_BACK_PART_LIMIT = 4;
 const REASON_KEY_LENGTH = 8;
 

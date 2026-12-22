@@ -1,4 +1,4 @@
-# ADR-0885: Keep why a review sent work back as its author's lesson
+# ADR-0889: Keep why a review sent work back as its author's lesson
 
 Status: `proposed`
 Decision date: 2026-12-22

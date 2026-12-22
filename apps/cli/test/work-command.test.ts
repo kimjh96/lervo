@@ -613,7 +613,7 @@ describe("lervo work (ADR-0700)", () => {
     ]);
   });
 
-  // ADR-0885: the reason reached its author once, with the call, and no later edit of the files.
+  // ADR-0889: the reason reached its author once, with the call, and no later edit of the files.
   describe("the lesson of a problem verdict", () => {
     /** Juno's change on a branch, and Orin's review of it. */
     async function reviewed() {

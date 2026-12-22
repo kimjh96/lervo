@@ -1,4 +1,4 @@
-// ADR-0701 and ADR-0885: agent memory from work, written by the command that changes it, with no AI
+// ADR-0701 and ADR-0889: agent memory from work, written by the command that changes it, with no AI
 // call: a closed plan item's reason, and the reason a review sent work back for.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {

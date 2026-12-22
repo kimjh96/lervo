@@ -12,7 +12,7 @@ const commit = "e".repeat(40);
 const lessons = (reason: string) => sentBackLessons({ itemId, commit, reason });
 const words = (text: string) => text.replace(/^A review sent this back[^:]*: /u, "");
 
-describe("what a review's reason becomes (ADR-0885)", () => {
+describe("what a review's reason becomes (ADR-0889)", () => {
   it("keeps a short reason as one lesson", () => {
     expect(lessons("Keep the last line.")).toEqual([
       {

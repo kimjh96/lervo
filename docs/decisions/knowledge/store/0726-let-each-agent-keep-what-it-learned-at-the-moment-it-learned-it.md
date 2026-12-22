@@ -4,7 +4,7 @@ Status: `accepted`
 Accepted: 2026-12-06 by the owner (pli_819ed4d3)
 Decision date: 2026-12-05
 Amends: [ADR-0693](0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (session-start delivery, what retires an entry, and the notes it removes), [ADR-0701](0701-take-agent-memory-from-work-records-not-from-reading-turns.md) (what becomes memory)
-Amended by: [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (a verdict's reason)
+Amended by: [ADR-0889](agent-memory/0889-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (a verdict's reason)
 
 ## Context
 
@@ -30,7 +30,7 @@ That purpose was cut twice. ADR-0701 took entries from work records to fit the b
 | Decision                           | Was                                                            | Now                                                                                          |
 | ---------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | ADR-0701 decision 2                | A new `result` entry per finished work, built from its title   | No entry; a session receives its open work's current state from the work ledger (decision 1) |
-| ADR-0701 decision 4                | A new `feedback` entry per `problem` verdict                   | The reason, on its files (ADR-0885)                                                          |
+| ADR-0701 decision 4                | A new `feedback` entry per `problem` verdict                   | The reason, on its files (ADR-0889)                                                          |
 | ADR-0701 decision 5                | The agent's own words only through `lervo agent memory record` | The agent's own words at every change of its work (decision 1)                               |
 | ADR-0693 decision 3, session start | Subject lines only, no text                                    | The text of the entries nearest the session's work (decision 2)                              |
 | ADR-0693 decision 5, retirement    | Dormant only on a revert of the cited commit                   | Also when its paths are gone or it went unused (decision 4)                                  |
