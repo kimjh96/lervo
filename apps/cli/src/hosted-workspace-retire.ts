@@ -24,22 +24,18 @@ import {
   removeForOwner,
 } from "./hosted-workspace-owner-removal.js";
 import { assertLeft } from "./hosted-workspace-leave.js";
+import { type LeftWorktreeReads, leftWorktreesOfPlace } from "./hosted-workspace-left-worktrees.js";
+import { locateHostedWorkspace } from "./hosted-workspace-location.js";
 import type { KeptChanges } from "./retired-workspace-changes.js";
 
 /** Branches Lervo creates for hosted workspaces; retiring never deletes any other branch. */
 export const HOSTED_BRANCH = /^lervo\/[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{6}$/u;
 
 /** What retiring reads and changes, so tests can run it without Git or a process table. */
-export interface WorkspaceRetireEffects extends OwnerRemovalEffects {
-  latestLaunch(workspaceId: string): Promise<HostedPlace | null>;
+export interface WorkspaceRetireEffects extends OwnerRemovalEffects, LeftWorktreeReads {
   sessionsOf(workspaceId: string): Promise<string[]>;
-  /** The member workspaces of the conversation, by their own workspace IDs (ADR-0661). */
-  membersOf(workspaceId: string): Promise<string[]>;
-  repositoryRoot(projectId: string): Promise<string | null>;
   /** The worktree Lervo made for the branch; never another folder that has it checked out. */
   worktreeOf(root: string, branch: string): Promise<string | null>;
-  /** Folders made for the branch, or with it checked out, that stand where Lervo makes none. */
-  worktreesElsewhere(root: string, branch: string): Promise<string[]>;
   branchExists(root: string, branch: string): Promise<boolean>;
   /** Whether a worktree has the branch checked out, so Git deletes it for nobody. */
   branchCheckedOut(root: string, branch: string): Promise<boolean>;
@@ -139,7 +135,7 @@ async function closeConversation(
   effects: WorkspaceRetireEffects,
   options: WorkspaceRetireOptions,
 ): Promise<WorkspaceRetireResult> {
-  const { launch, root } = await locate(workspaceId, effects);
+  const { launch, root } = await locateHostedWorkspace(workspaceId, effects);
   const own = await effects.worktreeOf(root, launch.branch);
   const title = await effects.closing.title(launch, own);
   const assertDone = () => effects.closing.assertFinished(root, launch);
@@ -181,7 +177,7 @@ export async function closeUnusedPlace(
     membersOf: async () => [],
     worktreeOf: async () => worktree,
   };
-  const { root } = await locate(place.workspaceId, own);
+  const { root } = await locateHostedWorkspace(place.workspaceId, own);
   const title = await effects.closing.title(place, worktree);
   const agentLeft = true as const;
   const closing = { launch: place, title, agentLeft, assertDone: assertUnused };
@@ -215,18 +211,6 @@ async function handOn(
   });
 }
 
-async function locate(workspaceId: string, effects: WorkspaceRetireEffects) {
-  const launch = await effects.latestLaunch(workspaceId);
-  const root = launch === null ? null : await effects.repositoryRoot(launch.projectId);
-  if (launch === null || root === null)
-    throw new CommandFailure(
-      "workspace_not_found",
-      "No hosted workspace with that ID was prepared in a registered repository on this host.",
-      { workspaceId },
-    );
-  return { launch, root };
-}
-
 export async function retireHostedWorkspace(
   workspaceId: string,
   effects: WorkspaceRetireEffects,
@@ -246,7 +230,7 @@ async function removeConversation(
   effects: WorkspaceRetireEffects,
   options: WorkspaceRetireOptions,
 ): Promise<WorkspaceRetireResult> {
-  const { root } = await locate(workspaceId, effects);
+  const { root } = await locateHostedWorkspace(workspaceId, effects);
   const all = await workspacesOf(effects, workspaceId);
   // One worktree alone is looked at right before it goes anyway.
   if (all.size > 1)
@@ -276,7 +260,7 @@ async function removeWorkspace(
   options: WorkspaceRetireOptions,
   closing: Closing | null,
 ): Promise<WorkspaceRetireResult> {
-  const { launch, root } = await locate(workspaceId, effects);
+  const { launch, root } = await locateHostedWorkspace(workspaceId, effects);
   await effects.conversation.assertRetirable(root, workspaceId);
   // Each member's workspace leaves with its conversation, by the same rules, before it; the first
   // that refuses stops the retire with its own code (ADR-0661).
@@ -313,8 +297,7 @@ async function removeWorkspace(
       branch = removable ? "deleted" : "kept";
     }
   }
-  for (const path of await effects.worktreesElsewhere(root, launch.branch))
-    left.push({ workspaceId, path });
+  left.push(...(await leftWorktreesOfPlace(effects, root, launch)));
   await effects.removeSessionSettings(await effects.sessionsOf(workspaceId));
   await effects.markRetired(workspaceId);
   if (launch.room === undefined) {

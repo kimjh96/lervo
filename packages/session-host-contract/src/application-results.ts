@@ -65,6 +65,7 @@ import {
   repositoryListResultSchema,
   providerListResultSchema,
   workspaceRetireResultSchema,
+  workspaceLeftResultSchema,
   workspaceRestoreResultSchema,
   workspaceRenameResultSchema,
   workspacePinResultSchema,
@@ -73,6 +74,7 @@ import {
   type RepositoryListResult,
   type ProviderListResult,
   type WorkspaceRetireResult,
+  type WorkspaceLeftResult,
   type WorkspaceRestoreResult,
   type WorkspaceRenameResult,
   type WorkspacePinResult,
@@ -86,6 +88,7 @@ export const applicationCommandNames = [
   "repository.list",
   "provider.list",
   "workspace.retire",
+  "workspace.left",
   "workspace.restore",
   "workspace.rename",
   "workspace.pin",
@@ -129,6 +132,7 @@ export const applicationResultSchemas = {
   "repository.list": repositoryListResultSchema,
   "provider.list": providerListResultSchema,
   "workspace.retire": workspaceRetireResultSchema,
+  "workspace.left": workspaceLeftResultSchema,
   "workspace.restore": workspaceRestoreResultSchema,
   "workspace.rename": workspaceRenameResultSchema,
   "workspace.pin": workspacePinResultSchema,
@@ -167,6 +171,7 @@ export interface ApplicationResults {
   "repository.list": RepositoryListResult;
   "provider.list": ProviderListResult;
   "workspace.retire": WorkspaceRetireResult;
+  "workspace.left": WorkspaceLeftResult;
   "workspace.restore": WorkspaceRestoreResult;
   "workspace.rename": WorkspaceRenameResult;
   "workspace.pin": WorkspacePinResult;
