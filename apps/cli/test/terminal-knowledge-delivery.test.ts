@@ -13,6 +13,8 @@ import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js"
 import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import {
+  afterFixtureCommit,
+  commitFile,
   deliveries,
   io,
   pathRule,
@@ -255,6 +257,23 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect(reasons.join("\n")).toContain("Run the touched tests.");
     // The changed file's path rule arrives before the commit too.
     expect(reasons.join("\n")).toContain("Split CLI modules by responsibility.");
+  });
+
+  it("brings the rules for a file one command wrote and committed with the next call (Nari, pli_962feadd)", async () => {
+    const root = await repository(23);
+    await sessionStart(root, "startup");
+    await afterFixtureCommit();
+    const command =
+      "python3 -c \"open('apps/n.ts','w').write('x')\" && git add -A && git commit -qm x";
+    const both = async () => (await tool(root, "Bash", { command })).hookSpecificOutput;
+    expect((await both())?.permissionDecisionReason).toContain("Use Conventional Commits.");
+    expect((await both())?.permissionDecision).not.toBe("deny");
+    await commitFile(root, "apps/n.ts", "x");
+
+    const next = (await tool(root, "Bash", { command: "git status" })).hookSpecificOutput;
+    expect(next?.permissionDecision).not.toBe("deny");
+    expect(next?.additionalContext).toContain("apps/n.ts");
+    expect(next?.additionalContext).toContain("Split CLI modules by responsibility.");
   });
 
   it("holds nothing for output kept outside the checkout, and still holds a write inside it (ADR-0886)", async () => {

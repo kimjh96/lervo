@@ -5,7 +5,7 @@
 import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
-import { changedCheckoutPaths, pathsWrittenSince } from "./checkout-changed-files.js";
+import { lookAtCheckout } from "./checkout-changed-files.js";
 import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { editRulesAwaited } from "./terminal-turn-rules.js";
@@ -52,7 +52,11 @@ function looksNow(
   now: Date,
 ): boolean {
   const unproven = session.unprovenWrites;
-  if (unproven === undefined || !editRulesAwaited(rules.rules, session.delivered)) return false;
+  if (unproven === undefined) return false;
+  // What such a command wrote is already committed, so no later commit brings its rules.
+  if (unproven.committed === true && unproven.lookedAt === undefined) return true;
+  if (unproven.committed !== true && !editRulesAwaited(rules.rules, session.delivered))
+    return false;
   return now.getTime() - Date.parse(unproven.lookedAt ?? unproven.since) >= LOOK_INTERVAL_MS;
 }
 
@@ -69,7 +73,8 @@ function commitStep(changed: readonly string[] | null): ShellWriteStep[] {
 /**
  * Reads what the session's earlier commands wrote, when this call has to know, and turns the
  * call's triggers into the steps of its answer. A call that may write selects nothing for it,
- * unless the same command also commits: nothing could look between the two.
+ * unless the same command also commits: nothing could look between the two, so the rules for
+ * editing hold it and the next call looks at what it committed.
  */
 export async function readShellWrites(input: {
   executionRoot: string;
@@ -84,12 +89,14 @@ export async function readShellWrites(input: {
   const unproven = session.unprovenWrites;
   const committing = triggers.some(commits);
   const looks = committing || looksNow(session, input.rules, now);
-  const changed = looks ? await changedCheckoutPaths(input.executionRoot) : [];
-  const failed = changed === null;
-  const found =
-    unproven === undefined || failed
-      ? []
-      : await pathsWrittenSince(input.executionRoot, changed, new Date(unproven.since));
+  const { changed, written } = looks
+    ? await lookAtCheckout(
+        input.executionRoot,
+        unproven === undefined ? null : new Date(unproven.since),
+      )
+    : { changed: [], written: [] };
+  const failed = changed === null || written === null;
+  const found = written ?? [];
   let committed = false;
   const steps = triggers.flatMap((trigger, index): ShellWriteStep[] => {
     const own: ShellWriteStep = {
@@ -104,7 +111,7 @@ export async function readShellWrites(input: {
   return {
     steps,
     written: found.length === 0 ? null : { kind: "written", paths: found },
-    uncheckedCommit: committing && failed,
+    uncheckedCommit: committing && changed === null,
     after: (kept, answer) => {
       const { unprovenWrites: _looked, ...rest } = kept;
       // A failed look, and one whose rules are not all given, leave the same writes to look for.
@@ -112,11 +119,15 @@ export async function readShellWrites(input: {
         unproven === undefined || (looks && !failed && !answer.denied && !answer.writtenRulesLeft)
           ? undefined
           : failed
-            ? { since: unproven.since, lookedAt: now.toISOString() }
+            ? { ...unproven, lookedAt: now.toISOString() }
             : unproven;
-      const mayWrite = !answer.denied && triggers.some(possibleWrite);
-      const next = left ?? (mayWrite ? { since: now.toISOString() } : undefined);
-      return next === undefined ? rest : { ...rest, unprovenWrites: next };
+      if (answer.denied || !triggers.some(possibleWrite))
+        return left === undefined ? rest : { ...rest, unprovenWrites: left };
+      const next = left ?? { since: now.toISOString() };
+      return {
+        ...rest,
+        unprovenWrites: committing ? { ...next, committed: true } : next,
+      };
     },
   };
 }

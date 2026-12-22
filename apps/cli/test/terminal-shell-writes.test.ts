@@ -7,14 +7,19 @@ import {
 } from "../src/terminal-knowledge-session.js";
 import { readShellWrites } from "../src/terminal-shell-writes.js";
 
-const look = vi.hoisted(() => ({ changed: [] as string[] | null, looks: 0 }));
+const look = vi.hoisted(() => ({
+  changed: [] as readonly string[] | null,
+  looks: 0,
+  committedUnknown: false,
+}));
 vi.mock("../src/checkout-changed-files.js", () => ({
-  changedCheckoutPaths: async () => {
+  lookAtCheckout: async (_root: string, since: Date | null) => {
     look.looks += 1;
-    return look.changed;
+    const { changed, committedUnknown } = look;
+    if (since === null) return { changed, written: [] };
+    if (changed === null || committedUnknown) return { changed, written: null };
+    return { changed, written: changed.filter((path) => !path.startsWith("older/")) };
   },
-  pathsWrittenSince: async (_root: string, paths: readonly string[]) =>
-    paths.filter((path) => !path.startsWith("older/")),
 }));
 
 const start = new Date("2026-12-22T08:00:00.000Z");
@@ -59,6 +64,7 @@ const selectors = (writes: Awaited<ReturnType<typeof at>>) =>
 beforeEach(() => {
   look.changed = [];
   look.looks = 0;
+  look.committedUnknown = false;
 });
 
 describe("what a session's shell commands wrote (ADR-0886)", () => {
@@ -110,6 +116,28 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
   it("keeps a possible write as one when the same command also commits", async () => {
     const writes = await at([possible, commit], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
     expect(selectors(writes)).toEqual([possible, commit]);
+  });
+
+  it("looks at the next call after a command that may write and commits, whatever rules are awaited", async () => {
+    const both = await at([possible, commit], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
+    const left = both.after({ ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, delivered: held }, given);
+    expect(left.unprovenWrites).toEqual({ since: start.toISOString(), committed: true });
+    look.changed = ["apps/b.ts"];
+    const next = await at([read], left, after(1));
+    expect(next.written).toEqual({ kind: "written", paths: ["apps/b.ts"] });
+    expect(next.after(left, given).unprovenWrites).toBeUndefined();
+  });
+
+  it("keeps the writes unproven when what was committed cannot be read", async () => {
+    look.committedUnknown = true;
+    const writes = await at([commit], waiting, after(1));
+    expect(writes.written).toBeNull();
+    // The files the commit takes were read, so the commit itself is checked.
+    expect(writes.uncheckedCommit).toBe(false);
+    expect(writes.after(waiting, given).unprovenWrites).toEqual({
+      since: start.toISOString(),
+      lookedAt: after(1).toISOString(),
+    });
   });
 
   it("never takes a failed look for one that found nothing", async () => {

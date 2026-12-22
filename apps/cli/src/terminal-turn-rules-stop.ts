@@ -5,7 +5,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readDeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
-import { changedCheckoutPaths, pathsWrittenSince } from "./checkout-changed-files.js";
+import { lookAtCheckout } from "./checkout-changed-files.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import {
   readTerminalKnowledgeSession,
@@ -39,12 +39,10 @@ async function lateWriteLine(
 ): Promise<TurnWriteLine | null> {
   const now = new Date();
   const line = { adapter: turn.provider, providerSessionId: turn.providerSessionId, now };
-  const changed = await changedCheckoutPaths(roots.executionRoot);
-  if (changed === null) return uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] });
+  const { written } = await lookAtCheckout(roots.executionRoot, new Date(since));
+  if (written === null) return uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] });
   const counted = new Set(session.writtenPaths);
-  const found = (await pathsWrittenSince(roots.executionRoot, changed, new Date(since))).filter(
-    (path) => !counted.has(path),
-  );
+  const found = written.filter((path) => !counted.has(path));
   if (found.length === 0) return null;
   const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {

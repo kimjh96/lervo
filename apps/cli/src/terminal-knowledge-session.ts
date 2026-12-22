@@ -78,6 +78,8 @@ export interface UnprovenWrites {
   since: string;
   /** When the last look for them failed. */
   lookedAt?: string;
+  /** Set when such a command also commits, so the next call looks whatever rules are awaited. */
+  committed?: true;
 }
 
 export interface KnowledgeSessionBaseline {
@@ -189,6 +191,7 @@ function unprovenWritesField(value: unknown): { unprovenWrites?: UnprovenWrites 
     unprovenWrites: {
       since: unproven.since,
       ...(isTime(unproven.lookedAt) ? { lookedAt: unproven.lookedAt } : {}),
+      ...(unproven.committed === true ? { committed: true as const } : {}),
     },
   };
 }

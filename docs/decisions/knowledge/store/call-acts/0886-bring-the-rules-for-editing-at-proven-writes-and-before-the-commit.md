@@ -21,13 +21,15 @@ A shell statement Lervo does not model still reads as one possible write, but it
 
 ### What it wrote is read from the checkout
 
-A later tool call looks at the checkout when the session has unproven writes, a rule for editing with no path is still to reach it, and at least 10 seconds passed since the first such command or the last failed look. The look asks Git for the changed and new files, never the ignored ones, and keeps those modified since that time. Files that a waiting merge brought unchanged are left out.
+A later tool call looks at the checkout when the session has unproven writes, a rule for editing with no path is still to reach it, and at least 10 seconds passed since the first such command or the last failed look. The look asks Git for the changed and new files, never the ignored ones, and keeps those modified since that time, by the later of their write time and their change time, so an unpacked file that keeps an old write time counts. Files that a waiting merge brought unchanged are left out.
+
+The look also names the files of every commit made in the checkout since that time, read from Git's log of where `HEAD` has been. A script that commits its own writes is seen this way, also after its branch is left. A pulled or merged-in commit is older and is left out, and a merge names only the files it resolved. A checkout that has commits but keeps no such log gives an unfinished look, never an empty one.
 
 For the files found, the call brings the rules a write of them would, with a line that names the files and asks the agent to check them. It is context, never a denial: the write already ran, and the current call may have nothing to do with it. Rules that do not fit come with later calls.
 
 ### A commit looks first and is held
 
-Every commit looks at the checkout, whatever ran before it. After the commit's own rules, it is held as a write of every changed file until the session holds their rules. So a rule for a file written through the shell arrives before the commit that takes it. When one command both may write and commits, nothing can look between the two, so its possible write is held as in ADR-0860.
+Every commit looks at the checkout, whatever ran before it. After the commit's own rules, it is held as a write of every changed file until the session holds their rules. So a rule for a file written through the shell arrives before the commit that takes it. When one command both may write and commits, nothing can look between the two, so its possible write is held as in ADR-0860. The files it wrote have no names before it runs, so their path rules cannot come first. The next call therefore looks at once, without the 10 seconds and whatever rules are awaited, and brings the rules for the files it committed.
 
 ### A redirection is a plain write
 
@@ -35,7 +37,7 @@ Output redirected to a named file (`cat a > b`) is a write of that file for ever
 
 ### `Stop` counts what the turn wrote
 
-This is ADR-0860's second stage. A `Stop` with unproven writes looks at the checkout once more and adds the files no tool call accounted for to the turn's rule checks. A rule counts as held when the session holds it at `Stop`.
+This is ADR-0860's second stage. A `Stop` with unproven writes looks at the checkout once more and adds the files no tool call accounted for, committed ones included, to the turn's rule checks. A rule counts as held when the session holds it at `Stop`.
 
 ### An unfinished look is said, never passed
 
@@ -54,13 +56,15 @@ The day's 8,566 calls were replayed through the real rule selection, with 29 sco
 | Looks at the checkout                   | 0                 | 1,799                       | 476                         |
 | Commits held twice or more, of 177      | 2                 | 36                          | 9                           |
 
-The added hook time was measured in process on a checkout of 9,732 tracked files, 100 runs each, at a load average of 40.
+The replay ran before the look also read commits. Looks forced by a command that may write and commits are not in it, so its count of looks is a lower bound.
 
-| Call                   | p50     | p95     | max      |
-| ---------------------- | ------- | ------- | -------- |
-| No look                | 0.00 ms | 0.01 ms | 0.81 ms  |
-| A look at a later call | 70.4 ms | 99.5 ms | 176.7 ms |
-| A look before a commit | 69.3 ms | 86.2 ms | 148.1 ms |
+The added hook time was measured in process on a checkout of 9,743 tracked files, 100 runs each, at a load average of 24.
+
+| Call                   | p50     | p95      | max      |
+| ---------------------- | ------- | -------- | -------- |
+| No look                | 0.02 ms | 0.04 ms  | 0.25 ms  |
+| A look at a later call | 78.7 ms | 125.9 ms | 172.1 ms |
+| A look before a commit | 76.4 ms | 126.0 ms | 182.2 ms |
 
 This is the added part, not the whole hook. The installed hook's p95 with this change is unknown until it is released.
 
@@ -80,17 +84,21 @@ From schema 31 every emptied context has a `session_start` record, so the second
 ## Rejected alternatives
 
 - **List the programs that only read.** Each new program needs a case.
-- **Look after every call.** It adds about 70 ms to each call, and a run of quick reads needs one look.
+- **Look after every call.** It adds about 80 ms to each call, and a run of quick reads needs one look.
 - **Deny the call that finds the files.** That call may be an unrelated read. The commit holds what matters.
+- **Remember the commit `HEAD` was at.** It costs a Git read at every command that may write, and it misses a commit whose branch was left. The log of `HEAD` answers both without it.
 - **Attribute a file to the exact command.** Commands run in parallel and in the background, so the time of a write does not name its command.
 
 ## Consequences
 
 - The first shell write of a context can run before the rules for editing arrive. ADR-0860 rejected this order. It is accepted now because holding reads was the larger cost, a file tool's write is still held, and the commit is still held.
-- Once the session holds the rules for editing that name no path, later calls do not look. Path rules for a file written through the shell then come at the commit.
+- Once the session holds the rules for editing that name no path, later calls do not look. Path rules for a file written through the shell then come at the commit. For a script that commits by itself they do not come; `Stop` counts them as missing.
+- When one command writes a file and commits it, the rules for its path come after that commit, with the next call.
+- A rebase or an amend makes its commits anew, so their files count as written since.
 - A commit considers every changed file, not only the staged ones, so it can bring a rule for a file it does not take.
 - A commit that lacks both its own rules and rules for its files is held more than once.
-- Not seen: ignored files, a script that commits by itself, and a write that lands after the look and before the commit's own run. A deletion is seen only at a commit.
+- Not seen: ignored files, and a write that lands after the look and before the commit's own run. A deletion is seen only at a commit or once committed.
+- Lervo looks at the session's own checkout. `git -C <another checkout> commit` is held for the commit's rules, but the files it takes there are not looked at, and no record says so.
 - A file another process wrote in the same checkout counts as the session's. Parallel hooks of one session can lose `unprovenWrites`; the commit still looks.
 - A read that writes through its own expression (`awk '{print > "f"}'`, `find -delete`) sets no unproven write. The commit sees its files.
 - A rule counted held at `Stop` may have arrived after the write. The record cannot tell for a file written through the shell.
@@ -99,7 +107,7 @@ From schema 31 every emptied context has a `session_start` record, so the second
 
 - `packages/adapter-contract/test/shell-statement-calls.test.ts`: redirections are writes of their files; a target only the shell knows is a possible write; a descriptor, a device, and an input are neither.
 - `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: files already written bring the rules a write would, as context, and never deny.
-- `apps/cli/test/checkout-changed-files.test.ts`: changed, new, and deleted files are named, ignored ones are not; a waiting merge's own files are left out; a checkout Git cannot read is null.
-- `apps/cli/test/terminal-shell-writes.test.ts`: a possible write holds nothing; the interval; the commit's steps; a failed look.
-- `apps/cli/test/terminal-knowledge-delivery.test.ts`: `python3 build.py` runs at once and the commit of what it wrote is held until the rules arrive; output kept outside the checkout holds nothing.
-- `apps/cli/test/terminal-turn-rules-stop.test.ts`: `Stop` counts a file no tool call accounted for, and an unreadable checkout as one unchecked write.
+- `apps/cli/test/checkout-changed-files.test.ts`: changed, new, and deleted files are named, ignored ones are not; a waiting merge's own files are left out; a file that kept an old write time counts; committed files are named, older commits `HEAD` moved to are not; a checkout Git cannot read, or without a log of `HEAD`, is null.
+- `apps/cli/test/terminal-shell-writes.test.ts`: a possible write holds nothing; the interval; the commit's steps; the look right after a command that may write and commits; a failed look.
+- `apps/cli/test/terminal-knowledge-delivery.test.ts`: `python3 build.py` runs at once and the commit of what it wrote is held until the rules arrive; output kept outside the checkout holds nothing; a file one command wrote and committed brings its path rule with the next call.
+- `apps/cli/test/terminal-turn-rules-stop.test.ts`: `Stop` counts a file no tool call accounted for, committed or not, and an unreadable checkout as one unchecked write.

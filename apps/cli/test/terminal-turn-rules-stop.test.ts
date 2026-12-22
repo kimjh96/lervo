@@ -12,7 +12,13 @@ import {
 } from "../src/terminal-knowledge-session.js";
 import { endTurnRuleChecksAtStop } from "../src/terminal-turn-rules-stop.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
-import { pathRule, repository, storeEvents } from "./knowledge-delivery-fixture.js";
+import {
+  afterFixtureCommit,
+  commitFile,
+  pathRule,
+  repository,
+  storeEvents,
+} from "./knowledge-delivery-fixture.js";
 
 const since = new Date(Date.now() - 1_000).toISOString();
 
@@ -52,6 +58,22 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
     });
     expect(checked!.writtenPaths).toBeGreaterThanOrEqual(1);
     expect((await session(root)).unprovenWrites).toBeUndefined();
+  });
+
+  it("checks a file the turn's commands already committed (Nari, pli_962feadd)", async () => {
+    const root = await unproven();
+    await afterFixtureCommit();
+    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
+      ...(await session(root)),
+      unprovenWrites: { since: new Date().toISOString() },
+    });
+    await commitFile(root, "apps/committed.ts", "export const c = 1;\n");
+    const [checked] = await checksAfterStop(root);
+    expect(checked).toMatchObject({
+      writtenPaths: 1,
+      uncheckedWrites: 0,
+      missingRules: [{ itemId: pathRule, reason: "not_received" }],
+    });
   });
 
   it("counts one unchecked write, never none, when the checkout cannot be read", async () => {
