@@ -1,8 +1,9 @@
-import { appendFile, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
+import { sha256 } from "@lervo/repository-knowledge";
 import { readSendBackRecord, type OwnerRuleTurnAsk } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -135,6 +136,35 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     // Nothing new since: no second check, no call.
     expect(await checkRuleLine(input(root, path), fake.ports)).toBe("not_claimed");
     expect(fake.opened).toHaveLength(1);
+  });
+
+  it("records each provider call it made, with where the words it judged end (ADR-0875)", async () => {
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "Now the diffs.")]);
+    await checkRuleLine(input(root, path), ports().ports);
+    const day = now.toISOString().slice(0, 10);
+    const lines = (
+      await readFile(resolve(root, `.lervo/state/knowledge/judgment-calls/${day}.jsonl`), "utf8")
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind: string });
+    const call = {
+      source: "line_check",
+      provider: "claude",
+      model: "haiku",
+      sessionDigest: sha256("session-1"),
+      turnKey: null,
+      wordsEnd: (await stat(path)).size,
+    };
+    expect(lines.filter((line) => line.kind === "start")).toMatchObject([
+      { ...call, stage: "judge" },
+      { ...call, stage: "check" },
+    ]);
+    // The fake reports no usage, so its tokens stay unknown.
+    expect(lines.filter((line) => line.kind === "end")).toMatchObject([
+      { status: "answered", tokens: null },
+      { status: "answered", tokens: null },
+    ]);
   });
 
   it("makes no call for words with no message of the agent, and moves on past them", async () => {
