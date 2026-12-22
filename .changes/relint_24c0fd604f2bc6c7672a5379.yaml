@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_24c0fd604f2bc6c7672a5379"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A session start keeps a compaction's reset and says it could not deliver knowledge, with a code, when the knowledge store cannot open."
