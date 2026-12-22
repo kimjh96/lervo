@@ -14,11 +14,12 @@ import {
 /** Matching events one successor scan may observe; history length itself is never bounded. */
 const maximumMatchedEvents = 100_000;
 
-export function standingSuccessorMarker(
+/** Names the standing request a successor goal answers (ADR-0866; it was a note before). */
+export function standingSuccessor(
   successorIndex: number,
   requestContentHash: string,
-): string {
-  return `Successor goal ${successorIndex} of the standing lineage, started by the installed owner for request ${requestContentHash}.`;
+): NonNullable<WorkstreamSnapshot["standingSuccessor"]> {
+  return { successorIndex, requestContentHash };
 }
 
 async function preparedSuccessor(input: {
@@ -28,8 +29,6 @@ async function preparedSuccessor(input: {
   requestContentHash: string;
 }): Promise<{ workstreamId: string; startEvent: { eventId: string; eventHash: string } } | null> {
   const { storage, predecessor } = input;
-  const marker = standingSuccessorMarker(input.successorIndex, input.requestContentHash);
-  const lineagePrefix = `Successor goal ${input.successorIndex} of the standing lineage, started by the installed owner for request `;
   const anchor = storage.events.get(predecessor.sourceEventId);
   if (anchor?.eventHash !== predecessor.sourceEventHash)
     throw new Error("The bound successor predecessor event changed.");
@@ -88,12 +87,10 @@ async function preparedSuccessor(input: {
         snapshot.origin.predecessorSnapshotContentHash !== predecessor.contentHash
       )
         continue;
-      if (
-        snapshot.notes.some((note) => note.startsWith(lineagePrefix)) &&
-        !snapshot.notes.includes(marker)
-      )
+      const answers = snapshot.standingSuccessor;
+      if (answers?.successorIndex !== input.successorIndex) continue;
+      if (answers.requestContentHash !== input.requestContentHash)
         throw new Error("The standing lineage has a prepared successor for a different request.");
-      if (!snapshot.notes.includes(marker)) continue;
       if (found !== null)
         throw new Error("The standing lineage has ambiguous prepared successors.");
       found = {

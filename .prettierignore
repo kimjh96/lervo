@@ -300,7 +300,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/applications/0418-retain-deliberation-as-bounded-decision-workflow.md
 # sha256:9b93d01b207d364b6a41b5bf6e878a09632b460f7e08ceafbed6a7f38fbd5b76
 /docs/decisions/execution/applications/0455-ratchet-the-platform-adapter-boundary-on-neutral-seams.md
-# sha256:c2e269c57d351a6c1a42ea1b53f1ad8d26643746a1f288767c37a53236ce1ca3
+# sha256:dae88162774e5ad1477143c2598621c0f1ce726f2864b7c1b8c1c4a30064e739
 /docs/decisions/execution/applications/0462-own-workstream-bookkeeping-and-stale-attention.md
 # sha256:3101f1948abc1686384e844d860ce517f63131b1aa04213b6dd686235263d2cc
 /docs/decisions/execution/grounding/0237-typed-semantic-grounding-and-terminal-stage-evidence.md
@@ -2215,7 +2215,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/workstreams-and-coverage/managed-resource-reporting.md
 # sha256:4a1c52e44bbfb40d9d73a2ca18788ac8cf27354f4b42ea7d6681824a8d67ddf7
 /docs/specifications/execution/events-and-privacy/workstreams-and-coverage/terminal-coverage.md
-# sha256:71f967b1844ae0cf241b2e88c9676fad6693b73dd437743cc4f22f3d410dea19
+# sha256:52815eb37c02815491190040425b99de6ae16576ea23bf6416f6b65654e75c8c
 /docs/specifications/execution/events-and-privacy/workstreams-and-coverage/workstream-snapshots.md
 # sha256:aedd7f78e2d64bd0953835d40b0551f87cbe140eb52ee37203f19de991882f76
 /docs/specifications/execution/lifecycle-and-context.md

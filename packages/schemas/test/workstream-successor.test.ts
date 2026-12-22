@@ -15,7 +15,6 @@ const first: WorkstreamSnapshot = {
   objective: "Bind a separate human request.",
   nextActions: [],
   blockers: [],
-  notes: [],
   references: [],
   pendingDecisions: [],
   pendingApprovals: [],

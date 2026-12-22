@@ -70,7 +70,6 @@ function draft(title: string): string {
     objective: `Continue ${title}.`,
     nextActions: [`Advance ${title}.`],
     blockers: [],
-    notes: [],
     references: [],
   });
 }

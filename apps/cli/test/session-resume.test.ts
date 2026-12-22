@@ -31,7 +31,6 @@ const snapshot = {
   objective: "Ship ADR-0726 decision 0.",
   nextActions: ["Merge #1230 once CI is green", "Run the compaction probes"],
   blockers: [],
-  notes: [],
   references: [],
   updatedAt: "2026-12-06T00:30:00.000Z",
 } as unknown as WorkstreamSnapshot;
