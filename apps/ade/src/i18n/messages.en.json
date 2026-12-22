@@ -2148,8 +2148,8 @@
     "description": "While Lervo reads which folders a removal left."
   },
   "start.unreadFolders.workspace_members_unknown": {
-    "defaultMessage": "A removal may have left agents' folders on disk, but Lervo no longer has the records that name them. To look for them, run git worktree list in the project. ({code})",
-    "description": "Under the start card when the record of an agent's folder in the removed conversation is gone, so whether that folder was left is unknown and asking again cannot tell. git worktree list is a command and stays as it is; code is workspace_members_unknown."
+    "defaultMessage": "A removal may have left agents' folders on disk, but Lervo may no longer have the records that name them. To look for them, run git worktree list in the project. ({code})",
+    "description": "Under the start card when the record of an agent's folder in the removed conversation is, or may be, gone, so whether that folder was left is unknown and asking again cannot tell. git worktree list is a command and stays as it is; code is workspace_members_unknown."
   },
   "start.unreadFolders.worktrees_unreadable": {
     "defaultMessage": "A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again. ({code})",
