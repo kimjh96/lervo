@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +9,10 @@ import { afterEach, expect, it } from "vitest";
 
 import { rememberLifecycleRepositorySnapshot } from "../src/terminal-lifecycle-snapshot.js";
 import { writePreparedRepositorySnapshot } from "../src/terminal-prepared-snapshot.js";
-import { plannedTerminalRepositoryChange } from "../src/terminal-repository-change.js";
+import {
+  changedTerminalPaths,
+  plannedTerminalRepositoryChange,
+} from "../src/terminal-repository-change.js";
 import type { TerminalLifecycleInspection } from "../src/terminal-hook-contract.js";
 
 const roots: string[] = [];
@@ -121,4 +125,73 @@ it("records the change from the snapshot lifecycle inspection captured, without 
       occurredAt: "2026-09-25T09:00:00.000Z",
     }),
   ).toBeNull();
+});
+
+/**
+ * A turn prepared on `main` whose repository also holds `other`, a branch made before the turn that
+ * changes `src/other.ts`. `end` gives the paths the turn is recorded to have changed.
+ */
+async function gitTurn() {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-terminal-change-git-"));
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args],
+      { encoding: "utf8" },
+    );
+  const write = (path: string, content: string) => writeFile(resolve(root, path), content);
+  git("init", "-q", "-b", "main");
+  await mkdir(resolve(root, "src"));
+  await write("src/a.ts", "export const a = 1;\n");
+  await write("src/other.ts", "export const other = 1;\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  git("checkout", "-q", "-b", "other");
+  await write("src/other.ts", "export const other = 2;\n");
+  git("commit", "-q", "-am", "work from before the turn");
+  git("checkout", "-q", "main");
+  // The reflog keeps whole seconds, so the turn starts in a later one than its setup.
+  await new Promise((done) => setTimeout(done, 1100));
+  const turnStartedAt = new Date();
+  const before = await captureRepositorySnapshot(root);
+  await writePreparedRepositorySnapshot(root, { schemaVersion: 1, observationId, ...before });
+  const end = async () => {
+    const after = await captureRepositorySnapshot(root);
+    const lifecycle = {
+      repositoryChange: {
+        beforeRevision: before.revision,
+        afterRevision: after.revision,
+        changed: before.revision !== after.revision,
+      },
+    } as TerminalLifecycleInspection;
+    rememberLifecycleRepositorySnapshot(lifecycle, root, after);
+    return changedTerminalPaths(root, { observationId }, lifecycle, turnStartedAt);
+  };
+  return { git, write, end };
+}
+
+it("counts no path a branch switch alone changed as the turn's (pli_c670f2c3)", async () => {
+  const { git, end } = await gitTurn();
+  git("checkout", "-q", "other");
+  expect(await end()).toEqual([]);
+});
+
+it("counts the turn's commits and uncommitted edits beside a merge of older work", async () => {
+  const { git, write, end } = await gitTurn();
+  await write("src/a.ts", "export const a = 2;\n");
+  git("commit", "-q", "-am", "the turn's commit");
+  git("merge", "-q", "--no-edit", "other");
+  await write("src/new.ts", "export const added = 1;\n");
+  expect(await end()).toEqual(["src/a.ts", "src/new.ts"]);
+});
+
+it("counts a path whose merge conflict the turn resolved", async () => {
+  const { git, write, end } = await gitTurn();
+  await write("src/other.ts", "export const other = 3;\n");
+  git("commit", "-q", "-am", "the turn's commit");
+  expect(() => git("merge", "-q", "--no-edit", "other")).toThrow();
+  await write("src/other.ts", "export const other = 4;\n");
+  git("commit", "-q", "-am", "resolve the conflict");
+  expect(await end()).toEqual(["src/other.ts"]);
 });

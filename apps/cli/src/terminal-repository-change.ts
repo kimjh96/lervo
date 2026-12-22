@@ -16,6 +16,7 @@ import type {
 } from "./terminal-hook-contract.js";
 import { lifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
 import { readPreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
+import { turnAuthoredFiles } from "./terminal-turn-authored-files.js";
 
 /**
  * The durable background-knowledge source for a changed terminal turn (ADR-0433). It needs the
@@ -67,14 +68,16 @@ export async function plannedTerminalRepositoryChange(input: {
 }
 
 /**
- * The paths a turn changed in `root`, from the snapshot prepared at its prompt to the checkout's
- * bytes now: added, removed, or rehashed files. Empty when nothing changed or the prepared
- * snapshot is gone.
+ * The paths a turn itself changed in `root`: added, removed, or rehashed since the snapshot prepared
+ * at its prompt, by the rule declarations use (`turnAuthoredFiles`). Bytes a branch switch or a merge
+ * of older work brought in are not the turn's, though the repository change above still covers them.
+ * Empty when nothing changed or the prepared snapshot is gone.
  */
 export async function changedTerminalPaths(
   root: string,
   contextPayload: Record<string, unknown>,
   lifecycle: TerminalLifecycleInspection,
+  turnStartedAt: Date,
 ): Promise<string[]> {
   if (!lifecycle.repositoryChange.changed || typeof contextPayload.observationId !== "string")
     return [];
@@ -84,8 +87,15 @@ export async function changedTerminalPaths(
   // the next turn's edits.
   const after =
     lifecycleRepositorySnapshot(lifecycle, root) ?? (await captureTerminalRepositorySnapshot(root));
-  const paths = new Set([...Object.keys(before.files), ...Object.keys(after.files)]);
-  return [...paths].filter((path) => before.files[path] !== after.files[path]).sort();
+  const files = await turnAuthoredFiles({
+    root,
+    preparedHead: Object.values(before.commits ?? {})[0] ?? null,
+    turnStartedAt,
+    beforeFiles: before.files,
+    afterFiles: after.files,
+  });
+  const paths = new Set([...Object.keys(before.files), ...Object.keys(files)]);
+  return [...paths].filter((path) => before.files[path] !== files[path]).sort();
 }
 
 /** Appends the planned change with the observed turn's coordinates in the Stop transaction. */
