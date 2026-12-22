@@ -226,10 +226,15 @@ export interface KnowledgeGateCheckInput {
   enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
   versionVerification: KnowledgeVersionVerification;
   /**
-   * Set when the hook stopped waiting before this check decided (ADR-0855): the action already
-   * ran, so the check is `failed_open` for its deadline, with what it decided as its late outcome.
+   * The ID the hook minted for this check, recorded in time or late so a reader counts one action
+   * per check (ADR-0855); null where no hook minted one.
    */
-  late: { checkId: string } | null;
+  checkId: string | null;
+  /**
+   * Whether the hook stopped waiting before this check decided (ADR-0855): the action already ran,
+   * so the check is `failed_open` for its deadline, with what it decided as its late outcome.
+   */
+  late: boolean;
 }
 
 /** Records a check where the store takes schema 20 events; elsewhere nothing records it. */
@@ -245,17 +250,13 @@ export function recordKnowledgeGateCheck(
 
 /** The `knowledge.action.checked` record of what a gate decided. */
 export function knowledgeGateCheckRecord(check: KnowledgeGateCheckInput): KnowledgeActionCheck {
-  const decided =
-    check.late === null
-      ? { outcome: check.decision.outcome }
-      : {
-          outcome: "failed_open" as const,
-          failure: {
-            cause: "deadline" as const,
-            checkId: check.late.checkId,
-            lateOutcome: check.decision.outcome,
-          },
-        };
+  const id = check.checkId === null ? {} : { checkId: check.checkId };
+  const decided = !check.late
+    ? { outcome: check.decision.outcome, ...id }
+    : {
+        outcome: "failed_open" as const,
+        failure: { cause: "deadline" as const, ...id, lateOutcome: check.decision.outcome },
+      };
   return {
     actor: check.actor,
     ...(check.actor === "agent" && check.providerSessionId !== null

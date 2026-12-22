@@ -16,6 +16,12 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
+import type { ActionCheckScan } from "./owner-rule-action-check-reads.js";
+import {
+  actionCheckWindow,
+  ownerRuleActionCheckSection,
+  type OwnerRuleActionCheckSection,
+} from "./owner-rule-action-check-section.js";
 import type { OwnerRuleCiRead } from "./owner-rule-ci-results.js";
 import {
   ownerRuleDayReportPoints,
@@ -86,6 +92,11 @@ export interface OwnerRuleDayReport {
    * demand, and in one written before Lervo read them.
    */
   ci?: OwnerRuleCiRead;
+  /**
+   * ADR-0855 section 6: the day's consequential actions per agent and how their checks ended;
+   * absent in a report written before Lervo counted them.
+   */
+  actionChecks?: OwnerRuleActionCheckSection;
 }
 
 /** The UTC day `value` names, or the day before `now` when it names none. */
@@ -148,6 +159,8 @@ export function ownerRuleDayReport(input: {
   pointResults: Awaited<ReturnType<typeof readOwnerRulePointResults>>;
   /** How the resident read the day's CI jobs; absent for a report read on demand. */
   ci?: OwnerRuleCiRead | undefined;
+  /** The day's action checks, from `ownerRuleActionCheckSection`. */
+  actionChecks?: OwnerRuleActionCheckSection | undefined;
   now: Date;
 }): OwnerRuleDayReport {
   const results = input.pointResults === "unreadable" ? "unreadable" : input.pointResults.results;
@@ -215,6 +228,7 @@ export function ownerRuleDayReport(input: {
         ? { status: "unreadable" }
         : { status: "read", skipped: input.pointResults.skipped },
     ...(input.ci === undefined ? {} : { ci: input.ci }),
+    ...(input.actionChecks === undefined ? {} : { actionChecks: input.actionChecks }),
   };
 }
 
@@ -268,7 +282,9 @@ async function writeReport(root: string, report: OwnerRuleDayReport): Promise<vo
 
 export type OwnerRuleDayReportCycleResult =
   | { status: "written"; day: string; pruned: number }
-  | { status: "present" | "judgments_unreadable"; day: string };
+  | { status: "present" | "judgments_unreadable"; day: string }
+  /** The day's action checks are counted only once checks of its last actions can have arrived. */
+  | { status: "waiting"; day: string; until: string };
 
 /** Removes the reports of days before the retention window; other files are left as they are. */
 async function pruneReports(root: string, day: string): Promise<number> {
@@ -290,7 +306,9 @@ async function pruneReports(root: string, day: string): Promise<number> {
  * Writes the previous UTC day's report once (ADR-0743). A report already written for that day is
  * left as it is. A store or a judgment record that cannot be read writes nothing, and the next
  * cycle tries again, since a report written without the judgments would stand for the day; a rule
- * that cannot be read is named in the report, never left out unseen.
+ * that cannot be read is named in the report, never left out unseen. With `actionChecks`, the
+ * report waits until the pair window after the day has passed, so an action that began at the
+ * day's end is counted with the checks that came after midnight.
  */
 export async function runOwnerRuleDayReportCycle(input: {
   root: string;
@@ -298,15 +316,36 @@ export async function runOwnerRuleDayReportCycle(input: {
   rules: () => Promise<ReportedRules>;
   /** Records the day's CI results of the rules in force and says how they were read. */
   ci?: (day: string, rules: readonly ReportedRule[]) => Promise<OwnerRuleCiRead>;
+  /** Reads the action check records of a window from the knowledge store (ADR-0855). */
+  actionChecks?: (window: {
+    from: string;
+    to: string;
+    afterSeq: number;
+  }) => Promise<ActionCheckScan>;
 }): Promise<OwnerRuleDayReportCycleResult> {
   const day = ownerRuleReportDay(undefined, input.now);
   if ((await lstat(ownerRuleDayReportPath(input.root, day)).catch(() => null)) !== null)
     return { status: "present", day };
+  const until = actionCheckWindow(day).to;
+  if (input.actionChecks !== undefined && input.now.getTime() < Date.parse(until))
+    return { status: "waiting", day, until };
   const [record, rules] = await Promise.all([
     readTurnJudgmentRecord(input.root, input.now),
     input.rules(),
   ]);
   if (record.status === "unreadable") return { status: "judgments_unreadable", day };
+  // The store scan runs before the CI read, whose time has no bound: a later day's scan starts
+  // after this one's newest record only when this report's read time bounds when it ran.
+  const scan = input.actionChecks;
+  const actionChecks =
+    scan === undefined
+      ? undefined
+      : await ownerRuleActionCheckSection({
+          day,
+          entries: record.entries,
+          earlierReport: (earlier) => readOwnerRuleDayReport(input.root, earlier),
+          scan,
+        });
   // The CI results go into the day's point results before they are read for the report.
   const ci =
     input.ci === undefined
@@ -323,6 +362,7 @@ export async function runOwnerRuleDayReportCycle(input: {
       ...rules,
       pointResults,
       ci,
+      actionChecks,
       now: input.now,
     }),
   );

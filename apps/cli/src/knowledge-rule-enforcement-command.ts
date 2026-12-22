@@ -13,8 +13,10 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   OWNER_RULE_REPORT_RETENTION_DAYS,
+  ownerRuleActionCheckSection,
   ownerRuleDayReport,
   ownerRuleReportDay,
+  readActionCheckRecords,
   readOwnerRuleDayReport,
   readOwnerRulePointResults,
   readReportedRules,
@@ -29,6 +31,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import { actionCheckLines } from "./knowledge-rule-action-check-lines.js";
 import {
   EnforcementUsageError,
   enforcementProfile,
@@ -297,6 +300,7 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
         (row) => `  ${row.agentId} · ${row.ruleId} · step ${row.step} at ${row.reachedAt}`,
       ),
     );
+  lines.push(...actionCheckLines(report.actionChecks));
   return `${lines.join("\n")}\n`;
 }
 
@@ -315,15 +319,23 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     // The judgment record keeps a week; an older day is only in the report the resident wrote.
     const kept = Date.parse(`${day}T00:00:00.000Z`) >= now.getTime() - TURN_JUDGMENT_RETENTION_MS;
+    const root = roots.evidenceRoot;
+    const entries = kept ? await readTurnJudgments(root, now) : [];
     const report = kept
       ? ownerRuleDayReport({
           day,
-          entries: await readTurnJudgments(roots.evidenceRoot, now),
-          ...(await readReportedRules(roots.evidenceRoot)),
-          pointResults: await readOwnerRulePointResults(roots.evidenceRoot, day),
+          entries,
+          ...(await readReportedRules(root)),
+          pointResults: await readOwnerRulePointResults(root, day),
+          actionChecks: await ownerRuleActionCheckSection({
+            day,
+            entries,
+            earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
+            scan: (window) => readActionCheckRecords(root, window),
+          }),
           now,
         })
-      : await readOwnerRuleDayReport(roots.evidenceRoot, day);
+      : await readOwnerRuleDayReport(root, day);
     if (report === null)
       throw new Error(
         `The judgment record keeps ${TURN_JUDGMENT_RETENTION_MS / DAY_MS} days and the daily reports ${OWNER_RULE_REPORT_RETENTION_DAYS}, and no report is kept for ${day}.`,

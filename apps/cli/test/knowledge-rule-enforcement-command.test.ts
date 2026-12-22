@@ -375,6 +375,9 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(report).toContain(
       "Escalation steps (ADR-0744): no agent broke one rule in a second turn within a day.",
     );
+    expect(report).toContain(
+      "Consequential actions (ADR-0855): none checked on the day (no record after event 0).",
+    );
 
     const json = io(root);
     expect(await runKnowledgeRuleReport(["--day", day, "--json"], json.value)).toBe(0);
