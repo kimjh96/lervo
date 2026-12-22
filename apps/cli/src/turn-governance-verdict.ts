@@ -1,11 +1,12 @@
-// ADR-0852, section 5: which canon governs a turn's edits, and which of it the turn missed. Only a
-// canonical source the turn's own queries or prepared context selected governs; one that merely
-// names an edited path does not. A governing source is missed when the turn did not read it through
-// a file tool before it first edited the path it names, and made no call before that edit whose
-// reads are unobserved; after such a call, the read is unknown. A point where the turn may have
-// written the path without proof, or any path, ends the stretch a read is proven early in: a read
-// after it and before the proven edit is unknown, since the edit may already have happened. A pure
-// decision: the caller reads the index, the turn's steps, and its query runs.
+// ADR-0852, section 5, as ADR-0868 amends it: which canon governs a turn's edits, and which of it
+// the turn missed. Only a canonical source the turn's own queries or prepared context selected
+// governs; one that merely names an edited path does not. A governing source is missed when no call
+// of the turn showed the model its text before the turn first edited the path it names. A source
+// whose text could not be compared with what calls returned is unknown unless a file tool read it
+// in time. A point where the turn may have written the path without proof, or any path, ends the
+// stretch a read is proven early in: a read after it and before the proven edit is unknown, since
+// the edit may already have happened. A pure decision: the caller reads the index, the turn's
+// steps, and its query runs.
 import { resolve } from "node:path";
 
 import { governingDocumentsFor, type GoverningIndex } from "@lervo/repository-knowledge";
@@ -22,9 +23,9 @@ export interface TurnGovernanceVerdict {
   readonly governing: readonly string[];
   /**
    * Governing sources proven not read before the first edit of a path they name. Null when none is
-   * proven missed but some read is unknown: the steps were not read, a call whose reads are
-   * unobserved came before the edit, or the read came after a point where the path, or any path,
-   * may have been written.
+   * proven missed but some read is unknown: the steps were not read, the source's text could not
+   * be compared with what calls returned, or the read came after a point where the path, or any
+   * path, may have been written.
    */
   readonly missed: readonly string[] | null;
   readonly query: TurnQueryRuns;
@@ -64,7 +65,7 @@ export function turnGovernanceVerdict(input: {
     missed:
       input.steps.status === "unknown"
         ? null
-        : missedSources(governedBy, changed, input.steps.steps, input.checkout),
+        : missedSources(governedBy, changed, input.steps, input.checkout),
     query: input.query,
   };
 }
@@ -78,19 +79,16 @@ export function turnGovernanceVerdict(input: {
 function missedSources(
   governedBy: ReadonlyMap<string, readonly string[]>,
   changed: ReadonlySet<string>,
-  steps: Extract<TurnFileSteps, { status: "observed" }>["steps"],
+  observed: Extract<TurnFileSteps, { status: "observed" }>,
   checkout: string,
 ): string[] | null {
+  const { steps } = observed;
+  const unjudged = new Set(observed.unjudged.map((path) => resolve(path)));
   const firstRead = new Map<string, number>();
   const firstWrite = new Map<string, number>();
   const firstMayWrite = new Map<string, number>();
-  let firstUnobserved = steps.length;
   let firstUnbounded = steps.length;
   steps.forEach((step, position) => {
-    if (step.kind === "unobserved") {
-      firstUnobserved = Math.min(firstUnobserved, position);
-      return;
-    }
     if (step.kind === "unbounded_write") {
       firstUnbounded = Math.min(firstUnbounded, position);
       return;
@@ -112,9 +110,10 @@ function missedSources(
     );
     for (const source of sources) {
       if (changed.has(source)) continue;
-      const read = firstRead.get(resolve(checkout, source));
+      const absolute = resolve(checkout, source);
+      const read = firstRead.get(absolute);
       if (read !== undefined && read < mayHaveEdited) continue;
-      if (firstUnobserved < edited || (read !== undefined && read < edited)) unknown = true;
+      if (unjudged.has(absolute) || (read !== undefined && read < edited)) unknown = true;
       else missed.add(source);
     }
   }

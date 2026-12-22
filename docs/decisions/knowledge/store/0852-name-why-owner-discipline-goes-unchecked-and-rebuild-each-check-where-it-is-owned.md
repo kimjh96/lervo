@@ -3,14 +3,14 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
-Amended by: [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records)
-Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_556fdc15ffb9808ba66f8822
+Amended by: [ADR-0868](0868-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (section 5 reads), [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records)
+Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
 
-The owner reported that Lervo does not keep its agents to the owner's rules, the agents' own instructions, or the repository's canon, and that its knowledge upkeep has stopped. Four records cover it: owner rule checks (`pli_3b9808cc`), knowledge use (`pli_da5eda50`), agent instructions (`pli_8ee6ff29`), and canonical upkeep (`pli_4d0509c1`, with `pli_2e426d63`). The [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md) has every figure and code line below. It was read on this Mac on 2026-12-19, with CLI 0.102.12 installed.
+The owner reported that Lervo does not keep its agents to the owner's rules, the agents' own instructions, or the repository's canon, and that its knowledge upkeep has stopped. Four records cover it: owner rule checks (`pli_3b9808cc`), knowledge use (`pli_da5eda50`), agent instructions (`pli_8ee6ff29`), and canonical upkeep (`pli_4d0509c1`, with `pli_2e426d63`). The [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md) has every figure and code line below, read on this Mac on 2026-12-19 with CLI 0.102.12.
 
-Each area has one cause. None of them is a missing rule, and none is fixed by a list of cases.
+Each area has one cause; none is a missing rule, and none is fixed by a list of cases.
 
 ### Owner rule checks
 
@@ -48,7 +48,7 @@ Each fix lives in the module that owns the broken decision. None adds an excepti
 
 `owner-rule-turn-rejudge-cycle` treats a transcript it cannot read as that target's outcome. It stays `unchecked`, `transcript_unreadable` if no file is there and `transcript_read_failed` if the read failed, spends one attempt, and is left to a later cycle. Only unreadable rules or open work end the drain. Past its attempts, a target is not tried again.
 
-The `rule_compliance_unchecked` attention item gains the age of the oldest turn the resident has not judged. A resident that stops judging then shows up within a day, not two.
+The `rule_compliance_unchecked` attention item gains the age of the oldest turn the resident has not judged. A resident that stops judging shows up within a day, not two.
 
 ### 2. A profile covers its rule's scope
 
@@ -60,9 +60,9 @@ The turn judge reads the agent's own instructions in force as subjects beside th
 
 ### 4. The line check of ADR-0744 runs on every agent
 
-The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the same as the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. Shown words are never held at `Stop` (ADR-0770), whatever they break. A denied call is not a hold. It sends the break back inside the turn that wrote it.
+The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. Shown words are never held at `Stop` (ADR-0770), whatever they break. A denied call is not a hold. It sends the break back inside the turn that wrote it.
 
-This replaces ADR-0744's triggers of step 2 and ten minutes. The cost is one small-model call per batch of lines. It is measured as tokens per turn and gated like any other performance regression.
+This replaces ADR-0744's triggers of step 2 and ten minutes. The cost, one small-model call per batch of lines, is measured as tokens per turn and gated like any other performance regression.
 
 ### 5. Queries are recorded, reads are observed, and governance names only selected canon
 
@@ -101,20 +101,20 @@ Smallest first where it restores a check that already exists:
 3. Sections 3 and 4.
 4. Section 2.
 
-Each step ships with its tests and release intent, and is measured as below.
+Each step ships with its tests and release intent and is measured as below.
 
 ## Rejected alternatives
 
 - **Lengthen the `Stop` budget so the judge finishes.** The hook's cost is gated at 200 ms added to each tool call. The resident exists for turns the `Stop` cannot finish, and it is what broke.
 - **Hold a turn for a break in shown words.** ADR-0770 removed that because a hold cannot take back a shown line. A denied call sends the break back within the turn, and nothing is written twice.
 - **Give convergence a larger foreground share.** The owner's Mac comes first. A successor that keeps its progress makes the existing share enough.
-- **Skip a missing transcript by its path or session.** That is a per-case list. An unreadable target becomes an outcome by its reason, whatever the file.
+- **Skip a missing transcript by its path or session.** That is a per-case list; an unreadable target becomes an outcome by its reason, whatever the file.
 - **Parse shell commands for reads.** That is a cage that grows with every command. Unobserved reads are `unknown`.
 - **Count a quoted path as a read.** A quote shows the path was named, not that the text was read. The two stay `referenced` and `loaded`.
 
 ## Consequences
 
-- Turns that the `Stop` leaves unchecked are judged by the resident again. Until it catches up, the unchecked count stays high, and the attention item says how old the oldest one is.
+- Turns that the `Stop` leaves unchecked are judged by the resident again. Until it catches up, the unchecked count stays high and the attention item shows the oldest one's age.
 - Every agent's lines are checked inside their turn, at one small-model call per batch.
 - Agents' instructions get the same counts as owner rules.
 - `knowledge.query.answered` is a new event, and the governing count falls from every mention to selected canon.

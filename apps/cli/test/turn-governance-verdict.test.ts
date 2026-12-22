@@ -1,4 +1,5 @@
-// ADR-0852, section 5: which selected canon governs a turn's edits, and which the turn missed.
+// ADR-0852, section 5, as ADR-0868 amends it: which selected canon governs a turn's edits, and
+// which the turn missed.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -46,7 +47,11 @@ const mayWrite = (...paths: string[]) => ({
   kind: "unproven_write" as const,
   paths: paths.map((path) => `${checkout}/${path}`),
 });
-const shell = { kind: "unobserved" as const };
+const observed = (...steps: TurnFileStep[]) => ({
+  status: "observed" as const,
+  steps,
+  unjudged: [],
+});
 /** A shell command Lervo holds as a possible write: it may have written any path. */
 const anyWrite = { kind: "unbounded_write" as const };
 
@@ -69,7 +74,11 @@ describe("the turn's governance verdict", () => {
   it("misses a source read only after the edit, and not one read before it", () => {
     expect(
       verdict({
-        steps: { status: "observed", steps: [read(DECISION), wrote(CHANGE), read(SPECIFICATION)] },
+        steps: {
+          status: "observed",
+          steps: [read(DECISION), wrote(CHANGE), read(SPECIFICATION)],
+          unjudged: [],
+        },
       }),
     ).toEqual({
       namedChanges: [CHANGE],
@@ -82,41 +91,44 @@ describe("the turn's governance verdict", () => {
 
   it("takes an edit no file tool shows as the turn's last step", () => {
     // A shell command made the edit, so a read anywhere in the turn came before it.
-    expect(verdict({ steps: { status: "observed", steps: [read(SPECIFICATION)] } }).missed).toEqual(
-      [DECISION],
-    );
+    expect(
+      verdict({ steps: { status: "observed", steps: [read(SPECIFICATION)], unjudged: [] } }).missed,
+    ).toEqual([DECISION]);
   });
 
-  it("keeps a read unknown when a call whose reads are unobserved came before the edit", () => {
-    // A shell command may have printed the source, so not seeing a file tool read it proves nothing.
-    expect(
-      verdict({ steps: { status: "observed", steps: [shell, read(DECISION), wrote(CHANGE)] } })
-        .missed,
-    ).toBeNull();
-    expect(
-      verdict({ steps: { status: "observed", steps: [read(DECISION), shell] } }).missed,
-    ).toBeNull();
-    // The first unobserved call decides, not the last: a shell call after the edit does not undo
-    // the one before it.
-    expect(
-      verdict({ steps: { status: "observed", steps: [shell, wrote(CHANGE), shell] } }).missed,
-    ).toBeNull();
-    // After the edit, a shell call cannot have informed it.
-    expect(
-      verdict({ steps: { status: "observed", steps: [read(DECISION), wrote(CHANGE), shell] } })
-        .missed,
-    ).toEqual([SPECIFICATION]);
+  it("misses a source no call showed before the edit, whatever other calls ran", () => {
+    // A shell command whose output showed the source is a read step; one whose output did not is no
+    // step, so it leaves nothing unknown.
+    expect(verdict({ steps: observed(read(DECISION), wrote(CHANGE)) }).missed).toEqual([
+      SPECIFICATION,
+    ]);
+    expect(verdict({ steps: observed(wrote(CHANGE), read(DECISION)) }).missed).toEqual([
+      DECISION,
+      SPECIFICATION,
+    ]);
+  });
+
+  it("keeps a source whose text cannot be compared unknown, unless a file tool read it in time", () => {
+    // SPECIFICATION could not be read, or has no line long enough to count: only a read step proves
+    // it was read.
+    const unjudged = (...steps: TurnFileStep[]) =>
+      verdict({ steps: { status: "observed", steps, unjudged: [`${checkout}/${SPECIFICATION}`] } })
+        .missed;
+    expect(unjudged(read(DECISION), wrote(CHANGE))).toBeNull();
+    expect(unjudged(read(DECISION, SPECIFICATION), wrote(CHANGE))).toEqual([]);
+    // A proven miss of another source is still listed.
+    expect(unjudged(wrote(CHANGE))).toEqual([DECISION]);
   });
 
   it("keeps a read after a point where the path may have been written unknown (pli_bb129cd6)", () => {
     const missed = (...steps: TurnFileStep[]) =>
-      verdict({ steps: { status: "observed", steps } }).missed;
+      verdict({ steps: { status: "observed", steps, unjudged: [] } }).missed;
     // `prettier --write apps/cli/src/upgrade.ts`, then the rules: the command may have made the edit
     // before they were read.
-    expect(missed(shell, anyWrite, read(DECISION), read(SPECIFICATION))).toBeNull();
+    expect(missed(anyWrite, read(DECISION), read(SPECIFICATION))).toBeNull();
     // `git log -- apps/cli/src/upgrade.ts`, then the rules, then a proven edit.
-    expect(missed(shell, anyWrite, read(DECISION), read(SPECIFICATION), wrote(CHANGE))).toBeNull();
-    // A file tool's write with no result mark, then the rules, with no shell call in the turn.
+    expect(missed(anyWrite, read(DECISION), read(SPECIFICATION), wrote(CHANGE))).toBeNull();
+    // A file tool's write with no result mark, then the rules.
     expect(missed(mayWrite(CHANGE), read(DECISION), read(SPECIFICATION))).toBeNull();
     // Reads before that point are proven early, and a source never read is still proven missed.
     expect(missed(read(DECISION), read(SPECIFICATION), mayWrite(CHANGE), wrote(CHANGE))).toEqual(
@@ -138,15 +150,15 @@ describe("the turn's governance verdict", () => {
 
   it("takes a possible write as a point where any path may have been written (pli_ab411afb)", () => {
     const missed = (...steps: TurnFileStep[]) =>
-      verdict({ steps: { status: "observed", steps } }).missed;
+      verdict({ steps: { status: "observed", steps, unjudged: [] } }).missed;
     // `prettier --write .`, `prettier --write apps/cli/src`, `sed -i '' s/a/b/ apps/cli/src/*.ts`,
     // or `pnpm format`, then the rules: none names apps/cli/src/upgrade.ts, and each may have
     // written it before they were read.
-    expect(missed(shell, anyWrite, read(DECISION), read(SPECIFICATION))).toBeNull();
-    expect(missed(shell, anyWrite, read(DECISION), read(SPECIFICATION), wrote(CHANGE))).toBeNull();
+    expect(missed(anyWrite, read(DECISION), read(SPECIFICATION))).toBeNull();
+    expect(missed(anyWrite, read(DECISION), read(SPECIFICATION), wrote(CHANGE))).toBeNull();
     // Reads before it are proven early, and so are reads before the edit when it comes after.
-    expect(missed(read(DECISION), read(SPECIFICATION), shell, anyWrite, wrote(CHANGE))).toEqual([]);
-    expect(missed(read(DECISION), read(SPECIFICATION), wrote(CHANGE), shell, anyWrite)).toEqual([]);
+    expect(missed(read(DECISION), read(SPECIFICATION), anyWrite, wrote(CHANGE))).toEqual([]);
+    expect(missed(read(DECISION), read(SPECIFICATION), wrote(CHANGE), anyWrite)).toEqual([]);
     // The first one decides.
     expect(
       missed(read(DECISION), anyWrite, read(SPECIFICATION), anyWrite, wrote(CHANGE)),
@@ -154,13 +166,17 @@ describe("the turn's governance verdict", () => {
   });
 
   it("lists a proven miss even when another source's read is unknown", () => {
-    // DECISION was not read before CHANGE's edit, which came before any shell call; whether
-    // OTHER_DECISION was read before OTHER's edit is unknown.
+    // DECISION was not read before CHANGE's edit; whether OTHER_DECISION, whose text cannot be
+    // compared, was read before OTHER's edit is unknown.
     expect(
       verdict({
         changedPaths: [CHANGE, OTHER],
         selectedPaths: [DECISION, OTHER_DECISION],
-        steps: { status: "observed", steps: [wrote(CHANGE), shell, wrote(OTHER)] },
+        steps: {
+          status: "observed",
+          steps: [wrote(CHANGE), wrote(OTHER)],
+          unjudged: [`${checkout}/${OTHER_DECISION}`],
+        },
       }).missed,
     ).toEqual([DECISION]);
   });
@@ -168,7 +184,7 @@ describe("the turn's governance verdict", () => {
   it("does not miss a source the turn changed itself", () => {
     const own = verdict({
       changedPaths: [CHANGE, DECISION],
-      steps: { status: "observed", steps: [wrote(CHANGE)] },
+      steps: { status: "observed", steps: [wrote(CHANGE)], unjudged: [] },
     });
     expect(own.namedChanges).toEqual([CHANGE]);
     expect(own.missed).toEqual([SPECIFICATION]);
@@ -177,14 +193,17 @@ describe("the turn's governance verdict", () => {
   it("skips a Markdown change even when canon names it", () => {
     expect(governingDocumentsFor(index, README)).toEqual([SPECIFICATION]);
     expect(
-      verdict({ changedPaths: [README], steps: { status: "observed", steps: [wrote(README)] } }),
+      verdict({
+        changedPaths: [README],
+        steps: { status: "observed", steps: [wrote(README)], unjudged: [] },
+      }),
     ).toMatchObject({ namedChanges: [], governedChanges: [], governing: [], missed: [] });
   });
 
   it("lets only selected canon govern, and keeps unknown reads unknown", () => {
     const unselected = verdict({
       selectedPaths: [],
-      steps: { status: "observed", steps: [wrote(CHANGE)] },
+      steps: { status: "observed", steps: [wrote(CHANGE)], unjudged: [] },
     });
     expect(unselected).toMatchObject({
       namedChanges: [CHANGE],

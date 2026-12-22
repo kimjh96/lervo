@@ -130,7 +130,7 @@ function stop(input: {
   return recordTurnGovernance({
     changedPaths: ["apps/cli/src/upgrade.ts"],
     selectedPaths: UPGRADE_CANON,
-    steps: { status: "observed", steps: [] },
+    steps: { status: "observed", steps: [], unjudged: [] },
     query: "ran",
     checkout,
     ...input,
@@ -193,6 +193,7 @@ describe("turn governance", () => {
       steps: {
         status: "observed",
         steps: [read(...UPGRADE_CANON), wrote("apps/cli/src/upgrade.ts")],
+        unjudged: [],
       },
       at: "2026-11-01T02:00:00.000Z",
     });
@@ -284,7 +285,7 @@ describe("turn governance", () => {
       root,
       session: "ses_b",
       turnKey: "evt_b",
-      steps: { status: "observed", steps: [read(...UPGRADE_CANON)] },
+      steps: { status: "observed", steps: [read(...UPGRADE_CANON)], unjudged: [] },
       at: "2026-11-01T01:01:00.000Z",
     });
     let state = await readTurnGovernance(root);
@@ -437,6 +438,7 @@ describe("turn governance", () => {
       steps: {
         status: "observed",
         steps: [{ kind: "read", paths: UPGRADE_CANON.map((path) => join(root, path)) }],
+        unjudged: [],
       },
       at: "2026-11-01T01:00:00.000Z",
       checkout: root,
