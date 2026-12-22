@@ -250,6 +250,13 @@ function upgradeFirst(reason: TurnJudgmentRecordUnreadableReason): boolean {
   return reason === "shape" || reason === "entry";
 }
 
+/** The command that lets this CLI read a record a newer one wrote; null when it needs a repair. */
+export function turnJudgmentsUpgradeCommand(
+  reason: TurnJudgmentRecordUnreadableReason,
+): string | null {
+  return upgradeFirst(reason) ? TURN_JUDGMENTS_UPGRADE_COMMAND : null;
+}
+
 /** ADR-0757: the owner's item for a record that exists and cannot be read. */
 export function turnJudgmentsUnreadableItem(
   reason: TurnJudgmentRecordUnreadableReason,

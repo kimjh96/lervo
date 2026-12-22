@@ -35,17 +35,20 @@ export async function staleGitIndexLock(
   repositoryRoot: string,
   options: { now?: number; observation?: GitLockObservation } = {},
 ): Promise<StaleGitIndexLock | null> {
-  let absolute: string;
-  try {
-    const { stdout } = await execute(
-      "git",
-      ["-C", repositoryRoot, "rev-parse", "--git-path", "index.lock"],
-      { encoding: "utf8" },
-    );
-    absolute = resolve(repositoryRoot, stdout.trim());
-  } catch {
-    return null;
-  }
+  return observeStaleGitIndexLock(repositoryRoot, options).catch(() => null);
+}
+
+/** The same lock; rejects when Git cannot say where this checkout keeps its index lock. */
+export async function observeStaleGitIndexLock(
+  repositoryRoot: string,
+  options: { now?: number; observation?: GitLockObservation } = {},
+): Promise<StaleGitIndexLock | null> {
+  const { stdout } = await execute(
+    "git",
+    ["-C", repositoryRoot, "rev-parse", "--git-path", "index.lock"],
+    { encoding: "utf8" },
+  );
+  const absolute = resolve(repositoryRoot, stdout.trim());
   const stat = await lstat(absolute).catch(() => null);
   if (stat === null || !stat.isFile() || stat.size !== 0) return null;
   // A future time, as from clock skew on shared storage, proves no age at all.
