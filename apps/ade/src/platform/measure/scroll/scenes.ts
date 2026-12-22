@@ -8,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { HISTORY, openWorkspace, replyField, type Report, startScreen, waitFor } from "../page";
 import { fling, resize, say, scrollBy, write } from "./gestures";
 import { jumpButton, log, Recording, rows, sleep } from "./recording";
-import { STRIP_PX, stripLeft } from "./strips";
+import { SEGMENT_PX, STRIP_PX, stripLeft } from "./strips";
 
 /** The scripted core's empty conversation, which only a play fills. */
 const SHORT = "Tidy the deploy checks";
@@ -36,7 +36,18 @@ const atEnd = () => log()?.dataset.live === "true";
 async function open(title: string): Promise<void> {
   await openWorkspace(title);
   await replyField();
-  await waitFor(() => log()?.querySelector("[data-placed]") ?? null);
+  await placed();
+}
+
+const placed = () => waitFor(() => log()?.querySelector("[data-placed]") ?? null);
+
+/** The short conversation with its first few rows: until a play fills it, it has none to place. */
+async function openShort(): Promise<void> {
+  await openWorkspace(SHORT);
+  await replyField();
+  await play("tools", 100);
+  await placed();
+  await sleep(PLAY_MS.tools);
 }
 
 /** Goes to the end the way a person does, or stays when already there. */
@@ -136,7 +147,7 @@ async function throughHistory(recording: Recording, late: boolean): Promise<void
     throughPages(late ? 1 : 2, 25_000, () => scrollBy(recording, 20, 30)),
   );
   await recording.part(10, `fast, ${how}`, "wheel", () =>
-    throughPages(5, 35_000, () => fling(recording, 110)),
+    throughPages(5, 75_000, () => fling(recording, 110)),
   );
   await throughPages(1, 10_000, () => fling(recording, 110));
   await recording.part(11, `after a page, ${how}`, "still", () => sleep(10_000));
@@ -169,10 +180,7 @@ async function opening(recording: Recording): Promise<void> {
     await sleep(2_500);
     return { saw: { atEnd: atEnd() } };
   });
-  // The short conversation holds a few messages, so a blank frame of it shows as one.
-  await open(SHORT);
-  await play("arrivals", 100);
-  await sleep(PLAY_MS.arrivals);
+  await openShort();
   await open(HISTORY);
   await sleep(REST_MS);
   await recording.part(15, "long and short in turn", "shown", async () => {
@@ -272,23 +280,28 @@ function lastOf(found: readonly HTMLElement[]): HTMLElement {
 }
 
 /**
- * Runs one group of scenes in the opened conversation. The runner waits for the first report, which
+ * Runs one group of scenes in the conversation `open` opens. The runner waits for the first report, which
  * says the rows are marked, before it captures, and for the second, which ends the scene.
  */
 function group(
   name: string,
-  title: string | null,
+  open: () => Promise<void>,
   run: (recording: Recording) => Promise<void>,
 ): (appearance: string) => Promise<Report> {
   return async (appearance) => {
     await startScreen();
     await invoke("measure_front");
     await resize(...WINDOW);
-    if (title !== null) await open(title);
+    await open();
     const recording = new Recording();
     await sleep(REST_MS);
     await invoke("measure_report", {
-      report: JSON.stringify({ stage: "recording", stripLeft: stripLeft(), stripPx: STRIP_PX }),
+      report: JSON.stringify({
+        stage: "recording",
+        stripLeft: stripLeft(),
+        stripPx: STRIP_PX,
+        segmentPx: SEGMENT_PX,
+      }),
     });
     await sleep(REST_MS);
     await run(recording);
@@ -296,14 +309,16 @@ function group(
   };
 }
 
+const openLong = () => open(HISTORY);
+
 const groups = {
-  "scroll-end-long": group("scroll-end-long", HISTORY, atTheEnd),
-  "scroll-end-short": group("scroll-end-short", SHORT, atTheEnd),
-  "scroll-read": group("scroll-read", HISTORY, reading),
-  "scroll-pages": group("scroll-pages", HISTORY, (recording) => throughHistory(recording, false)),
-  "scroll-late": group("scroll-late", HISTORY, (recording) => throughHistory(recording, true)),
-  "scroll-open": group("scroll-open", null, opening),
-  "scroll-shape": group("scroll-shape", HISTORY, reshaped),
+  "scroll-end-long": group("scroll-end-long", openLong, atTheEnd),
+  "scroll-end-short": group("scroll-end-short", openShort, atTheEnd),
+  "scroll-read": group("scroll-read", openLong, reading),
+  "scroll-pages": group("scroll-pages", openLong, (recording) => throughHistory(recording, false)),
+  "scroll-late": group("scroll-late", openLong, (recording) => throughHistory(recording, true)),
+  "scroll-open": group("scroll-open", () => Promise.resolve(), opening),
+  "scroll-shape": group("scroll-shape", openLong, reshaped),
 };
 
 /** Each group in each appearance, by the scenario name the shell's window opens with. */

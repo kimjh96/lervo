@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { blank, judge, movement, together } from "../scripts/scroll-shots.mjs";
 
-type Run = [number, number];
+type Run = [number, number, number?];
 const shot = (at: number, runs: Run[], h = 800) => ({ at, h, runs });
 /** Rows 1 to 4, 100 px each, the first of them starting at `top`, above the dock at 700. */
 const rows = (at: number, top: number) =>
@@ -36,6 +36,20 @@ describe("scroll shots", () => {
     expect(movement(before, shot(16, [[9, 0], [8, 80]]))).toBeNull(); // prettier-ignore
   });
 
+  it("places a row taller than the view by the segments down it", () => {
+    const before = shot(0, [[-1, 0], [7, 49, 200], [7, 120, 400], [7, 320, 600], [-1, 700]]); // prettier-ignore
+    const after = shot(16, [[-1, 0], [7, 49, 200], [7, 90, 400], [7, 290, 600], [-1, 700]]); // prettier-ignore
+    expect(movement(before, after)).toBe(-30);
+  });
+
+  it("reads a row past the pixels its strip mixed", () => {
+    // A hairline fades one pixel of row 1, and a segment's edge mixes one of row 7.
+    const cut = shot(0, [[1, 0], [0, 40], [1, 40.5], [2, 80], [3, 200]]); // prettier-ignore
+    expect(movement(cut, shot(16, [[1, 0], [2, 50], [3, 170]]))).toBe(-30); // prettier-ignore
+    const mixed = shot(0, [[7, 0, 200], [7, 119.5, 9_800], [7, 120, 400], [-1, 700]]); // prettier-ignore
+    expect(movement(mixed, shot(16, [[7, 0, 200], [7, 90, 400], [-1, 700]]))).toBe(-30); // prettier-ignore
+  });
+
   it("measures the tallest stretch without a row inside the list", () => {
     expect(blank(rows(0, 320), 300, 700)).toBe(20);
     expect(blank(shot(0, [[-1, 0]]), 300, 700)).toBe(400);
@@ -55,6 +69,22 @@ describe("scroll shots", () => {
       verdict: "broken",
       strays: 1,
     });
+  });
+
+  it("counts the movement that a part's first shot already shows", () => {
+    const moved = [rows(0, 300), rows(16, 310), rows(32, 320)];
+    const sent = [[10, 10], [20, 20]]; // prettier-ignore
+    const read = judge(part("wheel", { from: 8 }), moved, SAMPLES, sent);
+    expect(read).toMatchObject({ verdict: "kept", netPx: 20, sentPx: 20, shots: 2 });
+  });
+
+  it("does not call the room under a list shorter than its view blank", () => {
+    const short = { at: 0, logTop: 300, logBottom: 800, dockTop: 700, lastBottom: 400 };
+    const few = [0, 16].map((at) => shot(at, [[-1, 0], [1, 300], [2, 350], [-1, 400]])); // prettier-ignore
+    const verdict = (scrollHeight: number) =>
+      judge(part("end"), few, [{ ...short, scrollHeight }], []).verdict;
+    expect(verdict(500)).toBe("kept");
+    expect(verdict(900)).toBe("broken");
   });
 
   it("says unknown when the shots cannot tell", () => {

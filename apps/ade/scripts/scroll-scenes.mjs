@@ -143,7 +143,7 @@ async function run(group, theme, directory, capturer) {
     if (number === undefined || others.length > 0) throw new Error("expected one window");
     capture = spawn(
       capturer,
-      [number, staged.stripLeft, staged.stripPx, shotsPath, pictures].map(String),
+      [number, staged.stripLeft, staged.stripPx, staged.segmentPx, shotsPath, pictures].map(String),
       { stdio: ["pipe", "ignore", "inherit"] },
     );
     if (group === LATE) prompt = answerLate(served.pid);

@@ -4,6 +4,8 @@
 
 /** A move smaller than this is the edge of a half-covered pixel. */
 const MOVE_PX = 1;
+/** A run no taller than this inside one row is a pixel its strip mixed, as at a segment's edge. */
+const SLIVER_PX = 1;
 /** Rows leave more room than this between them only when some are missing. */
 const BLANK_PX = 120;
 /** A row that enters is unseen in its first frames, then fades in at the same place within this. */
@@ -15,19 +17,37 @@ const ARRIVED_MS = 1_000;
 /** How long after a wheel step its movement may still be under way. */
 const WHEEL_LAG_MS = 120;
 
+/** The rows a shot shows, each with the first place that tells where the row starts. */
+function rowsOf(shot) {
+  const rows = [];
+  shot.runs.forEach(([id, y, into = 0], at) => {
+    const next = shot.runs[at + 1];
+    const bottom = next?.[1] ?? shot.h;
+    const row = rows.at(-1);
+    const sliver = bottom - y <= SLIVER_PX && next?.[0] === row?.id;
+    if (row !== undefined && sliver) return;
+    if (row?.id !== id) rows.push({ id, top: y, bottom, into, start: null });
+    else {
+      row.bottom = bottom;
+      // A segment starts at a set distance down its row, so it tells where a cut row starts.
+      if (into > row.into) row.start ??= y - into;
+    }
+  });
+  return rows.filter((row) => row.id > 0);
+}
+
 /**
  * Each row's edges in a shot. The first row can start above the window and the last can end under
- * the dock, so only the first one's bottom and the last one's top are their own.
+ * the dock, so the first one's top is its own only when a segment's edge tells it, and the last
+ * one's bottom never is.
  */
 export function edges(shot) {
-  const named = shot.runs
-    .map(([id, top], at) => ({ id, top, bottom: shot.runs[at + 1]?.[1] ?? shot.h }))
-    .filter((run) => run.id > 0);
+  const named = rowsOf(shot);
   return new Map(
     named.map((run, at) => [
       run.id,
       {
-        top: at === 0 ? null : run.top,
+        top: at === 0 ? run.start : run.top,
         bottom: at === named.length - 1 ? null : run.bottom,
       },
     ]),
@@ -108,6 +128,12 @@ function sampleAt(samples, at) {
   return found;
 }
 
+/** Where the list ends: at the dock, or at its last row while the list is shorter than its view. */
+function listEnd(sample) {
+  const fits = sample?.scrollHeight <= sample?.logBottom - sample?.logTop;
+  return fits ? Math.min(sample.lastBottom, sample.dockTop) : sample?.dockTop;
+}
+
 const tenth = (value) => Math.round(value * 10) / 10;
 
 /**
@@ -115,10 +141,13 @@ const tenth = (value) => Math.round(value * 10) / 10;
  * against a documented limit, or `unknown` when the shots cannot tell.
  */
 export function judge(part, allShots, samples, wheel) {
-  const shots = allShots.filter((shot) => shot.at >= part.from && shot.at <= part.to);
+  // The last shot before the part shows where its first movement started.
+  const stood = allShots.findLast((shot) => shot.at < part.from);
+  const within = allShots.filter((shot) => shot.at >= part.from && shot.at <= part.to);
+  const shots = stood === undefined ? within : [stood, ...within];
   const seconds = (part.to - part.from) / 1000;
   const read = { scene: part.scene, part: part.part, owes: part.owes, saw: part.saw ?? {} };
-  if (shots.length < 2) return { ...read, verdict: "unknown", why: ["no shots"] };
+  if (within.length < 2) return { ...read, verdict: "unknown", why: ["no shots"] };
   const moves = [];
   let lost = 0;
   let gaps = 0;
@@ -148,7 +177,7 @@ export function judge(part, allShots, samples, wheel) {
     const next = [];
     for (let later = at + 1; shots[later]?.at - shot.at <= ENTRANCE_MS; later += 1)
       next.push(shots[later]);
-    return blank(shot, sample?.logTop ?? 0, sample?.dockTop ?? shot.h, next);
+    return blank(shot, sample?.logTop ?? 0, listEnd(sample) ?? shot.h, next);
   });
   const laid = samples.filter((sample) => sample.at >= part.from && sample.at <= part.to);
   const settled = sampleAt(samples, part.to);
@@ -156,8 +185,8 @@ export function judge(part, allShots, samples, wheel) {
     .filter((sample) => sample.jumpOpacity > 0 && !Number.isNaN(sample.jumpOffCenter))
     .map((sample) => Math.abs(sample.jumpOffCenter));
   const numbers = {
-    fps: tenth((shots.length - 1) / seconds),
-    shots: shots.length,
+    fps: tenth((within.length - 1) / seconds),
+    shots: within.length,
     moves: moves.length,
     downs: downs.length,
     maxDownPx: tenth(Math.max(0, ...downs.map((move) => move.px))),
