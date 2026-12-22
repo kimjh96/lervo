@@ -176,6 +176,40 @@ const followDock = async (page, text) => {
   });
 };
 
+/** How a reader wheels up from the end: slower than the end's own reach at each step, and faster. */
+const WHEEL_STEPS_PX = [3, 12];
+const WHEEL_STEPS = 15;
+
+/**
+ * Wheels up from the live end by `step` px at a time while its reply grows every frame. Answers how
+ * far above the end the view then stands, once the reply has stopped.
+ */
+const wheelUpWhileGrowing = async (page, step) => {
+  const list = page.locator('[role="log"]');
+  const { x, y, width, height } = await list.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.evaluate((at) => {
+    globalThis.__mainArea.arrive("growing", at);
+    globalThis.__growing = true;
+    const next = () => {
+      if (!globalThis.__growing) return;
+      globalThis.__mainArea.grow(at);
+      requestAnimationFrame(next);
+    };
+    requestAnimationFrame(next);
+  }, 10_000);
+  await page.waitForTimeout(100);
+  for (let sent = 0; sent < WHEEL_STEPS; sent += 1) {
+    await page.mouse.wheel(0, -step);
+    await page.waitForTimeout(16);
+  }
+  await page.evaluate(() => {
+    globalThis.__growing = false;
+  });
+  await page.waitForTimeout(FOLLOWED_MS);
+  return list.evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+};
+
 /** How far above the end a reader reads back, in px. */
 const READING_BACK = 900;
 
@@ -210,6 +244,15 @@ export const liveEndChecks = (theme, count, open) => [
       assert.ok(most - least < 1, `${theme}: the room went from ${least} to ${most} px`);
     },
   ],
+  ...WHEEL_STEPS_PX.map((step) => [
+    `a reader who wheels up ${step} px at a time leaves a reply that grows each frame, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const above = await wheelUpWhileGrowing(page, step);
+      const wheeled = step * WHEEL_STEPS;
+      assert.ok(above >= wheeled, `${theme}: ${above} px above the end after ${wheeled} px up`);
+    },
+  ]),
   [
     `another agent's reply that joins below a reader leaves the row they read, in ${theme}`,
     async (page) => {

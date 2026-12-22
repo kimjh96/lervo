@@ -124,7 +124,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   }, [live, readBack]);
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(virtualizer, count > 0, input.continues, input.arriving);
-  useEndInView(scroller, virtualizer, live, shown, endRoom);
+  useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom);
   return { shown, behind, virtualizer, live, placed, follow };
 }
 
@@ -173,39 +173,60 @@ function useEdges(
 /**
  * Keeps the live end in view: a view that stands there goes to the end of whatever changes its
  * rows, the room the dock covers, or its own height, as when the window is resized. It goes there
- * in the commit or the frame of the change, before that paints. Rows that leave the view at the end,
- * such as a reply's new words before they are measured, ask for no scroll.
+ * in the commit or the frame of the change, before that paints. A change that leaves the list as
+ * long as it was, such as a reply's new words before they are measured, asks for no scroll; the
+ * virtualizer follows the growth once it is measured, by as much as the row grew.
  *
- * It is judged by where the view stood before the change: the page that brings the live end lands
- * below a reader who had come to the end of the pages loaded, and leaves them where they read.
+ * It is judged by where the element stood just before the change, against the list laid out then.
+ * The page that brings the live end lands below a reader who had come to the end of the pages
+ * loaded, and leaves them where they read. A scroll moves the element before its event is heard, so
+ * judged by the last event, a reply that grew each frame took every scroll up back to the end.
  */
 function useEndInView(
   scroller: RefObject<HTMLDivElement | null>,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
-  live: boolean,
+  reachesEnd: boolean,
   rows: readonly ConversationItem[],
   endRoom: number,
 ): void {
-  const stood = useRef(live);
-  const toEnd = useCallback(() => {
-    if (stood.current) virtualizer.scrollToEnd();
-  }, [virtualizer]);
+  /** The list as last laid out: its length, and the farthest its element scrolled. */
+  const laidOut = useRef({ length: 0, end: 0 });
+  const stood = useRef(true);
+  const stands = useCallback(
+    (element: HTMLElement) =>
+      reachesEnd && element.scrollTop >= Math.min(laidOut.current.end, endOf(element)) - END_PX,
+    [reachesEnd],
+  );
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    if (stood.current && virtualizer.getTotalSize() !== laidOut.current.length)
+      virtualizer.scrollToEnd();
+    // A cleanup runs before the next commit's refs and effects, so before anything there scrolls.
+    return () => {
+      stood.current = stands(element);
+    };
+  }, [scroller, virtualizer, stands, rows, endRoom]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    const observer = new ResizeObserver(() => toEnd());
+    const observer = new ResizeObserver(() => {
+      if (stands(element)) virtualizer.scrollToEnd();
+      laidOut.current.end = endOf(element);
+    });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scroller, toEnd]);
-  useLayoutEffect(() => toEnd(), [toEnd, endRoom]);
+  }, [scroller, virtualizer, stands]);
+  // Last, and after every commit, so the effects above judge by the layout before theirs.
   useLayoutEffect(() => {
-    if (!virtualizer.isAtEnd()) toEnd();
-  }, [virtualizer, toEnd, rows]);
-  // Last, so the effects above judge by where the view stood before their commit.
-  useLayoutEffect(() => {
-    stood.current = live;
-  }, [live]);
+    const element = scroller.current;
+    if (element !== null)
+      laidOut.current = { length: virtualizer.getTotalSize(), end: endOf(element) };
+  });
 }
+
+/** The farthest an element scrolls. */
+const endOf = (element: HTMLElement) => element.scrollHeight - element.clientHeight;
 
 /** Both edges of the window. */
 const BOTH_EDGES: { readonly earlier: boolean; readonly later: boolean } = {
