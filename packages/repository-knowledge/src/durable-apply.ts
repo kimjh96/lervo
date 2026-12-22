@@ -84,24 +84,30 @@ export interface DurableKnowledgeUserFileOperation {
   desiredHash: string;
 }
 
+/**
+ * Makes every directory down to `target`'s, and refuses one that is no directory of its own. Another
+ * writer may make the same directory at the same moment, as a new worktree's cache does; that one
+ * is checked like any that was there before.
+ */
 async function ensureSafeParent(root: string, target: string): Promise<void> {
   const child = relative(root, dirname(target));
   let current = root;
   for (const segment of child.split(sep).filter(Boolean)) {
     const parent = current;
     current = resolve(current, segment);
-    try {
-      const stat = await lstat(current);
-      if (!stat.isDirectory() || stat.isSymbolicLink())
-        throw new RepositoryKnowledgeError(
-          "knowledge_source_unsafe",
-          "The knowledge output parent is not a safe physical directory.",
-        );
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      await mkdir(current, { mode: 0o700 });
+    const found = await lstat(current).catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      await mkdir(current, { mode: 0o700 }).catch((failure: NodeJS.ErrnoException) => {
+        if (failure.code !== "EEXIST") throw failure;
+      });
       await syncDirectory(parent);
-    }
+      return lstat(current);
+    });
+    if (!found.isDirectory() || found.isSymbolicLink())
+      throw new RepositoryKnowledgeError(
+        "knowledge_source_unsafe",
+        "The knowledge output parent is not a safe physical directory.",
+      );
   }
 }
 
