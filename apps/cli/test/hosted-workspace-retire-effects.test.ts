@@ -5,6 +5,10 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  retireHostedWorkspace,
+  type WorkspaceRetireEffects,
+} from "../src/hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-effects.js";
 import {
   NestedRepositoryChanges,
@@ -76,13 +80,58 @@ describe("the real effects of retiring a workspace", () => {
   });
 });
 
-it("finds the worktree Lervo made for a branch before another that has it checked out", async () => {
-  const { root, worktree: other, branch } = await repository();
-  vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "workspaces"));
-  const made = workspacePathFor(root, branch);
-  git(root, "worktree", "add", "-q", "--detach", made);
-  expect(git(other, "branch", "--show-current")).toBe(branch);
-  expect(await hostedWorkspaceRetireEffects().worktreeOf(root, branch)).toBe(made);
+describe("a folder of somebody's own that has a workspace's branch checked out", () => {
+  /** The real effects over a repository, with the workspace's records given and none written. */
+  function effectsFor(root: string, branch: string): WorkspaceRetireEffects {
+    const real = hostedWorkspaceRetireEffects();
+    const nothing = async () => {};
+    return {
+      ...real,
+      latestLaunch: async (workspaceId) => ({ workspaceId, projectId: "prj_own", branch }),
+      membersOf: async () => [],
+      sessionsOf: async () => [],
+      repositoryRoot: async () => root,
+      markRetired: nothing,
+      closing: {
+        ...real.closing,
+        assertFinished: nothing,
+        notOpen: nothing,
+        keepWords: nothing,
+        leave: nothing,
+      },
+    };
+  }
+
+  it.each([{ finished: true }, { finished: false }])(
+    "stays, with its branch, when Lervo's own worktree is gone ($finished)",
+    async (options) => {
+      const { root, worktree: own, branch } = await repository();
+      vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "workspaces"));
+      vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "..", "state"));
+      const effects = effectsFor(root, branch);
+      expect(await retireHostedWorkspace(`wsp_${"3".repeat(24)}`, effects, options)).toMatchObject({
+        worktree: "absent",
+        branch: "kept",
+      });
+      expect(await readFile(join(own, "README.md"), "utf8")).toBe("hello\n");
+      expect(git(own, "branch", "--show-current")).toBe(branch);
+    },
+  );
+
+  it.each([
+    ["now", (root: string, branch: string) => workspacePathFor(root, branch)],
+    ["before Lervo 0.47.9", (root: string) => join(`${root}-wt`, "fix-the-build-1a2b3c")],
+  ])("is not taken for the one Lervo makes %s", async (_when, pathOf) => {
+    const { root, worktree: own, branch } = await repository();
+    vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "workspaces"));
+    const made = pathOf(root, branch);
+    git(root, "worktree", "add", "-q", "--detach", made);
+    expect(git(own, "branch", "--show-current")).toBe(branch);
+    const { worktreeOf } = hostedWorkspaceRetireEffects();
+    expect(await worktreeOf(root, branch)).toBe(made);
+    git(root, "worktree", "remove", made);
+    expect(await worktreeOf(root, branch)).toBeNull();
+  });
 });
 
 const knowledge = {
