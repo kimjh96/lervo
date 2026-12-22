@@ -1,6 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
-  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -10,7 +9,7 @@ import {
   useState,
 } from "react";
 import { FormattedMessage } from "react-intl";
-import { Arriving, FloatingButton, Presence } from "@lervo/ui";
+import { Arriving, Presence } from "@lervo/ui";
 
 import { questionThreads } from "../model/question-fates";
 import { mentionJudgments } from "../model/mention-judgments";
@@ -34,7 +33,8 @@ import { type RowMarks, rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { EarlierFailureLine } from "./EarlierFailureLine";
 import { RowMeasurer } from "./RowMeasurer";
-import { LatestFailureCard } from "./LatestFailureCard";
+import { PlacedRows, type Row } from "./PlacedRows";
+import { ConversationDock } from "./ConversationDock";
 import { useBoxHeight } from "./box-height";
 import { useDockRoom } from "./dock-room";
 import { useEndRow, useOver } from "./shown-rows";
@@ -243,12 +243,7 @@ export function Conversation(props: {
   });
   const indexOf = useMemo(() => new Map(shown.map((item, at) => [item.itemId, at])), [shown]);
   // One row as the list places it or as it is measured out of sight, at `at` among `shown`.
-  const row = (
-    item: ConversationItem,
-    at: number,
-    index: number | undefined,
-    measure: (node: HTMLDivElement | null) => void,
-  ) => (
+  const row: Row = (item, at, index, measure) => (
     <ConversationRow
       item={item}
       at={index}
@@ -265,8 +260,6 @@ export function Conversation(props: {
       lead={props.lead}
     />
   );
-  const rows = virtualizer.getVirtualItems();
-  const margin = virtualizer.options.scrollMargin;
 
   return (
     <Questions view={questions}>
@@ -289,33 +282,14 @@ export function Conversation(props: {
                 onRetry={props.onRetryEarlier}
               />
             </div>
-            {/* A box as tall as the placed rows, with the mounted rows lowered to where the first
-                of them starts; the room above them stands for the rows not mounted. The rows lie
-                in reading order, so the eye, assistive technology, and the focus meet them in one
-                order. */}
-            <div
+            <PlacedRows
               ref={rowsBox}
-              className={styles.rowsBox}
-              style={{ blockSize: virtualizer.getTotalSize() }}
-            >
-              <div
-                className={styles.rows}
-                style={{ paddingBlockStart: (rows[0]?.start ?? margin) - margin }}
-              >
-                <ListPaces value={paces}>
-                  {rows.map((placedRow) => {
-                    const at = from + placedRow.index;
-                    const item = shown[at];
-                    if (item === undefined) return null;
-                    return (
-                      <Fragment key={placedRow.key}>
-                        {row(item, at, placedRow.index, virtualizer.measureElement)}
-                      </Fragment>
-                    );
-                  })}
-                </ListPaces>
-              </div>
-            </div>
+              virtualizer={virtualizer}
+              shown={shown}
+              from={from}
+              paces={paces}
+              row={row}
+            />
             {/* The room under the newest row, which the dock covers. It follows the rows, so its
                 height moves nothing above it. */}
             <div className={styles.endRoom} aria-hidden="true" />
@@ -331,19 +305,9 @@ export function Conversation(props: {
             </ListPaces>
           </div>
         </div>
-        <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
-          <Presence arrival="rise" className={styles.jump}>
-            {live ? null : (
-              <div className={styles.jumpStack}>
-                <LatestFailureCard window={room.window} />
-                <FloatingButton onClick={jump}>
-                  <FormattedMessage id="conversation.jumpToLatest" />
-                </FloatingButton>
-              </div>
-            )}
-          </Presence>
+        <ConversationDock ref={dock} live={live} window={window} onJump={jump}>
           {props.dock(live)}
-        </div>
+        </ConversationDock>
       </div>
     </Questions>
   );
