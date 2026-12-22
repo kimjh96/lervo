@@ -323,6 +323,28 @@ describe("ADR-0716 resident check", () => {
     expect(await repo.check()).toEqual({ status: "checked", suspicionSetIds: [] });
   });
 
+  it("queues no document that kept its text while what it names changed and went back", async () => {
+    const repo = await repository(living);
+    repo.commit("start");
+    await repo.check();
+    await repo.write("src/runtime.ts", together["src/runtime.ts"]);
+    repo.commit("change the runtime");
+    await repo.write("src/runtime.ts", living["src/runtime.ts"]);
+    repo.commit("put the runtime back");
+    expect(await repo.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+  });
+
+  it("takes no path the assembled commit sets again for one that went back", async () => {
+    const repo = await repository(living);
+    const overlay = { "src/other.ts": "export const other = 2;\n" };
+    const first = await repo.assemble(repo.commit("start"), overlay);
+    await first.check();
+    repo.git("checkout", "-q", "main");
+    await repo.write("docs/specs/other.md", "# Other\n\nReworded. See `src/other.ts`.\n");
+    const second = await repo.assemble(repo.commit("docs: reword the other"), overlay);
+    expect(await second.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+  });
+
   it("never takes the assembled commit's text for an edit that saw the change", async () => {
     const repo = await repository(living);
     const first = await repo.assemble(repo.commit("start"), {});
