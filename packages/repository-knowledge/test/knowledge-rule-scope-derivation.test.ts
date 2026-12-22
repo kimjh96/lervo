@@ -225,6 +225,19 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     });
   });
 
+  it("tells the check what the proposal was told to give, so it refuses no scope for obeying", () => {
+    // Without these, the check refused interface rules for a document that specifies them and for
+    // naming no commit (ADR-0891).
+    expect(knowledgeRuleScopeInstruction).toContain("and the documents that specify it");
+    expect(knowledgeRuleScopeInstruction).toContain("Never list both paths and actions.");
+    expect(knowledgeRuleScopeCheckInstruction).toContain(
+      "A scope holds paths or actions, never both, so a scope of paths is not missing an act",
+    );
+    expect(knowledgeRuleScopeCheckInstruction).toContain(
+      "Its paths rightly include the tests of the governed work and the documents that specify it",
+    );
+  });
+
   it("has the check read the map and the actions as the proposal does", () => {
     // A check without the actions' meanings disputed `edit` for a rule that constrains any change.
     const lines = (instruction: string) => instruction.split("\n");
