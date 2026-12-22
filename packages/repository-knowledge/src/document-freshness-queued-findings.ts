@@ -74,10 +74,17 @@ export async function queuedLivingSuspicions(
   head: string,
   now: Date,
   recordRoots: readonly string[],
+  assembledCommit: string | null,
 ): Promise<DocumentFreshnessQueueReading> {
-  const resident = await recordResidentDocumentFreshnessSuspicions({ root, head, now }).catch(
-    (): ResidentFreshnessCheck => ({ status: "unchecked", reasonCode: "store_unavailable" }),
-  );
+  const resident = await recordResidentDocumentFreshnessSuspicions({
+    root,
+    head,
+    now,
+    assembledCommit,
+  }).catch((): ResidentFreshnessCheck => ({
+    status: "unchecked",
+    reasonCode: "store_unavailable",
+  }));
   const [store, unchecked] = await Promise.all([
     readDocumentFreshnessSuspicionStore(root),
     readDocumentFreshnessUncheckedStore(root),

@@ -207,7 +207,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:853b2a5b97812d3c5c3cb93e4ef11384a6e714c1783cb02f228f013193d36565",
+      "contentHash": "sha256:cac71ec1a00936e2e53b57f8ad9a6a1cc795cd1c9c19c6cf95dd16416d6b8530",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, why a scan is incomplete, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), stored or unstored preparation caches (ADR-0831, ADR-0837, ADR-0839), and a cached scan's unit identity (ADR-0842). No runtime decisions or effects; those stay in their owners.",
       "disposition": "cohesive"

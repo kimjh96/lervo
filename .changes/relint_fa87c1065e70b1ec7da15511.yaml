@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fa87c1065e70b1ec7da15511"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Health keeps Find and the longest stop measured on a busy repository: stage records fold into the stops still open and those that closed in the last eight days, per-turn activity is read back only to that window, and each part is judged complete on its own."
