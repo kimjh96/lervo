@@ -5,6 +5,7 @@ import { basename, dirname, resolve } from "node:path";
 
 import { resolveRepositoryCoordinationHome } from "./coordination-home.js";
 import { listedRecordContents } from "./coordination-records-listing.js";
+import { readSettledRecordIds, writeSettledRecordIds } from "./coordination-settled-records.js";
 import {
   ProjectStorageError,
   type RepositoryCoordinationCollection,
@@ -246,25 +247,70 @@ export class RepositoryCoordinationRecords {
   async list<T>(
     collection: RepositoryCoordinationCollection,
   ): Promise<RepositoryCoordinationRecord<T>[]> {
+    return (await this.recordsOf<T>(collection, await this.recordIds(collection), "all")).map(
+      ({ record }) => record,
+    );
+  }
+
+  /**
+   * The records for which `settled` does not hold. `settled` must name a final state: a record it
+   * holds for never changes again, so later listings skip it by its ID without reading its file,
+   * and their cost follows the open records instead of every record ever kept.
+   */
+  async listUnsettled<T>(
+    collection: RepositoryCoordinationCollection,
+    settled: (value: T) => boolean,
+  ): Promise<RepositoryCoordinationRecord<T>[]> {
     const directory = targetDirectory(this.home, collection);
-    const recordIds = (await readdir(directory))
+    const known = await readSettledRecordIds(directory);
+    const recordIds = await this.recordIds(collection);
+    const unread = recordIds.filter((recordId) => !known.has(recordId));
+    const records = await this.recordsOf<T>(collection, unread, "unsettled");
+    const newlySettled = records.filter(({ record }) => settled(record.value));
+    const stillSettled = recordIds.filter((recordId) => known.has(recordId));
+    // An ID whose record is gone leaves the set, so a record written under it later is read.
+    if (newlySettled.length > 0 || stillSettled.length < known.size)
+      await writeSettledRecordIds(directory, [
+        ...stillSettled,
+        ...newlySettled.map(({ recordId }) => recordId),
+      ]);
+    return records.filter((item) => !newlySettled.includes(item)).map(({ record }) => record);
+  }
+
+  private async recordIds(collection: RepositoryCoordinationCollection): Promise<string[]> {
+    return (await readdir(targetDirectory(this.home, collection)))
       .filter((name) => RECORD_ID.test(name.slice(0, -5)) && name.endsWith(".json"))
       .map((name) => name.slice(0, -5))
       .sort();
-    const listed = await listedRecordContents(directory, recordIds, async (recordId) => {
-      const path = targetPath(this.home, collection, recordId);
-      const info = await inspectRecordFile(path);
-      if (info === null) return null;
-      return {
-        version: `${info.dev}:${info.ino}:${info.size}:${info.mode}:${info.mtimeNs}:${info.ctimeNs}`,
-        changedAtNs: info.mtimeNs > info.ctimeNs ? info.mtimeNs : info.ctimeNs,
-        read: async () => {
-          const content = await readFile(path, "utf8");
-          return { content, contentHash: digest(content) };
-        },
-      };
-    });
+  }
+
+  private async recordsOf<T>(
+    collection: RepositoryCoordinationCollection,
+    recordIds: readonly string[],
+    listing: "all" | "unsettled",
+  ): Promise<{ recordId: string; record: RepositoryCoordinationRecord<T> }[]> {
+    const directory = targetDirectory(this.home, collection);
+    const listed = await listedRecordContents(
+      { directory, listing },
+      recordIds,
+      async (recordId) => {
+        const path = targetPath(this.home, collection, recordId);
+        const info = await inspectRecordFile(path);
+        if (info === null) return null;
+        return {
+          version: `${info.dev}:${info.ino}:${info.size}:${info.mode}:${info.mtimeNs}:${info.ctimeNs}`,
+          changedAtNs: info.mtimeNs > info.ctimeNs ? info.mtimeNs : info.ctimeNs,
+          read: async () => {
+            const content = await readFile(path, "utf8");
+            return { content, contentHash: digest(content) };
+          },
+        };
+      },
+    );
     // Each call parses its own values, so a caller that changes one never changes a kept listing.
-    return listed.map(({ content, contentHash }) => recordOf<T>(content, contentHash));
+    return listed.map(({ recordId, content, contentHash }) => ({
+      recordId,
+      record: recordOf<T>(content, contentHash),
+    }));
   }
 }

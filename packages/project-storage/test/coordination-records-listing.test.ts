@@ -203,3 +203,65 @@ describe("coordination record listings (pli_e25a5a25)", () => {
     expect((await store.read("workspaces", WORKSPACE))?.contentHash).toBe(stored.contentHash);
   });
 });
+
+describe("listings that skip settled records (pli_a46381fb)", () => {
+  const OTHER = "wks_listing0002";
+  const settledFile = (store: RepositoryCoordinationRecords) =>
+    resolve(store.home.workspaces, ".settled-records.json");
+  const open = async (store: RepositoryCoordinationRecords) =>
+    (
+      await store.listUnsettled<{ label: string }>(
+        "workspaces",
+        (value) => value.label === "settled",
+      )
+    ).map((record) => record.value.label);
+
+  it("reads a settled record's file once, whatever process lists next", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "settled");
+    await written(store, OTHER, "open");
+    expect(await open(store)).toEqual(["open"]);
+    // The clock has not passed the settling time, so nothing here comes from the process's memory.
+    expect(await open(store)).toEqual(["open"]);
+    expect(bytesRead(store, WORKSPACE)).toBe(1);
+    expect(bytesRead(store, OTHER)).toBe(2);
+    expect(await labels(store)).toEqual(["settled", "open"]);
+  });
+
+  it("finds records written, settled and removed after the last listing", async () => {
+    const store = await records();
+    const first = await written(store, WORKSPACE, "open");
+    expect(await open(store)).toEqual(["open"]);
+    const last = await store.write({
+      collection: "workspaces",
+      recordId: WORKSPACE,
+      value: { label: "settled" },
+      expectedContentHash: first.contentHash,
+    });
+    await written(store, OTHER, "added");
+    expect(await open(store)).toEqual(["added"]);
+    await store.remove({
+      collection: "workspaces",
+      recordId: WORKSPACE,
+      expectedContentHash: last.contentHash,
+    });
+    expect(await open(store)).toEqual(["added"]);
+    await written(store, WORKSPACE, "again");
+    expect(await open(store)).toEqual(["again", "added"]);
+  });
+
+  it.each(["{", '{"schemaVersion":2,"recordIds":["wks_listing0002"]}', '{"schemaVersion":1}'])(
+    "reads every record when the kept IDs are unusable: %s",
+    async (content) => {
+      const store = await records();
+      await written(store, WORKSPACE, "settled");
+      await written(store, OTHER, "open");
+      await writeFile(settledFile(store), content);
+      expect(await open(store)).toEqual(["open"]);
+      expect(JSON.parse(await readFile(settledFile(store), "utf8"))).toEqual({
+        schemaVersion: 1,
+        recordIds: [WORKSPACE],
+      });
+    },
+  );
+});

@@ -73,9 +73,18 @@ export const storageSchemaVersion = migrations.length;
  * creating them never changes `user_version`, and readers that predate them, including exact-version
  * read-only readers, keep opening the store. A missing index only makes type-filtered reads slower.
  */
-const supplementalIndexes = `
-  CREATE INDEX IF NOT EXISTS events_type_seq ON events (project_id, type, seq);
-`;
+const supplementalIndexes = [
+  {
+    name: "events_type_seq",
+    create: "CREATE INDEX IF NOT EXISTS events_type_seq ON events (project_id, type, seq);",
+  },
+] as const;
+
+/** Whether the store already has every supplemental index; it reads the schema only. */
+export function hasSupplementalIndexes(database: DatabaseSync): boolean {
+  const named = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = ?");
+  return supplementalIndexes.every((index) => named.get(index.name) !== undefined);
+}
 
 export function configureDatabase(database: DatabaseSync): void {
   const defensiveDatabase = database as DatabaseSync & {
@@ -107,7 +116,7 @@ export function migrateDatabase(
       database.exec(migrations[index] as string);
       database.exec(`PRAGMA user_version = ${index + 1};`);
     }
-    database.exec(supplementalIndexes);
+    for (const index of supplementalIndexes) database.exec(index.create);
     database.exec(transaction === "nested" ? "RELEASE migrate_schema;" : "COMMIT;");
   } catch (error) {
     database.exec(

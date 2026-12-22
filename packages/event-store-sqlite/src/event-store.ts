@@ -30,7 +30,6 @@ import {
 } from "@lervo/storage-contract";
 
 import {
-  configureCheckpointPolicy,
   configureNewReportDatabase,
   validateCheckpointOptions,
   type CheckpointOptions,
@@ -38,15 +37,15 @@ import {
 import { recordCommitTime } from "./change-channel-commit-times.js";
 import { notifyEventStoreChange } from "./change-channel-notify.js";
 import { ensureDatabasePath } from "./database-lifecycle.js";
-import { bindDatabaseMetadata } from "./database-metadata.js";
+import { initializeDatabase } from "./database-initialization.js";
 import { EventStoreError } from "./errors.js";
 import { SQLiteEventRepository } from "./event-repository.js";
-import { configureDatabase, migrateDatabase } from "./migrations.js";
+import { configureDatabase } from "./migrations.js";
 import { SQLiteOutboxRepository } from "./outbox.js";
 import { openReadOnlyEventDatabase } from "./read-only-database.js";
 import { protectReportFiles } from "./report-file-permissions.js";
 import { SQLiteReportRepository } from "./report-repository.js";
-import { migrateReportStorage, readStorageFormat, verifyReportSchema } from "./report-schema.js";
+import { readStorageFormat, verifyReportSchema } from "./report-schema.js";
 import { createReportWriter } from "./report-writer.js";
 import { sqliteRow } from "./sqlite-row.js";
 import { assertStoreAcceptsWrites } from "./store-move-marker.js";
@@ -175,23 +174,7 @@ export class SQLiteEventStore implements OutboxStore {
         await protectReportFiles(path, "secure");
       if (options.reportStorage === "sqlite_v1") configureNewReportDatabase(database);
       configureDatabase(database);
-      database.exec("BEGIN IMMEDIATE;");
-      try {
-        migrateDatabase(database, "nested");
-        if (options.reportStorage === "sqlite_v1") migrateReportStorage(database);
-        const storageVersion = readStorageFormat(database);
-        if (storageVersion === 4) verifyReportSchema(database);
-        bindDatabaseMetadata(database, options.projectId, "nested", storageVersion);
-        configureCheckpointPolicy(
-          database,
-          options,
-          options.reportStorage !== undefined && storageVersion === 4,
-        );
-        database.exec("COMMIT;");
-      } catch (error) {
-        database.exec("ROLLBACK;");
-        throw error;
-      }
+      initializeDatabase(database, options);
       const store = new SQLiteEventStore(
         path,
         options.projectId,

@@ -4,6 +4,19 @@ import { EventStoreError } from "./errors.js";
 import { storageSchemaVersion } from "./migrations.js";
 import { sqliteRow } from "./sqlite-row.js";
 
+/** Whether the stored version and project already are the ones a binding would write. */
+export function databaseMetadataMatches(
+  database: DatabaseSync,
+  projectId: string,
+  version: number,
+): boolean {
+  const getMeta = database.prepare("SELECT value FROM store_meta WHERE key = ?");
+  return (
+    sqliteRow(getMeta.get("storage_schema_version"))?.value === String(version) &&
+    sqliteRow(getMeta.get("project_id"))?.value === projectId
+  );
+}
+
 export function bindDatabaseMetadata(
   database: DatabaseSync,
   projectId: string,
