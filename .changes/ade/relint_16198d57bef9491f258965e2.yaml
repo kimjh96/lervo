@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_16198d57bef9491f258965e2"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The conversation list is built anew as a virtual list laid out from its end that moves the scroll only when the reader asks, by jumping to the latest message or to a question; it no longer corrects where the reader stands."
