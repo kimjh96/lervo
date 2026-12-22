@@ -130,6 +130,14 @@ describe("the Stop hold contract (ADR-0770)", () => {
     expect(asks).toEqual([]);
   });
 
+  it("ends every hold with no words after the actions, so the answer stays last (ADR-0878)", () => {
+    // Until ADR-0878 the hold allowed "one short line on what you did", and that line, not the
+    // answer, became the last message the owner read in 176 of 182 held turns.
+    expect(HELD_MESSAGE_SHOWN).not.toMatch(/\b(?:short|one|a) line on\b|\bnothing more, or\b/iu);
+    expect(HELD_MESSAGE_SHOWN).toMatch(/\bend without any more words\b/u);
+    expect(HELD_MESSAGE_SHOWN).toMatch(/\bstays the last message\b/u);
+  });
+
   it("joins every block with the shown message said once, at the end", () => {
     expect(joinStopBlocks()).toBeNull();
     expect(joinStopBlocks(null, null)).toBeNull();
