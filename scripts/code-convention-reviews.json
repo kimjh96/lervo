@@ -179,9 +179,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:163084cff12301f3894a14fded8105822cce6c533a7188ff2ef496e693498eca",
+      "contentHash": "sha256:bf8482a6c252c89df7dea4dc63eec60dc8628f67aa4d4b03b3761e01197fbfc3",
       "responsibility": "Provider instruction bridge lifecycle",
-      "rationale": "Profile resolution, registry binding, structural refresh, plan creation, and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module reads no concept, so a held one binds only its digest part. No independent policy, provider, or persistence concern is added.",
+      "rationale": "Profile resolution, registry binding, structural refresh, plan creation, its wait on migration (ADR-0872), and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module reads no concept, so a held one binds only its digest part. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
     },
     {
