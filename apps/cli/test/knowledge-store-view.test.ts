@@ -27,6 +27,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runConvergenceByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/convergence-write-route.js";
+import {
+  DEFAULT_KNOWLEDGE_SUITE_ID,
+  DEFAULT_KNOWLEDGE_SUITE_PATH,
+  ensureDefaultKnowledgeSuite,
+  loadConvergenceSuite,
+} from "../../../packages/repository-knowledge-runtime/src/default-knowledge-suite.js";
 import { routeVerifiedFreshness } from "../../../packages/repository-knowledge-runtime/src/freshness-store-proposal.js";
 import {
   documentProposalEventId,
@@ -869,6 +875,38 @@ describe("convergence under store authority", () => {
     location = await sync(root);
     expect(await exists(join(location.viewRoot, RECORD))).toBe(false);
     expect(git(location.viewRoot, "ls-files", "-s", "tool.sh")).toMatch(/^100755 /u);
+  });
+
+  it("reads a suite the checkout never committed from the checkout, not from the view's tree", async () => {
+    const root = await moved();
+    const project = await openProjectStorage(root);
+    try {
+      expect(await ensureDefaultKnowledgeSuite({ storage: project, now: now() })).toBe(true);
+    } finally {
+      await project.close();
+    }
+    const suitePath = resolve(root, DEFAULT_KNOWLEDGE_SUITE_PATH);
+    const ownerSuite = (await readFile(suitePath, "utf8")).replace(
+      DEFAULT_KNOWLEDGE_SUITE_ID,
+      "project.checks",
+    );
+    await write(root, ".lervo/verifications/project.checks.yaml", ownerSuite);
+    const { viewRoot } = await sync(root);
+    // A canonical worker's workspace lies under the view's own state.
+    const workspace = resolve(viewRoot, ".lervo/state/workspaces/worker");
+    await mkdir(workspace, { recursive: true });
+    for (const runRoot of [viewRoot, workspace])
+      for (const suiteId of [DEFAULT_KNOWLEDGE_SUITE_ID, "project.checks"])
+        expect((await loadConvergenceSuite(runRoot, suiteId)).suiteId).toBe(suiteId);
+
+    // Lervo's own suite goes back where it was installed, and the view stays as the base left it.
+    await rm(suitePath);
+    expect((await loadConvergenceSuite(viewRoot, DEFAULT_KNOWLEDGE_SUITE_ID)).suiteId).toBe(
+      DEFAULT_KNOWLEDGE_SUITE_ID,
+    );
+    expect(await exists(suitePath)).toBe(true);
+    expect(await exists(resolve(viewRoot, ".lervo/verifications"))).toBe(false);
+    expect(git(viewRoot, "status", "--porcelain", "--untracked-files=all")).toBe("");
   });
 
   it("runs convergence in the view under store authority and retires the view after a restore", async () => {
