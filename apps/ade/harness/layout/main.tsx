@@ -4,7 +4,7 @@
 // sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
 // speaker (`speakers.tsx`), the launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
-// (`mentions.tsx`).
+// (`mentions.tsx`), and the conversation header over a core that refuses to remove (`removal.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -39,6 +39,7 @@ import {
 } from "./marks";
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
+import { refuse, removal } from "./removal";
 import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -97,6 +98,7 @@ function backgroundOf(count: number, command: string) {
 }
 
 await withMessages("conversation", () => Promise.resolve());
+await withMessages("workspace-header", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
@@ -266,6 +268,8 @@ function notice(): void {
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       mentions: () => void;
+      removal: (code: string, held?: boolean) => void;
+      refuse: () => void;
     };
   }
 ).__layout = {
@@ -284,4 +288,6 @@ function notice(): void {
   marksActive,
   arrivals: arrivals(root, intl),
   mentions: () => mentions(root, intl),
+  removal: (code, held) => removal(root, intl, code, held),
+  refuse,
 };

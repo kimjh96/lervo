@@ -56,9 +56,11 @@ export async function answerStopWithoutContext(
  * it, named or not, as the provider reports the answer it ended (`callWords` in room-turn.ts).
  * Until pli_f04ac257 each record check told the agent to end with the same message, and until
  * ADR-0770 a broken rule asked for the message written again, so the conversation showed it twice.
+ * Until ADR-0878 it also allowed one short line after the actions; that line became the last
+ * message the owner read, below the answer, in 176 of 182 held turns (pli_e1dc60cb).
  */
 export const HELD_MESSAGE_SHOWN =
-  "Your last message is already shown, and work you hand over now carries it with the turn's other messages that name an agent with `@`, so do not write it again, whatever this hold is for: end with nothing more, or with one short line on what you did.";
+  "Your last message is already shown and stays the last message the owner and the team read; work you hand over now carries it with the turn's other messages that name an agent with `@`. Whatever this hold is for, take the actions it names, then end without any more words: a line after the actions would become the last message, below your answer.";
 
 /**
  * The one rule of a `Stop` block (ADR-0770): the reasons of the turn-end checks that keep the turn
