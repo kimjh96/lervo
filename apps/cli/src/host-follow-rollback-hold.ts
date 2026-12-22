@@ -71,12 +71,20 @@ export function validRollbackHold(value: unknown): value is HostFollowRollbackHo
   );
 }
 
-/** The attention line of a hold: what stays active, which repositories hold it, what to do next. */
-export function rollbackHoldAttention(tag: string, hold: HostFollowRollbackHold): string {
+/**
+ * The attention line of a hold: what stays active, which repositories hold it, what to do next.
+ * `releaseRepository` is the GitHub repository the follower installs from, which the printed
+ * command needs; the state names none before the first cycle.
+ */
+export function rollbackHoldAttention(
+  tag: string,
+  hold: HostFollowRollbackHold,
+  releaseRepository: string | null,
+): string {
   const repositories = hold.repositories
     .map(({ repositoryRoot, readerCode }) => `${repositoryRoot} (${readerCode ?? "no answer"})`)
     .join(", ");
   return `${hold.code}: ${tag} failed on this host and stays active, because the previous CLI ${
     hold.code === "host_follow_rollback_unreadable" ? "cannot read" : "did not say it can read"
-  } ${repositories}. Publish a release that fixes ${tag}; the follower installs it, or run lervo host upgrade --from-release <tag> --apply.`;
+  } ${repositories}. Publish a release that fixes ${tag}; the follower installs it, or run lervo host upgrade --from-release <tag> --repository ${releaseRepository ?? "<owner/name>"} --apply.`;
 }

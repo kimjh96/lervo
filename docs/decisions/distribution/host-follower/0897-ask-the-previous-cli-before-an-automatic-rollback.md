@@ -29,7 +29,7 @@ If every repository is readable or has no store, the rollback runs as before. Ot
 - The failed release stays active, and its tag stays failed.
 - The failed tag records `rollbackHold`: a code and the repositories with the previous CLI's own refusal code.
 - The intent ends, so the follower can install a later release that fixes the failure.
-- `--follow --status` shows an attention line that names the repositories and the next step while that release is active.
+- `--follow --status` shows an attention line that names the repositories and the next step while that release is active. The command it prints names the repository the follower installs from, so only the release tag is left to fill in.
 
 A question without an answer holds the rollback too, under its own code. Lervo does not treat a check it could not finish as passed.
 
@@ -52,10 +52,13 @@ The follower state gains repository paths and refusal codes, which it already ho
 - The follower runs the CLI it started with until a release proves itself. The check therefore protects upgrades that start from a release that contains it, not the upgrade that installs it. Until then, a release that raises the event schema is installed by hand with the follower paused.
 - A repository whose coordinate is damaged for both CLIs also holds the rollback, although the rollback would not make it worse. The refusal code in the status shows this, and a rollback by hand stays possible.
 - The check covers the event schema a repository selects. Another record format that an older CLI cannot read is covered only if `event-contract status` refuses it.
+- The answers are read once, before the links change. A repository that selects a newer schema after it answered is still rolled back. The window is the rest of the check and the link switch.
+- When the repository registry cannot be read, nothing is asked and nothing is rolled back. The cycle fails with that error, the intent and the failed tag stay, and the next cycle asks again. Until one succeeds, the status keeps the outcome of the cycle before.
 - The cost is one short command for each registered repository, and only when a release failed.
 
 ## Verification
 
-- `host-follow-rollback-hold.test.ts`: a readable repository and one without a store roll back as before; a refusal and a missing answer keep the new release under their own codes; a later release installs after a hold; a stop request keeps the intent; the status names the hold only while the failed release is active.
-- `host-repository-read-probe.test.ts`: the answers of this CLI for a readable repository, a repository that selects a newer schema, and a folder without a store, and the failures to answer.
+- `host-follow-rollback-hold.test.ts`: a readable repository and one without a store roll back as before; a refusal of only the first or only the last repository, and a missing answer, keep the new release under their own codes; a later release installs after a hold; a stop request reaches the question and keeps the intent.
+- `host-follow-command.test.ts`: the status names the hold only while the failed release is active; a held rollback ends a `--once` run with exit 1; the command the status prints, with only the tag filled in, installs the next release.
+- `host-repository-read-probe.test.ts`: the answers of this CLI for a readable repository, a repository that selects a newer schema, and a folder without a store, and the failures to answer, a timeout included.
 - Installed: unknown until a release that contains this check meets a host failure.

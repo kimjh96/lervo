@@ -113,4 +113,10 @@ describe("createRepositoryReadProbe", () => {
     stop.abort();
     expect(await asked).toEqual({ kind: "unanswered" });
   });
+
+  it("stops asking an install that does not answer in time", async () => {
+    const impatient = createRepositoryReadProbe(process.env, 200);
+    const silent = await install("setInterval(() => {}, 1000);");
+    expect(await impatient(silent, "/repositories/one")).toEqual({ kind: "unanswered" });
+  });
 });

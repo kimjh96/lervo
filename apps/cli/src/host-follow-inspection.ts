@@ -129,7 +129,7 @@ export async function readFollowStatus(
       // A held rollback matters only while the release it left active still runs.
       ...state.failedTags.flatMap(({ tag, rollbackHold }) =>
         rollbackHold !== undefined && releaseTagVersion(tag) === active?.version
-          ? [rollbackHoldAttention(tag, rollbackHold)]
+          ? [rollbackHoldAttention(tag, rollbackHold, state.repository)]
           : [],
       ),
       retentionAttention(state.lastPass?.retention),

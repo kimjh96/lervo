@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { runFollowCycle } from "../src/host-follow-cycle.js";
 import type { RepositoryReading } from "../src/host-follow-rollback-hold.js";
-import { rollbackHoldAttention } from "../src/host-follow-rollback-hold.js";
 import { readActiveCli } from "../src/host-follow-runtime.js";
 import { readFollowState } from "../src/host-follow-state.js";
 import {
@@ -53,9 +52,13 @@ describe("the reader check before an automatic rollback (ADR-0897)", () => {
     );
   });
 
-  it("keeps the failed release when the previous CLI refuses a repository", async () => {
+  // The first or the last repository alone is enough, so every one is asked.
+  it.each([
+    ["first", "/repositories/one"],
+    ["last", "/repositories/two"],
+  ])("keeps the failed release when only the %s repository is refused", async (_which, refused) => {
     const { harness } = await failingRelease((root) =>
-      root === "/repositories/one"
+      root === refused
         ? { kind: "refused", code: "event_writer_schema_newer" }
         : { kind: "readable" },
     );
@@ -67,18 +70,16 @@ describe("the reader check before an automatic rollback (ADR-0897)", () => {
     expect((await readActiveCli(harness.layout)).version).toBe("9.9.10");
     const state = await readFollowState(harness.layout);
     expect(state.inFlight).toBeNull();
-    const hold = {
-      code: "host_follow_rollback_unreadable" as const,
-      repositories: [
-        { repositoryRoot: "/repositories/one", readerCode: "event_writer_schema_newer" },
-      ],
-    };
     expect(state.failedTags).toMatchObject([
-      { tag: "v9.9.10", code: "node_fleet_readiness_timeout", rollbackHold: hold },
+      {
+        tag: "v9.9.10",
+        code: "node_fleet_readiness_timeout",
+        rollbackHold: {
+          code: "host_follow_rollback_unreadable",
+          repositories: [{ repositoryRoot: refused, readerCode: "event_writer_schema_newer" }],
+        },
+      },
     ]);
-    expect(rollbackHoldAttention("v9.9.10", hold)).toBe(
-      "host_follow_rollback_unreadable: v9.9.10 failed on this host and stays active, because the previous CLI cannot read /repositories/one (event_writer_schema_newer). Publish a release that fixes v9.9.10; the follower installs it, or run lervo host upgrade --from-release <tag> --apply.",
-    );
   });
 
   it("installs the next release after a held rollback", async () => {
@@ -110,7 +111,15 @@ describe("the reader check before an automatic rollback (ADR-0897)", () => {
       return { kind: "unanswered" };
     });
     harness.dependencies.signal = stop.signal;
+    const answer = harness.dependencies.readRepository;
+    const signals: (AbortSignal | undefined)[] = [];
+    harness.dependencies.readRepository = async (executable, root, signal) => {
+      signals.push(signal);
+      return answer(executable, root, signal);
+    };
     expect(await runFollowCycle(harness.dependencies)).toMatchObject({ outcome: "interrupted" });
+    // The question itself gets the stop request, so a slow CLI does not outlive it.
+    expect(new Set(signals)).toEqual(new Set([stop.signal]));
     expect((await readFollowState(harness.layout)).inFlight).toMatchObject({
       tag: "v9.9.10",
       rollback: { code: "node_fleet_readiness_timeout" },

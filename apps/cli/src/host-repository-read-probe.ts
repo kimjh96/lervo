@@ -34,7 +34,10 @@ function readingOf(exitCode: unknown, stdout: string, stderr: string): Repositor
  * format with that install's own reader. Asking the install itself keeps no list here of what
  * each release reads.
  */
-export function createRepositoryReadProbe(environment: NodeJS.ProcessEnv): RepositoryReadProbe {
+export function createRepositoryReadProbe(
+  environment: NodeJS.ProcessEnv,
+  timeoutMilliseconds = readTimeoutMilliseconds,
+): RepositoryReadProbe {
   return (executable, repositoryRoot, signal) =>
     new Promise((resolvePromise) => {
       execFile(
@@ -44,7 +47,7 @@ export function createRepositoryReadProbe(environment: NodeJS.ProcessEnv): Repos
           env: { ...environment, [STARTUP_EFFECTS_VARIABLE]: "skip" },
           encoding: "utf8",
           maxBuffer: maximumOutputBytes,
-          timeout: readTimeoutMilliseconds,
+          timeout: timeoutMilliseconds,
           ...(signal === undefined ? {} : { signal }),
         },
         (error, stdout, stderr) =>
