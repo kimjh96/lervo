@@ -16,12 +16,17 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const repository = resolve(import.meta.dirname, "../../..");
+/** Names the Cargo the ADE builds with; elsewhere a machine's own default runs. */
+const TOOLCHAIN = "apps/ade/rust-toolchain.toml";
 /** The first Cargo that keeps intermediate builds apart from finished programs. */
 const [NEEDED_MAJOR, NEEDED_MINOR] = [1, 91];
 
-/** Whether this machine's Cargo reads `build.build-dir`; an older one ignores it. */
+/** Whether the ADE's Cargo reads `build.build-dir`; an older one ignores it. */
 function cargoSharesBuilds(): boolean {
-  const run = spawnSync("cargo", ["--version"], { encoding: "utf8" });
+  const run = spawnSync("cargo", ["--version"], {
+    cwd: join(repository, "apps/ade"),
+    encoding: "utf8",
+  });
   const version = /^cargo (\d+)\.(\d+)/u.exec(run.stdout ?? "");
   if (version === null) return false;
   const [major, minor] = [Number(version[1]), Number(version[2])];
@@ -52,6 +57,7 @@ describe.skipIf(!cargoSharesBuilds())(
       const root = ade(name);
       mkdirSync(join(root, "src"), { recursive: true });
       cpSync(join(repository, ".cargo"), join(place, name, ".cargo"), { recursive: true });
+      cpSync(join(repository, TOOLCHAIN), join(place, name, TOOLCHAIN));
       const files = {
         "Cargo.toml": '[package]\nname = "sample"\nversion = "0.0.0"\nedition = "2021"\n',
         "src/lib.rs": `${library}\n#[test]\nfn answers() { println!("tested {}", answer()); }\n`,
@@ -83,7 +89,7 @@ describe.skipIf(!cargoSharesBuilds())(
     }, 120_000);
 
     it("each sees its own Clippy findings", () => {
-      if (spawnSync("cargo", ["clippy", "--version"]).status !== 0)
+      if (cargo("first", "clippy", "--version").status !== 0)
         throw new Error("cargo clippy is not installed, so its findings were not compared");
       for (const [name, found] of [
         ["first", true],

@@ -29,4 +29,5 @@ Every worktree of a checkout was meant to build the ADE's Rust code into one dir
 - A prune can remove a test program between its build and its run. The run then fails by name; it does not pass.
 - Two installs at once no longer wait for each other. Each builds in its own clean worktree, and the swap into `/Applications` is still a rename that refuses when it cannot finish.
 - Cargo 1.91 or newer is needed. An older one ignores the setting and builds everything in the worktree, as before.
+- The prune knows how the pinned Cargo, 1.99.1, lays the cache out. Cargo 1.100.1 has no `deps` directory there, so raising the version in `rust-toolchain.toml` needs the prune changed with it; `build-cache-worktrees.test.ts` fails until then.
 - The former directory, `lervo-cargo-target` in the checkout's shared Git directory, is not used any more and is removed by hand once no open branch predates this decision.
