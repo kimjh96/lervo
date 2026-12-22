@@ -1,5 +1,5 @@
 // What a closing turn read and wrote, in order, from its stretch of the provider's transcript
-// (ADR-0852, section 5, as ADR-0868 amends it). Each call is judged with its recorded result: a
+// (ADR-0852, section 5, as ADR-0874 amends it). Each call is judged with its recorded result: a
 // call with no result or a refused one read and wrote nothing. A call read a selected source when
 // the text it returned to the model shows that source's lines (terminal-turn-shown-text.ts),
 // whatever tool it was, and a file tool read a file when the adapter declares its result shows the
@@ -29,12 +29,15 @@ import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { shownSources } from "./terminal-turn-shown-text.js";
 
 /**
- * One call of the turn: the absolute paths whose text it showed the model, that it is proven to
- * have written, or that it may have written without proof; or a call that may have written any
- * path.
+ * One call of the turn: the absolute paths whose text it showed the model, whose text it may have
+ * shown only inside other text, that it is proven to have written, or that it may have written
+ * without proof; or a call that may have written any path.
  */
 export type TurnFileStep =
-  | { readonly kind: "read" | "write" | "unproven_write"; readonly paths: readonly string[] }
+  | {
+      readonly kind: "read" | "possible_read" | "write" | "unproven_write";
+      readonly paths: readonly string[];
+    }
   | { readonly kind: "unbounded_write" };
 
 export type TurnFileSteps =
@@ -92,7 +95,9 @@ export async function turnFileSteps(input: {
           else if (call.kind === "write" && result.error === false)
             steps.push({ kind: "write", paths: call.paths });
         const sourcesShown = shown.shownIn(result.output);
-        if (sourcesShown.length > 0) steps.push({ kind: "read", paths: sourcesShown });
+        if (sourcesShown.shown.length > 0) steps.push({ kind: "read", paths: sourcesShown.shown });
+        if (sourcesShown.possible.length > 0)
+          steps.push({ kind: "possible_read", paths: sourcesShown.possible });
       }
     },
   );

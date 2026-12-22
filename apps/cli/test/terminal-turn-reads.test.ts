@@ -1,4 +1,4 @@
-// ADR-0852, section 5, as ADR-0868 amends it: what a closing turn read and wrote, in order.
+// ADR-0852, section 5, as ADR-0874 amends it: what a closing turn read and wrote, in order.
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -482,7 +482,7 @@ describe("the turn's file steps at Stop", () => {
   });
 });
 
-describe("a selected source a call showed the model (ADR-0868)", () => {
+describe("a selected source a call showed the model (ADR-0874)", () => {
   const storageText = [
     "# Storage",
     "",
@@ -550,6 +550,44 @@ describe("a selected source a call showed the model (ADR-0868)", () => {
       documentIds: ["doc_storage"],
       readCount: 1,
     });
+  });
+
+  it("keeps a source shown only inside other text apart from a read, and out of loaded", async () => {
+    const repo = await checkout();
+    const lease = [
+      "The lease names its holder and the time it ends.",
+      ...storageText.split("\n").slice(2),
+    ];
+    const leasePath = resolve(repo.root, "docs/lease.md");
+    await writeFile(leasePath, lease.join("\n"));
+    // The lines after the first follow another counted line: a copy inside another document, or
+    // the source after a file name; the text cannot tell which.
+    const { start, end } = await transcript(
+      "",
+      called(
+        "msg_1",
+        "Bash",
+        { command: "cat docs/notes.md" },
+        {
+          content: ["The notes quote the lease decision below.", ...lease.slice(1)].join("\n"),
+        },
+      ),
+    );
+    const steps = await turnFileSteps({
+      provider: "claude",
+      start,
+      end,
+      workingDirectory: repo.root,
+      sources: [leasePath],
+    });
+    expect(steps).toEqual({
+      status: "observed",
+      steps: [{ kind: "possible_read", paths: [leasePath] }],
+      unjudged: [],
+    });
+    expect(
+      turnLoaded(steps, [{ path: "docs/lease.md", documentId: "doc_lease" }], repo.root),
+    ).toEqual({ origin: "agent_read", status: "observed", documentIds: [], readCount: 0 });
   });
 
   it("puts a call's shown read after its own writes", async () => {

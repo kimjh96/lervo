@@ -310,7 +310,7 @@ function observedTurnDraft(turn: {
 }
 
 /**
- * What the closing turn read and wrote (ADR-0852, section 5, as ADR-0868 amends it), from the same
+ * What the closing turn read and wrote (ADR-0852, section 5, as ADR-0874 amends it), from the same
  * transcript range its skill and memory capture read: its own prompt's start to the `Stop`'s end. A
  * consulted source, repository-relative, counts as read when a call showed the model its text.
  */

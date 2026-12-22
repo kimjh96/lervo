@@ -1,4 +1,4 @@
-// ADR-0852, section 5, as ADR-0868 amends it: which selected canon governs a turn's edits, and
+// ADR-0852, section 5, as ADR-0874 amends it: which selected canon governs a turn's edits, and
 // which the turn missed.
 import { describe, expect, it } from "vitest";
 
@@ -118,6 +118,26 @@ describe("the turn's governance verdict", () => {
     expect(unjudged(read(DECISION, SPECIFICATION), wrote(CHANGE))).toEqual([]);
     // A proven miss of another source is still listed.
     expect(unjudged(wrote(CHANGE))).toEqual([DECISION]);
+  });
+
+  it("keeps a source shown only inside other text before the edit unknown, not read", () => {
+    const shownInside = (...paths: string[]) => ({
+      kind: "possible_read" as const,
+      paths: paths.map((path) => `${checkout}/${path}`),
+    });
+    const missed = (...steps: TurnFileStep[]) =>
+      verdict({ steps: { status: "observed", steps, unjudged: [] } }).missed;
+    expect(missed(read(DECISION), shownInside(SPECIFICATION), wrote(CHANGE))).toBeNull();
+    // Shown inside other text only after the edit: still missed.
+    expect(missed(read(DECISION), wrote(CHANGE), shownInside(SPECIFICATION))).toEqual([
+      SPECIFICATION,
+    ]);
+    // A proven read settles it, whatever else showed it.
+    expect(
+      missed(shownInside(SPECIFICATION), read(DECISION, SPECIFICATION), wrote(CHANGE)),
+    ).toEqual([]);
+    // A proven miss of another source is still listed.
+    expect(missed(shownInside(SPECIFICATION), wrote(CHANGE))).toEqual([DECISION]);
   });
 
   it("keeps a read after a point where the path may have been written unknown (pli_bb129cd6)", () => {
