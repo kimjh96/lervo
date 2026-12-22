@@ -74,8 +74,8 @@ A finished conversation that closes hands its open records to the same agents in
 
 **What was said goes with them.** After the first look and before any worktree goes, the close keeps with each of those records the words of the turn that changed it last (`apps/cli/src/work-closed-words.ts`), because a session's transcript cannot be read once its worktree is gone. They are kept in this host's work words (`work-words/<item-id>.json`) at the record's revision, by the agent that wrote them, with `closed`: the closed conversation's title and the branch its agent worked on. Two readers use them, also after the core starts again:
 
-- A call made by the move carries them as the asking agent's words, and names the closed conversation in its last line.
-- A call made by the end of a question that was asked in a closed conversation shows who asked it, its title and words, and the closed conversation with its branch. The answer an agent reads on its record during a turn shows the same.
+- A call made by the move carries them as the asking agent's words, and names the closed conversation in its last line. It carries them only while every change after them is a move with the cause `gone`, so they hold when the conversation above closes too, and not once the work went on (`actedRevision` in the fold).
+- A call made by the end of a question that was asked in a closed conversation shows who asked it, its title and words, and the closed conversation with its branch. The answer an agent reads on its record during a turn shows the same. Only the first call after the question ended shows it ([Reach](reach.md)).
 
 Privacy: the words are the agent's own, kept on this host only, up to 8,000 characters for each record, and removed with the record's words file after 30 days without a change. Failure meaning: when no transcript could be read, the kept text says that Lervo could not read what was said. When the words cannot be written, the close fails with `conversation_not_recorded`, removes nothing, and lists the conversation as `not_removed`. A close that is tried again leaves words it kept before as they are.
 

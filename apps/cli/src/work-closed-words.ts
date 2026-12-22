@@ -2,12 +2,7 @@
 // with the same agents in the conversation above, but a session's transcript cannot be read once its
 // worktree is gone, and Lervo's own move says nothing. So the close keeps the words of each record's
 // last change with the record, before anything is removed, and the calls that follow read them here.
-import {
-  endedQuestions,
-  type WorkAgent,
-  type WorkLedger,
-  type WorkRecord,
-} from "@lervo/repository-knowledge";
+import { type WorkAgent, type WorkLedger, type WorkRecord } from "@lervo/repository-knowledge";
 
 import { conversationOf, type HostedLaunchRecord } from "./hosted-launch-records.js";
 import type { ReadSessionTranscript } from "./room-session-transcript.js";
@@ -89,17 +84,20 @@ const authorOf = ({ by }: WorkExchange): WorkAgent => ({
 });
 
 /**
- * The words the record's call carries while Lervo's move out of a closed conversation is its last
- * change; null once anyone changed it since, or when none were kept.
+ * The words the record's call carries while nothing but Lervo's moves from parties that are gone
+ * came after them; null once anyone changed the record since, or when none were kept.
  */
 export function wordsBeforeClose(
   ledger: WorkLedger,
-  { itemId }: WorkRecord,
+  { itemId, revision }: WorkRecord,
   exchanges: readonly WorkExchange[],
 ): KeptWords | null {
-  if (ledger.causes.get(itemId) !== "gone") return null;
+  const acted = ledger.actedRevision.get(itemId);
+  if (acted === revision) return null;
   const last = exchanges.findLast(({ closed }) => closed !== undefined);
-  return last === undefined ? null : { by: authorOf(last), text: last.text };
+  // Closed twice in a row, the words stay at the revision they were first kept at.
+  if (last === undefined || last.revision !== acted) return null;
+  return { by: authorOf(last), text: last.text };
 }
 
 /** A question as it was asked, with the conversation it was asked in, which closed since. */
@@ -112,46 +110,25 @@ export interface AskedBeforeClose {
 }
 
 /**
- * The question as its words were kept when its conversation closed; null when that never was, or
- * when its asker wrote on the record since, which its session above then knows.
+ * The question as its words were kept when its conversation closed; null when that never was, when
+ * its asker wrote on the record since, which its session above then knows, or when an earlier
+ * answer on the same record was to them.
  */
 export function askedIn(
-  { itemId, title }: WorkRecord,
+  { itemId, title, revision }: WorkRecord,
   exchanges: readonly WorkExchange[],
 ): AskedBeforeClose | null {
   const last = exchanges.findLast(({ closed }) => closed !== undefined);
   if (last?.closed === undefined) return null;
-  const since = exchanges.some(
-    ({ by, revision, answer, reason }) =>
-      revision > last.revision &&
-      by.agentId === last.by.agentId &&
-      answer !== true &&
-      reason !== true,
+  const over = exchanges.some(
+    (later) =>
+      later.revision > last.revision &&
+      (later.answer === true
+        ? later.revision < revision
+        : later.reason !== true && later.by.agentId === last.by.agentId),
   );
-  if (since) return null;
+  if (over) return null;
   return { itemId, title, by: authorOf(last), text: last.text, closed: last.closed };
-}
-
-/**
- * The questions whose end calls the record now, each asked in a conversation closed since: the
- * session called never asked them. `answered` says that an answer kept for this call is unread; the
- * store stamps the changes of one write with one time, so a question that ended with the record's
- * last change calls it too.
- */
-export async function askedBeforeClose(
-  ledger: WorkLedger,
-  record: WorkRecord,
-  answered: boolean,
-  wordsOf: ((itemId: string) => Promise<readonly WorkExchange[]>) | undefined,
-): Promise<AskedBeforeClose[]> {
-  if (wordsOf === undefined) return [];
-  const ended = endedQuestions(ledger, record);
-  const at = ledger.changedAt.get(record.itemId);
-  if (!answered && !ended.some(({ itemId }) => ledger.changedAt.get(itemId) === at)) return [];
-  const asked = await Promise.all(
-    ended.map(async (question) => askedIn(question, await wordsOf(question.itemId))),
-  );
-  return asked.filter((question) => question !== null);
 }
 
 /** Who asked, which question, and where: the closed conversation and the branch it worked on. */

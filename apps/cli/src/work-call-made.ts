@@ -14,8 +14,9 @@ import type { RoomContext } from "./room-delivery.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
 import { approvedCommitsOf } from "./work-landed.js";
+import { questionsTold } from "./work-answer-words.js";
 import type { LookContexts } from "./work-look-contexts.js";
-import { askedBeforeClose, wordsBeforeClose } from "./work-closed-words.js";
+import { wordsBeforeClose } from "./work-closed-words.js";
 import { keptWordsFor } from "./work-move-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { resultCommits } from "./work-room-records.js";
@@ -92,9 +93,8 @@ export class CallTexts {
     const shown = shownResults(ledger, record);
     const called = ledger.called.get(call.itemId) ?? 0;
     const reasons = keptWordsFor(exchanges, called, call.agent, "reason");
-    // pli_d1c21572: an answer to the agent's question, kept with the record it answered.
-    const answers = keptWordsFor(exchanges, called, call.agent, "answer");
-    const asked = await askedBeforeClose(ledger, record, answers.length > 0, this.ports.reasons);
+    // pli_d1c21572: the answers to the agent's questions, with what each asked.
+    const told = await questionsTold(ledger, record, call.agent, exchanges, this.ports.reasons);
     const message = await callMessage(
       (id) => contexts.of(id),
       { by, call, opening, kept: kept?.text ?? null },
@@ -115,8 +115,7 @@ export class CallTexts {
       message,
       nameOf: (party) => nameOf(context, party),
       problems: reasons,
-      answers,
-      asked,
+      ...told,
       waitOutput: runWaitOutput(root, ledger, call.itemId),
     });
     // As `callMessage` names it: a change of the owner or of the called agent is Lervo's own word.

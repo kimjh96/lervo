@@ -10,9 +10,11 @@ import {
   continueParty,
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
+  retireParty,
   returnWork,
   type WorkAgent,
   type WorkLedger,
+  type WorkLedgerEvent,
   type WorkMove,
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,12 +27,15 @@ import { CallTexts } from "../src/work-call-made.js";
 import { keepClosedWords } from "../src/work-closed-words.js";
 import { LookContexts } from "../src/work-look-contexts.js";
 import { TurnWords } from "../src/work-room-words.js";
-import { readWorkWords } from "../src/work-words-store.js";
+import { readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
 
 const ASKED_AT = "2026-12-22T01:00:00.000Z";
 const MOVED_AT = "2026-12-22T02:00:00.000Z";
 const ANSWERED_AT = "2026-12-22T03:00:00.000Z";
+const LATER_AT = "2026-12-22T04:00:00.000Z";
+const LAST_AT = "2026-12-22T05:00:00.000Z";
 const WORK = `pli_${"a".repeat(24)}`;
+const NAME_QUESTION = `pli_${"c".repeat(24)}`;
 const QUESTION = `pli_${"b".repeat(24)}`;
 const ASKING = "Should the parser take A or B? A keeps old files readable.";
 const agent = (name: string, workspaceId: string): WorkAgent => ({
@@ -38,6 +43,8 @@ const agent = (name: string, workspaceId: string): WorkAgent => ({
   agentId: `agt_${name}`,
   workspaceId,
 });
+const eren = agent("eren", "wsp_above");
+const erenBelow = agent("eren", "wsp_below");
 const yuna = agent("yuna", "wsp_above");
 const noel = agent("noel", "wsp_above");
 const noelBelow = agent("noel", "wsp_below");
@@ -69,11 +76,15 @@ const launch = (sessionId: string, preparedAt: string): HostedLaunchRecord =>
   }) as unknown as HostedLaunchRecord;
 
 let directory: string;
+let state: string;
+let environment: NodeJS.ProcessEnv;
 beforeEach(async () => {
-  directory = await mkdtemp(join(tmpdir(), "lervo-closed-words-"));
+  state = await mkdtemp(join(tmpdir(), "lervo-closed-words-"));
+  environment = { LERVO_USER_STATE_DIRECTORY: state };
+  directory = workWordsDirectory(environment);
 });
 afterEach(async () => {
-  await rm(directory, { recursive: true, force: true });
+  await rm(state, { recursive: true, force: true });
 });
 
 const apply = (ledger: WorkLedger, move: WorkMove, at: string): WorkLedger => {
@@ -166,14 +177,42 @@ async function callText(ledger: WorkLedger, itemId: string, to: WorkAgent): Prom
 }
 
 /** The delegate's answer, kept as `lervo work return --answer` keeps it, then written. */
-async function answered(ledger: WorkLedger): Promise<WorkLedger> {
-  const move = returnWork(ledger, { itemId: QUESTION, by: yuna, ownerDelegate: true });
+async function answered(
+  ledger: WorkLedger,
+  { itemId = QUESTION, answer = "Take A.", at = ANSWERED_AT } = {},
+): Promise<WorkLedger> {
+  const move = returnWork(ledger, { itemId, by: yuna, ownerDelegate: true });
   if (!move.ok) throw new Error(move.code);
-  await keepAnswerWords("Take A.", { ledger, move, by: yuna } as never, {
-    LERVO_USER_STATE_DIRECTORY: directory,
-  });
-  return apply(ledger, move, ANSWERED_AT);
+  expect(await keepAnswerWords(answer, { move, by: yuna, at }, environment)).toBe("");
+  return apply(ledger, move, at);
 }
+
+/** Another question of the same work for the owner. */
+const asksName = (ledger: WorkLedger, by: WorkAgent, at: string): WorkLedger =>
+  apply(
+    ledger,
+    askOwner(ledger, {
+      itemId: WORK,
+      questionId: NAME_QUESTION,
+      by,
+      title: "Which name?",
+      doneWhen: null,
+      now: at,
+    }),
+    at,
+  );
+
+/** The call of the record at its revision reached its session. */
+const delivered = (ledger: WorkLedger, itemId: string): WorkLedger =>
+  foldWorkLedger(
+    [
+      {
+        type: "plan.work.called",
+        payload: { itemId, revision: ledger.records.get(itemId)!.revision },
+      } as WorkLedgerEvent,
+    ],
+    ledger,
+  );
 
 describe("what was said before a conversation closed (ADR-0879)", () => {
   it("reaches the delegate with the moved question, from the agent that asked", async () => {
@@ -193,6 +232,8 @@ describe("what was said before a conversation closed (ADR-0879)", () => {
     expect(text).toContain(
       `Noel asked ${QUESTION} "A or B?" in conversation wsp_below ("Parser work", branch lervo/parser-abcdef), which has closed:\n${ASKING}`,
     );
+    expect(text).toContain("Answer from Yuna:\nTake A.\n");
+    expect(text.split("Take A.")).toHaveLength(2);
   });
 
   it("is read with the answer on the record too, before any call", async () => {
@@ -200,6 +241,7 @@ describe("what was said before a conversation closed (ADR-0879)", () => {
     await keep(before, says);
     const ledger = await answered(moved(before));
     const ended = await questionEnded(ledger, { itemId: WORK }, directory);
+    expect(questionEndedText(ended!)).toContain("Take A.");
     expect(questionEndedText(ended!)).toContain(ASKING);
     expect(questionEndedText(ended!)).toContain("wsp_below");
   });
@@ -223,18 +265,97 @@ describe("what was said before a conversation closed (ADR-0879)", () => {
     const before = asked();
     await keep(before, says);
     const ledger = await answered(moved(before));
-    const later = apply(
-      ledger,
-      askOwner(ledger, {
+    const later = asksName(ledger, noel, LATER_AT);
+    expect(await callText(later, NAME_QUESTION, yuna)).not.toContain(ASKING);
+  });
+
+  it("goes with the call its answer makes, and with no later one", async () => {
+    const before = asked();
+    await keep(before, says);
+    const first = await answered(moved(before));
+    expect(await callText(first, WORK, noel)).toContain(ASKING);
+    const again = asksName(delivered(first, WORK), noel, LATER_AT);
+    const second = await answered(again, {
+      itemId: NAME_QUESTION,
+      answer: "Name it Parser2.",
+      at: LAST_AT,
+    });
+    const text = await callText(second, WORK, noel);
+    expect(text).toContain("Name it Parser2.");
+    expect(text).not.toContain(ASKING);
+    expect(text).not.toContain("Take A.");
+  });
+
+  it("goes with each of two answers no call has given yet, one asked after the other", async () => {
+    const before = asked();
+    await keep(before, says);
+    const first = await answered(moved(before));
+    const second = await answered(asksName(first, noel, LATER_AT), {
+      itemId: NAME_QUESTION,
+      answer: "Name it Parser2.",
+      at: LAST_AT,
+    });
+    const text = await callText(second, WORK, noel);
+    expect(text).toContain(`To ${QUESTION} "A or B?":\nTake A.`);
+    expect(text).toContain(ASKING);
+    expect(text).toContain(`To ${NAME_QUESTION} "Which name?":\nName it Parser2.`);
+  });
+
+  it("goes with both answers when both questions were open at once", async () => {
+    const before = asksName(asked(), noelBelow, ASKED_AT);
+    await keep(before, says);
+    const first = await answered(moved(before));
+    const both = await answered(first, {
+      itemId: NAME_QUESTION,
+      answer: "Name it Parser2.",
+      at: LATER_AT,
+    });
+    const text = await callText(both, WORK, noel);
+    expect(text).toContain(`To ${QUESTION} "A or B?":\nTake A.`);
+    expect(text).toContain(`To ${NAME_QUESTION} "Which name?":\nName it Parser2.`);
+    expect(text).toContain(`Noel asked ${QUESTION}`);
+    expect(text).toContain(`Noel asked ${NAME_QUESTION}`);
+  });
+
+  it("is not said again when Lervo moves work that went on after the first move", async () => {
+    const given = apply(
+      EMPTY_WORK_LEDGER,
+      assignWork(EMPTY_WORK_LEDGER, {
         itemId: WORK,
-        questionId: `pli_${"c".repeat(24)}`,
-        by: noel,
-        title: "Which name?",
-        doneWhen: null,
-        now: "2026-12-22T04:00:00.000Z",
+        by: noelBelow,
+        to: erenBelow,
+        parentId: null,
+        title: "Write the parser",
+        doneWhen: "it is written",
+        after: [],
+        now: ASKED_AT,
       }),
-      "2026-12-22T04:00:00.000Z",
+      ASKED_AT,
     );
-    expect(await callText(later, `pli_${"c".repeat(24)}`, yuna)).not.toContain(ASKING);
+    await keep(given, says);
+    const above = apply(
+      moved(given),
+      continueParty(moved(given), { party: erenBelow, to: eren }),
+      MOVED_AT,
+    );
+    expect(await callText(above, WORK, eren)).toContain(ASKING);
+    const wentOn = await answered(asksName(above, eren, ANSWERED_AT), {
+      itemId: NAME_QUESTION,
+      answer: "Name it Parser2.",
+      at: LATER_AT,
+    });
+    const left = apply(wentOn, retireParty(wentOn, { party: eren, lead: yuna }), LAST_AT);
+    expect(left.causes.get(WORK)).toBe("gone");
+    expect(await callText(left, WORK, noel)).not.toContain(ASKING);
+  });
+
+  it("still speaks for a question whose conversation above closed too", async () => {
+    const before = asked();
+    await keep(before, says);
+    const once = moved(before);
+    await keep(once, gone);
+    const top = agent("noel", "wsp_top");
+    const twice = apply(once, continueParty(once, { party: noel, to: top }), ANSWERED_AT);
+    expect(await callText(twice, QUESTION, yuna)).toContain(ASKING);
   });
 });

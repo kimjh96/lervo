@@ -14,7 +14,8 @@ import {
   MAXIMUM_WAIT_MINUTES,
 } from "@lervo/repository-knowledge";
 
-import { type AskedBeforeClose, askedHead } from "./work-closed-words.js";
+import type { QuestionTold } from "./work-answer-words.js";
+import { askedHead } from "./work-closed-words.js";
 import { holdingText } from "./work-holding-text.js";
 import { type LandedReading, landedMissText } from "./work-landed.js";
 import { handedWaitWhy } from "./work-wait-text.js";
@@ -120,6 +121,23 @@ export function ownerLine(record: WorkRecord, cause: WorkCause | undefined): str
   return `- ${record.itemId} "${record.title}" (${ownerReason(record, cause)})`;
 }
 
+/**
+ * Each question's answer, and under it what was asked when the called session never asked it. With
+ * more than one, each answer first names its question, so it is not read as the answer to another.
+ */
+function questionLines(questions: readonly QuestionTold[], nameOf: NameOf): string[] {
+  return questions.flatMap(({ itemId, title, answer, asked }) => [
+    ...(answer === null
+      ? []
+      : [
+          `${MARK} Answer from ${nameOf(answer.by)}:\n${questions.length > 1 ? `To ${itemId} "${title}":\n` : ""}${answer.text.trim()}`,
+        ]),
+    ...(asked === null
+      ? []
+      : [`${MARK} ${askedHead(asked, nameOf(asked.by))}:\n${asked.text.trim()}`]),
+  ]);
+}
+
 export function workCallText(input: {
   readonly ledger: WorkLedger;
   readonly record: WorkRecord;
@@ -132,10 +150,10 @@ export function workCallText(input: {
   readonly waitOutput?: string | null;
   /** Each `done --problem` reason kept for this record since its last call (pli_58e7f215). */
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
-  /** Each answer kept for this record since its last call (pli_d1c21572). */
+  /** Each answer kept for this record since its last call that no question below holds. */
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
-  /** Each ended question it waited for that was asked in a conversation closed since (ADR-0879). */
-  readonly asked?: readonly AskedBeforeClose[];
+  /** Each question it waited for that ended since its last call, in the order they ended. */
+  readonly questions?: readonly QuestionTold[];
 }): string {
   const { ledger, record, shown, landed, message, nameOf } = input;
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
@@ -148,9 +166,7 @@ export function workCallText(input: {
     ...(input.answers ?? []).map(
       ({ by, text }) => `${MARK} Answer from ${nameOf(by)}:\n${text.trim()}`,
     ),
-    ...(input.asked ?? []).map(
-      (question) => `${MARK} ${askedHead(question, nameOf(question.by))}:\n${question.text.trim()}`,
-    ),
+    ...questionLines(input.questions ?? [], nameOf),
     [
       `${MARK} Work ${record.itemId}: "${record.title}"`,
       `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,

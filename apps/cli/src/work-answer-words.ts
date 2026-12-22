@@ -9,16 +9,24 @@
 import {
   answersQuestion,
   questionClosed,
+  sameParty,
+  untoldQuestions,
   type QuestionClosed,
   type WorkAgent,
   type WorkLedger,
   type WorkParty,
+  type WorkRecord,
   partyName,
 } from "@lervo/repository-knowledge";
 
 import { answerTextOf, WorkUsageError } from "./work-command-arguments.js";
 import { type AskedBeforeClose, askedHead, askedIn } from "./work-closed-words.js";
-import { keepMoveWords, type MoveWordsInput } from "./work-move-words.js";
+import {
+  type KeptWords,
+  keepMoveWords,
+  keptWordsFor,
+  type MoveWordsInput,
+} from "./work-move-words.js";
 import { readWorkWords, type WorkExchange } from "./work-words-store.js";
 
 /**
@@ -89,6 +97,53 @@ export function answerAt(
         exchange.by.agentId === by.agentId,
     )?.text ?? null
   );
+}
+
+/** A question that ended, as the call that tells it says: its answer's words, and what was asked. */
+export interface QuestionTold {
+  readonly itemId: string;
+  readonly title: string;
+  /** Null when it was dropped, or when no words of its answer were kept. */
+  readonly answer: KeptWords | null;
+  /** What was asked, when it was asked in a conversation closed since (ADR-0879). */
+  readonly asked: AskedBeforeClose | null;
+}
+
+/**
+ * What the call of `record` to `to` tells of its questions: each that ended since the record's last
+ * call, in the order they ended, and the answers kept with the record itself that none of those
+ * holds. A record that waits for two questions changes only when the last one ends, so the first
+ * answer is read from its question.
+ */
+export async function questionsTold(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  to: WorkAgent,
+  exchanges: readonly WorkExchange[],
+  wordsOf: ((itemId: string) => Promise<readonly WorkExchange[]>) | undefined,
+): Promise<{ questions: QuestionTold[]; answers: KeptWords[] }> {
+  // An agent is not told the answers it gave itself, as when the asker's work came to it.
+  const ended = untoldQuestions(ledger, record).filter(({ itemId }) => {
+    const by = ledger.causedBy.get(itemId);
+    return by === undefined || !sameParty(by, to);
+  });
+  const questions = await Promise.all(
+    ended.map(async (question): Promise<QuestionTold> => {
+      const { itemId, title, revision } = question;
+      const own = (await wordsOf?.(itemId)) ?? [];
+      const by = ledger.causedBy.get(itemId);
+      const text = by === undefined ? null : answerAt(own, revision, by);
+      const answer = by?.kind === "agent" && text !== null ? { by, text } : null;
+      return { itemId, title, answer, asked: askedIn(question, own) };
+    }),
+  );
+  const answers = keptWordsFor(exchanges, ledger.called.get(record.itemId) ?? 0, to, "answer");
+  const told = ({ by, text }: KeptWords): boolean =>
+    questions.some(({ answer }) => answer?.text === text && answer.by.agentId === by.agentId);
+  return {
+    questions: questions.filter(({ answer, asked }) => answer !== null || asked !== null),
+    answers: answers.filter((answer) => !told(answer)),
+  };
 }
 
 /** The answer `by` kept with the record at its revision, read from this host's words. */

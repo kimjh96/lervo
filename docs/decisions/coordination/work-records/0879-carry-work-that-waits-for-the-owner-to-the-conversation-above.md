@@ -23,7 +23,7 @@ The records were bound to the place where the question was asked, while the ques
 
 ## Consequences
 
-- A question outlives the conversation it was asked in, and its answer starts the agent in the conversation above, which never asked it. Its call therefore shows the question, its words, and the closed conversation with its branch.
+- A question outlives the conversation it was asked in, and its answer starts the agent in the conversation above, which never asked it. Its call therefore shows the question, its words, and the closed conversation with its branch. Only the call that the answer makes shows them, and words kept at a close speak for a record only until something other than a move by Lervo changes it.
 - The owner's delegate is called once more on each question that moves, since its revision is new. That call carries the asking agent's words again.
 - A closed conversation may have no record that names it as its worker's any more. Its agent's `gone` hold says it had work, so a worktree that was left is still tried again.
-- No event, record field, or cause is new. The host's words file gains the optional `closed` field. A reader from before this change folds the same records.
+- No event, record field, or cause is new. The fold derives two maps from the events it already reads: the place of the change each call gave (`calledPlace`) and the revision of each record's last change that was not such a move (`actedRevision`). The host's words file gains the optional `closed` field. A reader from before this change folds the same records.

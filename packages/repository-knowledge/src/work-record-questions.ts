@@ -170,17 +170,23 @@ export function questionClosed(ledger: WorkLedger, record: WorkRecord): Question
 }
 
 /**
- * The questions the record waited for that have ended: those asked about it, those it came after, and
- * the record itself while its last change is an answer to it. Oldest first, each once.
+ * The questions the record waited for that ended and that no call of it has told: those asked about
+ * it, those it came after, and the record itself while its last change is an answer to it. In the
+ * order they ended, each once. The store's order says what a call told, never a clock.
  */
-export function endedQuestions(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+export function untoldQuestions(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  const told = ledger.calledPlace.get(record.itemId)?.place ?? 0;
+  const endedPlace = (itemId: string): number => ledger.changedOrder.get(itemId) ?? 0;
   const waited = [
     ...childrenOf(ledger, record.itemId),
     ...record.after.flatMap((itemId) => ledger.records.get(itemId) ?? []),
-  ].filter(({ itemId, state }) => state !== "open" && ledger.questions.has(itemId));
+  ].filter(
+    ({ itemId, state }) =>
+      state !== "open" && ledger.questions.has(itemId) && endedPlace(itemId) > told,
+  );
   const own = answeredBy(ledger, record) === null ? [] : [record];
   return [...new Map([...waited, ...own].map((item) => [item.itemId, item])).values()].sort(
-    (left, right) => left.createdAt.localeCompare(right.createdAt),
+    (left, right) => endedPlace(left.itemId) - endedPlace(right.itemId),
   );
 }
 
