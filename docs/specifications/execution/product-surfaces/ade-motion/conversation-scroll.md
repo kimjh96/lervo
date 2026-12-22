@@ -109,7 +109,7 @@ Estimates against drawn rows, in Playwright's WebKit with line heights rounded d
 | An agent's reports in Korean            | 300  | 0                 | 0         | 0         |
 | Sections of this repository's documents | 81   | 0                 | 1         | 1         |
 
-Each miss is one line, in a section with a 71-character hash that breaks inside. Estimating the 389 replies took 9 to 11 ms. These estimates have not been compared in a macOS web view yet.
+Each miss is one line, in a section with a 71-character hash that breaks inside. Estimating the 389 replies took 9 to 11 ms. A macOS web view gave the same counts at all three widths.
 
 ## The mechanism
 
