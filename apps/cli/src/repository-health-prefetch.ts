@@ -65,10 +65,14 @@ export interface RepositoryHealthPrefetch {
 }
 
 /**
- * Called only by a running resident, between and after its cycles, so a refresh proves the resident
- * still turns. No provider, lint or mutation authority.
+ * Called only by a running resident, also while a cycle runs. The call proves that the process
+ * turns, not that the cycle moves, so `movedAt` says when it last did; without it, convergence keeps
+ * the age of the last full cycle's record. No provider, lint or mutation authority.
  */
-export async function prefetchRepositoryHealth(root: string): Promise<RepositoryHealthPrefetch> {
+export async function prefetchRepositoryHealth(
+  root: string,
+  movedAt: Date | null = null,
+): Promise<RepositoryHealthPrefetch> {
   const generation = await beginRepositoryHealthProjection(root);
   const now = new Date();
   const snapshot = await captureTerminalRepositorySnapshot(root);
@@ -103,7 +107,7 @@ export async function prefetchRepositoryHealth(root: string): Promise<Repository
       observeRepositoryHead(root, now),
       inspectKnowledgeResidentHealth(root, now).catch(() => null),
       // The last cycle's record alone expires while the resident waits for other repositories.
-      reobserveConvergence(storage, now).catch(() => null),
+      reobserveConvergence(storage, movedAt, now).catch(() => null),
       readConvergenceContinuityState(root).catch(() => null),
       readConvergenceOwnerFence(root)
         .then((fence) =>

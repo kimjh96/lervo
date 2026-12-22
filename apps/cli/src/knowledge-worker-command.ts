@@ -99,7 +99,7 @@ export async function runKnowledgeWorkerCommand(
    * leave that projection to their resident. No worker implementation enters the hook bundle.
    */
   options: {
-    refreshHealth?: (root: string) => Promise<void>;
+    refreshHealth?: (root: string, movedAt: Date) => Promise<void>;
     /** Who and when each watch line names; the process's own time, pid and CLI version by default. */
     stamp?: () => ResidentLogStamp;
   } = {},
@@ -138,7 +138,10 @@ export async function runKnowledgeWorkerCommand(
         keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
         ...(options.refreshHealth === undefined
           ? {}
-          : { refreshHealth: () => options.refreshHealth!(storage.paths.repositoryRoot) }),
+          : {
+              refreshHealth: (movedAt) =>
+                options.refreshHealth!(storage.paths.repositoryRoot, movedAt),
+            }),
         onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
         onFailure: (error, subject) =>
           io.stderr(

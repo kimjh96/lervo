@@ -40,10 +40,16 @@ convergence state again from the queue in the event store. A full cycle can wait
 for other repositories longer than its own observation is valid, and the queue
 stays readable meanwhile. The repeated read resumes from the last event it read,
 writes nothing, and keeps the debt counts and the scan time of the last full
-cycle, because only a cycle scans the repository. A resident that stopped or
-hangs prepares nothing, so its last projection expires and convergence becomes
-unknown. A queue that cannot be read leaves the last cycle's observation with its
-own age.
+cycle, because only a cycle scans the repository.
+
+The observation time is when the resident last moved, not when it read the queue.
+Preparation runs on a timer, also while a cycle is stuck, so it proves only that
+the process runs. A cycle or continuity turn moves when it passes a boundary
+between its steps; a resident without work, or one that waits for the host's
+full-cycle admission, moves all the time. A stuck cycle, or a single step longer
+than 20 minutes, therefore makes convergence unknown with reason `source_stale`.
+A stopped resident prepares nothing, so its last projection expires. A queue that
+cannot be read leaves the last cycle's observation with its own age.
 
 The whole projection and convergence observations expire after 20 minutes.
 Staleness evaluation, freshness cycle and capture evidence expire after 24 hours;

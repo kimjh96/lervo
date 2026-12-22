@@ -129,7 +129,7 @@ export function startHostKnowledgeResidents(input: {
           now: () => new Date(),
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-      refreshHealth: () => prefetchResidentProjections(root),
+      refreshHealth: (movedAt) => prefetchResidentProjections(root, movedAt),
       onCycle: (result, cost) => input.onCycle?.(root, result, cost),
       onFailure: (error, subject) => input.onFailure(root, error, subject),
     });

@@ -34,6 +34,11 @@ export interface KnowledgeWorkerCycleInput {
    */
   yieldToUpgrade?: () => Promise<boolean>;
   /**
+   * Called at each boundary between the cycle's steps. `yieldToUpgrade` is no such sign: it is also
+   * polled while a provider call is in flight.
+   */
+  onBoundary?: () => void;
+  /**
    * ADR-0466 cross-host owner gate. When present, a non-owner runs only its host-local duties
    * (ADR-0597); when absent, the legacy single-host behavior applies.
    */

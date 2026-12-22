@@ -205,11 +205,18 @@ async function runKnowledgeWorkerCycle(
     runCasRetentionSlice({
       storage: input.storage,
       directory: fullCycleAdmissionDirectory(input.admissionDirectory),
-      shouldYield: async () =>
-        signal.aborted || (await liveWorkPending()) || ((await input.shouldYield?.()) ?? false),
+      shouldYield: async () => {
+        input.onBoundary?.();
+        return (
+          signal.aborted || (await liveWorkPending()) || ((await input.shouldYield?.()) ?? false)
+        );
+      },
     }),
   ).catch((error: unknown) => recordCasRetentionFailure(input.storage, error));
-  const upgradeWaiting = async () => (await input.yieldToUpgrade?.()) ?? false;
+  const upgradeWaiting = async () => {
+    input.onBoundary?.();
+    return (await input.yieldToUpgrade?.()) ?? false;
+  };
   const owner = input.owner === undefined ? null : await input.owner();
   if (owner !== null && owner.role !== "owner")
     return runNonOwnerCycle({
@@ -318,8 +325,10 @@ async function runKnowledgeWorkerCycle(
           ),
           // ADR-0752: claim no stage without the turn's call; ADR-0755 records a due one's wait.
           stageAdmitted: () => convergenceStageAdmitted(context, input.storage.events),
-          shouldYield: async () =>
-            Date.now() - turnStartedAt >= 30_000 || ((await input.shouldYield?.()) ?? false),
+          shouldYield: async () => {
+            input.onBoundary?.();
+            return Date.now() - turnStartedAt >= 30_000 || ((await input.shouldYield?.()) ?? false);
+          },
         }),
       );
     } catch (error) {

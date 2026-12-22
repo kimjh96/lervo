@@ -38,10 +38,13 @@ function commitIdentity(root: string): string | null {
  * unchanged and rely on Stop's prefetch. A health step that failed after publishing throws only
  * after the snapshot step ran.
  */
-export async function prefetchResidentProjections(root: string): Promise<void> {
+export async function prefetchResidentProjections(
+  root: string,
+  movedAt: Date | null = null,
+): Promise<void> {
   // Read before the health walk, so a commit during it is never credited to the older revision.
   const commit = commitIdentity(root);
-  const { revision, failure } = await prefetchRepositoryHealth(root);
+  const { revision, failure } = await prefetchRepositoryHealth(root, movedAt);
   await prefetchKnowledgeSnapshot(root, commit, revision);
   // A health step that failed after publishing is the refresh's failure, reported after the
   // snapshot step, never in place of it.

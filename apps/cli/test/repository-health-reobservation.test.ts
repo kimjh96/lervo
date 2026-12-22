@@ -53,11 +53,13 @@ async function repositoryWaitingForOthers() {
 const resident = (root: string, state: "running" | "stopped") =>
   recordKnowledgeResidentHealth({ repositoryRoot: root, workerId: "resident", state });
 
-async function convergence(root: string, readAfterMinutes = 0) {
-  const { revision } = await prefetchRepositoryHealth(root);
-  const now = new Date(Date.now() + readAfterMinutes * 60_000);
-  return (await readRepositoryHealth({ root, now, repositoryRevision: revision })).measures
-    .convergence;
+/** The measure after a refresh by a resident that last moved `stillMinutes` ago. */
+async function convergence(root: string, stillMinutes = 0) {
+  const now = new Date();
+  const movedAt = new Date(now.getTime() - stillMinutes * 60_000);
+  const { revision } = await prefetchRepositoryHealth(root, movedAt);
+  return (await readRepositoryHealth({ root, now: new Date(), repositoryRevision: revision }))
+    .measures.convergence;
 }
 
 it("shows the state and its time while a live resident waits for other repositories", async () => {
@@ -74,7 +76,7 @@ it("shows the state and its time while a live resident waits for other repositor
   expect(Date.parse(measure.observedAt!)).toBeGreaterThanOrEqual(started);
 }, 60_000);
 
-it("stays unknown for a resident that stopped and for one that no longer refreshes", async () => {
+it("stays unknown for a resident that stopped and for one that refreshes without moving", async () => {
   const root = await repositoryWaitingForOthers();
   await resident(root, "stopped");
   expect(await convergence(root)).toMatchObject({
@@ -83,8 +85,12 @@ it("stays unknown for a resident that stopped and for one that no longer refresh
     reason: "resident_observation_missing",
   });
 
-  // A hung resident keeps its process but refreshes nothing, so its last projection expires.
+  // A stuck cycle leaves the timers running, so health is refreshed although nothing moves.
   await resident(root, "running");
-  expect(await convergence(root)).toMatchObject({ value: { state: "idle" } });
-  expect(await convergence(root, 21)).toMatchObject({ status: "unknown", value: null });
+  expect(await convergence(root, 19)).toMatchObject({ value: { state: "idle" } });
+  expect(await convergence(root, 21)).toMatchObject({
+    status: "unknown",
+    value: null,
+    reason: "source_stale",
+  });
 }, 60_000);
