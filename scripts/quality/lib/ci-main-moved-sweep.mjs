@@ -11,12 +11,15 @@ import {
   verificationMayHaveSettled,
 } from "./ci-main-moved.mjs";
 import { BudgetSpentError, GitHubCallError, allPages } from "./ci-github-rest.mjs";
+import {
+  CODE_QUALITY_WORKFLOW,
+  VERIFYING_WORKFLOWS,
+  activeRunBeside,
+  headRuns,
+} from "./ci-main-moved-head-runs.mjs";
 import { holdsOf, refuseHolds } from "./ci-main-moved-holds.mjs";
 
-export const CODE_QUALITY_WORKFLOW = "code-quality.yml";
-export const BASE_CHANGE_WORKFLOW = "code-quality-base-change.yml";
 export const MAIN_MOVED_WORKFLOW = "code-quality-main-moved.yml";
-const RERUNNABLE_WORKFLOWS = [CODE_QUALITY_WORKFLOW, BASE_CHANGE_WORKFLOW];
 // A run whose verification job has started ends within its last job, about 2.5 minutes on
 // 2026-12-08. The sweep looks at such a run again for up to 2 minutes instead of leaving it to the
 // next sweep; no other run is waited for.
@@ -29,10 +32,10 @@ const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
 async function namedRun(api, repository, headSha, request) {
   if (request.legacy) {
     // A hold opened before holds named their run: the run `hold` would have chosen.
-    const { workflow_runs: runs } = await api(
-      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?event=pull_request&head_sha=${headSha}&per_page=20`,
+    return newestPullRequestRun(
+      await headRuns(api, repository, CODE_QUALITY_WORKFLOW, headSha),
+      headSha,
     );
-    return newestPullRequestRun(runs, headSha);
   }
   if (!request.runId) return null;
   let run;
@@ -46,7 +49,7 @@ async function namedRun(api, repository, headSha, request) {
   const workflow = String(run.path ?? "")
     .split("/")
     .pop();
-  return RERUNNABLE_WORKFLOWS.includes(workflow) && run.event === "pull_request" ? run : null;
+  return VERIFYING_WORKFLOWS.includes(workflow) && run.event === "pull_request" ? run : null;
 }
 
 /** One head of the sweep; `finishing` marks a running run whose verification job has started. */
@@ -68,6 +71,12 @@ async function sweepOne({ api, repository, headSha, log }) {
   if (decision === "no_run")
     log(`::warning::${headSha}: no Code quality run to rerun for its open hold`);
   if (decision !== "rerun") return { decision };
+  // The other verifying run settles the holds or opens them again; a rerun here would cancel it.
+  const active = await activeRunBeside(api, repository, headSha, run.id);
+  if (active) {
+    log(`${headSha}: run ${run.id} ended with a hold open, but run ${active.id} verifies the head`);
+    return { decision: "running", finishing: false };
+  }
   try {
     await api(`repos/${repository}/actions/runs/${run.id}/rerun`, { method: "POST" });
     log(`${headSha}: run ${run.id} ended with a hold open; reran it`);

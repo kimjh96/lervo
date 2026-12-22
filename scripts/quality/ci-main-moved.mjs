@@ -24,6 +24,7 @@
 //           of each open head names, once that run ended with the hold open, or fails the holds
 //           when GitHub will not run it again. A run whose pull request moved to another head is
 //           not rerun: the rerun would cancel the run of the current head.
+//           Neither is one beside another queued or running run of its head (ADR-0899).
 import { appendFileSync } from "node:fs";
 
 import {

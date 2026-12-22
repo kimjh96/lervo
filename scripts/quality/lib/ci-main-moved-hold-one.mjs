@@ -1,5 +1,5 @@
 // Holding one pull request head on a `main` commit (ADR-0786): its finished Code quality run is
-// asked to run again first, then the required check on the head is opened as in progress, naming
+// asked to run again first, unless a base change is verifying the head already, then the required check on the head is opened as in progress, naming
 // that run (ADR-0802). A push to `main` and a base change no event reported both hold this way.
 import {
   headSuperseded,
@@ -8,12 +8,20 @@ import {
   verificationMayHaveSettled,
 } from "./ci-main-moved.mjs";
 import { BudgetSpentError } from "./ci-github-rest.mjs";
+import { CODE_QUALITY_WORKFLOW, activeRunBeside, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { openHold } from "./ci-main-moved-holds.mjs";
-import { CODE_QUALITY_WORKFLOW, MAIN_MOVED_WORKFLOW } from "./ci-main-moved-sweep.mjs";
+import { MAIN_MOVED_WORKFLOW } from "./ci-main-moved-sweep.mjs";
 
 /** Starts the verification of a finished `run`; returns who settles the hold. */
 async function verifyAgain({ api, repository, run, jobs, totalCount, log }) {
   if (run.status === "completed") {
+    // A base-change run of the head is still going: it settles the hold or opens it again, and the
+    // sweep reruns the named run only if it ends without doing either (ADR-0899).
+    const active = await activeRunBeside(api, repository, run.head_sha, run.id);
+    if (active) {
+      log(`run ${active.id} verifies ${run.head_sha}; ${run.id} is not rerun beside it`);
+      return "sweep";
+    }
     try {
       await api(`repos/${repository}/actions/runs/${run.id}/rerun`, { method: "POST" });
       return "rerun";
@@ -46,10 +54,10 @@ export async function holdOne({
   log,
 }) {
   const headSha = pullRequest.head;
-  const { workflow_runs: runs } = await api(
-    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?event=pull_request&head_sha=${headSha}&per_page=20`,
+  const run = newestPullRequestRun(
+    await headRuns(api, repository, CODE_QUALITY_WORKFLOW, headSha),
+    headSha,
   );
-  const run = newestPullRequestRun(runs, headSha);
   if (!run) {
     log(`#${pullRequest.number}: no Code quality pull request run to verify ${headSha}; not held`);
     return "unheld";
