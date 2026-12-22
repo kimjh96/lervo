@@ -43,7 +43,11 @@ const store = resolve(import.meta.dirname, "../src/index.ts");
 const hooks = resolve(import.meta.dirname, "support/register-workspace-source.mjs");
 const roots: string[] = [];
 const listeners: EventStoreChannelListener[] = [];
+const children: ReturnType<typeof spawn>[] = [];
 afterEach(() => {
+  // A child a failed test left running would outlive vitest; stop it before its files go.
+  for (const running of children.splice(0))
+    if (running.exitCode === null && running.signalCode === null) running.kill("SIGKILL");
   for (const listener of listeners.splice(0)) listener.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -89,7 +93,7 @@ function readAll(path: string): { seq: number; eventId: string }[] {
 
 /** Runs a script in a plain Node process that loads workspace sources the way vitest does. */
 function child(script: string, ...args: string[]) {
-  return spawn(
+  const running = spawn(
     process.execPath,
     [
       "--no-warnings",
@@ -102,6 +106,8 @@ function child(script: string, ...args: string[]) {
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
+  children.push(running);
+  return running;
 }
 
 async function exited(process: ReturnType<typeof spawn>): Promise<number | null> {
@@ -399,7 +405,16 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
     const second = writer("bbbb", "aaaa");
     await line(second, "ready");
     writeFileSync(barrier, "");
-    expect(await Promise.all([exited(first), exited(second)])).toEqual([0, 0]);
+    // A writer that fails leaves the other waiting on its progress for good, so a failing exit
+    // stops the other at once and the test fails with that exit code, not at its timeout.
+    const writers = [first, second];
+    const codes = writers.map((running, index) =>
+      exited(running).then((code) => {
+        if (code !== 0) writers[1 - index]?.kill("SIGKILL");
+        return code;
+      }),
+    );
+    expect(await Promise.all(codes)).toEqual([0, 0]);
     // The commits did interleave. Starting together did not make them: on 2026-11-23 a shard saw
     // 7 writer switches, and on 2026-12-22 one writer ran almost to its end before the other
     // committed, 1 switch (run 50993067311). The lead bound now makes them interleave.
