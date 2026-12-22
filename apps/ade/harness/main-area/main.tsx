@@ -48,11 +48,13 @@ import type { ConversationSource } from "../../src/features/conversation/model/s
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
+import { estimatedRowHeight } from "../../src/features/conversation/view/row-estimate";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
+import { shapes } from "./block-shapes";
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
 
 /** The words the harness shows; a harness has no catalog of its own. */
@@ -349,5 +351,25 @@ function hold(messages: number, hasLater: boolean): void {
 
 const asked = () => earlierAsked;
 
-const page = { show, open, asked, deliver, deliverPage, arrive, send, grow, join, hold };
+/** Shows a row of every shape, and answers what each is and the height it was estimated at. */
+function showShapes(theme: "light" | "dark"): { name: string; estimatedPx: number }[] {
+  show(0, theme);
+  const { names, items } = shapes();
+  useConversationStore.setState({ window: { items, hasEarlier: false, hasLater: false } });
+  return names.map((name, at) => ({ name, estimatedPx: estimatedRowHeight(items, at, new Set()) }));
+}
+
+const page = {
+  show,
+  showShapes,
+  open,
+  asked,
+  deliver,
+  deliverPage,
+  arrive,
+  send,
+  grow,
+  join,
+  hold,
+};
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

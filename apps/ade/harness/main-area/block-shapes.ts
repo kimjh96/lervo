@@ -1,0 +1,45 @@
+// One row of every shape whose height the conversation estimates before it draws it.
+import type { ConversationItem } from "@lervo/session-host-contract";
+
+import { read } from "./conversation-items";
+
+const lines = (count: number, line: (at: number) => string) =>
+  Array.from({ length: count }, (_, at) => line(at)).join("\n");
+
+/** Replies by the shape they are named for; the text of each stays clear of a line's very end. */
+const REPLIES: Readonly<Record<string, string>> = {
+  "one line": "The index stores items in fixed segments.",
+  "two paragraphs": "It read the logs.\n\nIt named what failed. ".concat(
+    "Then it ran again. ".repeat(8),
+  ),
+  "Korean text": "작업공간을 다시 열면 기록은 움직임 없이 그대로 나타납니다. ".repeat(3),
+  list: lines(6, (at) => `- **Step ${at}** reads \`file_${at}.ts\``),
+  table: `| Step | Tool |\n|---|---|\n${lines(6, (at) => `| ${at} | Read |`)}`,
+  code: `It runs this:\n\n\`\`\`ts\n${lines(24, (at) => `const step${at} = run();`)}\n\`\`\``,
+};
+
+/** What a row of these shows, apart from what names it. */
+type Shown =
+  | { readonly kind: "user_message" | "agent_message"; readonly text: string }
+  | { readonly kind: "tool_activity"; readonly tool: ReturnType<typeof read> };
+
+/** The conversation of every shape, and what each of its rows is, in order. */
+export function shapes(): {
+  readonly names: readonly string[];
+  readonly items: ConversationItem[];
+} {
+  const names: string[] = [];
+  const items: ConversationItem[] = [];
+  const add = (name: string, shown: Shown) => {
+    names.push(name);
+    const base = { itemId: `shape_${items.length}`, createdAtMs: items.length } as const;
+    items.push({ ...base, state: "complete", ...shown });
+  };
+  add("first message", { kind: "user_message", text: "Read the logs." });
+  for (const [name, text] of Object.entries(REPLIES)) add(name, { kind: "agent_message", text });
+  add("message of two lines", { kind: "user_message", text: "Read them.\nThen stop." });
+  add("tool line", { kind: "tool_activity", tool: read(1) });
+  add("tool line in a run", { kind: "tool_activity", tool: read(2) });
+  add("reply after a run", { kind: "agent_message", text: "Done." });
+  return { names, items };
+}

@@ -20,7 +20,7 @@ The list runs on `@tanstack/react-virtual` 3.15.4 (virtual-core 3.22.2), whose `
 Measured in a hidden `WKWebView` on macOS 26.5.1, driven by trackpad wheel events, over the last 2,000 items of a real conversation. A picture of each painted frame was compared with where the wheel put it. The test page mounts the app's `Conversation`; it is not the installed app.
 
 1. **A scroller laid out from its end paints a frame displaced by any change of its height during a scroll.** A virtual list's height changes each time a row is first measured, so reading up jumped again and again. The top-down list does not have this cause.
-2. **A large correction can blank the view.** After a wheel event the virtualizer holds its corrections until 150 ms pass without another, then writes them at once. When a new swipe starts on that write, WebKit continues for 1 to 3 frames from the old place, where no row is mounted. Tool lines are 25 to 28 px tall and were estimated at 72 px, so the held amount reached about 3,300 px. Rows are now estimated by kind and text (`estimatedRowHeight`), which leaves little to correct.
+2. **A large correction can blank the view.** After a wheel event the virtualizer holds its corrections until 150 ms pass without another, then writes them at once. When a new swipe starts on that write, WebKit continues for 1 to 3 frames from the old place, where no row is mounted. Tool lines are 25 to 28 px tall and were estimated at 72 px, so the held amount reached about 3,300 px. Rows are now estimated by kind, by the shape of their text, and by the room above them (`estimatedRowHeight`), which leaves little to correct.
 
 WebKit has scroll anchoring only as an experimental feature that is off by default, so the scroller keeps it off (`overflow-anchor: none`) and no check depends on it.
 
@@ -79,6 +79,22 @@ One more was found by the opening scene in a real window, and measured on the sa
 
 The list now stays hidden until its trip to the end has settled, which the virtualizer reports, and asks for pages only after that. The newest row then stood within 1 px of its place in every shown frame of 12 openings, and no page was asked for. The list shows a few frames later than before.
 
+One more was found by the fast reading scene with late pages, in a real window:
+
+10. **A hard scroll that never paused passed the top of the list and was pulled back.** Every line of a reply was estimated as a line of prose, 29 px, and the room above a row was left out. A code block was estimated up to 195 px too tall. While the wheel went on, the virtualizer held those corrections, 854 px in the measured run. The view passed the true top, came back 38 px, and moved 16 px more as the late page landed.
+
+A row is now estimated from the kinds of block in its text: prose, list, code, and table each have their own line height and room. Over 800 rows drawn in headless WebKit at 1200 px, the mean and largest errors became:
+
+| Row   | Before, mean / largest | After, mean / largest |
+| ----- | ---------------------- | --------------------- |
+| Code  | 121.6 / 195.2 px       | 1.7 / 24.7 px         |
+| Table | 21.3 / 72.8 px         | 1.0 / 24.7 px         |
+| Prose | 12.9 / 69.4 px         | 0.9 / 24.7 px         |
+| List  | 7.7 / 38.2 px          | 0.8 / 24.7 px         |
+| Tool  | 16.2 / 16.2 px         | 0.2 / 0.2 px          |
+
+This makes the held amount smaller, not zero.
+
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, moved to where the first of them starts, inside a box as tall as every row.
@@ -99,7 +115,7 @@ These are limits, stated so a reader can test them. None has a correction of the
 
 1. A swipe that starts just as a landed page's correction is written can show 1 to 3 blank frames (the last two rows of the table). Loading at the very start, pages of 30, a wider overscan, `scrollBy`, and a wheel listener that is not passive did not remove it. Pauses between swipes made it rarer: none in one run, one spell of 3 frames in the other.
 2. A line opened or closed at the live end moves by its details' height, 98 px in the measured case. Kept in place, its details would open behind the dock.
-3. A row taller or shorter than its estimate still leaves a small correction when it is first measured above the reader.
+3. A row taller or shorter than its estimate still leaves a small correction when it is first measured above the reader. What is left is mostly a guess of where a line wraps, 24.7 px for one line. A window narrower than the reading column wraps more lines than the estimate counts.
 4. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
 5. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
 
@@ -109,4 +125,4 @@ These are limits, stated so a reader can test them. None has a correction of the
 
 It opens a conversation in the app's own pane too, with a first window that lands before the wait is named and after. It fails when "Opening the conversation" stays over the messages, when "Jump to latest" shows in any frame, when the newest row is more than 1 px from its place in a frame that shows the list, or when an earlier page is asked for (`opening-checks.mjs`). The list of `b1dd4e556` fails it.
 
-No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, and `row-estimate.test.ts` checks the estimates.
+No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, and `row-estimate.test.ts` checks the estimates. `estimate-checks.mjs`, which `check-main-area.mjs` runs, draws one row of each shape and fails when one is more than 4 px from its estimate.

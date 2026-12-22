@@ -99,10 +99,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: (index) => {
-      const item = shown[index];
-      return item === undefined ? 0 : estimatedRowHeight(item, input.over);
-    },
+    estimateSize: (index) => estimatedRowHeight(shown, index, input.over),
     getItemKey,
     overscan: OVERSCAN_ROWS,
     paddingStart: input.startRoom,
