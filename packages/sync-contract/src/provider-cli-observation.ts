@@ -1,10 +1,27 @@
 import { providerCliExposedTools, providerCliRejectionReasons } from "@lervo/schemas";
 
+/**
+ * Why a detected candidate was not probed in this resolution. These live only in the projection and
+ * its findings; no provider event records them, because no probe ran.
+ */
+export const providerCliSkipReasons = [
+  "provider_paused",
+  "probe_budget_spent",
+  "outside_delegation",
+  "cached_observer",
+  "earlier_candidate_admitted",
+] as const;
+export type ProviderCliSkipReason = (typeof providerCliSkipReasons)[number];
+
 export interface ProviderCliObservation {
   provider: "codex" | "claude";
   version: string;
   executableHash: string;
   admitted: boolean;
+  /**
+   * Null when admitted; a probe's rejection reason; or a skip reason when no probe ran. A
+   * projection written before skip reasons existed may still carry null for a skipped candidate.
+   */
   reason: string | null;
   exposedTools: string[];
 }
@@ -65,7 +82,9 @@ export function isProviderCliAdmissionProjection(
         (item.reason === null ||
           providerCliRejectionReasons.includes(
             item.reason as (typeof providerCliRejectionReasons)[number],
-          )) &&
+          ) ||
+          (item.admitted === false &&
+            providerCliSkipReasons.includes(item.reason as ProviderCliSkipReason))) &&
         Array.isArray(item.exposedTools) &&
         item.exposedTools.length <= 16 &&
         item.exposedTools.every((name) => providerCliExposedTools.includes(name)),

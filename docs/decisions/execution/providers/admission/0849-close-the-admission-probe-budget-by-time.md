@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0536](0536-admit-provider-clis-by-contract.md) (paid probe budget, budget errors during resolution)
+Amended by: [ADR-0864](0864-name-why-each-unprobed-provider-candidate-was-skipped.md) (the projection and finding name the spent budget)
 
 ## Context
 

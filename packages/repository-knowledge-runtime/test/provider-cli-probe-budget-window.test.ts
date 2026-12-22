@@ -17,6 +17,7 @@ import {
   probeBackgroundProviderCli,
 } from "../src/provider-cli-probe-budget.js";
 import { readProviderCliProjection } from "../src/provider-cli-projection.js";
+import { providerCliFindings } from "../src/provider-cli-findings.js";
 import { readProviderCliCache } from "../src/provider-cli-store.js";
 
 vi.mock("@lervo/repository-knowledge-compiler", async (original) => ({
@@ -104,7 +105,19 @@ it("ends resolution with no admitted provider once the probe batch is spent, and
   vi.setSystemTime(new Date(origin.getTime() + 8 * hour));
   expect((await f.run()).selected).toBeNull();
   expect(probeProviderCli).toHaveBeenCalledTimes(8);
-  expect(await readProviderCliProjection(f.home)).toMatchObject({ waiting: true });
+  const spent = await readProviderCliProjection(f.home);
+  expect(spent).toMatchObject({ waiting: true });
+  // pli_91e2319f: the skip names the spent budget in the projection and in its own finding.
+  expect(spent?.providers).toEqual([
+    expect.objectContaining({ provider: "claude", admitted: false, reason: "probe_budget_spent" }),
+  ]);
+  const version = spent?.providers[0]?.version;
+  expect(
+    providerCliFindings(spent).filter((finding) => finding.code === "provider_not_admitted"),
+  ).toEqual([
+    expect.objectContaining({ detail: `claude:${version}:probe_budget_spent` }),
+    expect.objectContaining({ detail: `claude:${version}:probe_budget_spent` }),
+  ]);
   // The skipped provider keeps its cached failures, so its retry backoff holds.
   expect((await readProviderCliCache(resolve(f.home, "cache")))?.entries).toEqual([
     expect.objectContaining({ failures: 8, result: expect.objectContaining({ admitted: false }) }),

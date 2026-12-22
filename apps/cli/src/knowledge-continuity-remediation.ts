@@ -68,7 +68,9 @@ export function continuityRemediation(finding: ContinuityFinding): string {
     case "provider_not_admitted":
       if (finding.detail?.includes(":paused:"))
         return "Provider admission re-probes a pause without a reset time after its backoff, when delegation allows that candidate. A known reset keeps its exact expiry.";
-      return "No allowed installed provider passes the no-capability contract. Provider admission retries detection; background work resumes when a provider is admitted.";
+      if (finding.detail?.includes(":probe_budget_spent"))
+        return `The delegation's admission-probe budget is spent (${finding.detail}), so provider admission skips that candidate without a paid probe. The next retry after the 24-hour budget window closes probes again.`;
+      return `No allowed installed provider is admitted (${finding.detail ?? "unknown"}). Provider admission retries detection; background work resumes when a provider is admitted.`;
     case "delegation_missing":
       return finding.severity === "lervo_debt"
         ? `${DEBT}: another host converges this repository, but this host has no delegation and no continuity policy to seed one. The first delegation installed on this host also installs the policy, and every resident on this host then seeds itself.`

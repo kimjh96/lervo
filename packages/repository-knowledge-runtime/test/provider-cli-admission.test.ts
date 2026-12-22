@@ -296,6 +296,65 @@ it("never selects a provider outside delegation scope and honors optional execut
   expect(selected.selected?.executable).toBe(override);
 });
 
+it("names why each unprobed candidate was skipped, and lists the candidates a waiting finding waits on (pli_91e2319f)", async () => {
+  const f = await fixture();
+  // Delegation excludes Claude: it is never probed, and waiting names it with Codex's rejection.
+  const onlyCodex = await resolveAdmittedProviderCli({ ...f.input, allowed: ["codex"] });
+  expect(onlyCodex.projection.providers).toEqual([
+    expect.objectContaining({ provider: "codex", admitted: false, reason: "capabilities_exposed" }),
+    expect.objectContaining({ provider: "claude", admitted: false, reason: "outside_delegation" }),
+  ]);
+  expect(providerCliFindings(onlyCodex.projection)).toContainEqual({
+    code: "provider_not_admitted",
+    severity: "attention",
+    actor: "provider admission",
+    detail: "codex:0.166.0:capabilities_exposed,claude:2.1.308:outside_delegation",
+  });
+  // A skip is not a rejection: it raises no provider_cli_rejected finding of its own.
+  expect(
+    providerCliFindings(onlyCodex.projection).filter(
+      (finding) => finding.code === "provider_cli_rejected",
+    ),
+  ).toEqual([expect.objectContaining({ detail: "codex:0.166.0:capabilities_exposed" })]);
+
+  // Claude admitted first: Codex, never probed before, is skipped and is no reason to wait.
+  await rm(resolve(f.home, "cache"), { recursive: true, force: true });
+  f.probe.mockClear();
+  const claudeFirst = await resolveAdmittedProviderCli({ ...f.input, preferred: "claude" });
+  expect(f.probe).toHaveBeenCalledTimes(1);
+  expect(claudeFirst.projection.providers).toContainEqual(
+    expect.objectContaining({
+      provider: "codex",
+      admitted: false,
+      reason: "earlier_candidate_admitted",
+    }),
+  );
+  expect(providerCliFindings(claudeFirst.projection).map((finding) => finding.code)).toEqual([
+    "provider_cli_detected",
+    "provider_cli_admitted",
+    "provider_cli_detected",
+  ]);
+});
+
+it("reports a waiting projection with no detected candidate as none_detected", () => {
+  expect(
+    providerCliFindings({
+      observedAt: "2026-10-31T00:00:00Z",
+      detectionFailure: null,
+      providers: [],
+      selected: null,
+      waiting: true,
+    }),
+  ).toEqual([
+    {
+      code: "provider_not_admitted",
+      severity: "attention",
+      actor: "provider admission",
+      detail: "none_detected",
+    },
+  ]);
+});
+
 it("exposes detection, admission, rejection and waiting through continuity and agent-owned attention", async () => {
   const f = await fixture();
   const { projection } = await resolveAdmittedProviderCli(f.input);
@@ -489,8 +548,8 @@ it("publishes detected providers without model probes when continuity only obser
   expect(f.probe).not.toHaveBeenCalled();
   expect(observed.projection.providers).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ provider: "codex", admitted: false, reason: null }),
-      expect.objectContaining({ provider: "claude", admitted: false, reason: null }),
+      expect.objectContaining({ provider: "codex", admitted: false, reason: "cached_observer" }),
+      expect.objectContaining({ provider: "claude", admitted: false, reason: "cached_observer" }),
     ]),
   );
   const admitted = await resolveAdmittedProviderCli(f.input);
