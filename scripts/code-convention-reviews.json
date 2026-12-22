@@ -10,6 +10,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "apps/cli/src/hosted-launch-records.ts",
+      "contentHash": "sha256:a6bafa6de0dd6d72f2b58d6e897d7794de76aa1c1d9b0c5feaff80f7a1175618",
+      "responsibility": "The host's file of launch records: its record shape, its one strict reader, its locked writes, and the questions read from it.",
+      "rationale": "Every write reads the whole file strictly, keeps what it does not know, and marks continued sessions by the same rule the reads filter by, so the readers and the writes share one record shape and one definition of a session's record. Which records the bound keeps, the notes of the records that leave, and setting an unread file aside are separate modules.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/cli/src/managed-deliberation.ts",
       "contentHash": "sha256:a46b1dc939a9c3c0ef44ac1f69e9412620568b16c8d639133172d9acc0214bce",
       "responsibility": "Managed deliberation execution orchestration",

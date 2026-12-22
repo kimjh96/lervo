@@ -64,7 +64,7 @@ An agent works in one place of a conversation. Before the left worktrees are tri
 
 Either stays for 24 hours after it was prepared, or after its coordination record last changed. It closes by the steps above, with "is still unused" in place of "is finished", also right before it goes. What keeps it is listed with its reason, as for a left worktree, but as a folder no agent works in, never as a finished conversation (`agentLeft` in the report). Its branch stays while another worktree has it checked out. The conversation it belongs to and its work do not change.
 
-A worktree of Lervo's that nothing says whose it was stays. The core's log line `unused_agent_places` counts it as `unowned`, beside `closed`, `kept`, `used` (taken up again meanwhile), `waiting` (past the 32), and `unread` (projects whose records could not be read, of which nothing is closed).
+A worktree of Lervo's that nothing says whose it was stays, and so does one no launch record names whose conversation began before the launch records did (`since` in the [record file](../../execution/product-surfaces/ade-sessions.md)): its record may have been lost with a file that did not read. The core's log line `unused_agent_places` counts both as `unowned`, beside `closed`, `kept`, `used` (taken up again meanwhile), `waiting` (past the 32), and `unread` (projects whose records could not be read, of which nothing is closed: the launch-record file or the eviction notes do not read, or a launch record has a shape this version does not know).
 
 ## Where work goes
 

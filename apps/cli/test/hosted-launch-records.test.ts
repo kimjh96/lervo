@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -9,6 +9,7 @@ import {
   type HostedLaunchRecord,
   latestHostedLaunch,
   latestHostedLaunchOfAgent,
+  markHostedWorkspaceRetired,
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import {
@@ -231,6 +232,67 @@ describe("a session that continues another (ADR-0821)", () => {
       "session-3",
     ]);
     expect(await sessions()).toEqual(["mira-rotated"]);
+  });
+});
+
+describe("a write over launch records it cannot read or does not know", () => {
+  const recordsPath = async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-hosted-unread-"));
+    roots.push(root);
+    return resolve(root, "hosted-launches.json");
+  };
+  const written = async (path: string) =>
+    JSON.parse(await readFile(path, "utf8")) as { since?: string; records: unknown[] };
+
+  it("moves a file that does not read aside with its bytes, and says when the new one began", async () => {
+    const path = await recordsPath();
+    const torn = '{"schemaVersion":1,"records":[{"workspaceId":"wsp_open"';
+    await writeFile(path, torn, { mode: 0o600 });
+    await recordHostedLaunch(path, record(1));
+    const { since, records } = await written(path);
+    expect(records).toEqual([record(1)]);
+    expect(Date.parse(since ?? "")).not.toBeNaN();
+    const aside = (await readdir(resolve(path, ".."))).filter((name) => name.includes(".unread-"));
+    expect(aside).toHaveLength(1);
+    expect(await readFile(resolve(path, "..", aside[0]!), "utf8")).toBe(torn);
+    await recordHostedLaunch(path, record(2));
+    expect((await written(path)).since).toBe(since);
+  });
+
+  it("keeps an entry of an unknown shape as it is, in its place and past the bound", async () => {
+    const path = await recordsPath();
+    const unknown = { ...record(2), access: "review", later: { field: 1 } };
+    await writeFile(
+      path,
+      JSON.stringify({ schemaVersion: 1, records: [record(1), unknown, record(3)] }),
+      { mode: 0o600 },
+    );
+    const at = "2026-12-22T12:00:00.000Z";
+    await markHostedWorkspaceRetired(path, record(1).workspaceId, at);
+    expect((await written(path)).records).toEqual([
+      { ...record(1), retiredAt: at },
+      unknown,
+      record(3),
+    ]);
+    for (let index = 4; index < HOSTED_LAUNCH_RECORD_LIMIT + 6; index += 1)
+      await recordHostedLaunch(path, record(index));
+    const { since, records } = await written(path);
+    expect(since).toBeUndefined();
+    expect(records).toContainEqual(unknown);
+    expect(records).toHaveLength(HOSTED_LAUNCH_RECORD_LIMIT + 1);
+  });
+
+  it("refuses with a code, and moves nothing, when the bytes cannot be read at all", async () => {
+    const path = await recordsPath();
+    await mkdir(path);
+    await expect(recordHostedLaunch(path, record(1))).rejects.toMatchObject({
+      code: "launch_records_unreadable",
+      details: { cause: "EISDIR" },
+    });
+    expect(await readdir(resolve(path, ".."))).not.toContainEqual(
+      expect.stringContaining(".unread-"),
+    );
+    expect((await stat(path)).isDirectory()).toBe(true);
   });
 });
 

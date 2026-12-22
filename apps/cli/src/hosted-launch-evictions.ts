@@ -36,18 +36,22 @@ function isEviction(value: unknown): value is HostedLaunchEviction {
   );
 }
 
-/** The kept notes, oldest first; none when the file is absent or unreadable. */
-export async function hostedLaunchEvictions(recordsPath: string): Promise<HostedLaunchEviction[]> {
+/** The kept notes, oldest first; none when the file is absent, and null when it does not read. */
+export async function hostedLaunchEvictions(
+  recordsPath: string,
+): Promise<HostedLaunchEviction[] | null> {
   const file = await readPrivateJsonFile(hostedLaunchEvictionsPath(recordsPath), MAX_FILE_BYTES);
-  if (file.status !== "read") return [];
-  const notes = (file.value as { evictions?: unknown }).evictions;
-  return Array.isArray(notes) ? notes.filter(isEviction) : [];
+  if (file.status === "absent") return [];
+  const notes =
+    file.status === "read" ? (file.value as { evictions?: unknown } | null)?.evictions : null;
+  return Array.isArray(notes) && notes.every(isEviction) ? notes : null;
 }
 
 /**
  * Adds `notes`, keeping the newest `HOSTED_LAUNCH_EVICTION_NOTES`. The caller holds the records'
- * lock, so notes never interleave. A note that cannot be written never fails the launch that
- * caused it.
+ * lock, so notes never interleave. Notes that do not read are left as they are, so the closing of
+ * unused places, which reads them, goes on refusing. A note that cannot be written never fails the
+ * launch that caused it.
  */
 export async function noteHostedLaunchEvictions(
   recordsPath: string,
@@ -55,9 +59,9 @@ export async function noteHostedLaunchEvictions(
 ): Promise<void> {
   if (notes.length === 0) return;
   try {
-    const evictions = [...(await hostedLaunchEvictions(recordsPath)), ...notes].slice(
-      -HOSTED_LAUNCH_EVICTION_NOTES,
-    );
+    const earlier = await hostedLaunchEvictions(recordsPath);
+    if (earlier === null) return;
+    const evictions = [...earlier, ...notes].slice(-HOSTED_LAUNCH_EVICTION_NOTES);
     await writePrivateJsonFile(hostedLaunchEvictionsPath(recordsPath), {
       schemaVersion: 1,
       evictions,
