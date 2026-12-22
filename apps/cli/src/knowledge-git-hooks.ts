@@ -8,10 +8,11 @@
 // run, in a checkout that opted in (ADR-0704), so it needs no file of its own in the hooks directory.
 // The `pre-push` hook also names each head a push may send, which the turn's end checks against Git
 // and keeps with its work record, so the record lands by it however it merged (ADR-0789, ADR-0795).
-import { execFile } from "node:child_process";
 import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { DEFAULT_TRACKING_REF } from "./work-landed.js";
 

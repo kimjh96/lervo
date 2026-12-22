@@ -14,6 +14,8 @@ import {
 import {
   OWNER_RULE_REPORT_RETENTION_DAYS,
   judgmentCostSection,
+  readRuleDeliveries,
+  ruleDeliverySection,
   ownerRuleActionCheckSection,
   ownerRuleDayReport,
   ownerRuleReportDay,
@@ -33,6 +35,7 @@ import {
 
 import { writeCommandError } from "./command-error-output.js";
 import { actionCheckLines } from "./knowledge-rule-action-check-lines.js";
+import { ruleDeliveryLines } from "./knowledge-rule-delivery-lines.js";
 import { judgmentCostLines } from "./knowledge-rule-judgment-cost-lines.js";
 import { readSessionUsage } from "./session-usage-read.js";
 import {
@@ -305,6 +308,7 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
     );
   lines.push(...actionCheckLines(report.actionChecks));
   lines.push(...judgmentCostLines(report.judgmentCost));
+  lines.push(...ruleDeliveryLines(report.ruleDeliveries));
   return `${lines.join("\n")}\n`;
 }
 
@@ -343,6 +347,11 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
             entries,
             earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
             scan: (window) => readSessionUsage(root, window),
+          }),
+          ruleDeliveries: await ruleDeliverySection({
+            day,
+            earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
+            scan: (window) => readRuleDeliveries(root, window),
           }),
           now,
         })

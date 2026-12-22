@@ -30,6 +30,7 @@ import {
   AttachmentTrayDemo,
   CardDemo,
   FileChipDemo,
+  FolderChipDemo,
   ImageViewerDemo,
   SegmentedDemo,
 } from "./demos";
@@ -83,11 +84,16 @@ export const entries: readonly Entry[] = [
     name: "File chip",
     purpose:
       "A file attached by path: a type badge, its name, and a quiet line under it; it shows the file in Finder, and a missing file is faint and does not open.",
-    use: ["Files waiting in an attachment tray (tray)", "Files a sent message named (message)"],
+    use: [
+      "Files waiting in an attachment tray (tray)",
+      "Files a sent message named (message)",
+      "Folders a removal left (message)",
+    ],
     avoid: ["Images, which show as themselves", "Links and commands"],
     variants: [
       { name: "Tray", render: () => <FileChipDemo size="tray" /> },
       { name: "Message", render: () => <FileChipDemo size="message" /> },
+      { name: "Folder", render: () => <FolderChipDemo /> },
       { name: "Moved or deleted", render: () => <FileChipDemo size="message" missing /> },
     ],
   },

@@ -3,9 +3,9 @@
 // live sessions. It reads as the agent's own state and intent, so after compaction or a restart
 // the agent resumes the step it was on without being told; it is not a note from anyone else.
 // Everything here is a local read; nothing calls an AI.
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 
 import { isLiveCheckpoint, type SessionCheckpoint } from "./session-checkpoint.js";

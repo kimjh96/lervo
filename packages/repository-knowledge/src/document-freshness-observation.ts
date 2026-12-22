@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 
 import { documentFreshnessDocumentOwnership } from "./document-freshness-classification.js";

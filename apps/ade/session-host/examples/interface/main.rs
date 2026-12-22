@@ -17,6 +17,7 @@
 //! itself, or slowly until stopped for a reply that starts with `slow`.
 
 mod core;
+mod decoder;
 mod providers;
 mod seed;
 

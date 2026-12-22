@@ -7,6 +7,11 @@ import {
   restoreRetryable,
   useKeptChanges,
 } from "../src/features/workspaces/model/kept-changes";
+import {
+  checkLeftFoldersAgain,
+  unreadNotice,
+  useLeftFolders,
+} from "../src/features/workspaces/model/left-folders";
 import { retireWorkspace } from "../src/features/workspaces/model/retire";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
@@ -209,6 +214,47 @@ describe("retiring a workspace from the interface", () => {
     expect(useKeptChanges.getState().workspaceId).toBeNull();
   });
 
+  it("names each folder a removal left once, until the person dismisses them", async () => {
+    useWorkspaceStore.setState({ statuses: {} });
+    useLeftFolders.setState({ paths: [] });
+    const remove = async (paths: string[] | null, finished = false) => {
+      useWorkspaceStore.setState({ workspaces: [workspace] });
+      const leftWorktrees = paths?.map((path) => ({ workspaceId: "wsp_a", path }));
+      await retireWorkspace({
+        host: host("hangs").fake,
+        lists,
+        workspaceId: "wsp_a",
+        finished,
+        commands: commands(async () => ({
+          workspaceId: "wsp_a",
+          ...(leftWorktrees === undefined ? {} : { leftWorktrees }),
+        })),
+      });
+    };
+    await remove(["/old/web-fix"]);
+    await remove(null);
+    // A later removal adds to the earlier ones, and names again none that is named.
+    await remove(["/old/web-docs"], true);
+    await remove(["/old/web-fix"]);
+    expect(useLeftFolders.getState().paths).toEqual(["/old/web-fix", "/old/web-docs"]);
+    useLeftFolders.getState().dismiss();
+    expect(useLeftFolders.getState().paths).toEqual([]);
+  });
+
+  it("keeps the last removal's changes on offer while Lervo closes a finished one", async () => {
+    useWorkspaceStore.setState({ statuses: {} });
+    const kept = { restore: "git …", workspaceId: "wsp_b", uncertain: false, failure: null };
+    useKeptChanges.setState(kept);
+    const input = { host: host("hangs").fake, lists, workspaceId: "wsp_a", finished: true };
+    await retireWorkspace({ ...input, commands: commands(async () => ({})) });
+    expect(useKeptChanges.getState()).toMatchObject(kept);
+    // An answer that was lost says nothing about the person's own removal either.
+    useWorkspaceStore.setState({ workspaces: [workspace] });
+    const lost = () => Promise.reject(new RequestFailure("application_timeout"));
+    await retireWorkspace({ ...input, commands: commands(lost) });
+    expect(useKeptChanges.getState()).toMatchObject(kept);
+  });
+
   it("restores kept changes as a new workspace and opens it, or keeps the core's code", async () => {
     const kept = { restore: "git …", workspaceId: "wsp_a", restoring: false, failure: null };
     const ran: { command: string; arguments: unknown }[] = [];
@@ -326,6 +372,146 @@ describe("removing a workspace while the core is slow (pli_fb018db9)", () => {
       retireWorkspace({ host: host("ends").fake, commands: core, lists, workspaceId: "wsp_a" }),
     ).rejects.toMatchObject({ code: "application_failed" });
     expect(core.ran).toEqual(["workspace.retire"]);
+  });
+});
+
+describe("the folders of a removal whose answer names none (ADR-0884)", () => {
+  const refused = (coreCode: string) => new RequestFailure("application_failed", { coreCode });
+  const left = { leftWorktrees: [{ workspaceId: "wsp_a", path: "/old/web-fix" }] };
+  /** A core that ends the removal in `retire`, lists `listed` after it, and answers the read. */
+  const core = (
+    retire: RequestFailure,
+    read: () => Promise<object>,
+    listed: Workspace[] = [],
+  ): ApplicationCommands & { ran: string[] } => {
+    const ran: string[] = [];
+    return {
+      ran,
+      async run(command) {
+        ran.push(command);
+        if (command === "workspace.retire") throw retire;
+        if (command === "workspace.left") return (await read()) as never;
+        if (command === "workspace.list")
+          return { workspaces: listed, commands: ["workspace.left"] } as never;
+        return { repositories: [] } as never;
+      },
+    };
+  };
+  const remove = async (commands: ApplicationCommands, finished = false) => {
+    const input = { host: host("hangs").fake, commands, lists, workspaceId: "wsp_a", finished };
+    await retireWorkspace(input).catch(() => undefined);
+    // The read is not waited for.
+    await vi.waitFor(() => {
+      const { paths, unread } = useLeftFolders.getState();
+      expect(paths.length + unread.length).toBeGreaterThan(0);
+    });
+    return useLeftFolders.getState();
+  };
+  beforeEach(() => {
+    useWorkspaceStore.setState({ statuses: {}, advertisedCommands: ["workspace.left"] });
+    useLeftFolders.setState({ paths: [], unread: [], checking: false });
+  });
+
+  it.each([
+    ["a lost answer", new RequestFailure("application_timeout"), []],
+    ["an unreachable core", new RequestFailure("application_unavailable"), []],
+    ["a lost answer while still listed", new RequestFailure("application_timeout"), [workspace]],
+    ["work not handed on", refused("work_not_handed_on"), []],
+    ["a removal that stopped partway", refused("workspace_partly_removed"), [workspace]],
+  ])("are read from the core after %s, whoever asked for the removal", async (_, end, listed) => {
+    for (const finished of [false, true]) {
+      useWorkspaceStore.setState({ workspaces: [workspace] });
+      useLeftFolders.setState({ paths: [], unread: [] });
+      const state = await remove(
+        core(end, async () => left, listed),
+        finished,
+      );
+      expect(state).toMatchObject({ paths: ["/old/web-fix"], unread: [] });
+    }
+  });
+
+  it("are not asked for after a refusal that removed nothing", async () => {
+    const commands = core(refused("workspace_has_changes"), async () => left);
+    const input = { host: host("hangs").fake, commands, lists, workspaceId: "wsp_a" };
+    await expect(retireWorkspace(input)).rejects.toThrow();
+    expect(commands.ran).toEqual(["workspace.retire"]);
+    expect(useLeftFolders.getState()).toMatchObject({ paths: [], unread: [] });
+  });
+
+  it("are unknown, with the code, when the read fails or the core has no such command", async () => {
+    const fails = core(refused("work_not_handed_on"), async () => {
+      throw refused("workspace_not_found");
+    });
+    expect((await remove(fails)).unread).toEqual([
+      { workspaceId: "wsp_a", code: "workspace_not_found" },
+    ]);
+    useLeftFolders.setState({ unread: [] });
+    useWorkspaceStore.setState({ workspaces: [workspace], advertisedCommands: [] });
+    const old = core(refused("work_not_handed_on"), async () => left);
+    expect((await remove(old)).unread).toEqual([
+      { workspaceId: "wsp_a", code: "command_unsupported" },
+    ]);
+    expect(old.ran).not.toContain("workspace.left");
+  });
+
+  it("are read once more on Check again, and only where that can answer", async () => {
+    useLeftFolders.setState({
+      unread: [
+        { workspaceId: "wsp_gone", code: "workspace_not_found" },
+        { workspaceId: "wsp_a", code: "application_timeout" },
+      ],
+    });
+    const asked: unknown[] = [];
+    const commands: ApplicationCommands = {
+      async run(_, arguments_) {
+        asked.push(arguments_);
+        expect(useLeftFolders.getState().checking).toBe(true);
+        return left as never;
+      },
+    };
+    await Promise.all([checkLeftFoldersAgain(commands), checkLeftFoldersAgain(commands)]);
+    expect(asked).toEqual([{ workspaceId: "wsp_a" }]);
+    expect(useLeftFolders.getState()).toMatchObject({
+      paths: ["/old/web-fix"],
+      unread: [{ workspaceId: "wsp_gone", code: "workspace_not_found" }],
+      checking: false,
+    });
+  });
+
+  it("stop being unknown once a later removal of the same workspace names them", async () => {
+    useLeftFolders.setState({ unread: [{ workspaceId: "wsp_a", code: "application_timeout" }] });
+    const input = { host: host("hangs").fake, lists, workspaceId: "wsp_a" };
+    await retireWorkspace({ ...input, commands: commands(async () => ({})) });
+    expect(useLeftFolders.getState()).toMatchObject({ paths: [], unread: [] });
+  });
+
+  it("offer Check again only when asking again can answer, and name that code", () => {
+    const gone = { workspaceId: "wsp_b", code: "workspace_not_found" };
+    const late = { workspaceId: "wsp_a", code: "application_timeout" };
+    expect(unreadNotice([])).toBeNull();
+    expect(unreadNotice([gone])).toEqual({ code: "workspace_not_found", retries: false });
+    expect(unreadNotice([gone, late])).toEqual({ code: "application_timeout", retries: true });
+    expect(unreadNotice([{ ...gone, code: "command_unsupported" }])?.retries).toBe(false);
+    expect(unreadNotice([{ ...gone, code: "workspace_members_unknown" }])?.retries).toBe(false);
+    expect(unreadNotice([{ ...gone, code: "worktrees_unreadable" }])?.retries).toBe(true);
+  });
+
+  it("keep what is unknown of an earlier removal when a later one cannot be read either", async () => {
+    const earlier = { workspaceId: "wsp_b", code: "worktrees_unreadable" };
+    useLeftFolders.setState({ unread: [earlier] });
+    const fails = core(refused("work_not_handed_on"), async () => {
+      throw refused("workspace_members_unknown");
+    });
+    useWorkspaceStore.setState({ workspaces: [workspace] });
+    const input = { host: host("hangs").fake, commands: fails, lists, workspaceId: "wsp_a" };
+    await expect(retireWorkspace(input)).rejects.toThrow();
+    const later = { workspaceId: "wsp_a", code: "workspace_members_unknown" };
+    await vi.waitFor(() => expect(useLeftFolders.getState().unread).toEqual([earlier, later]));
+    // Dismiss takes what the notice said; the other reason was not shown yet, so it comes next.
+    useLeftFolders.getState().dismissUnread();
+    expect(useLeftFolders.getState().unread).toEqual([later]);
+    useLeftFolders.getState().dismissUnread();
+    expect(useLeftFolders.getState().unread).toEqual([]);
   });
 });
 

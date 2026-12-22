@@ -1,5 +1,5 @@
+import { execFile } from "@lervo/bounded-process";
 import type { ProcessObservation } from "@lervo/node-runtime";
-import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
 import { nodeRuntimesDirectory } from "./node-runtime-pointer.js";

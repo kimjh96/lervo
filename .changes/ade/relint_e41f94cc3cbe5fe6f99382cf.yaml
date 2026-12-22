@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e41f94cc3cbe5fe6f99382cf"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "After removing a workspace, the ADE names each folder Lervo left on disk, or says it could not check. A finished sub-conversation closing by itself keeps the offer to restore your changes."

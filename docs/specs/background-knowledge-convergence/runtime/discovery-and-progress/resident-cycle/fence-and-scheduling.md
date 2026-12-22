@@ -14,6 +14,8 @@ Before each resident cycle, the owner computes a fingerprint in tens of millisec
 - `eventsHead`: hash of the latest canonical event.
 - `outboxOutstanding` for `knowledge:convergence`, `knowledge:repository` and `knowledge:repository:requeue`, and `earliestAvailableAt`: the earliest pending `availableAt` or leased expiry. A listing truncated at 1,000 rows reports a delivery as already due.
 
+The fence awaits its Git processes and sets no time limit on them. One resident process serves every repository, so a slow Git delays only its own repository's cycle ([ADR-0894](../../../../../decisions/knowledge/maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md)).
+
 ## Skip contract
 
 The resident skips a cycle only when all conditions hold:

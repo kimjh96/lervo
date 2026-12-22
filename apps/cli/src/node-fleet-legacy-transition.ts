@@ -46,7 +46,7 @@ export async function transitionLegacyNodeSingleton(input: {
   const run =
     input.serviceOptions?.runCommand ??
     (async (command: string, args: string[]) => {
-      const { execFile } = await import("node:child_process");
+      const { execFile } = await import("@lervo/bounded-process");
       return new Promise<{ exitCode: number | null }>((done) =>
         execFile(command, args, { timeout: 30_000, windowsHide: true }, (error) =>
           done({

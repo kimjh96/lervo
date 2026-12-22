@@ -26,6 +26,7 @@ import {
 } from "./terminal-memory-delivery.js";
 import { measured, type MemorySelectionMeter } from "./terminal-memory-meter.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import { toolAnswerRecorder, type TerminalToolAnswer } from "./terminal-answer-rule-forms.js";
 import { sessionWorkPaths } from "./session-work-paths.js";
 import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
 import { applyLaunchCarriedRules } from "./terminal-launch-carried-rules.js";
@@ -70,6 +71,8 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
   enforcement?: TerminalKnowledgeEnforcementInput;
+  /** The tool hook's: how its answer ends and whether its call was classified (ADR-0853). */
+  toolAnswer?: TerminalToolAnswer;
   /**
    * Whether the hook still answers with this delivery. Once its deadline passed it prints nothing,
    * so nothing it would have carried is recorded as delivered or kept in the session's state.
@@ -121,6 +124,32 @@ async function callsMemory(
   );
 }
 
+/** What one call brings from memory in the room its rules left, or null when it brings none. */
+function callMemory(
+  input: TerminalKnowledgeDeliveryInput,
+  memory: SessionMemory | null,
+  callTrigger: Awaited<ReturnType<typeof trigger>>,
+  selection: ReturnType<typeof callSelection>,
+  session: TerminalKnowledgeSession,
+  meter: MemorySelectionMeter | undefined,
+) {
+  // A deny reason carries rules only; memory rides on the next allowed call.
+  if (memory === null || selection.decision === "deny") return null;
+  return measured(meter, () =>
+    memoryForTrigger(memory, callTrigger, {
+      delivered: session.delivered,
+      conversationId: input.conversationId ?? null,
+      characterLimit: input.characterLimit - selection.text.length - 2,
+    }),
+  );
+}
+
+/** The session's state without the ending it last recorded, so the next one is recorded again. */
+function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
+  const { everyReplyRecorded, ...rest } = session;
+  return everyReplyRecorded === undefined ? session : rest;
+}
+
 /**
  * Delivers knowledge for `calls`, in order, within `characterLimit` each, and keeps the session's
  * state. `session` adjusts the state first: it empties it after a compaction, or marks that the
@@ -157,10 +186,17 @@ export async function deliverTerminalKnowledge(
       Promise.all(input.calls.map((call) => trigger(input.executionRoot, call))),
     );
     let session = withSessionEnforcementState(adjusted, rules, triggers);
+    const starts = input.calls.some((call) => call.kind === "session_start");
+    // ADR-0853: after a start the context holds no earlier answer, so the next ending is recorded.
+    if (starts) session = withoutRecordedEnding(session);
     // ADR-0726: a session without an agent selects no memory, so it has none to time.
     const meter = input.agentId === null ? undefined : input.memoryMeter;
-    const record = knowledgeDeliveryRecorder(opened, rules, input, answering, meter);
-    if (!input.calls.some((call) => call.kind === "session_start"))
+    const { record, recordEnding } = toolAnswerRecorder(
+      knowledgeDeliveryRecorder(opened, rules, input, answering, meter),
+      input.toolAnswer,
+      input.calls,
+    );
+    if (!starts)
       session = await step("carried_rules", () =>
         recordCarriedRuleParts({ ...input, rules, session, record }),
       );
@@ -197,7 +233,10 @@ export async function deliverTerminalKnowledge(
       : await step("memory", () => callsMemory(input, opened, session.delivered, meter));
     // Recorded once every call has chosen, so the first delivery recorded here carries the selection
     // time of all of them (one recorded above, before memory was read, carries none), a later call's that records nothing included (ADR-0726).
-    const chosen: Omit<TerminalDeliveryRecord, "session">[] = [];
+    const chosen: {
+      call: TerminalKnowledgeCall;
+      delivery: Omit<TerminalDeliveryRecord, "session">;
+    }[] = [];
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     for (const [index, call] of (denied ? [] : input.calls).entries()) {
@@ -207,17 +246,7 @@ export async function deliverTerminalKnowledge(
       const callTrigger = triggers[index]!;
       const selection = callSelection(input, rules, callTrigger, versionLine, session, texts);
       session = { ...session, ...selection.session };
-      // A deny reason carries rules only; memory rides on the next allowed call.
-      const remembered =
-        memory === null || selection.decision === "deny"
-          ? null
-          : measured(meter, () =>
-              memoryForTrigger(memory, callTrigger, {
-                delivered: session.delivered,
-                conversationId: input.conversationId ?? null,
-                characterLimit: input.characterLimit - selection.text.length - 2,
-              }),
-            );
+      const remembered = callMemory(input, memory, callTrigger, selection, session, meter);
       if (remembered !== null)
         session = { ...session, delivered: { ...session.delivered, ...remembered.deliveredText } };
       const memoryText = remembered?.text ?? "";
@@ -232,10 +261,11 @@ export async function deliverTerminalKnowledge(
             : selection.text.slice(versionLine.length).trim();
       texts.push([ruleText, memoryText].filter((text) => text !== "").join("\n\n"));
       const delivery = selectionRecord(call, selection, remembered, memory, memoryText);
-      if (delivery !== null) chosen.push(delivery);
+      if (delivery !== null) chosen.push({ call, delivery });
     }
-    for (const delivery of chosen)
-      session = await step("record", () => record({ session, ...delivery }));
+    for (const { call, delivery } of chosen)
+      session = await step("record", () => record({ session, ...delivery }, call));
+    session = await step("record_ending", () => recordEnding(session, denied ? "deny" : "context"));
     // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead.
     if (input.enforcement !== undefined && !denied && answering())
       await step("call_writes", () =>
