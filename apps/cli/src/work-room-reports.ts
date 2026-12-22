@@ -16,12 +16,13 @@ export type ReportsKnown = readonly PromiseSettledResult<boolean>[];
 /**
  * Records each report against the first repository whose records have its call, in the order they
  * came. A report whose save fails fails alone; one of no call, or of a call no record has, is not
- * known.
+ * known. `began` hears of the session of each call recorded here for the first time.
  */
 export async function reportCalls(
   ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "move" | "sessionDigest"> &
     Partial<Pick<WorkRoomPorts, "joinFailure">>,
   deliveries: Pick<WorkDeliveries, "recorded">,
+  began: (sessionId: string) => void,
   reports: readonly TurnReport[],
 ): Promise<ReportsKnown> {
   const known: PromiseSettledResult<boolean>[] = reports.map(() => ({
@@ -43,8 +44,10 @@ export async function reportCalls(
       const given = (ledger.called.get(call.itemId) ?? 0) >= call.revision;
       try {
         if (report.outcome === "written") {
-          if (!given)
+          if (!given) {
+            began(report.sessionId!);
             await deliveries.recorded(root, call, await ports.sessionDigest(report.sessionId!));
+          }
         } else {
           const code = report.outcome === "unknown" ? "unknown" : report.code!;
           await callMissed(ports, root, call, code, record.with);

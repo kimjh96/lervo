@@ -30,6 +30,7 @@ import { loadRoomContext } from "./room-context.js";
 import { readCrossedRelations } from "./room-crossed-relation.js";
 import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
+import { closeUnusedPlaces, hostUnusedPlaceClosing } from "./unused-agent-places-close.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -117,14 +118,26 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);
   });
-  // Once per start, what earlier closes left is closed again by the same rules (ADR-0703).
+  // Once per start, the places agents left in conversations that go on close (ADR-0869), and what
+  // earlier closes left is closed again by the same rules (ADR-0703).
   const close = (workspaceId: string) =>
     retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), {
       finished: true,
       again: true,
     });
   // Then Lervo's branches whose work landed go, with what brings each back.
-  const cleanup = retryLeftWorktrees(hostLeftWorktreeRetry(close))
+  const cleanup = closeUnusedPlaces(hostUnusedPlaceClosing())
+    .then(
+      (outcome) => {
+        const counts = Object.entries(outcome);
+        if (counts.some(([, count]) => count > 0))
+          process.stderr.write(
+            `unused_agent_places ${counts.map(([name, count]) => `${name}=${count}`).join(" ")}\n`,
+          );
+      },
+      () => process.stderr.write("unused_agent_places_failed\n"),
+    )
+    .then(() => retryLeftWorktrees(hostLeftWorktreeRetry(close)))
     .then(
       ({ closedAgain, refused }) => {
         if (closedAgain.length + refused.length > 0)

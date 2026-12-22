@@ -2,6 +2,7 @@
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
+import type { PartedLook } from "./work-room-look.js";
 import type { DeliverySender, EndedWorkTurn, MessageRead, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
@@ -17,20 +18,19 @@ export interface WorkLinkRoom {
   /** Its agent never got the message, and the app gave its words back. */
   messageReturned(context: RoomContext, sessionId: string, messageId: string): Promise<void>;
   began(context: RoomContext, sessionId: string, deliveryId: string): Promise<void>;
-  ended(
-    context: RoomContext,
-    sessionId: string,
-    ended: EndedWorkTurn,
-  ): Promise<readonly RoomDelivery[]>;
-  backgroundEnded(context: RoomContext, sessionId: string): Promise<readonly RoomDelivery[]>;
+  /** Judges a turn's end; the next look finds what is due after it. */
+  ended(context: RoomContext, sessionId: string, ended: EndedWorkTurn): Promise<void>;
+  backgroundEnded(context: RoomContext, sessionId: string): Promise<void>;
   /** `ordered`: what came before the stop is marked on disk as before it. */
   stopped(context: RoomContext, ordered: boolean): Promise<void>;
-  cutOff(sessions: WatchedSessions): Promise<readonly RoomDelivery[]>;
+  /** The app says which sessions run; the next look settles the turns no session runs any more. */
+  cutOff(sessions: WatchedSessions): Promise<void>;
   /** How calls went, in the order they came: of each, whether a record has it, or why it failed. */
   reported(reports: readonly TurnReport[]): Promise<readonly PromiseSettledResult<boolean>[]>;
+  /** Every call due now, found in one step: for what rides an answer, before an app asks. */
   due(): Promise<readonly RoomDelivery[]>;
-  /** The earliest reset time of a usage limit that holds an agent, or wait deadline, or null. */
-  nextReset(): Promise<string | null>;
+  /** A look at the records in parts, each run when it is asked for. */
+  look(): PartedLook;
   /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
   lastWorked(
     workspaceId: string,

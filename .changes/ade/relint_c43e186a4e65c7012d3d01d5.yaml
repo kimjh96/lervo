@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c43e186a4e65c7012d3d01d5"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation list is built anew as a virtual list laid out from its top."
