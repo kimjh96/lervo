@@ -56,6 +56,24 @@ const ASKS_AGAIN =
  */
 const NEGATES_NEXT = /(?:\b(?:not|never)|n't)\s+(?:\w+\s+)?$/iu;
 
+/**
+ * ADR-0878: an ask for words after the actions, which would become the last message below the
+ * answer: end the turn saying something, mention an agent, or add a short line or a brief sentence.
+ */
+const ASKS_WORDS =
+  /\bend(?:s|ing)? (?:your|the|its) turn (?:by )?saying\b|\bmention\b[^.;:!?]*\bwith\b|\b(?:add|write|leave)(?:s|ing)? (?:a|one) (?:short |brief )?(?:line|sentence)\b|\b(?:one|a) (?:short|brief) (?:line|sentence)\b/giu;
+
+/** The clauses of `text` that ask for words after the actions, unless a not right before forbids it. */
+function asksWords(text: string): string[] {
+  return text
+    .split(/[.;:!?](?:\s|$)/u)
+    .filter((clause) =>
+      [...clause.matchAll(ASKS_WORDS)].some(
+        (ask) => !NEGATES_NEXT.test(clause.slice(0, ask.index)),
+      ),
+    );
+}
+
 /** The clauses of `text` that ask for a message again. */
 function asksAgain(text: string): string[] {
   return text
@@ -126,6 +144,24 @@ describe("the Stop hold contract (ADR-0770)", () => {
     );
     const asks = HOLD_SOURCES.flatMap((path) =>
       literals(path).flatMap((text) => asksAgain(text).map((clause) => `${path}: ${clause}`)),
+    );
+    expect(asks).toEqual([]);
+  });
+
+  it("tells an ask for words after the actions from one that asks for an action", () => {
+    expect(asksWords("End your turn saying what waits on these paths.")).toHaveLength(1);
+    expect(asksWords("Mention @Arin with the change you need.")).toHaveLength(1);
+    expect(asksWords("Then add a brief sentence on what you did.")).toHaveLength(1);
+    expect(
+      asksWords("End with nothing more, or with one short line on what you did."),
+    ).toHaveLength(1);
+    expect(asksWords("Give @Arin the change you need with `lervo work assign`.")).toEqual([]);
+    expect(asksWords(HELD_MESSAGE_SHOWN)).toEqual([]);
+  });
+
+  it("has no hold source that asks for words after the actions (ADR-0878)", () => {
+    const asks = HOLD_SOURCES.flatMap((path) =>
+      literals(path).flatMap((text) => asksWords(text).map((clause) => `${path}: ${clause}`)),
     );
     expect(asks).toEqual([]);
   });
