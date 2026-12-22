@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  askOwner,
   askWork,
   assignWork,
   finishWork,
@@ -43,6 +44,7 @@ import {
 import {
   hostedLaunchRecordsPath,
   latestHostedLaunch,
+  markHostedWorkspaceRetired,
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import {
@@ -341,9 +343,78 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
   });
 
-  it("is not finished while a question of its agent waits for the owner's answer", async () => {
+  /** Orin's work with its question for the owner, below the open conversation it came from. */
+  async function onlyAsks(at: Setup): Promise<{ work: string; question: string }> {
+    const work = await at.give();
+    const question = `pli_${"e".repeat(24)}`;
+    await at.move((ledger) =>
+      askOwner(ledger, {
+        itemId: work,
+        questionId: question,
+        by: party(at.orin, SUB),
+        title: "A or B?",
+        doneWhen: null,
+        now: now(),
+      }),
+    );
+    return { work, question };
+  }
+
+  it("is finished when only the owner's answer is missing, and its work goes on above (ADR-0879)", async () => {
+    // Four sub-conversations sat in the owner's list on 2026-12-22; two waited only for answers.
+    const at = await setup();
+    const { work, question } = await onlyAsks(at);
+    await at.note();
+    expect(await at.doneAt()).toBeDefined();
+    await at.close();
+    expect(at.git(at.root, "worktree", "list")).not.toContain(at.worktree);
+    const ledger = await readWork(at.root);
+    const above = party(at.orin);
+    expect(ledger.records.get(work)).toMatchObject({ state: "open", worker: above, with: above });
+    expect(ledger.records.get(question)).toMatchObject({
+      state: "open",
+      question: true,
+      worker: above,
+      with: OWNER,
+    });
+  });
+
+  it("tries a left worktree again although all its work went on above (ADR-0879)", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.root, ".git/info/exclude"), "copy/\n");
+    await mkdir(resolve(at.worktree, "copy/.git"), { recursive: true });
+    await onlyAsks(at);
+    expect(await at.close()).toMatchObject({ worktree: "kept" });
+    expect(conversationParties(await readWork(at.root), SUB)).toEqual([]);
+    await rm(resolve(at.worktree, "copy"), { recursive: true });
+    const close = () => retireHostedWorkspace(SUB, at.effects, { finished: true, again: true });
+    const reportPath = conversationCleanupReportPath(at.environment);
+    expect(await retryLeftWorktrees({ reportPath, state: worktreeState, close })).toEqual({
+      closedAgain: [SUB],
+      refused: [],
+    });
+  });
+
+  it("is not finished while an agent still has work beside the question", async () => {
+    const at = await setup();
+    await onlyAsks(at);
+    await at.give("Another");
+    await at.note();
+    expect(await at.doneAt()).toBeUndefined();
+    await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_finished" });
+  });
+
+  it("hands its question's work back when the owner removes the conversation", async () => {
+    const at = await setup();
+    const { work } = await onlyAsks(at);
+    await retireHostedWorkspace(SUB, at.effects);
+    expect((await readWork(at.root)).records.get(work)).toMatchObject({ with: party(at.juno) });
+  });
+
+  it("is not finished while a question waits and no open conversation is above it", async () => {
     // Once the conversation is gone its agent is gone, and no answer reaches it (Bora, #1296).
     const at = await setup();
+    await markHostedWorkspaceRetired(hostedLaunchRecordsPath(at.environment), CONVERSATION, now());
     const work = await at.give();
     await at.move((ledger) =>
       askWork(ledger, { itemId: work, by: party(at.orin, SUB), to: OWNER, changedFiles: false }),
@@ -729,7 +800,7 @@ describe("where work goes when its conversation or agent goes (ADR-0700)", () =>
     await retireHostedWorkspace(SUB, at.effects);
     const ledger = await readWork(at.root);
     expect(ledger.records.get(work)).toMatchObject({ state: "open", with: party(at.juno) });
-    expect(conversationWorkFinished(ledger, SUB)).toBe(false);
+    expect(conversationWorkFinished(ledger, SUB, null)).toBe(false);
     // Nothing is given to the one that is gone.
     await expect(at.give("Another")).rejects.toThrow("work_worker_gone");
   });
@@ -847,7 +918,11 @@ describe("where work goes when its conversation or agent goes (ADR-0700)", () =>
   it("moves nothing in a repository whose records are not on", async () => {
     const { root } = await repository(21);
     const environment = { LERVO_USER_STATE_DIRECTORY: sessionStateDirectory() };
-    await conversationClosingEffects(environment).leave(root, CONVERSATION);
+    await conversationClosingEffects(environment).leave(
+      root,
+      { workspaceId: CONVERSATION, projectId: "prj_a", branch: "lervo/a" },
+      false,
+    );
     expect((await readWork(root)).records.size).toBe(0);
   });
 });

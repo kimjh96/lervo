@@ -238,6 +238,51 @@ function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain
   else moveUp(draft, record, end.agent, unread ? "unread" : "up");
 }
 
+/** The party is gone: it is given nothing, and has no next turn to be told in and no turn to end. */
+function noteGone(draft: WorkDraft, party: WorkAgent): void {
+  const { agentId, workspaceId } = party;
+  const { unbacked, reached } = draft.ledger;
+  const key = partyKey(party);
+  draft.add({
+    type: "plan.work.held",
+    payload: { agentId, workspaceId, reason: "gone", until: null },
+  });
+  if (unbacked.has(key) || reached.has(key))
+    draft.add({
+      type: "plan.work.unbacked",
+      payload: { agentId, workspaceId, named: [], itemId: null, providerSessionDigest: null },
+    });
+}
+
+/**
+ * ADR-0879: a finished conversation closed while records of it wait for the owner. Each goes on
+ * with the same agent in the conversation above, in the same write, so the owner's answer reaches an
+ * agent that is there. What a record waits for, and whose move it is, do not change, so the move
+ * calls no agent; a call that was still to come goes to where the record is now.
+ */
+export function continueParty(
+  ledger: WorkLedger,
+  input: { readonly party: WorkAgent; readonly to: WorkAgent },
+): WorkMove {
+  const draft = new WorkDraft(ledger, LERVO);
+  noteGone(draft, input.party);
+  const moved = <T extends WorkParty>(party: T): T | WorkAgent =>
+    sameParty(party, input.party) ? input.to : party;
+  for (const item of openRecords(ledger)) {
+    const { requester, worker } = item;
+    const named = [requester, worker, item.with, ...item.askedOf, ...item.handedBy];
+    if (!named.some((party) => sameParty(party, input.party))) continue;
+    draft.change(item.itemId, "gone", {
+      requester: moved(requester),
+      worker: moved(worker),
+      with: moved(item.with),
+      askedOf: item.askedOf.map(moved),
+      handedBy: item.handedBy.map(moved),
+    });
+  }
+  return draft.move(input.party.workspaceId);
+}
+
 /**
  * A conversation was removed or an agent retired: its records move in the same write. Lervo picks
  * where each goes by the rules, so the moves are by Lervo: an heir called here is not called by an
@@ -248,18 +293,7 @@ export function retireParty(
   input: { readonly party: WorkAgent; readonly lead: WorkAgent },
 ): WorkMove {
   const draft = new WorkDraft(ledger, LERVO);
-  const { agentId, workspaceId } = input.party;
-  draft.add({
-    type: "plan.work.held",
-    payload: { agentId, workspaceId, reason: "gone", until: null },
-  });
-  // A party that is gone has no next turn to be told in, and no turn to end.
-  const key = partyKey(input.party);
-  if (ledger.unbacked.has(key) || ledger.reached.has(key))
-    draft.add({
-      type: "plan.work.unbacked",
-      payload: { agentId, workspaceId, named: [], itemId: null, providerSessionDigest: null },
-    });
+  noteGone(draft, input.party);
   const heir: WorkParty = partyGone(draft.ledger, input.lead) ? OWNER : input.lead;
   const records = openRecords(ledger);
   for (const item of records) {

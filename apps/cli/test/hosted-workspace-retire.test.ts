@@ -138,7 +138,7 @@ function effects(state: {
           undo: async () => void changes.push(`forgot ${worktree}`),
         };
       },
-      leave: async (_root, workspaceId) => {
+      leave: async (_root, { workspaceId }) => {
         if (state.leaveFails === true) throw new Error("the store does not write");
         reports.push(`handed on ${workspaceId}`);
       },

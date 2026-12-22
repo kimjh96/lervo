@@ -275,9 +275,11 @@ async function removeOrLeave(
 async function handOn(
   effects: WorkspaceRetireEffects,
   root: string,
-  workspaceId: string,
+  launch: HostedPlace,
+  finished: boolean,
 ): Promise<void> {
-  await effects.closing.leave(root, workspaceId).catch(() => {
+  const { workspaceId } = launch;
+  await effects.closing.leave(root, launch, finished).catch(() => {
     throw new CommandFailure(
       "work_not_handed_on",
       "The workspace is removed, but Lervo could not hand its work on. The owner's list shows the work that waits; remove the workspace again to retry.",
@@ -352,7 +354,7 @@ async function removeWorkspace(
   await effects.markRetired(workspaceId);
   if (launch.room === undefined) {
     if (closing !== null) await effects.closing.notOpen(launch);
-    await handOn(effects, root, workspaceId);
+    await handOn(effects, root, launch, closing !== null);
   }
   return {
     workspaceId,
