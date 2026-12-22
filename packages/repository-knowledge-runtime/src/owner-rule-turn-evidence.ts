@@ -10,6 +10,8 @@ import { isAbsolute, relative } from "node:path";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import type { KnowledgeDeliveryTrigger, OwnerRuleTurnEvidence } from "@lervo/repository-knowledge";
 
+import type { TurnWrittenRecord } from "./owner-rule-turn-written-records.js";
+
 /** The most of a turn's transcript a judgment reads (ADR-0738). */
 export const TURN_TRANSCRIPT_BYTES = 1024 * 1024;
 /** Each action's text, and all of them together (ADR-0738, "Bounds"). */
@@ -95,27 +97,39 @@ export async function readTurnTranscriptOutcome(
   }
 }
 
-/** How far back from a turn's end its prompt is looked for (ADR-0738). */
+/** How far back a line is looked for, such as a turn's prompt from its end (ADR-0738). */
 export const TURN_PROMPT_SEARCH_BYTES = 16 * 1024 * 1024;
 const TURN_PROMPT_CHUNK_BYTES = 1024 * 1024;
 
 /**
- * The last line before `end` that `turnPrompt` names as a turn's prompt, with its ID and where it
- * starts, looked for backwards over at most the last `TURN_PROMPT_SEARCH_BYTES`, whole lines only;
- * null when none is found there or the transcript cannot be read safely. The adapter reads each
- * line; this only splits the file into lines.
+ * The last line before `end` that `turnPrompt` names as a turn's prompt, as `findLineBefore`; null
+ * also when the transcript cannot be read, since the turn is then judged on its last message.
  */
 export async function findTurnPrompt(
   path: string,
   end: number,
   turnPrompt: (line: string) => string | null,
 ): Promise<{ id: string; offset: number } | null> {
-  if (!isAbsolute(path)) return null;
-  let handle;
+  const found = await findLineBefore(path, end, turnPrompt).catch(() => null);
+  return found === null ? null : { id: found.value, offset: found.offset };
+}
+
+/**
+ * The last line before `end` that `read` answers for, with its answer and where the line starts,
+ * looked for backwards over at most the last `TURN_PROMPT_SEARCH_BYTES`, whole lines only; null
+ * when none is found there. A transcript that cannot be read safely rejects: a line not read is not
+ * a line that is not there. The adapter reads each line; this only splits the file into lines.
+ */
+export async function findLineBefore<T>(
+  path: string,
+  end: number,
+  read: (line: string) => T | null,
+): Promise<{ value: T; offset: number } | null> {
+  if (!isAbsolute(path)) throw new Error("The transcript path is not absolute.");
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const stats = await handle.stat();
-    if (!stats.isFile()) return null;
+    if (!stats.isFile()) throw new Error("The transcript is not a regular file.");
     let until = Math.min(end, stats.size);
     const floor = Math.max(0, until - TURN_PROMPT_SEARCH_BYTES);
     // The bytes read after the nearest newline so far, in file order: the end of the line before.
@@ -127,18 +141,18 @@ export async function findTurnPrompt(
       const line = Buffer.concat(parts).toString("utf8");
       const whole = !cut;
       cut = false;
-      return !whole || line.trim() === "" ? null : turnPrompt(line);
+      return !whole || line.trim() === "" ? null : read(line);
     };
     while (until > floor) {
       const from = Math.max(floor, until - TURN_PROMPT_CHUNK_BYTES);
       const chunk = Buffer.alloc(until - from);
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, from);
-      if (bytesRead !== chunk.length) return null;
+      if (bytesRead !== chunk.length) throw new Error("The transcript was cut while it was read.");
       let lineEnd = chunk.length;
       for (let at = chunk.lastIndexOf(0x0a, lineEnd - 1); at !== -1;) {
-        const id = named([chunk.subarray(at + 1, lineEnd), ...tail]);
+        const value = named([chunk.subarray(at + 1, lineEnd), ...tail]);
         tail = [];
-        if (id !== null) return { id, offset: from + at + 1 };
+        if (value !== null) return { value, offset: from + at + 1 };
         lineEnd = at;
         // A negative offset would search from the chunk's end again.
         at = at === 0 ? -1 : chunk.lastIndexOf(0x0a, at - 1);
@@ -147,12 +161,10 @@ export async function findTurnPrompt(
       until = from;
     }
     // Only the file's first line is whole without a newline before it.
-    const id = until === 0 ? named(tail) : null;
-    return id === null ? null : { id, offset: 0 };
-  } catch {
-    return null;
+    const value = until === 0 ? named(tail) : null;
+    return value === null ? null : { value, offset: 0 };
   } finally {
-    await handle?.close();
+    await handle.close();
   }
 }
 
@@ -175,14 +187,15 @@ export function turnCallText(
 
 /**
  * Where in the transcript the evidence's words are (ADR-0854), never shown to the judge: where the
- * lines read start, and where each message and action starts, in bytes, by its position in the
- * evidence. A message the transcript does not hold yet, the last one a provider reported, has
+ * lines read start, and where each message, action, and record starts, in bytes, by its position in
+ * the evidence. A message the transcript does not hold yet, the last one a provider reported, has
  * null: it was written after every line read.
  */
 export interface TurnEvidencePlaces {
   from: number;
   messages: (number | null)[];
   actions: (number | null)[];
+  records: number[];
 }
 
 /** A turn's evidence, with where its words are when it was read from the transcript. */
@@ -199,6 +212,8 @@ export function turnJudgmentEvidence(input: {
   lastMessage: string | null;
   executionRoot: string;
   openWork: OwnerRuleTurnEvidence["openWork"];
+  /** The work records the agent wrote in the turn, with their places (`turnWrittenRecords`). */
+  records: readonly TurnWrittenRecord[];
 }): TurnJudgmentEvidence {
   const last = input.lastMessage?.trim() ? input.lastMessage : null;
   const turnMessages = input.reading?.turnMessages;
@@ -210,6 +225,7 @@ export function turnJudgmentEvidence(input: {
       actionsCut: [],
       actionsNotShown: 0,
       earlierTurnNotRead: false,
+      records: [],
       openWork: input.openWork,
       places: null,
     };
@@ -220,6 +236,7 @@ export function turnJudgmentEvidence(input: {
     from: starts[0] ?? input.transcript.end,
     messages: [],
     actions: [],
+    records: input.records.map(({ at }) => at),
   };
   const actionsCut: number[] = [];
   let characters = 0;
@@ -251,6 +268,7 @@ export function turnJudgmentEvidence(input: {
     actionsCut,
     actionsNotShown,
     earlierTurnNotRead: input.transcript.earlierNotRead,
+    records: input.records.map(({ title, doneWhen }) => ({ title, doneWhen })),
     openWork: input.openWork,
     places,
   };
