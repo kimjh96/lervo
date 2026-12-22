@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amends: [ADR-0185](../0185-profiled-provider-instruction-bridge.md), [ADR-0469](../../../coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md) (template seed roots)
+Amends: [ADR-0185](../0185-profiled-provider-instruction-bridge.md), [ADR-0469](../../../coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md) ([template seed roots](../../../coordination/sync/knowledge-ownership/seeding-a-missing-host.md))
 
 ## Context
 

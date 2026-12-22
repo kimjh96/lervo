@@ -164,7 +164,7 @@ routes:
   - id: coordination.sync.knowledge-ownership
     path: coordination/sync/knowledge-ownership
     priority: 83
-    description: "Cross-host knowledge convergence ownership: owner-host derivation, Hub credentials, standalone fallback, and leases."
+    description: "Cross-host knowledge convergence ownership: owner-host derivation, Hub credentials, standalone fallback, leases, and seeding a delegation on a host that has none."
   - id: coordination.sync
     path: coordination/sync
     priority: 82
