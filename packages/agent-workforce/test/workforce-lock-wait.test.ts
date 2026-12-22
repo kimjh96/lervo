@@ -3,7 +3,7 @@ import { hostname, tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { assignmentPath } from "../src/assignment-state.js";
 import { claimAssignment, createAssignment, listAssignments, registerAgent } from "../src/index.js";
@@ -53,12 +53,19 @@ const hold = () =>
     `${JSON.stringify({ schemaVersion: 1, pid: process.pid, hostname: hostname(), createdAt: NOW.toISOString() })}\n`,
     { mode: 0o600 },
   );
-/** Lets the lock go after `HELD_MS`, while the operation under test waits for it. */
+/**
+ * Lets the lock go after `HELD_MS`, while the operation under test waits for it. An operation that
+ * ends sooner takes the timer with it, so it never removes the next test's lock.
+ */
 async function whileHeld<T>(operation: () => Promise<T>): Promise<T> {
   await hold();
-  const released = new Promise((done) => setTimeout(done, HELD_MS)).then(() => rm(lockPath));
-  const [result] = await Promise.all([operation(), released]);
-  return result;
+  const held = lockPath;
+  const release = setTimeout(() => void rm(held, { force: true }), HELD_MS);
+  try {
+    return await operation();
+  } finally {
+    clearTimeout(release);
+  }
 }
 
 describe("a workforce transition and a lock another writer holds", () => {
@@ -87,5 +94,27 @@ describe("a workforce transition and a lock another writer holds", () => {
       }),
     ).rejects.toBe(stable);
     expect(tries).toBe(8);
+  });
+
+  it("waits once in all, however often it rereads a conflict (pli_8c90ccc8)", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = performance.now();
+      let heldUntil = start + HELD_MS;
+      const outcome = retryConcurrent(() => {
+        if (performance.now() < heldUntil)
+          return Promise.reject(new AgentWorkforceError("workforce_busy", "Held."));
+        // Another writer changed the inputs and the next one holds the lock as long again.
+        heldUntil = performance.now() + HELD_MS;
+        return Promise.reject(new AgentWorkforceError("agent_state_conflict", "Changed."));
+      }).catch((error: unknown) => ({ error, waited: performance.now() - start }));
+      await vi.runAllTimersAsync();
+      const { error, waited } = (await outcome) as { error: unknown; waited: number };
+      expect(error).toMatchObject({ code: "workforce_busy" });
+      expect(waited).toBeGreaterThanOrEqual(3_000);
+      expect(waited).toBeLessThan(3_100);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -2,7 +2,7 @@
 
 Repository workforce state uses durable role and agent identity, bounded parent depth, assignments, dependency and path scopes, short scheduler locks, renewable generation-bound leases, exact evidence handoffs, and CAS finalization.
 
-A transition that finds its lock held by another writer tries again for up to 3 seconds, then ends `workforce_busy` and changes nothing. The wait is bounded by time, not by a number of tries, because a holder on a busy host can keep the lock for over a second. A transition whose inputs another writer changed before it took the lock rereads them, for at most 8 attempts, then ends `agent_state_conflict`.
+A transition that finds its lock held by another writer tries again for up to 3 seconds, then ends `workforce_busy` and changes nothing. The wait is bounded by time, not by a number of tries, because a holder on a busy host can keep the lock for over a second. A transition whose inputs another writer changed before it took the lock rereads them, for at most 8 attempts, then ends `agent_state_conflict`. Those attempts share the one 3-second wait: after it is spent, a reread still runs, but a held lock ends the transition `workforce_busy`. Writers take the lock one at a time, so a crowd whose turns add up to more than 3 seconds leaves some of them `workforce_busy` with nothing written. In a measurement on one busy Mac, 8 assignment creations at once all succeeded, and 5 to 15 of 24 did.
 
 Same-role and mixed-role agents run concurrently only on disjoint scopes. Root agents and subagents use identical transitions.
 
