@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
-const execute = promisify(execFile);
+
+import { runSnapshotGit } from "./repository-snapshot-git-run.js";
 
 /** A Git child process timeout: its own limit, cut to what remains of the snapshot deadline. */
 export function gitTimeout(maximumMs: number, deadlineMs?: number): number {
@@ -101,8 +100,8 @@ export async function repositorySnapshotGitHead(
   const fromFiles = await gitHeadFromFiles(root);
   if (fromFiles !== undefined) return fromFiles;
   try {
-    const { stdout } = await execute("git", ["-C", root, "rev-parse", "--verify", "HEAD"], {
-      timeout: gitTimeout(5_000, deadlineMs),
+    const stdout = await runSnapshotGit(["-C", root, "rev-parse", "--verify", "HEAD"], {
+      limitMs: gitTimeout(5_000, deadlineMs),
       maxBuffer: 4096,
     });
     const head = stdout.trim();

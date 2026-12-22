@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fcaa37e86c22ee80be0dd227"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When Lervo is blocked past Git's time limit, it now reads the answer Git already gave: a knowledge run no longer fails as outside a work tree, and a lost list of ignored files no longer passes as empty."
