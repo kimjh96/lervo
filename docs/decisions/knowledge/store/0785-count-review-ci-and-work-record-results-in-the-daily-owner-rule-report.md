@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
+Amended by: [ADR-0885](0885-judge-every-owner-rule-a-change-reaches-before-approving-it.md) (an approval of a commit judges every rule its change reaches)
 Amends: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) ("A daily report per rule"), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (refusing a denied move, the daily report), [work commands](../../../specifications/knowledge/work-records/commands.md) (`lervo work done`)
 Related: [ADR-0757](turn-judgment/0757-refuse-to-write-over-a-turn-judgment-record-that-cannot-be-read.md), owner rule `rule_71ba2fb394f82b0827829cd2`, [owner rule turn judge coverage](../../../evidence/quality/owner-rule-turn-judge-coverage.md)
 

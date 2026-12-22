@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8518bb8cc5cb3424ec71ac1e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An approval that names a commit is refused until it judges each owner rule with a review point that the change reaches, with a changed line as evidence or as not touched; the requester sees the counts."

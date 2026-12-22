@@ -32,6 +32,8 @@ export interface OwnerRuleDayReportPoint {
   kept?: number | null;
   /** Problem verdicts that name the rule as violated, or CI jobs that failed; as `kept`. */
   violated?: number | null;
+  /** Verdicts that found nothing in the change the rule speaks of; `review` only, as `kept`. */
+  untouched?: number | null;
   note: string | null;
 }
 
@@ -120,7 +122,9 @@ export function ownerRuleDayReportPoints(
           ? { refused: null }
           : point === "work_record"
             ? { refused: null, kept: null }
-            : { kept: null, violated: null };
+            : point === "review"
+              ? { kept: null, violated: null, untouched: null }
+              : { kept: null, violated: null };
       return { point, check, counted: false, ...unread, note: "results could not be read" };
     }
     const of = (outcome: OwnerRulePointOutcome) => count(results, ruleId, point, check, outcome);
@@ -149,6 +153,7 @@ export function ownerRuleDayReportPoints(
           counted: false,
           kept: of("kept"),
           violated: of("violated"),
+          untouched: of("untouched"),
           note: "counts the verdicts that name the rule",
         };
       case "ci":

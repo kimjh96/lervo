@@ -10,7 +10,7 @@ export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
   "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
-  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--rule-kept <rule-id>...] [--rule-violated <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--rule-kept <rule-id>=<path>:<line>...] [--rule-violated <rule-id>[=<path>:<line>]...] [--rule-untouched <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work return <item-id> [--answer <text>] [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
@@ -35,7 +35,7 @@ export const workUsage = [
   "    tested runs the program after -- in your checkout and records the run, the commit HEAD names and whether the checkout stayed on it with no tracked file changed, as evidence for the tests check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from the latest unchanged run of the work's commit (ADR-0859). A checkout whose tracked files differ from HEAD, or a check the role does not name, runs nothing.",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
-  "    --rule-kept and --rule-violated name the owner rules with a review point that the verdict judged (ADR-0743); the day's rule report counts them. An approval names no violated rule.",
+  "    An approval of a commit judges every owner rule with a review point that the change reaches (ADR-0885): --rule-kept names a line of a changed file that shows it, --rule-untouched says nothing in the change is its subject. A rule it breaks goes with --problem and --rule-violated. What is not judged refuses the approval, by name.",
   "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson: a new one named from its files, or the one --learned-subject names, which it replaces; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
 
@@ -113,6 +113,7 @@ function parseOptions(args: string[]) {
       next: { type: "string", multiple: true },
       "rule-kept": { type: "string", multiple: true },
       "rule-violated": { type: "string", multiple: true },
+      "rule-untouched": { type: "string", multiple: true },
       root: { type: "string" },
       json: { type: "boolean" },
     },
@@ -145,6 +146,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
     "problem",
     "rule-kept",
     "rule-violated",
+    "rule-untouched",
     "next",
     ...LEARNED,
   ],

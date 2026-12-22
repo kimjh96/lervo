@@ -25,18 +25,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * What a point did for a rule: `refused`, it stopped the action before it ran; `kept`, it checked
  * the action and let it pass; `violated`, it found the rule broken, as a `problem` verdict that
- * names the rule or a failed CI job does.
+ * names the rule or a failed CI job does; `untouched`, a reviewer found nothing in the change that
+ * is the rule's subject (ADR-0885).
  */
-export const OWNER_RULE_POINT_OUTCOMES = ["refused", "kept", "violated"] as const;
+export const OWNER_RULE_POINT_OUTCOMES = ["refused", "kept", "violated", "untouched"] as const;
 export type OwnerRulePointOutcome = (typeof OWNER_RULE_POINT_OUTCOMES)[number];
 
 /** The longest subject a result keeps. */
 const MAXIMUM_SUBJECT_CHARACTERS = 200;
+/** The longest evidence a result keeps; the writer refuses a longer one. */
+export const OWNER_RULE_EVIDENCE_MAXIMUM_CHARACTERS = 1_000;
 
 /**
- * One result of a point for one rule. It holds no command text, title, or path; the provider
- * session only as its sha256. A result Lervo reads from outside a session, such as a CI job, has
- * an empty provider and session.
+ * One result of a point for one rule. It holds no command text or title, and no path but a review's
+ * evidence; the provider session only as its sha256. A result Lervo reads from outside a session,
+ * such as a CI job, has an empty provider and session.
  */
 export interface OwnerRulePointResult {
   at: string;
@@ -54,6 +57,8 @@ export interface OwnerRulePointResult {
    * subject, the last one written.
    */
   subject?: string;
+  /** The line a review verdict rests on, as `<repository path>:<line>` at its commit (ADR-0885). */
+  evidence?: string;
 }
 
 const POINTS = new Set<string>(KNOWLEDGE_RULE_ENFORCEMENT_POINTS.filter((p) => p !== "turn_words"));
@@ -75,7 +80,11 @@ function result(value: unknown): OwnerRulePointResult | null {
     (entry.subject !== undefined &&
       (typeof entry.subject !== "string" ||
         entry.subject === "" ||
-        entry.subject.length > MAXIMUM_SUBJECT_CHARACTERS))
+        entry.subject.length > MAXIMUM_SUBJECT_CHARACTERS)) ||
+    (entry.evidence !== undefined &&
+      (typeof entry.evidence !== "string" ||
+        entry.evidence === "" ||
+        entry.evidence.length > OWNER_RULE_EVIDENCE_MAXIMUM_CHARACTERS))
   )
     return null;
   return entry as unknown as OwnerRulePointResult;

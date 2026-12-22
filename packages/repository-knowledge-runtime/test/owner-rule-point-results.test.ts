@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  OWNER_RULE_EVIDENCE_MAXIMUM_CHARACTERS,
   OWNER_RULE_POINT_RESULTS_DIRECTORY,
   readOwnerRulePointResults,
   recordOwnerRulePointResult,
@@ -122,6 +123,28 @@ describe("the owner rule point result record (ADR-0743)", () => {
     expect(await readOwnerRulePointResults(at, "2026-12-06")).toEqual({
       results: written.slice(1),
       skipped: 0,
+    });
+  });
+
+  it("keeps a review's evidence, and skips a line whose evidence is empty, too long, or not text", async () => {
+    const at = await root();
+    const file = resolve(at, OWNER_RULE_POINT_RESULTS_DIRECTORY, "2026-12-06.jsonl");
+    await mkdir(resolve(file, ".."), { recursive: true });
+    const base = refused("2026-12-06T01:00:00.000Z");
+    const longest = "x".repeat(OWNER_RULE_EVIDENCE_MAXIMUM_CHARACTERS);
+    const kept = { ...base, point: "review", outcome: "untouched", evidence: longest };
+    await writeFile(
+      file,
+      [
+        JSON.stringify({ ...kept, evidence: "" }),
+        JSON.stringify({ ...kept, evidence: `${longest}x` }),
+        JSON.stringify({ ...kept, evidence: 7 }),
+        JSON.stringify(kept),
+      ].join("\n"),
+    );
+    expect(await readOwnerRulePointResults(at, "2026-12-06")).toEqual({
+      results: [kept],
+      skipped: 3,
     });
   });
 

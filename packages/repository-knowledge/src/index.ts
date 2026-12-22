@@ -334,6 +334,7 @@ export * from "./knowledge-rule-conflict.js";
 export * from "./knowledge-rule-conflict-contract.js";
 export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
+export * from "./knowledge-rule-review.js";
 export * from "./knowledge-rule-enforcement.js";
 export * from "./knowledge-rule-call-denials.js";
 export * from "./knowledge-rule-effect-audit.js";

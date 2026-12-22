@@ -72,7 +72,10 @@ export function knowledgeGlobMatch(glob: string, path: string): number | null {
   return matched ? glob.replace(/[*?]/gu, "").length : null;
 }
 
-function actorMatches(rule: KnowledgeRuleProfile, actor: KnowledgeDeliveryActor): boolean {
+function actorMatches(
+  rule: Pick<KnowledgeRuleProfile, "scope">,
+  actor: KnowledgeDeliveryActor,
+): boolean {
   const { roles, phases } = rule.scope;
   return (
     (roles.length === 0 || actor.role === null || roles.includes(actor.role)) &&
@@ -96,7 +99,7 @@ function actorMatches(rule: KnowledgeRuleProfile, actor: KnowledgeDeliveryActor)
  * - A rule with no narrower scope applies to every action.
  */
 export function knowledgeScopeMatch(
-  rule: KnowledgeRuleProfile,
+  rule: Pick<KnowledgeRuleProfile, "scope">,
   trigger: KnowledgeDeliveryTrigger,
   actor: KnowledgeDeliveryActor,
 ): number | null {

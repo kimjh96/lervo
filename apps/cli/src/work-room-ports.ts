@@ -26,6 +26,7 @@ import { callWordsReader } from "./work-call-words.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { readOriginWords } from "./work-origin-words.js";
+import { readReviewRules } from "./work-review-rule-words.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { DefaultBranchAnswers } from "./work-default-branch-answers.js";
 import { LandedJudgments } from "./work-landed-judgments.js";
@@ -184,6 +185,7 @@ export function workRoomPorts(
     lastMessage: callWordsReader(sessionTranscript),
     reasons: readProblemReasons,
     ownerWords: (root, origin) => readOriginWords(root, origin, new Date(now())),
+    reviewRules: readReviewRules,
     newItemId: newWorkItemId,
     sessionDigest: async (sessionId) => {
       const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);

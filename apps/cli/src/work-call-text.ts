@@ -41,6 +41,7 @@ function result(
   record: WorkRecord,
   { landed, misses }: LandedReading,
   nameOf: NameOf,
+  ruleWords: string | undefined,
 ): string {
   const { verdict, commit } = record.result!;
   const said =
@@ -50,6 +51,7 @@ function result(
       ? `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`
       : `${nameOf(by)} approved ${approved}${counts ? ", which it lands" : ""}`,
   );
+  if (ruleWords !== undefined) reviews.push(ruleWords);
   // pli_b62c4560: each word that holds it, by its reviewer, not only the review record.
   const held = unapprovedWords(ledger, record, commit, landed);
   if (held.length > 0)
@@ -154,11 +156,14 @@ export function workCallText(input: {
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** ADR-0882: the owner's words the record and its shown results come from, as lines. */
   readonly ownerWords?: string | null;
+  /** ADR-0885: by verdict, of the record or of a shown result, what it said of the owner rules, as one clause. */
+  readonly ruleWords?: ReadonlyMap<string, string>;
   /** Each question it waited for that ended since its last call, in the order they ended. */
   readonly questions?: readonly QuestionTold[];
 }): string {
   const { ledger, record, shown, landed, message, nameOf } = input;
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
+  const ownRuleWords = input.ruleWords?.get(record.itemId);
   const lines = [
     `${MARK} From ${from.name} (${from.role}):\n${message.text.trim()}`,
     // A verdict's own reason, apart from its turn's words, which may speak of other work.
@@ -173,12 +178,14 @@ export function workCallText(input: {
       `${MARK} Work ${record.itemId}: "${record.title}"`,
       `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,
       why(ledger, record, shown, nameOf, input.waitOutput ?? null),
+      // A review that calls on its own has no line under Results to say it on.
+      ...(ownRuleWords === undefined ? [] : [`Of this verdict, ${ownRuleWords}`]),
     ].join("\n"),
   ];
   if (input.ownerWords != null) lines.push(input.ownerWords);
   if (shown.length > 0)
     lines.push(
-      `${MARK} Results:\n${shown.map((item) => result(ledger, item, landed, nameOf)).join("\n")}`,
+      `${MARK} Results:\n${shown.map((item) => result(ledger, item, landed, nameOf, input.ruleWords?.get(item.itemId))).join("\n")}`,
     );
   // Its own last line, as a transcript reads it back.
   if (message.source !== undefined) lines.push(`${MARK} Sent from conversation ${message.source}.`);

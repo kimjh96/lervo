@@ -20,6 +20,7 @@ import { wordsBeforeClose } from "./work-closed-words.js";
 import { keptWordsFor } from "./work-move-words.js";
 import type { OriginWords } from "./work-origin-words.js";
 import { originsOf, originWordsText } from "./work-origin-words-text.js";
+import { reviewRuleWords, verdictGiven } from "./work-review-rule-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { resultCommits } from "./work-room-records.js";
 import type { TurnWords } from "./work-room-words.js";
@@ -60,7 +61,7 @@ export class CallTexts {
   constructor(
     private readonly ports: Pick<
       WorkRoomPorts,
-      "runs" | "reasons" | "lastMessage" | "landed" | "ownerWords"
+      "runs" | "reasons" | "lastMessage" | "landed" | "ownerWords" | "reviewRules"
     >,
     /** The last words of the turns that made changes, as this process heard them end. */
     private readonly words: Pick<TurnWords, "of" | "writers">,
@@ -78,6 +79,21 @@ export class CallTexts {
       ),
     );
     return originWordsText(words, left);
+  }
+
+  /** ADR-0885: what each verdict on a commit said of the owner rules, by its record. */
+  private async ruleWordsOf(
+    root: string,
+    records: readonly WorkRecord[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const said = new Map<string, string>();
+    for (const record of records) {
+      const given = verdictGiven(record);
+      if (given === null || given.commit === null) continue;
+      const reading = await this.ports.reviewRules?.(root, record.itemId, given);
+      said.set(record.itemId, reviewRuleWords(reading));
+    }
+    return said;
   }
 
   /**
@@ -137,6 +153,7 @@ export class CallTexts {
       ...told,
       waitOutput: runWaitOutput(root, ledger, call.itemId),
       ownerWords: await this.ownerWordsOf(root, [record, ...shown]),
+      ruleWords: await this.ruleWordsOf(root, [record, ...shown]),
     });
     // As `callMessage` names it: a change of the owner or of the called agent is Lervo's own word.
     const sender = by?.kind === "agent" && !sameParty(by, call.agent) ? by.agentId : null;

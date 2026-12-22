@@ -44,17 +44,22 @@ export interface WorkMoveRefusalPorts {
   conversationProvider(workspaceId: string): Promise<string | null>;
 }
 
+/**
+ * The rules in force from the store this checkout reads, and the IDs of those that did not read.
+ * A profile is written only to the store, so where this host never created one, no rule names a
+ * point: the check is finished, not missed. A store it cannot read still throws.
+ */
+export async function ownerRulesInForce(root: string) {
+  if (!(await hostKnowledgeAuthority(root)).storeCreated) return { rules: [], unreadable: [] };
+  const reported = await readReportedRules(root);
+  return { rules: reported.rules.filter(reportedRuleInForce), unreadable: reported.unreadable };
+}
+
 export const defaultWorkMoveRefusalPorts: WorkMoveRefusalPorts = {
   provider: async (root, agentId) =>
     (await listAgents(root, { readOnly: true })).find((agent) => agent.agentId === agentId)
       ?.provider ?? null,
-  rules: async (root) => {
-    // A profile is written only to the store, so where this host never created one, no rule names
-    // a move denial: the check is finished, not missed. A store it cannot read still throws.
-    if (!(await hostKnowledgeAuthority(root)).storeCreated) return { rules: [], unreadable: [] };
-    const reported = await readReportedRules(root);
-    return { rules: reported.rules.filter(reportedRuleInForce), unreadable: reported.unreadable };
-  },
+  rules: ownerRulesInForce,
   record: recordOwnerRulePointResult,
   conversationProvider: async (workspaceId) =>
     (await latestHostedLaunch(hostedLaunchRecordsPath(), workspaceId))?.provider ?? null,

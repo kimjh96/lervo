@@ -1,0 +1,80 @@
+# ADR-0885: Judge every owner rule a change reaches before approving it
+
+Status: `accepted`
+Decision date: 2026-12-22
+Amends: [ADR-0785](0785-count-review-ci-and-work-record-results-in-the-daily-owner-rule-report.md) ("review: a verdict names the rules it judged"), [work commands](../../../specifications/knowledge/work-records/commands.md) (a verdict's rules), [approvals](../../../specifications/knowledge/work-records/approvals.md) (what the requester's call says), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (review results, the daily report)
+Related: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md), owner rules `rule_9936d27281e12b4a2528e9f9`, `rule_26281f8c0532b97305b79591`, `rule_aef224f32b419f422573acf9`, and `rule_71ba2fb394f82b0827829cd2`
+
+## Context
+
+Three owner rules forbid patching symptoms, hardcoding values, and listing cases one by one. Their check is the `review` point, so a change breaks them unseen unless its reviewer looks. ADR-0785 let a verdict name the rules it judged, but asked for none: "A verdict that names no rule reads no rule." On 2026-12-21, 16 review verdicts were given and none named a rule. The requester's call said only that the reviewer approved, so an approval that looked at no rule and one that looked at all of them read the same (pli_5d10a3ce).
+
+The cause is that nothing connected a change to the rules it reaches. The reviewer had to know which rules applied, and leaving them out cost nothing.
+
+## Decision
+
+### An approval of a commit judges every rule the change reaches
+
+`lervo work done --approve --commit <sha>` is refused with `work_rules_unjudged` until the verdict judges each rule in force that has a `review` point and whose scope reaches the change. The refusal lists each missing rule with its title and check text.
+
+- **The change.** What the commit adds to `main` since it branched off; for a commit already on `main`, what the merge that brought it added up to that commit, or the commit's own step. `main` is the remote's copy as last fetched, else the local branch; with neither, the whole tree is the change. Both names of a renamed file count.
+- **Reach.** The rule's own scope against the change's paths, by the match that delivers the rule to a write. The author's role and phase are unknown, and unknown never excludes a rule. A rule with no path scope reaches every change.
+- **An answer.** `--rule-kept <rule-id>=<path>:<line>` names the line of a changed file that shows the rule kept. `--rule-untouched <rule-id>` says nothing in the change is the rule's subject.
+
+`--problem`, and an approval that names no commit, judge only the rules they name. `--rule-violated <rule-id>[=<path>:<line>]` goes with `--problem` alone.
+
+### Evidence is checked for being there, not for being right
+
+The path must be one the change touches and the line must exist in the file at the commit, or before it when the change removes the file; otherwise the verdict is refused with `work_rule_evidence_invalid`. Lervo does not judge whether the line shows what the reviewer says.
+
+### What cannot be read refuses the verdict
+
+Rules that do not read refuse it with `work_rule_unreadable`, and a change or file Git does not show with `work_review_change_unreadable`. Nothing is written in either case.
+
+### The requester sees what was judged
+
+Each answer is recorded once the verdict is written, as a `review` result of ADR-0785 with the new outcome `untouched` and, where given, `evidence` of at most 1,000 characters. The call that brings the verdict back says how many rules were kept, violated, and not touched, "none recorded", or "unknown" when the day's record does not read. The daily report counts `untouched` beside `kept` and `violated`. The work record's own schema does not change.
+
+## What was measured
+
+A model judged past changes from their diff against the rules' text, as a stand-in for a reviewer who must answer each rule. Two reviewers labelled the changes separately, and the 33 on which they agreed were used: 20 patches and 13 sound changes. Each setting ran once, on 2026-12-22.
+
+| Setting                                         | Patches caught (of 20) | Missed | Not judged (patch / sound) | Sound changes flagged (of 13) | Tokens    |
+| ----------------------------------------------- | ---------------------- | ------ | -------------------------- | ----------------------------- | --------- |
+| No rule judged, as before                       | 0                      | 20     | 0 / 0                      | 0                             | 0         |
+| Three rules, code only                          | 10                     | 10     | 0 / 0                      | 4                             | 813,294   |
+| Three rules, with documents and commit text     | 10                     | 10     | 0 / 0                      | 5                             | 972,980   |
+| Three rules, code only, faster model            | 12                     | 7      | 1 / 1                      | 7                             | 886,343   |
+| Three rules, with 14 days of the files' history | 10                     | 10     | 0 / 0                      | 4                             | 1,479,318 |
+| Four rules, with check text and history         | 10                     | 10     | 0 / 0                      | 4                             | 1,508,986 |
+
+- All 7 changes that grew a list of command forms were caught in every setting. The 9 scroll corrections were all missed in the four settings of the stronger model; the faster one caught 2. #2008 was caught in none.
+- In the four-rule setting the missed patches were answered "kept" or "untouched" for every rule. A reviewer can give the same answers, so this decision makes the question asked and the answer visible. It does not make the answer right.
+- The last two settings were chosen after seeing the first results, so they explore and prove nothing. The labels have limits too: some changes had been reviewed by the labellers, two large ones were read in part, and both had been told that #2008 and the scroll corrections were patches.
+- An approval that must answer every rule at once, about 38 for a change outside the ADE, was not measured.
+
+No model judges a verdict in this decision: these results do not support one.
+
+## Rejected alternatives
+
+- **Ask only for the three rules.** The list would live in code and grow by one for each rule that is missed. The enforcement profile already says which rules review holds.
+- **Let an approval leave rules out and show them as unknown.** That is what happened on 2026-12-21: leaving them out costs nothing, so all are left out.
+- **Have a model give the verdict on each rule.** It missed half the patches and flagged 4 to 7 of 13 sound changes.
+- **Store the answers on the work record.** It needs a new event schema and repeats what the point results hold.
+
+## Consequences
+
+- A reviewer answers about 38 rules for a change outside the ADE, because interface rules without a path scope reach every change. Narrowing those scopes is a change to the rules' data, not to this check.
+- Many answers at once invite empty ones. The daily report shows `untouched` per rule, so a rule always answered that way can be seen.
+- An approval with 38 answers writes about 19 KB, so the day's 4 MiB record holds about 200 of them. Past that, results are not recorded and the answer to the move says how many.
+- Only `main` is read as the default branch, and only as last fetched. A stale copy makes the change look larger, so more rules may be asked for.
+- Lervo does not stop `gh pr merge` on a pull request nobody approved. This check holds the approval, not the merge.
+
+## Verification
+
+- `packages/repository-knowledge/test/knowledge-rule-review.test.ts`: which rules have a `review` point and which reach a change.
+- `apps/cli/test/work-review-change.test.ts`: the change of an open branch, a landed merge, a direct commit, and a first commit, and Git failures, against real repositories.
+- `apps/cli/test/work-rule-point-results.test.ts` and `apps/cli/test/work-command-rule-refusal.test.ts`: each refusal, the evidence check, and nothing written on a refusal.
+- `apps/cli/test/work-review-rule-words.test.ts` and `apps/cli/test/work-call-review-rules.test.ts`: what the requester's call says, with none recorded and an unreadable record.
+- `packages/repository-knowledge-runtime/test/owner-rule-day-report.test.ts` and `owner-rule-point-results.test.ts`: the `untouched` count and stored evidence.
+- Not yet done: one installed day, and a measurement on changes nobody used to choose a setting.

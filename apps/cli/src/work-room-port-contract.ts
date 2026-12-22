@@ -19,6 +19,7 @@ import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
 import type { HandedRunFiles, HandedRunnerStop, HandedRunReading } from "./work-wait-files.js";
 import type { WorkExchange } from "./work-words-store.js";
 import type { OriginWords } from "./work-origin-words.js";
+import type { ReviewRuleReading } from "./work-review-rule-words.js";
 import type { WorkOffers } from "./work-turn-offers.js";
 
 export interface OwnerDelegatePort {
@@ -185,6 +186,15 @@ export interface WorkRoomPorts {
    * nothing keeps them, so a call says it could not show them.
    */
   ownerWords?(root: string, origin: string): Promise<OriginWords>;
+  /**
+   * ADR-0885: the owner rules a review's verdict judged; absent where nothing reads them, so a call
+   * says they are unknown.
+   */
+  reviewRules?(
+    root: string,
+    itemId: string,
+    given: { readonly commit: string | null; readonly at: string },
+  ): Promise<ReviewRuleReading>;
   /**
    * What a saved turn's end said of its names: the backed ones with their records; the rest it named
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.

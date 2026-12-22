@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+
 import { openProjectStorage } from "@lervo/project-storage";
 import { ownerWrote, sha256, type WorkRecord } from "@lervo/repository-knowledge";
 import {
@@ -11,6 +13,7 @@ import { runAgentCommand } from "../src/agent-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { readReviewRules, reviewRuleWords } from "../src/work-review-rule-words.js";
 import { defaultWorkMoveRefusalPorts } from "../src/work-rule-move-refusal.js";
 import {
   caller,
@@ -320,6 +323,45 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
       ],
       skipped: 0,
     });
+  });
+
+  it("gives no approval of a commit until it judges the rule its change reaches (ADR-0885)", async () => {
+    const at = await setup();
+    await at.deny("review=the reviewer reads the diff");
+    const parser = await at.run(at.juno, "assign", "--to", at.claude, ...work("Write the parser"));
+    const review = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      ...work("Review the parser", "--reviews", parser.record!.itemId),
+    );
+    expect(review.code, review.text).toBe(0);
+    const reviewId = review.record!.itemId;
+    const head = execFileSync("git", ["-C", at.root, "rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+    const approve = (...args: string[]) =>
+      at.run(at.orin, "done", reviewId, "--approve", "--commit", head, ...args);
+
+    const bare = await approve();
+    expect(bare.code).toBe(1);
+    expect(bare.error).toMatchObject({
+      code: "work_rules_unjudged",
+      ruleIds: [STORE_COMMAND_RULE_ID],
+    });
+    const nowhere = await approve("--rule-kept", `${STORE_COMMAND_RULE_ID}=no/such.ts:1`);
+    expect(nowhere.error).toMatchObject({ code: "work_rule_evidence_invalid" });
+    expect((await at.records()).get(reviewId)?.verdicts).toEqual([]);
+    expect(await at.outcomes()).toEqual([]);
+
+    const judged = await approve("--rule-untouched", STORE_COMMAND_RULE_ID);
+    expect(judged.code, judged.text).toBe(0);
+    expect(await at.outcomes()).toEqual([["untouched", "review", at.orin]]);
+    const given = (await at.records()).get(reviewId)!.verdicts.at(-1)!;
+    expect(reviewRuleWords(await readReviewRules(at.root, reviewId, given))).toBe(
+      "owner rules judged: 0 kept, 0 violated, 1 not touched",
+    );
   });
 
   it("reads a conversation's provider from its lead launch, and none for one never launched", async () => {
