@@ -1,9 +1,12 @@
 import {
+  type Dispatch,
   Fragment,
   type ReactNode,
+  type SetStateAction,
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -12,12 +15,48 @@ import { motion } from "@lervo/design-tokens";
 import { Arriving } from "../motion";
 
 import { useLayerMotion } from "./layer-motion";
+import { OwnLayer } from "./own-layer";
 import { usePlaceSpace } from "./place-space";
 import styles from "./Presence.module.css";
-import { differs, dwelt, initialPresence, want, type Wanted } from "./presence-layers";
+import {
+  differs,
+  dwelt,
+  initialPresence,
+  type Layer,
+  type PresenceState,
+  showsNothing,
+  want,
+  type Wanted,
+} from "./presence-layers";
 
 const shownOf = (children: ReactNode) =>
   children !== null && children !== undefined && children !== false;
+
+/** What a layer of a place renders, told of the layer it stands in. */
+function LayerContent(props: {
+  layer: Layer;
+  /** Whether what holds the place still arrives. */
+  holderArrives: boolean;
+  setState: Dispatch<SetStateAction<PresenceState>>;
+}) {
+  const { layer, setState } = props;
+  const { id } = layer;
+  const leaving = layer.leaving !== false;
+  const own = useMemo(
+    () => ({
+      leaving,
+      setEmpty: (empty: boolean) => setState((current) => showsNothing(current, id, empty)),
+    }),
+    [id, leaving, setState],
+  );
+  return (
+    <OwnLayer.Provider value={own}>
+      <Arriving.Provider value={props.holderArrives || (!leaving && !layer.still)}>
+        <Fragment key={layer.key}>{layer.node}</Fragment>
+      </Arriving.Provider>
+    </OwnLayer.Provider>
+  );
+}
 
 /**
  * The motion of anything a view shows only sometimes, or changes in one place (ADE motion, "The
@@ -141,9 +180,7 @@ export function Presence(props: {
           aria-hidden={layer.leaving === false ? undefined : true}
           inert={layer.leaving !== false}
         >
-          <Arriving.Provider value={holderArrives || (layer.leaving === false && !layer.still)}>
-            <Fragment key={layer.key}>{layer.node}</Fragment>
-          </Arriving.Provider>
+          <LayerContent layer={layer} holderArrives={holderArrives} setState={setState} />
         </Element>
       ))}
     </Element>

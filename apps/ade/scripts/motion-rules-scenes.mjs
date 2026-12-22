@@ -281,6 +281,21 @@ export const SCENES = [
     rules: [3, 4],
   },
   {
+    // Audit 9: the action ends before the wait is named. The still empty wait once dwelt as content
+    // already seen, so its words came up after the control should have been back (pli_9713a311).
+    name: "wait-replaces",
+    label: "wait-too-short-to-name",
+    events: [
+      [0, 1],
+      [240, 0],
+    ],
+    until: 1600,
+    reading: { values: ["Remove this conversation", "Removing"] },
+    passing: ["Removing"],
+    answers: { value: "Remove this conversation", at: 240 },
+    rules: [1, 3],
+  },
+  {
     // The launch mark crosses with the frame that replaces it, on one clock over enter. The mark
     // once left over leave while the frame waited half of that to arrive, so the window sank to
     // 0.315 between them (Orin, pli_31daa156).

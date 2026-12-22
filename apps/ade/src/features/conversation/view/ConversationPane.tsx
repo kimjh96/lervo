@@ -107,9 +107,10 @@ export function ConversationPane(props: {
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
-          of their own place, so the centering stays outside it. */}
+          of their own place, so the centering stays outside it. The conversation comes in the
+          same place, so the words leave as it arrives instead of dwelling over its messages. */}
       <div className={styles.opening}>
-        <Presence>
+        <Presence dwell={false}>
           {opening ? (
             <Waiting label={intl.formatMessage({ id: "conversation.opening" })} justify="center" />
           ) : null}

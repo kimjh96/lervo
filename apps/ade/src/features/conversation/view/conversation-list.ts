@@ -116,7 +116,7 @@ export function useConversationList<W extends ShownWindow>(input: {
       return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
     },
   });
-  useEdges(scroller, virtualizer, input, window, setAtEnd);
+  useEdges(scroller, virtualizer, input, window);
   const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
   const readBack = window.readBack === true;
   useEffect(() => {
@@ -124,23 +124,21 @@ export function useConversationList<W extends ShownWindow>(input: {
   }, [live, readBack]);
   const follow = useJump(virtualizer, window.hasLater, setAtEnd);
   const placed = usePlacement(virtualizer, count > 0, input.continues, input.arriving);
-  useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom);
+  useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom, setAtEnd);
   return { shown, behind, virtualizer, live, placed, follow };
 }
 
 /**
- * Tells whether the view rests at the list's end, heard at each scroll. Each scroll also asks for the
- * page at either edge the view is within reach of. A page that lands can show no row, as one inside
- * a turn longer than a page, so the list asks again at each edge the window grows at; an edge the
- * window only dropped items from asks for nothing, so a window within reach of both edges does not
- * trade one edge's page for the other's without end (`grownEdges`).
+ * Asks at each scroll for the page at either edge the view is within reach of. A page that lands can
+ * show no row, as one inside a turn longer than a page, so the list asks again at each edge the
+ * window grows at; an edge the window only dropped items from asks for nothing, so a window within
+ * reach of both edges does not trade one edge's page for the other's without end (`grownEdges`).
  */
 function useEdges(
   scroller: RefObject<HTMLDivElement | null>,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
   window: ShownWindow,
-  onAtEnd: (atEnd: boolean) => void,
 ): void {
   const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
@@ -154,13 +152,10 @@ function useEdges(
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    const scrolled = () => {
-      onAtEnd(standsAtEnd(element));
-      load(element);
-    };
+    const scrolled = () => load(element);
     element.addEventListener("scroll", scrolled, { passive: true });
     return () => element.removeEventListener("scroll", scrolled);
-  }, [scroller, onAtEnd]);
+  }, [scroller]);
   const [grown, setGrown] = useState({ items: NO_ITEMS, edges: BOTH_EDGES });
   if (grown.items !== window.items)
     setGrown({ items: window.items, edges: grownEdges(grown.items, window.items) });
@@ -181,6 +176,11 @@ function useEdges(
  * The page that brings the live end lands below a reader who had come to the end of the pages
  * loaded, and leaves them where they read. A scroll moves the element before its event is heard, so
  * judged by the last event, a reply that grew each frame took every scroll up back to the end.
+ *
+ * It also tells at each scroll whether the view stands at the end, by the same judgment: a reader
+ * leaves the end by scrolling away from it, never by rows that grew under them. Rows measured as a
+ * conversation opens made the list longer before the view followed, and the scroll heard between
+ * showed "Jump to latest" at the end for about 0.2 s (pli_9713a311).
  */
 function useEndInView(
   scroller: RefObject<HTMLDivElement | null>,
@@ -188,49 +188,60 @@ function useEndInView(
   reachesEnd: boolean,
   rows: readonly ConversationItem[],
   endRoom: number,
+  onAtEnd: (atEnd: boolean) => void,
 ): void {
   /**
-   * The list as last laid out: its length, and the farthest its element scrolled at the height the
-   * observer last answered. A commit can come between a new height and the observer's word of it,
-   * and the end at that height is one the view has not gone to yet.
+   * The list as last laid out: its length, and the end the view last had to stand at, which is the
+   * farthest its element scrolled at the height the observer last answered. A commit can come
+   * between a new height and the observer's word of it, or between a row's growth and the
+   * virtualizer's following it, and the end there is one the view has not gone to yet.
    */
   const laidOut = useRef({ length: 0, end: 0 });
   const heard = useRef(0);
   const stood = useRef(true);
-  const stands = useCallback(
+  const rests = useCallback(
     (element: HTMLElement) =>
-      reachesEnd && element.scrollTop >= Math.min(laidOut.current.end, endOf(element)) - END_PX,
-    [reachesEnd],
+      standsAtEnd(element.scrollTop, Math.min(laidOut.current.end, endOf(element))),
+    [],
   );
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null) return;
     if (stood.current && virtualizer.getTotalSize() !== laidOut.current.length)
       virtualizer.scrollToEnd();
-    // A cleanup runs before the next commit's refs and effects, so before anything there scrolls.
-    return () => {
-      stood.current = stands(element);
-    };
-  }, [scroller, virtualizer, stands, rows, endRoom]);
+  }, [scroller, virtualizer, rows, endRoom]);
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    const scrolled = () => onAtEnd(rests(element));
+    element.addEventListener("scroll", scrolled, { passive: true });
+    return () => element.removeEventListener("scroll", scrolled);
+  }, [scroller, rests, onAtEnd]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
     const observer = new ResizeObserver(() => {
-      if (stands(element)) virtualizer.scrollToEnd();
+      if (reachesEnd && rests(element)) virtualizer.scrollToEnd();
       heard.current = element.clientHeight;
       laidOut.current.end = endOf(element);
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scroller, virtualizer, stands]);
+  }, [scroller, virtualizer, rests, reachesEnd]);
   // Last, and after every commit, so the effects above judge by the layout before theirs.
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (element !== null)
-      laidOut.current = {
-        length: virtualizer.getTotalSize(),
-        end: element.scrollHeight - heard.current,
-      };
+    if (element === null) return;
+    const end = element.scrollHeight - heard.current;
+    const behind = stood.current && !standsAtEnd(element.scrollTop, end);
+    laidOut.current = {
+      length: virtualizer.getTotalSize(),
+      end: behind ? Math.min(laidOut.current.end, end) : end,
+    };
+    // A cleanup runs before the next commit's refs and effects, so before anything there scrolls.
+    return () => {
+      stood.current = reachesEnd && rests(element);
+    };
   });
 }
 

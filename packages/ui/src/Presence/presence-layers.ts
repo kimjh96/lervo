@@ -19,6 +19,8 @@ export interface Layer extends Wanted {
   readonly leaving: false | "replaced" | "removed";
   /** Came back while it was leaving: its leaving fade runs backward from where it was. */
   readonly returning: boolean;
+  /** Shows nothing yet, as a wait too short to name: nobody has seen it, so it never dwells. */
+  readonly empty: boolean;
 }
 
 /**
@@ -40,7 +42,7 @@ export function initialPresence(wanted: Wanted | null, arrives: boolean): Presen
     layers:
       wanted === null
         ? []
-        : [{ ...wanted, id: 0, still: !arrives, leaving: false, returning: false }],
+        : [{ ...wanted, id: 0, still: !arrives, leaving: false, returning: false, empty: false }],
     pending: null,
     dwelling: null,
     nextId: 1,
@@ -115,7 +117,14 @@ function admit(state: PresenceState, wanted: Wanted | null, joins = false): Pres
   });
   let nextId = state.nextId;
   if (back === undefined && wanted !== null)
-    layers.push({ ...wanted, id: nextId++, still: joins, leaving: false, returning: false });
+    layers.push({
+      ...wanted,
+      id: nextId++,
+      still: joins,
+      leaving: false,
+      returning: false,
+      empty: false,
+    });
   return { layers, pending: null, dwelling: null, nextId };
 }
 
@@ -140,16 +149,36 @@ export function returned(state: PresenceState, id: number): PresenceState {
  * The shown layer is whole: a person can read it, so it dwells from now (rule 2). Its arrival is
  * over, so it turns still: a layer that kept its arrival replayed it whenever its place came back
  * from `display: none`, as the reply card's placeholder faded in again over `enter` each time the
- * field cleared (pli_8fb50d30).
+ * field cleared (pli_8fb50d30). Content that shows nothing yet gives nobody anything to read, so it
+ * does not dwell.
  */
 export function whole(state: PresenceState, id: number): PresenceState {
   const shown = shownLayer(state);
-  if (shown?.id !== id || (shown.still && state.dwelling === id)) return state;
+  if (shown?.id !== id) return state;
+  const dwelling = shown.empty ? null : id;
+  if (shown.still && state.dwelling === dwelling) return state;
   return {
     ...state,
     layers: state.layers.map((layer) => (layer === shown ? { ...layer, still: true } : layer)),
-    dwelling: id,
+    dwelling,
   };
+}
+
+/**
+ * The layer says whether it shows nothing yet. Counted as seen, a wait that ended before its words
+ * were due was kept for the dwell, and named itself over what had come in its place. Once it shows
+ * something, it dwells from then if it is whole.
+ */
+export function showsNothing(state: PresenceState, id: number, empty: boolean): PresenceState {
+  const layer = state.layers.find((one) => one.id === id);
+  if (layer === undefined || layer.empty === empty) return state;
+  const next = {
+    ...state,
+    layers: state.layers.map((one) => (one === layer ? { ...one, empty } : one)),
+  };
+  if (shownLayer(state) !== layer) return next;
+  if (!empty) return layer.still ? whole(next, id) : next;
+  return state.dwelling === id ? dwelt(next, id) : next;
 }
 
 /** The dwell is over: the change that waited, the latest one, now takes the place. */
