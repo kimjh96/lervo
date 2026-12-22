@@ -126,7 +126,7 @@ export async function discoverConvergenceBaseline(
   const acceptance = await loadHistoricalAcceptanceByAuthority(root, manifest.projectId);
   const historical = await historicalObligations(events, artifacts, acceptance?.accepted);
   const historicalEvents = historical.events;
-  // ADR-0869: a document that only waits for normalization has no observed change to assess; its
+  // ADR-0871: a document that only waits for normalization has no observed change to assess; its
   // own reviewed normalization stages take it, so it never holds them behind canonical review.
   const obligationPaths = new Set(
     [

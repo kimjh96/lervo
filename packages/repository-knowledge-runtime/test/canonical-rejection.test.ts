@@ -43,7 +43,7 @@ it(
     expect(script).toContain(marker);
     await writeFile(f.executable, script.replace(marker, marker.replace("'approve'", "'reject'")));
     const refBefore = integrationRef(f);
-    // ADR-0869: an observed change, not normalization debt alone, makes the source an obligation.
+    // ADR-0871: an observed change, not normalization debt alone, makes the source an obligation.
     const target = resolve(f.root, "docs/specs/legacy.md");
     await writeFile(target, "# Legacy\n\nThe legacy contract stays local.\n");
     const targetBefore = await readFile(target, "utf8");

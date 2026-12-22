@@ -1,4 +1,4 @@
-# ADR-0869: Let normalization debt reach its own stages without canonical assessment
+# ADR-0871: Let normalization debt reach its own stages without canonical assessment
 
 Status: `accepted`
 Decision date: 2026-12-22
