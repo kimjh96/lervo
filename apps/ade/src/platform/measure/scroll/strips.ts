@@ -11,9 +11,12 @@ const BAND = `${String(STRIP_PX / 3)}px 100%`;
 /** How far inside the conversation's edge the strips stand: beside the rows' column, over no text,
  * and at one place in the window whatever its size. */
 const INSET_PX = 12;
-/** Steps of each color channel. The capture reads the same numbers (`scroll-shots.mjs`). */
+/** Steps of each color channel, from the darkest. The capture reads the same numbers
+ * (`capture-strips.swift`). They stay off a channel's ends, where a saturated color lies outside
+ * what the display shows and comes back as another. */
 const LEVELS = 6;
-const STEP = 51;
+const DARKEST = 60;
+const STEP = 27;
 const IDS = LEVELS ** 3 - 1;
 /** How far down a row each color of the third band reaches. */
 export const SEGMENT_PX = 200;
@@ -40,7 +43,7 @@ interface Fiber {
 function colors(id: number): readonly [string, string] {
   const levels = [id % LEVELS, Math.floor(id / LEVELS) % LEVELS, Math.floor(id / LEVELS ** 2)];
   const color = (of: (level: number) => number) =>
-    `rgb(${levels.map((level) => String(of(level) * STEP)).join(",")})`;
+    `rgb(${levels.map((level) => String(DARKEST + of(level) * STEP)).join(",")})`;
   return [color((level) => level), color((level) => LEVELS - 1 - level)];
 }
 

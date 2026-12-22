@@ -128,6 +128,25 @@ function sampleAt(samples, at) {
   return found;
 }
 
+/**
+ * Where the list stopped at the top of the pages it had, with the wheel still going: from the last
+ * sample before the top to the first after it, with the wheel sent between. A page that lands while
+ * the wheel runs is written once the element reaches its top (conversation-scroll.md, limit 1).
+ */
+function topStops(samples, wheel) {
+  const stops = [];
+  samples.forEach((sample, at) => {
+    if (!(sample.scrollTop <= 0) || samples[at - 1]?.scrollTop <= 0) return;
+    const left = samples.findIndex((later, index) => index > at && later.scrollTop > 0);
+    if (left < 0) return;
+    const from = samples[at - 1]?.at ?? sample.at;
+    const to = samples[left].at;
+    const px = sentBy(wheel, to) - sentBy(wheel, from);
+    if (px > 0) stops.push({ ms: to - from, px });
+  });
+  return stops;
+}
+
 /** Where the list ends: at the dock, or at its last row while the list is shorter than its view. */
 function listEnd(sample) {
   const fits = sample?.scrollHeight <= sample?.logBottom - sample?.logTop;
@@ -138,7 +157,7 @@ const tenth = (value) => Math.round(value * 10) / 10;
 
 /**
  * What the shots show of one part. `verdict` is `kept`, `broken`, `written` for a value held
- * against a documented limit, or `unknown` when the shots cannot tell.
+ * against a documented limit (`limits` says which), or `unknown` when the shots cannot tell.
  */
 export function judge(part, allShots, samples, wheel) {
   // The last shot before the part shows where its first movement started.
@@ -202,6 +221,7 @@ export function judge(part, allShots, samples, wheel) {
     openingOverRows: laid.filter((sample) => sample.opening === 1 && sample.rows > 0).length,
   };
   const why = [];
+  const limits = [];
   if (part.owes === "end" && downs.length > 0)
     why.push(`rows came back down ${String(downs.length)} times`);
   if (["still", "shown", "opened"].includes(part.owes) && drift >= MOVE_PX)
@@ -220,7 +240,16 @@ export function judge(part, allShots, samples, wheel) {
     if (strays.length > 0)
       why.push(`moved ${String(strays.length)} times against or without the wheel`);
     // Without a common row the sum misses the movement between those shots.
-    if (lost === 0 && Math.abs(net - sent) >= 2 * MOVE_PX)
+    const stops = topStops(laid, wheel);
+    const stopped = stops.reduce((sum, stop) => sum + stop.px, 0);
+    const longest = tenth(Math.max(0, ...stops.map((stop) => stop.ms)));
+    Object.assign(numbers, { topStops: stops.length, topStopPx: stopped, maxTopStopMs: longest });
+    const short = sent - net;
+    if (stops.length > 0)
+      limits.push(`stopped ${String(stops.length)} times at a landed page, ${longest} ms at most`);
+    // Only what the wheel sent during those stops may be missing, and only as a shortfall.
+    const explained = short > 0 && short <= stopped + 2 * MOVE_PX;
+    if (lost === 0 && Math.abs(short) >= 2 * MOVE_PX && !explained)
       why.push(`moved ${tenth(net)} px for ${String(sent)} px of wheel`);
   }
   if (part.owes === "arrive") {
@@ -240,19 +269,19 @@ export function judge(part, allShots, samples, wheel) {
     why.push(`${String(numbers.blankShots)} shots show no rows for over ${String(BLANK_PX)} px`);
   // Shots that share no row, or are too far apart, leave part of the movement unseen.
   const unseen = part.owes === "shown" || part.owes === "arrive" ? gaps : gaps + lost;
-  const verdict =
-    why.length > 0 ? "broken" : unseen > 0 ? "unknown" : part.owes === "value" ? "written" : "kept";
-  return { ...read, verdict, why, ...numbers };
+  const held = part.owes === "value" || limits.length > 0 ? "written" : "kept";
+  const verdict = why.length > 0 ? "broken" : unseen > 0 ? "unknown" : held;
+  return { ...read, verdict, why, limits, ...numbers };
 }
 
 /**
  * One verdict for a part captured several times: broken when any run broke, unknown when no run
- * could tell. The runs stay beside it.
+ * could tell, and written when any run met a limit, so another run never hides it. The runs stay beside it.
  */
 export function together(runs) {
   const verdicts = runs.map((run) => run.verdict);
   const verdict =
-    ["broken", "kept", "written"].find((name) => verdicts.includes(name)) ?? "unknown";
+    ["broken", "written", "kept"].find((name) => verdicts.includes(name)) ?? "unknown";
   return { scene: runs[0].scene, part: runs[0].part, owes: runs[0].owes, verdict, runs };
 }
 

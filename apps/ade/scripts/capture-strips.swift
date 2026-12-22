@@ -24,10 +24,12 @@ let pictures = URL(fileURLWithPath: arguments[6])
 
 let shotsPerSecond = 90.0
 let pictureEveryMs = 500.0
+/// The levels of a channel, as the page paints them.
+let levels = 6
+let darkest = 60.0
+let step = 27.0
 /// How far a channel may lie from a strip's own level: less than a color mixed in a fade.
 let tolerance = 0.24
-let levels = 6
-let step = 51.0
 /// Bands further apart than this belong to a row painted through its fade; the ground has one color.
 let ground = 4
 
@@ -49,21 +51,25 @@ func bounds() -> CGRect? {
   return CGRect(dictionaryRepresentation: box)
 }
 
+/// A channel as a level, whole when it holds a strip's own color.
+func level(_ channel: UInt8) -> Double { (Double(channel) - darkest) / step }
+
 /// The row a pixel pair names: the far band must hold the complement of the near one. A pair that
 /// names none is 0 when its bands differ, a row fading in, and -1 when they do not.
 func row(_ near: UnsafePointer<UInt8>, _ far: UnsafePointer<UInt8>) -> Int {
   var id = 0
   var place = 1
   for channel in 0..<3 {
-    let one = Double(near[channel]) / step
-    let other = Double(far[channel]) / step
-    let level = one.rounded()
-    guard abs(one - level) <= tolerance, abs(other - (Double(levels - 1) - level)) <= tolerance
+    let one = level(near[channel])
+    let other = level(far[channel])
+    let whole = one.rounded()
+    guard whole >= 0, whole < Double(levels), abs(one - whole) <= tolerance,
+      abs(other - (Double(levels - 1) - whole)) <= tolerance
     else {
       let differ = (0..<3).contains { abs(Int(near[$0]) - Int(far[$0])) > ground }
       return differ ? 0 : -1
     }
-    id += Int(level) * place
+    id += Int(whole) * place
     place *= levels
   }
   return id
@@ -71,7 +77,9 @@ func row(_ near: UnsafePointer<UInt8>, _ far: UnsafePointer<UInt8>) -> Int {
 
 /// The segment the third band's pixel names.
 func segment(_ pixel: UnsafePointer<UInt8>) -> Int {
-  (0..<3).reversed().reduce(0) { $0 * levels + Int((Double(pixel[$1]) / step).rounded()) }
+  (0..<3).reversed().reduce(0) {
+    $0 * levels + min(max(Int(level(pixel[$1]).rounded()), 0), levels - 1)
+  }
 }
 
 func shoot() {

@@ -71,6 +71,28 @@ describe("scroll shots", () => {
     });
   });
 
+  it("writes down a stop at a landed page, and breaks a shortfall no stop explains", () => {
+    const sent = [[10, 10], [26, 40], [42, 70]]; // prettier-ignore
+    const stopped = [300, 0, 0, 900].map((scrollTop, at) => ({
+      ...SAMPLES[0],
+      at: at * 16,
+      scrollTop,
+    }));
+    const moved = shots(300, 310, 310, 340);
+    const read = judge(part("wheel"), moved, stopped, sent);
+    expect(read).toMatchObject({
+      verdict: "written",
+      topStops: 1,
+      topStopPx: 70,
+      maxTopStopMs: 48,
+    });
+    expect(judge(part("wheel"), moved, SAMPLES, sent).verdict).toBe("broken");
+    // Further than the wheel sent is never a stop.
+    expect(judge(part("wheel"), shots(300, 340, 390), stopped, sent).verdict).toBe("broken");
+    const kept = { scene: 1, part: "a", owes: "wheel", verdict: "kept" };
+    expect(together([kept, read]).verdict).toBe("written");
+  });
+
   it("counts the movement that a part's first shot already shows", () => {
     const moved = [rows(0, 300), rows(16, 310), rows(32, 320)];
     const sent = [[10, 10], [20, 20]]; // prettier-ignore

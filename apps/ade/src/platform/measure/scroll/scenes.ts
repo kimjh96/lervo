@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { HISTORY, openWorkspace, replyField, type Report, startScreen, waitFor } from "../page";
-import { fling, resize, say, scrollBy, write } from "./gestures";
+import { fling, resize, say, scrollBy, write, writeIn } from "./gestures";
 import { jumpButton, log, Recording, rows, sleep } from "./recording";
 import { SEGMENT_PX, STRIP_PX, stripLeft } from "./strips";
 
@@ -210,8 +210,7 @@ async function opening(recording: Recording): Promise<void> {
   const field = await waitFor(() =>
     log() === null ? document.querySelector<HTMLTextAreaElement>("main textarea") : null,
   );
-  field.focus();
-  await write(FIRST_TURN);
+  await writeIn(field, FIRST_TURN);
   await waitFor(() =>
     document.querySelector<HTMLButtonElement>('main button[type="submit"]:not([disabled])'),
   ).then((button) => button.click());

@@ -4,7 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { nextPaint, replyField, type as typeInto } from "../page";
-import type { Recording } from "./recording";
+import { type Recording, sleep } from "./recording";
 
 interface WheelStep {
   readonly delta: number;
@@ -82,20 +82,28 @@ export const scrollBy = (recording: Recording, steps: number, delta: number, wai
 
 export const fling = (recording: Recording, speed: number) => send(recording, swipe(speed));
 
-/** Writes a reply and sends it with Enter. */
-export async function say(text: string): Promise<void> {
-  const field = await replyField();
+/** Writes in `field` without sending. */
+export async function writeIn(field: HTMLTextAreaElement, text: string): Promise<void> {
   field.focus({ preventScroll: true });
   await typeInto(field, text);
+}
+
+/**
+ * Writes a reply and sends it with Enter. The key comes in a task of its own, as the system's does.
+ * Pressed inside the frame that painted the text, it scrolled the list after that frame had told
+ * its scroll events, and the list showed no rows until the next one.
+ */
+export async function say(text: string): Promise<void> {
+  const field = await replyField();
+  await writeIn(field, text);
+  await sleep(0);
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await nextPaint();
 }
 
 /** Writes in the reply card without sending. */
 export async function write(text: string): Promise<void> {
-  const field = await replyField();
-  field.focus({ preventScroll: true });
-  await typeInto(field, text);
+  await writeIn(await replyField(), text);
 }
 
 export const resize = (width: number, height: number) =>
