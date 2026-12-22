@@ -116,15 +116,15 @@ export function useConversationList<W extends ShownWindow>(input: {
       return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
     },
   });
-  useEdges(scroller, virtualizer, input, window);
   const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
   const readBack = window.readBack === true;
   useEffect(() => {
     if (live === readBack) standsAt(live);
   }, [live, readBack]);
   const follow = useJump(virtualizer, window.hasLater, setAtEnd);
-  const placed = usePlacement(virtualizer, count > 0, input.continues, input.arriving);
-  useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom, setAtEnd);
+  const settled = useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom, setAtEnd);
+  const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
+  useEdges(scroller, virtualizer, input, window, settled);
   return { shown, behind, virtualizer, live, placed, follow };
 }
 
@@ -133,14 +133,19 @@ export function useConversationList<W extends ShownWindow>(input: {
  * show no row, as one inside a turn longer than a page, so the list asks again at each edge the
  * window grows at; an edge the window only dropped items from asks for nothing, so a window within
  * reach of both edges does not trade one edge's page for the other's without end (`grownEdges`).
+ *
+ * It asks only once the list has settled at its end. Until then its offset is the top it starts at,
+ * and each opening loaded an earlier page that nobody had scrolled to.
  */
 function useEdges(
   scroller: RefObject<HTMLDivElement | null>,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
   window: ShownWindow,
+  settled: boolean,
 ): void {
   const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
+    if (!settled) return;
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
     // The place in the list's layout: the element itself lags it while the virtualizer holds a
     // landed page's correction, so read from the element one page would ask for the next.
@@ -162,7 +167,7 @@ function useEdges(
   useEffect(() => {
     const element = scroller.current;
     if (element !== null) load(element, grown.edges);
-  }, [scroller, grown.edges]);
+  }, [scroller, grown.edges, settled]);
 }
 
 /**
@@ -181,6 +186,11 @@ function useEdges(
  * leaves the end by scrolling away from it, never by rows that grew under them. Rows measured as a
  * conversation opens made the list longer before the view followed, and the scroll heard between
  * showed "Jump to latest" at the end for about 0.2 s (pli_9713a311).
+ *
+ * Returns whether the list has settled: the virtualizer has the rows at the end measured and the
+ * view at the end they make, which takes it a few frames from the first rows' estimates. Until then
+ * every change goes to the end and no scroll is the reader's. A reader who takes the scroll over
+ * meanwhile settles it where they are.
  */
 function useEndInView(
   scroller: RefObject<HTMLDivElement | null>,
@@ -189,7 +199,8 @@ function useEndInView(
   rows: readonly ConversationItem[],
   endRoom: number,
   onAtEnd: (atEnd: boolean) => void,
-): void {
+): boolean {
+  const [settled, setSettled] = useState(false);
   /**
    * The list as last laid out: its length, and the end the view last had to stand at, which is the
    * farthest its element scrolled at the height the observer last answered. A commit can come
@@ -204,30 +215,42 @@ function useEndInView(
       standsAtEnd(element.scrollTop, Math.min(laidOut.current.end, endOf(element))),
     [],
   );
+  const goes = useRef(0);
+  const goToEnd = useCallback(() => {
+    goes.current += 1;
+    const go = goes.current;
+    // One that a later one replaced has settled nothing, nor has one made before any row.
+    const onSettled = () => {
+      if (go === goes.current && virtualizer.options.count > 0) setSettled(true);
+    };
+    virtualizer.scrollToEnd({ onSettled });
+  }, [virtualizer]);
+  const changed = useEffectEvent(() => {
+    const longer = virtualizer.getTotalSize() !== laidOut.current.length;
+    if (!settled || (stood.current && longer)) goToEnd();
+  });
   useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element === null) return;
-    if (stood.current && virtualizer.getTotalSize() !== laidOut.current.length)
-      virtualizer.scrollToEnd();
-  }, [scroller, virtualizer, rows, endRoom]);
+    if (scroller.current !== null) changed();
+  }, [scroller, rows, endRoom]);
   useEffect(() => {
     const element = scroller.current;
-    if (element === null) return;
+    if (element === null || !settled) return;
     const scrolled = () => onAtEnd(rests(element));
+    scrolled();
     element.addEventListener("scroll", scrolled, { passive: true });
     return () => element.removeEventListener("scroll", scrolled);
-  }, [scroller, rests, onAtEnd]);
+  }, [scroller, rests, onAtEnd, settled]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
     const observer = new ResizeObserver(() => {
-      if (reachesEnd && rests(element)) virtualizer.scrollToEnd();
+      if (reachesEnd && rests(element)) goToEnd();
       heard.current = element.clientHeight;
       laidOut.current.end = endOf(element);
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scroller, virtualizer, rests, reachesEnd]);
+  }, [scroller, goToEnd, rests, reachesEnd]);
   // Last, and after every commit, so the effects above judge by the layout before theirs.
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -243,6 +266,7 @@ function useEndInView(
       stood.current = reachesEnd && rests(element);
     };
   });
+  return settled;
 }
 
 /** The farthest an element scrolls. */
@@ -288,27 +312,28 @@ function useJump(
 }
 
 /**
- * When the list first shows: in the commit that first has its rows, which goes to their end; it then
- * fades in. A list placed while its view still arrives, or one that
- * continues a list already on screen, such as new work's first message, shows at once.
+ * When the list first shows: once it has settled at its end, so no frame shows its rows on the way
+ * there; it then fades in. A list placed while its view still arrives shows at once, and fades with
+ * it alone. One that continues a list already on screen, such as new work's first message, shows in
+ * the commit that first has its rows.
  */
 function usePlacement(
-  virtualizer: Virtualizer<HTMLDivElement, Element>,
   hasItems: boolean,
+  settled: boolean,
   continues: boolean,
   arriving: boolean,
 ): "now" | "arrive" | null {
   const [placed, setPlaced] = useState<"now" | "arrive" | null>(null);
+  // `lervo:` marks time each step of opening a conversation for the interface harness.
   useLayoutEffect(() => {
-    if (placed !== null || !hasItems) return;
-    virtualizer.scrollToEnd();
-    // `lervo:` marks time each step of opening a conversation for the interface harness.
-    performance.mark("lervo:conversation-rows");
+    if (hasItems) performance.mark("lervo:conversation-rows");
+  }, [hasItems]);
+  useLayoutEffect(() => {
+    if (placed !== null || !hasItems || !(continues || settled)) return;
     performance.mark("lervo:conversation-placed");
-    // Placed in the commit that first has its rows, after their mark above; placing it during
-    // render would skip that mark.
+    // Placed after its mark above; placing it during render would skip that mark.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPlaced(continues || arriving ? "now" : "arrive");
-  }, [virtualizer, placed, hasItems, continues, arriving]);
+  }, [placed, hasItems, settled, continues, arriving]);
   return placed;
 }

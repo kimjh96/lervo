@@ -86,6 +86,12 @@
   padding-block-end: var(--space-20);
 }
 
+/* The rows are laid out and measured before they show, so no frame shows them on the way to the
+   list's end (`usePlacement`). */
+.list:not([data-placed]) {
+  visibility: hidden;
+}
+
 /* A conversation placed after its view arrived fades in on its own; one placed while its view
    arrives shows with it, on the view's clock alone. The reply card stays where it is (ADE motion,
    "Switching workspaces"). */

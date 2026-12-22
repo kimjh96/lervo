@@ -154,13 +154,24 @@ function Workspace(props: { working: boolean }) {
   );
 }
 
-/** Adapters and a source that do nothing: the harness brings each window itself. */
+/** How often the pane has asked for the page before the one it opened with. */
+let earlierAsked = 0;
+
+/** Adapters that do nothing, and a source that only counts the earlier pages asked of it. */
 const quiet: unknown = new Proxy(() => "", {
   get: (_target, key) => (key === "then" ? undefined : quiet),
   apply: () => "",
 });
 const ADAPTERS = new Proxy({} as Adapters, { get: () => quiet });
-const SOURCE = quiet as ConversationSource;
+const SOURCE = new Proxy({} as ConversationSource, {
+  get: (_target, key) =>
+    key === "loadEarlier"
+      ? () => {
+          earlierAsked += 1;
+          return Promise.resolve();
+        }
+      : quiet,
+});
 
 /** A workspace's view in the app's own pane, as a conversation opens in it. */
 function Opening() {
@@ -245,6 +256,7 @@ function render(view: string, content: ReactNode): void {
 /** Opens a conversation in the app's own pane, in `theme`; `deliver` brings its first window. */
 function open(theme: "light" | "dark"): void {
   document.documentElement.dataset.theme = theme;
+  earlierAsked = 0;
   useConversationStore.setState({ sessionId: null, window: windowOf(0), arrived: new Set() });
   render("opening", <Opening />);
 }
@@ -255,6 +267,17 @@ function deliver(messages: number, ending?: Ending): void {
     useConversationStore.setState({
       sessionId: `ses_${messages}`,
       window: windowOf(messages, ending),
+    }),
+  );
+}
+
+/** Brings the newest page of a conversation `open` opened, which has earlier ones. */
+function deliverPage(messages: number): void {
+  const items = itemsOf(messages).slice(-PAGE_ITEMS);
+  flushSync(() =>
+    useConversationStore.setState({
+      sessionId: `ses_${messages}`,
+      window: { items, hasEarlier: true, hasLater: false },
     }),
   );
 }
@@ -324,5 +347,7 @@ function hold(messages: number, hasLater: boolean): void {
   useConversationStore.setState({ window: { ...windowOf(messages), hasLater } });
 }
 
-const page = { show, open, deliver, arrive, send, grow, join, hold };
+const asked = () => earlierAsked;
+
+const page = { show, open, asked, deliver, deliverPage, arrive, send, grow, join, hold };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;
