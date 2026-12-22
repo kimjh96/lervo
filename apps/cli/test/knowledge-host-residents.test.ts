@@ -24,7 +24,8 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
 }));
 
 const { startHostKnowledgeResidents } = await import("../src/knowledge-host-residents.js");
-const { inspectKnowledgeResidentHealth } = await import("@lervo/repository-knowledge-runtime");
+const { inspectKnowledgeResidentHealth, residentActivity } =
+  await import("@lervo/repository-knowledge-runtime");
 const { holdProcessPresence } = await import("@lervo/project-storage");
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
@@ -101,6 +102,23 @@ it("activates an outdated local writer and then starts the resident", async () =
       launch: "service",
       repositories: [{ repositoryRoot: root, state: "serving" }],
     });
+  } finally {
+    await stop();
+  }
+});
+
+it("gives each resident the activity the host counts its cycles in", async () => {
+  const { delegated } = await delegatedHost();
+  ports.open.mockResolvedValue({ ...delegated.storage, close: async () => undefined });
+  const activity = residentActivity();
+  const stop = startHostKnowledgeResidents({
+    provider: null,
+    activity,
+    onFailure: () => undefined,
+  });
+  try {
+    await until(() => ports.start.mock.calls.length >= 1);
+    expect(ports.start).toHaveBeenCalledWith(expect.objectContaining({ activity }));
   } finally {
     await stop();
   }
