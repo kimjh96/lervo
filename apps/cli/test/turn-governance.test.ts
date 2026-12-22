@@ -483,7 +483,10 @@ describe("turn governance", () => {
 
     await writeGoverningIndex(root, {
       ...index,
-      entries: { ...index.entries, "packages/x/src/a.ts": ["docs/specifications/cli.md"] },
+      entries: {
+        ...index.entries,
+        "packages/x/src/a.ts": [index.documents.indexOf("docs/specifications/cli.md")],
+      },
     });
     await turn("evt_third", "02", ["packages/x/src/c.ts"]);
     state = await readTurnGovernance(root);

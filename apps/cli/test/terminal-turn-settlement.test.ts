@@ -550,7 +550,7 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
   const governance = ".lervo/state/turn-governance.json";
   /** No canonical document names login.ts. */
   const nameNothing = (root: string) =>
-    writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {} });
+    writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
 
   it("records the turn's own paths and asks the same session to name them", async () => {
     const root = await repository(12);
