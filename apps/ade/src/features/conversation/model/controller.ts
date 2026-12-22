@@ -7,7 +7,6 @@ import type {
 
 import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
-import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
 import {
   type ReadPage,
@@ -20,6 +19,7 @@ import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { openFailed, openStep, type Shown } from "./open-failure";
 import { RecentWindows } from "./recent";
+import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
 import { type ConversationStoreHold, holdConversationStore, useConversationStore } from "./store";
@@ -53,9 +53,6 @@ export interface SessionTarget {
 
 /** The windows of conversations closed recently, shared by every controller. */
 const recentWindows = new RecentWindows();
-
-/** A reply that failed so reached no provider: the session it was for had ended. */
-const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
 
 /** The hold of a controller that has not opened, whose writes land nowhere. */
 const NOT_HELD: ConversationStoreHold = {
@@ -161,30 +158,15 @@ export class ConversationController implements ConversationSource {
     images: readonly SentImage[] = [],
     numbering?: MessageNumbering,
   ): Promise<void> {
-    // The first try has the number the card kept already; each retry is another message with a
-    // number of its own, which the card keeps in its place before it goes.
-    let tries = 0;
-    const reply = () => {
-      tries += 1;
-      const messageId =
-        numbering === undefined ? undefined : tries === 1 ? numbering.first : newMessageNumber();
-      if (messageId !== undefined && tries > 1) numbering?.renumbered(messageId);
-      return this.client.request({
-        kind: "session.send",
-        sessionId: this.sessionId,
-        text,
-        ...(images.length === 0 ? {} : { images: [...images] }),
-        ...(messageId === undefined ? {} : { messageId }),
-      });
-    };
-    try {
-      await reply();
-    } catch (failure) {
-      if (!(failure instanceof RequestFailure) || !NOT_TAKEN.has(failure.code)) throw failure;
-      await this.openSession();
-      await this.attachAndLoad();
-      await reply();
-    }
+    await sendReply(
+      this.client,
+      () => this.sessionId,
+      { text, images, ...(numbering === undefined ? {} : { numbering }) },
+      async () => {
+        await this.openSession();
+        await this.attachAndLoad();
+      },
+    );
   }
 
   readImage(imageId: string): Promise<string> {

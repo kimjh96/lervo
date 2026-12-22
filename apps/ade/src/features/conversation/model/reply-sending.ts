@@ -2,6 +2,10 @@
 // saved draft holds across a restart, and reads only until the agent has them, so Enter or send
 // pressed meanwhile never sends it twice.
 
+import type { SentImage } from "@lervo/session-host-contract";
+
+import { RequestFailure, type SessionHost } from "../../../ports";
+
 /** What became of a reply the card still held when the app ended, as the session host says. */
 export type ReplyOutcome = "written" | "returned" | "unknown" | "absent";
 
@@ -133,4 +137,46 @@ export function replyTaken(
   if (to === null) return leadWorks;
   for (const lane of lanes) if (to.includes(lane.agentId) && works(lane.sessionId)) return true;
   return false;
+}
+
+/** A reply that failed so reached no provider: the session it was for had ended. */
+const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
+
+/** One reply as the card gives it. */
+interface Reply {
+  readonly text: string;
+  readonly images: readonly SentImage[];
+  readonly numbering?: MessageNumbering;
+}
+
+/**
+ * Sends a reply to the session `sessionId` names; it resolves once the provider received it. A
+ * session that ended did not take it: `reopen` opens the session again, which may name another
+ * one, and the reply goes out once more.
+ */
+export async function sendReply(
+  client: SessionHost,
+  sessionId: () => string,
+  { text, images, numbering }: Reply,
+  reopen: () => Promise<void>,
+): Promise<void> {
+  const send = (messageId: string | undefined) =>
+    client.request({
+      kind: "session.send",
+      sessionId: sessionId(),
+      text,
+      ...(images.length === 0 ? {} : { images: [...images] }),
+      ...(messageId === undefined ? {} : { messageId }),
+    });
+  try {
+    // The first try has the number the card kept already.
+    await send(numbering?.first);
+  } catch (failure) {
+    if (!(failure instanceof RequestFailure) || !NOT_TAKEN.has(failure.code)) throw failure;
+    await reopen();
+    // The retry is another message with a number of its own, which the card keeps before it goes.
+    const again = numbering === undefined ? undefined : newMessageNumber();
+    if (again !== undefined) numbering?.renumbered(again);
+    await send(again);
+  }
 }
