@@ -122,7 +122,7 @@ export async function runWorkCommand(
       const answering = before === null ? null : (context.item ?? turnItemOf(context, before));
       const answer =
         answering === null ? null : answerOfReturn(before!, answering, caller.agent, values.answer);
-      // ADR-0892: a return that sends a result back says why, checked here for the same reason.
+      // ADR-0895: a return that sends a result back says why, checked here for the same reason.
       const reason =
         answering === null ? null : reasonOfReturn(before!, answering, caller.agent, values);
       // Its words are kept before the move is written, so no reader sees the answer without them.

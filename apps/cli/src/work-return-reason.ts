@@ -1,4 +1,4 @@
-// ADR-0892: why a result was sent back with `lervo work return`. The turn's words reached its worker
+// ADR-0895: why a result was sent back with `lervo work return`. The turn's words reached its worker
 // once, and none of them stayed: nothing said which of them was the reason. `--reason <text>` says it,
 // the call to the worker carries it, and it becomes the worker's lesson as a review's reason does.
 import type { WorkAgent, WorkLedger } from "@lervo/repository-knowledge";

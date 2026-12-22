@@ -1,6 +1,6 @@
 /**
  * What work sent back teaches its author, by a review (ADR-0885) or by whoever takes its result
- * (ADR-0892): the reason in the sender's own words, on the files it is about. A reason is often
+ * (ADR-0895): the reason in the sender's own words, on the files it is about. A reason is often
  * longer than one entry's text, and what to change usually stands at its end, so it is kept in
  * parts rather than cut at the first entry's bound. Pure: callers read the review, the files, and
  * the store.

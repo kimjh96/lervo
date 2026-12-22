@@ -1,5 +1,5 @@
 // A move's own words, kept per record apart from its turn's words: a problem's reason
-// (pli_58e7f215), a returned result's (ADR-0892), and an answer (pli_d1c21572). Each is kept with every record the move changed, at
+// (pli_58e7f215), a returned result's (ADR-0895), and an answer (pli_d1c21572). Each is kept with every record the move changed, at
 // the revision the move left it, and the call to that record's worker carries it once.
 import {
   sameParty,

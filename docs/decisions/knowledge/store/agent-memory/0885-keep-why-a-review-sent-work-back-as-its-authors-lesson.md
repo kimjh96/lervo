@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-22
 Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (what a `problem` verdict leaves in memory), [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (why lessons miss where they apply)
-Amended by: [ADR-0892](0892-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (returns, evidence, and the repeat measure)
+Amended by: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (returns, evidence, and the repeat measure)
 Related: [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-review-sent-back), [ADR-0701](../0701-take-agent-memory-from-work-records-not-from-reading-turns.md), pli_34cf6939707a412bbeb7ffe1
 
 ## Context
@@ -38,8 +38,8 @@ The review's record and commit are evidence, not anchors: an anchor would mark t
 ## Consequences
 
 - A reviewer's words become memory without the author choosing them. The author can supersede an entry, and one shown in 10 sessions without use goes to rest.
-- `lervo work return` carried no reason in the command, so it left no lesson. ADR-0892 gives it `--reason`.
-- The report's repeat measure looked back without a bound, so its share was not evidence of a rise or a fall. ADR-0892 gives both windows one look-back.
+- `lervo work return` carried no reason in the command, so it left no lesson. ADR-0895 gives it `--reason`.
+- The report's repeat measure looked back without a bound, so its share was not evidence of a rise or a fall. ADR-0895 gives both windows one look-back.
 
 ## Verification
 

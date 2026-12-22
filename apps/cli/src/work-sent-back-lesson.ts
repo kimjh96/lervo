@@ -1,6 +1,6 @@
 // The reason work was sent back for is also its author's lesson, on the files it is about, so the
 // next edit there brings it: a review's `--problem` (ADR-0885), and the `--reason` a result is
-// returned with (ADR-0892). The call that sends the work back carries the reason once; the lesson is
+// returned with (ADR-0895). The call that sends the work back carries the reason once; the lesson is
 // what later sessions on the same files are given.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {

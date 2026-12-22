@@ -31,14 +31,15 @@ import { agentMemoryWritable } from "./knowledge-store-writability.js";
 export type AgentFeedbackRoute = { outcome: "agent_feedback" } | { deferred: string } | null;
 
 /**
- * The files the correction is about, so an edit there brings it (ADR-0892): those the owner's words
- * or the lesson name, else those of the agent's turn the owner answered. Null when the repository's
- * files could not be listed; none when nobody named one.
+ * The files the correction is about, so an edit there brings it (ADR-0895): those the owner's words
+ * or the lesson name, else those of the agent's turn the owner answered, marked as such because the
+ * correction holds without them. Null when the repository's files could not be listed; no path when
+ * nobody named one.
  */
 async function feedbackPaths(
   root: string,
   said: { readonly owner: string; readonly before: string },
-): Promise<string[] | null> {
+): Promise<{ paths: string[]; pathsFrom?: "answered_turn" } | null> {
   let repository: string[];
   try {
     repository = (await readKnowledgeRuleScopeRepository(root)).trackedPaths;
@@ -47,7 +48,9 @@ async function feedbackPaths(
   }
   const named = (text: string) => namedFiles(text, { changed: [], repository });
   const own = named(said.owner);
-  return lessonPaths(own.length > 0 ? own : named(said.before));
+  if (own.length > 0) return { paths: lessonPaths(own) };
+  const answered = lessonPaths(named(said.before));
+  return answered.length === 0 ? { paths: [] } : { paths: answered, pathsFrom: "answered_turn" };
 }
 
 export async function routeOwnerFeedbackToAgent(input: {
@@ -100,7 +103,7 @@ export async function routeOwnerFeedbackToAgent(input: {
       return null;
     }
     if (verdict !== "agree") return null;
-    const paths = await feedbackPaths(root, {
+    const about = await feedbackPaths(root, {
       owner: `${input.capture.ownerTurn}\n${feedback.text}`,
       before: input.capture.precedingAgentTurn ?? "",
     });
@@ -114,7 +117,8 @@ export async function routeOwnerFeedbackToAgent(input: {
           subject: feedback.subject,
           kind: "feedback",
           text: feedback.text,
-          scope: { paths: paths ?? [], actions: [] },
+          scope: { paths: about?.paths ?? [], actions: [] },
+          ...(about?.pathsFrom === undefined ? {} : { pathsFrom: about.pathsFrom }),
           source: {
             origin: "owner_feedback",
             sessionDigest: null,
@@ -139,7 +143,7 @@ export async function routeOwnerFeedbackToAgent(input: {
       occurredAt: input.now.toISOString(),
       effect: "owner_feedback_to_agent_memory",
       targets: [agentId, recorded.itemId],
-      reason: `Your correction "${feedback.subject}" became ${agentId}'s memory, not a rule for every agent${paths === null ? "; the repository's files could not be listed, so no edit brings it" : ""}`,
+      reason: `Your correction "${feedback.subject}" became ${agentId}'s memory, not a rule for every agent${about === null ? "; the repository's files could not be listed, so no edit brings it" : ""}`,
       crossCheck: { reviewers: ["independent cross-check"], verdict: "agreed" },
       undo: `lervo agent memory promote ${recorded.itemId}`,
     }).catch(() => undefined);

@@ -685,7 +685,7 @@ describe("lervo work (ADR-0700)", () => {
     });
   });
 
-  // ADR-0892: a result sent back without a verdict left its worker the turn's words and no lesson.
+  // ADR-0895: a result sent back without a verdict left its worker the turn's words and no lesson.
   describe("the reason a result is returned with", () => {
     it("is needed before anything changes, unless the return names a commit", async () => {
       const at = await setup();

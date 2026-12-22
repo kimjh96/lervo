@@ -1,4 +1,4 @@
-# ADR-0892: Judge repeats over one look-back, and say why a result came back
+# ADR-0895: Judge repeats over one look-back, and say why a result came back
 
 Status: `proposed`
 Decision date: 2026-12-22
@@ -25,7 +25,7 @@ Related: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it
 3. **A new baseline.** The window is the seven days before v0.105.3 was installed, the last release without ADR-0885's lessons. It reads 21.7% over 110 corrected works, so the target is at most 10.8%, judged with at least 30 corrected works in each window.
 4. **A return says why.** `lervo work return` of a result needs `--reason`, unless it names a `--commit`. The reason goes with the record to its next holder and becomes the worker's lesson by ADR-0885's rules.
 5. **A lesson names the work it is about.** A review's lesson has the reviewed record as evidence, beside the review, so the effect of earlier entries on that work can be read.
-6. **An owner's correction is on files.** They are those the owner's words or the stored text name, else those the answered agent turn names. When the files cannot be listed, the notice says that no edit brings the entry.
+6. **An owner's correction is on files.** They are those the owner's words or the stored text name, else those the answered agent turn names. The answered turn's files only say where to bring the entry, so it is marked (`pathsFrom`) and does not rest when they are gone (ADR-0726 decision 4); an entry on files the owner or the text named still does. When the files cannot be listed, the notice says that no edit brings the entry.
 
 **Failed checks are left out.** Lervo does not read pull request checks, so keeping their failures needs a reader of an external system with its own contract. That is separate work.
 
@@ -33,8 +33,8 @@ Related: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it
 
 - A sender must write a reason to return a result. A script that returns results without one is refused before anything changes.
 - 21.7% is not comparable with the 67.8% or 85.6% reported before.
-- In the week before the baseline the same measure read 39.0% (103 corrected works). It fell without ADR-0885's lessons, so a later fall alone does not prove that lessons caused it. The report shows work with and without a lesson beside it.
+- In the seven days before the baseline window, 2026-12-08T14:19Z to 12-15T14:19Z, the same measure read 38.4% (63 corrected works). It fell without ADR-0885's lessons, so a later fall alone does not prove that lessons caused it. The report shows work with and without a lesson beside it.
 
 ## Verification
 
-Tests cover the look-back, the share, the required reason and its refusals, the lesson of a return, and the files of an owner's correction. Whether repeats fall to the target is measured on the installed build over 7 days; until then it is unknown.
+Tests cover the look-back, the share, the required reason and its refusals, the lesson of a return, the files of an owner's correction, and that it outlives the answered turn's files but not a file the owner named. Whether repeats fall to the target is measured on the installed build over 7 days; until then it is unknown.

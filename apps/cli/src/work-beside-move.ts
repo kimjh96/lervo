@@ -20,7 +20,7 @@ interface WrittenMove {
  * What a written move keeps beside it, each in its own store: what the agent learned (ADR-0726
  * decision 1, in its own words; the record and its verdicts already say what was done), why work
  * went back, for each record it reaches (pli_58e7f215) and as its author's lesson (ADR-0885,
- * ADR-0892), and the owner rule results the move gathered (ADR-0743). A move that wrote nothing
+ * ADR-0895), and the owner rule results the move gathered (ADR-0743). A move that wrote nothing
  * keeps nothing. Each note says what could not be kept; the move stands either way.
  */
 export async function keepBesideMove(
