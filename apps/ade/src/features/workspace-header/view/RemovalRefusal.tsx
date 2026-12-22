@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
-import { Button, InlineAlert, Popover, usePopover } from "@lervo/ui";
+import { Button, InlineAlert, Popover, useOpenerThere, usePopover } from "@lervo/ui";
 
 import styles from "./RemovalRefusal.module.css";
 
@@ -35,7 +35,7 @@ export interface Refusal {
 export function RemovalRefusal(props: {
   /** Null while nothing was refused. */
   refusal: Refusal | null;
-  /** The controls it hangs from, or null while a question or a wait stands in their place. */
+  /** The controls it hangs from once they are at rest, or null while none are on the page. */
   controls: HTMLElement | null;
   onDismiss: () => void;
   onRemoveWithChanges: () => void;
@@ -44,18 +44,20 @@ export function RemovalRefusal(props: {
   const { refusal, controls } = props;
   const code = refusal?.code ?? "";
   const focusLost = refusal?.focusLost === true;
-  const open = refusal !== null && controls !== null;
-  const popover = usePopover(open);
+  // `controls` can still name a group that is fading out, or that leaves in this very commit. The
+  // refusal waits for the group that takes its place.
+  const there = useOpenerThere(refusal === null ? null : controls);
+  const popover = usePopover(there);
   const opener = useMemo(() => ({ current: controls }), [controls]);
   const { hang } = popover;
   // Before the frame that shows it, so it never shows where it hung the last time.
   useLayoutEffect(() => {
-    if (!open || controls === null) return;
+    if (!there || controls === null) return;
     if (focusLost) controls.querySelector("button")?.focus({ preventScroll: true });
     hang(controls);
     // `hang` is new in every render and always does the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, controls, focusLost]);
+  }, [there, controls, focusLost]);
   return (
     <Popover
       popover={popover}

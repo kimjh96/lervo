@@ -3,7 +3,7 @@
 // button. Until 2026-12-22 the refusal stood on the header's one line, which neither wraps nor
 // shrinks: at 960 px the longest cut the title to its first letter, pushed the trash button 113 px
 // out of the window, and lost its own end (pli_69ff4eff).
-/* global document, innerHeight, innerWidth -- handed to the page */
+/* global document, innerHeight, innerWidth, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -91,6 +91,46 @@ const gone = (page, how) =>
     .waitForSelector(ALERT, { state: "detached", timeout: 1500 })
     .catch(() => assert.fail(`the refusal stayed after ${how}`));
 
+/** How soon Remove follows its question: while the trash button it replaced still fades out. */
+const QUICK_MS = 60;
+/** When the core refuses, counted from Remove: across the trash button's fade and past the wait. */
+const REFUSED_AFTER_MS = [0, 50, 100, 150, 200, 250, 300, 500, 900];
+
+/**
+ * Presses Remove soon after its question shows and refuses at `moment`: that many milliseconds
+ * later, or `"fade"`, as the trash button's own fade ends.
+ */
+async function refusedAt(page, moment) {
+  await page.evaluate(() => globalThis.__layout.removal("workspace_has_changes", true));
+  await page.waitForTimeout(SETTLED_MS);
+  await page.evaluate(
+    async ({ trash, remove, moment, quick }) => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const pressed = document.querySelector(trash);
+      const faded = () =>
+        new Promise((resolve) => {
+          const onEnd = (event) => {
+            if (!event.target.contains(pressed)) return;
+            document.removeEventListener("animationend", onEnd, { capture: true });
+            resolve();
+          };
+          document.addEventListener("animationend", onEnd, { capture: true });
+        });
+      const answer = () =>
+        [...document.querySelectorAll("header button")].find(
+          (button) => button.textContent === remove,
+        );
+      pressed.click();
+      while (answer() === undefined) await new Promise(requestAnimationFrame);
+      await wait(quick);
+      answer().click();
+      await (moment === "fade" ? faded() : wait(moment));
+      globalThis.__layout.refuse();
+    },
+    { trash: TRASH, remove: say("workspace.retire.confirm"), moment, quick: QUICK_MS },
+  );
+}
+
 const onTrash = (page) =>
   page.evaluate((trash) => document.activeElement === document.querySelector(trash), TRASH);
 
@@ -133,6 +173,29 @@ export const removalChecks = {
       }
       assert.deepEqual(wrong, []);
     },
+  // Until 2026-12-22 a refusal that came as the trash button's fade ended opened against the button
+  // that was leaving, which closed it at once: nobody saw it.
+  "a removal's refusal shows whenever it comes, and stays": async (page) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const wrong = [];
+    for (const moment of ["fade", ...REFUSED_AFTER_MS]) {
+      await refusedAt(page, moment);
+      const where = moment === "fade" ? "as the fade ends" : `${String(moment)} ms after Remove`;
+      const shown = await page
+        .waitForSelector(ALERT, { state: "visible", timeout: 2500 })
+        .then(() => page.waitForTimeout(SETTLED_MS))
+        .then(() => page.locator(ALERT).isVisible())
+        .catch(() => false);
+      if (!shown) {
+        wrong.push(`${where}: the refusal never showed`);
+        continue;
+      }
+      await page.keyboard.press("Escape");
+      await gone(page, "Escape");
+      if (!(await onTrash(page))) wrong.push(`${where}: Escape left it off the trash button`);
+    }
+    assert.deepEqual(wrong, []);
+  },
   "a removal's refusal closes on a press elsewhere, and offers its changes": async (page) => {
     await refused(page, "workspace_has_changes");
     await page.click("[data-elsewhere]");

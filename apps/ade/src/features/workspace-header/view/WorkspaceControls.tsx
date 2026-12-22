@@ -58,12 +58,12 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
   const commands = useApplicationCommands();
   const lists = useListCache();
   const [step, setStep] = useState<Step>({ kind: "idle" });
-  // The group at rest, which a refusal hangs from. While two groups cross in place, the one that
-  // leaves never takes the new one's place here.
-  const [resting, setResting] = useState<HTMLElement | null>(null);
-  const restingRef = useCallback((group: HTMLSpanElement) => {
-    setResting(group);
-    return () => setResting((current) => (current === group ? null : current));
+  // The trash button's group, which a refusal hangs from; it stays here while it fades out. While
+  // two groups cross in place, the one that leaves never takes the new one's place here.
+  const [group, setGroup] = useState<HTMLElement | null>(null);
+  const groupRef = useCallback((element: HTMLSpanElement) => {
+    setGroup(element);
+    return () => setGroup((current) => (current === element ? null : current));
   }, []);
 
   const retire = (discardChanges: boolean, question: HTMLElement | null) => {
@@ -114,7 +114,7 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
             </Button>
           </span>
         ) : (
-          <span ref={restingRef} className={styles.group}>
+          <span ref={groupRef} className={styles.group}>
             <Presence as="span">
               {props.retirable ? (
                 <Button
@@ -131,7 +131,7 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
       </Presence>
       <RemovalRefusal
         refusal={step.kind === "failed" ? step.refusal : null}
-        controls={resting}
+        controls={group}
         onDismiss={() =>
           setStep((current) => (current.kind === "failed" ? { kind: "idle" } : current))
         }

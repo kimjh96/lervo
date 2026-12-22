@@ -39,7 +39,7 @@ import {
 } from "./marks";
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
-import { removal } from "./removal";
+import { refuse, removal } from "./removal";
 import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -268,7 +268,8 @@ function notice(): void {
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       mentions: () => void;
-      removal: (code: string) => void;
+      removal: (code: string, held?: boolean) => void;
+      refuse: () => void;
     };
   }
 ).__layout = {
@@ -287,5 +288,6 @@ function notice(): void {
   marksActive,
   arrivals: arrivals(root, intl),
   mentions: () => mentions(root, intl),
-  removal: (code) => removal(root, intl, code),
+  removal: (code, held) => removal(root, intl, code, held),
+  refuse,
 };
