@@ -10,6 +10,7 @@ import { prepareCompactTerminalPromptContext } from "./terminal-compact-context.
 import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { terminalDeclarationInstruction } from "./terminal-declaration-instruction.js";
 import type { LearnedNoticeShown } from "./learned-notice-state.js";
+import type { LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 
@@ -58,6 +59,10 @@ export interface PreparedTerminalPromptContext {
    * agent memory cycle reads only the deliveries after it (pli_0411f564).
    */
   knowledgeSeqAtPrompt?: number;
+  /** The session's agent as its launch record names it, or null (ADR-0693). */
+  sessionAgentId?: string | null;
+  /** The rules for every reply that end the context, recorded with their forms (ADR-0853). */
+  everyReply?: LoadedEveryReplyEnding;
   /** ADR-0552 check line about the previous turn's unconsulted governing canon. */
   governance?: { session: string; pendingAt: string; line: string };
   grounding: {

@@ -3,6 +3,7 @@
 // ADR-0822: a prompt answer carries them in full and a tool answer by title. This module holds the
 // provider-neutral parts: which rules of a built set they are, the text that ends an answer, and
 // the measures the attention report reads. Nothing here cuts a rule for size.
+import type { KnowledgeCarriedRule } from "./knowledge-delivery-selection.js";
 import type { RepositoryRuleSet, RepositoryRuleSetRule } from "./knowledge-repository-rule-set.js";
 import { knowledgeRuleTitle } from "./knowledge-store-items.js";
 
@@ -27,23 +28,35 @@ export function everyReplyRules(set: Pick<RepositoryRuleSet, "rules">): Reposito
   return set.rules.filter((rule) => rule.everyReply === true);
 }
 
+/** The text that ends an answer, and the form it carries each rule in (ADR-0853). */
+export interface EveryReplyEnding {
+  text: string;
+  ruleForms: KnowledgeCarriedRule[];
+}
+
 /**
- * The text that ends a prompt or tool answer in `form`, or null when no rule is placed in
+ * What ends a prompt or tool answer in `form`, or null when no rule is placed in
  * `every_reply`. A rule whose block has no title line comes in full in either form.
  */
 export function everyReplyEnding(
   set: Pick<RepositoryRuleSet, "rules">,
   form: EveryReplyEndingForm = "full",
-): string | null {
+): EveryReplyEnding | null {
   const rules = everyReplyRules(set);
   if (rules.length === 0) return null;
   if (form === "full")
-    return [EVERY_REPLY_RULES_HEADING, ...rules.map((rule) => rule.block)].join("\n\n");
-  const lines = rules.map((rule) => {
-    const title = knowledgeRuleTitle(rule.block);
-    return title === null ? rule.block : `- ${rule.ruleId}: ${title}`;
-  });
-  return [EVERY_REPLY_RULE_TITLES_HEADING, ...lines].join("\n");
+    return {
+      text: [EVERY_REPLY_RULES_HEADING, ...rules.map((rule) => rule.block)].join("\n\n"),
+      ruleForms: rules.map(({ ruleId }) => ({ ruleId, form: "full" })),
+    };
+  const lines: string[] = [];
+  const ruleForms: KnowledgeCarriedRule[] = [];
+  for (const { ruleId, block } of rules) {
+    const title = knowledgeRuleTitle(block);
+    lines.push(title === null ? block : `- ${ruleId}: ${title}`);
+    ruleForms.push({ ruleId, form: title === null ? "full" : "title" });
+  }
+  return { text: [EVERY_REPLY_RULE_TITLES_HEADING, ...lines].join("\n"), ruleForms };
 }
 
 /** What the endings cost each prompt and tool call, for `every_reply_rules_large`. */
@@ -59,7 +72,7 @@ export function everyReplyRulesMeasure(
 ): EveryReplyRulesMeasure {
   const rules = everyReplyRules(set);
   return {
-    characters: everyReplyEnding(set)?.length ?? 0,
+    characters: everyReplyEnding(set)?.text.length ?? 0,
     rules: rules.length,
     largest: rules
       .map((rule) => ({ ruleId: rule.ruleId, characters: rule.block.length }))

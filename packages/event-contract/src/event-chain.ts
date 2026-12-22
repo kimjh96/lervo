@@ -32,6 +32,7 @@ import {
   type EventEnvelopeV28,
   type EventEnvelopeV29,
   type EventEnvelopeV30,
+  type EventEnvelopeV31,
 } from "@lervo/schemas";
 
 import { canonicalJson } from "./canonical-json.js";
@@ -70,6 +71,7 @@ export type EventDraftV27 = EventDraftFor<EventEnvelopeV27>;
 export type EventDraftV28 = EventDraftFor<EventEnvelopeV28>;
 export type EventDraftV29 = EventDraftFor<EventEnvelopeV29>;
 export type EventDraftV30 = EventDraftFor<EventEnvelopeV30>;
+export type EventDraftV31 = EventDraftFor<EventEnvelopeV31>;
 export type EventDraft =
   | EventDraftV1
   | EventDraftV2
@@ -100,7 +102,8 @@ export type EventDraft =
   | EventDraftV27
   | EventDraftV28
   | EventDraftV29
-  | EventDraftV30;
+  | EventDraftV30
+  | EventDraftV31;
 
 export type EventHashInput = Omit<EventEnvelope, "eventHash">;
 

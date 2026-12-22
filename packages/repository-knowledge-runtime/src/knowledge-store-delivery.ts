@@ -1,6 +1,7 @@
 // What reached a session from the knowledge store (ADR-0687 delivery, ADR-0693 memory): delivery
 // and observed injection records. The acknowledgement is `knowledge-acknowledgement.ts`.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import type { KnowledgeCallKind, KnowledgeRuleForm } from "@lervo/schemas";
 
 import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
 import {
@@ -10,6 +11,8 @@ import {
   memoryDeliveryMeasureWritable,
   requireMemoryWritable,
   requireWritable,
+  RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION,
+  ruleDeliveryFormWritable,
 } from "./knowledge-store-writability.js";
 
 /** One delivery to an agent session, as `knowledge.delivery.recorded` keeps it (delivery). */
@@ -52,6 +55,15 @@ export interface KnowledgeDeliveryRecord {
    * (ADR-0726), in whole microseconds; schema 24 only.
    */
   memorySelection?: KnowledgeMemorySelectionTime;
+  /**
+   * Every rule the answer carried with its form, the rules for every reply included (ADR-0853);
+   * schema 31 only. One answer may carry a rule twice, whole and by title.
+   */
+  ruleForms?: readonly { ruleId: string; form: KnowledgeRuleForm }[];
+  /** What the calls the answer was for do, each kind once (ADR-0853); schema 31 only. */
+  callKinds?: readonly KnowledgeCallKind[];
+  /** When the session's context was last emptied, if known (ADR-0853); schema 31 only. */
+  contextStartedAt?: string;
 }
 
 /** Wall and CPU time of one memory selection; CPU counts this process only, not Git children. */
@@ -61,10 +73,11 @@ export interface KnowledgeMemorySelectionTime {
 }
 
 /**
- * Records what one delivery selected, loaded, and omitted. A delivery that chose nothing is not
- * recorded; a turn without a record has an unknown delivery, never a delivered one. Memory fields
+ * Records what one delivery selected, loaded, and omitted. A delivery that chose nothing is
+ * recorded only where it starts a context (ADR-0853); a turn without a record has an unknown delivery, never a delivered one. Memory fields
  * are schema 21's, so a delivery that carries memory needs a writer at 21. Memory measures are
- * schema 24's: below it they are left out, and the rest of the delivery is still recorded.
+ * schema 24's, and rule forms, call kinds, and the context start 31's: below it they are left out,
+ * and the rest of the delivery is still recorded.
  */
 export function recordKnowledgeDelivery(
   storage: KnowledgeStoreStorage,
@@ -72,7 +85,15 @@ export function recordKnowledgeDelivery(
   now: Date = new Date(),
 ): string {
   requireWritable(storage);
-  const { memory, memoryCharacters, memorySelection, ...rules } = delivery;
+  const {
+    memory,
+    memoryCharacters,
+    memorySelection,
+    ruleForms,
+    callKinds,
+    contextStartedAt,
+    ...rules
+  } = delivery;
   if (memory !== undefined || delivery.trigger === "recall") requireMemoryWritable(storage);
   // ADR-0728: a launch delivery is schema 23's; below it the record keeps `session_start`, and
   // every other delivery keeps the store's own version.
@@ -82,6 +103,11 @@ export function recordKnowledgeDelivery(
   const measured =
     (memoryCharacters !== undefined || memorySelection !== undefined) &&
     memoryDeliveryMeasureWritable(storage);
+  // ADR-0853: the forms, call kinds, and context start are schema 31's; below it the delivery
+  // goes without.
+  const formed =
+    (ruleForms !== undefined || callKinds !== undefined || contextStartedAt !== undefined) &&
+    ruleDeliveryFormWritable(storage);
   const payload = {
     ...rules,
     trigger,
@@ -104,13 +130,20 @@ export function recordKnowledgeDelivery(
           },
         }
       : {}),
+    ...(formed && ruleForms !== undefined
+      ? { ruleForms: ruleForms.map(({ ruleId, form }) => ({ ruleId, form })) }
+      : {}),
+    ...(formed && callKinds !== undefined ? { callKinds: [...callKinds] } : {}),
+    ...(formed && contextStartedAt !== undefined ? { contextStartedAt } : {}),
     occurredAt: now.toISOString(),
   };
-  const version = measured
-    ? MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION
-    : launched
-      ? LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION
-      : undefined;
+  const version = formed
+    ? RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION
+    : measured
+      ? MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION
+      : launched
+        ? LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION
+        : undefined;
   return version === undefined
     ? appendKnowledgeStoreEvent(storage, "knowledge.delivery.recorded", payload)
     : appendKnowledgeStoreEvent(

@@ -1,3 +1,5 @@
+import type { KnowledgeRuleForm } from "@lervo/schemas";
+
 import {
   actionDeferredLine,
   deferredLine,
@@ -46,6 +48,12 @@ export interface KnowledgeOmittedRule {
   reason: "character_limit" | "not_applicable";
 }
 
+/** A rule an answer carried, and the form the model got it in (ADR-0853). */
+export interface KnowledgeCarriedRule {
+  ruleId: string;
+  form: KnowledgeRuleForm;
+}
+
 export interface KnowledgeDeliverySelection {
   /** `deny` refuses the call with `text` as its reason; `context` adds `text`; `none` says nothing. */
   decision: "context" | "deny" | "none";
@@ -64,6 +72,11 @@ export interface KnowledgeDeliverySelection {
    * place of its text.
    */
   deferredRuleIds: string[];
+  /**
+   * Every rule `text` carries with its form (ADR-0853): whole, by title, by ID, or only counted.
+   * It covers the selected rules and the deferred ones, each once.
+   */
+  ruleForms: KnowledgeCarriedRule[];
   /** Applicable rules this session received already, so they are left out. */
   alreadyDelivered: number;
   /** The state after this delivery. */
@@ -201,8 +214,12 @@ function deliveryCandidates(input: {
  * The line for rules left out for space: named by ID, shortening itself to fit `room`, or at an
  * action or write only counted, since its rules arrive whole with its retry (ADR-0729).
  */
-function leftOutLine(action: boolean, left: readonly Candidate[], room: number): string {
-  if (action) return left.length === 0 ? "" : actionDeferredLine(left.length);
+function leftOutLine(
+  action: boolean,
+  left: readonly Candidate[],
+  room: number,
+): { text: string; named: number } {
+  if (action) return { text: left.length === 0 ? "" : actionDeferredLine(left.length), named: 0 };
   return omittedLine(
     left.map((candidate) => candidate.rule.ruleId),
     room,
@@ -277,7 +294,7 @@ export function selectKnowledgeDelivery(input: {
           input.wholeCharacterLimit - wideParts.join("\n\n").length - "\n\n".length,
         )
       : input.characterLimit;
-  const reserve = (left: readonly Candidate[]) => [leftOutLine(action, left, 0), countLine];
+  const reserve = (left: readonly Candidate[]) => [leftOutLine(action, left, 0).text, countLine];
   for (const [index, candidate] of full.entries()) {
     const block = fullBlock(candidate);
     const rest = [...omitted, ...full.slice(index + 1), ...titles];
@@ -300,7 +317,14 @@ export function selectKnowledgeDelivery(input: {
   if (lines.length > 0) parts.push(`Also applies; read before relying on it:\n${lines.join("\n")}`);
   const room = limit - length([countLine]) - 2 * "\n\n".length;
   const actionDeferred = action ? [...omitted] : [];
-  parts.push(leftOutLine(action, omitted, room));
+  const leftOut = leftOutLine(action, omitted, room);
+  parts.push(leftOut.text);
+  const ruleForms = [
+    ...inForm([...loaded, ...everywhere.loaded], "full"),
+    ...inForm(shown, "title"),
+    ...inForm([...omitted.slice(0, leftOut.named), ...tooLong], "id"),
+    ...inForm([...omitted.slice(leftOut.named), ...everywhere.deferred], "counted"),
+  ];
   parts.push(...wideParts, countLine);
   loaded.push(...everywhere.loaded);
   omitted.push(...tooLong);
@@ -344,6 +368,7 @@ export function selectKnowledgeDelivery(input: {
     deferredRuleIds: [...actionDeferred, ...everywhere.deferred].map(
       (candidate) => candidate.rule.ruleId,
     ),
+    ruleForms,
     alreadyDelivered,
     session: {
       delivered: boundedDelivered(delivered),
@@ -352,6 +377,10 @@ export function selectKnowledgeDelivery(input: {
         : [...session.deniedScopes],
     },
   };
+}
+
+function inForm(candidates: readonly Candidate[], form: KnowledgeRuleForm): KnowledgeCarriedRule[] {
+  return candidates.map((candidate) => ({ ruleId: candidate.rule.ruleId, form }));
 }
 
 /** Keeps the newest entries, so a long session's state stays bounded. */

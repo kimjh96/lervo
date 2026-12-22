@@ -493,3 +493,18 @@ describe("knowledge delivery selection", () => {
     );
   });
 });
+
+describe("the form each rule of an answer arrived in (ADR-0853)", () => {
+  const long = (id: string) =>
+    rule(id, "scope:\n  paths: [apps/**]", `${"Long words. ".repeat(80)}End of ${id}.`);
+  const rules = [long("a1"), long("b1"), long("c1")];
+  const forms = (trigger: KnowledgeDeliveryTrigger) =>
+    select(rules, trigger, EMPTY_KNOWLEDGE_DELIVERY_SESSION, 1500).ruleForms.map(
+      ({ form }) => form,
+    );
+
+  it("is id for a rule a read names for space, and counted for one a write only counts", () => {
+    expect(forms({ kind: "read", paths: ["apps/a.ts"] })).toEqual(["full", "id", "id"]);
+    expect(forms({ kind: "write", paths: ["apps/a.ts"] })).toEqual(["full", "counted", "counted"]);
+  });
+});
