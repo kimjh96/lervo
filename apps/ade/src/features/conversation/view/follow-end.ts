@@ -14,9 +14,10 @@ interface EndWatch {
  * window reaches the conversation's live end. The list lays out from its top, so what grows below
  * the reader moves nothing they read; only a view that stood at the end before the list or the view
  * changed size goes to the new end, in the frame that changed it, before it paints (ADE motion,
- * "Following the stream"). Whether it stood there is judged against the end as last laid out, not
- * at the last scroll event, so a reader whose first step up has not yet been heard is not taken
- * back down; and whether that end was the live end is judged by the window then laid out, not the
+ * "Following the stream"). Whether it stood there is judged by the end and the scroll as last laid
+ * out, not at the last scroll event, and a scroll above the one laid out is the reader's step up,
+ * so a reader whose first step up has not yet been heard is not taken back down, however short the
+ * step; and whether that end was the live end is judged by the window then laid out, not the
  * one that grew it, so a page that reaches the live end lands below a reader resting at the end of
  * the window before it instead of taking them to its end.
  */
@@ -29,8 +30,9 @@ export function useFollowEnd(input: {
 }): boolean {
   const { scroller, content, scrollTo } = input;
   const [watch] = useState(watchEnd);
-  // The end as last laid out, and whether the window then laid out reached the live end.
-  const laid = useRef({ end: 0, follows: input.follows });
+  // The end and the scroll as last laid out, and whether the window then laid out reached the live
+  // end.
+  const laid = useRef({ end: 0, top: 0, follows: input.follows });
   const follows = useRef(input.follows);
   useLayoutEffect(() => {
     if (follows.current === input.follows) return;
@@ -49,20 +51,22 @@ export function useFollowEnd(input: {
       watch.atEnd = atEnd;
       for (const changed of watch.heard) changed();
     };
-    const lay = () => {
-      laid.current = { end: endOf(element), follows: follows.current };
-    };
-    const scrolled = () => {
-      lay();
+    const read = () => {
+      laid.current = { end: endOf(element), top: element.scrollTop, follows: follows.current };
       set(standsAtEnd(element));
+    };
+    // A scroll event at the scroll last laid out carries no move of the reader's: a change of size
+    // it comes after is the observer's to judge, by the place laid out before it.
+    const scrolled = () => {
+      if (element.scrollTop !== laid.current.top) read();
     };
     const resized = () => {
       const before = laid.current;
-      lay();
-      if (before.follows && followsEnd(before.end - element.scrollTop)) scrollTo(laid.current.end);
-      set(standsAtEnd(element));
+      const stood = before.follows && followsEnd(before.end - before.top);
+      if (stood && element.scrollTop >= before.top) scrollTo(endOf(element));
+      read();
     };
-    scrolled();
+    read();
     element.addEventListener("scroll", scrolled, { passive: true });
     const observer = new ResizeObserver(resized);
     observer.observe(box);

@@ -8,8 +8,12 @@
 // `GROW_PX` a frame.
 //
 // Each is read at the end of the frame that grew the dock, where the browser paints it: in a
-// ResizeObserver made after the view's, on an element whose width changes every frame, so its
-// callback runs after the dock's own observer (`layout-reader-frames.mjs` reads the held row so).
+// ResizeObserver made after the view's, on an element whose width changes every frame and on the
+// list's content, and the frame's last read counts. The dock's own observer grows the room under
+// the newest row, so the content's growth reaches observers in a second pass of the frame, where
+// the view follows the end before this callback reads; the element's read comes in the first pass,
+// before it. Read there, the room stood -3.7 and -4.4 px in frames the second pass read at 20.28
+// and 19.64 px (2026-12-22).
 /* global document, getComputedStyle, requestAnimationFrame, ResizeObserver, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -44,10 +48,12 @@ const growDock = (page) =>
       const tick = document.createElement("div");
       tick.style.cssText = "position:fixed;top:0;left:0;height:1px;width:1px;pointer-events:none";
       document.body.append(tick);
-      const read = [];
+      // Each frame's last read, by the frame: 0 before the dock grows.
+      const reads = new Map();
+      let current = 0;
       const observer = new ResizeObserver(() => {
         const newest = Array.from(log.querySelectorAll("[data-index]")).at(-1);
-        read.push({
+        reads.set(current, {
           room: dock.getBoundingClientRect().top - newest.getBoundingClientRect().bottom,
           held: held?.getBoundingClientRect().top ?? null,
         });
@@ -55,12 +61,12 @@ const growDock = (page) =>
       const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
       await frame();
       observer.observe(tick);
+      observer.observe(log.firstElementChild);
       await frame();
-      const before = read.length === 1 ? read[0] : null;
-      read.length = 0;
       for (let at = 1; at <= frames; at += 1) {
         await new Promise((done) =>
           requestAnimationFrame(() => {
+            current = at;
             grown.style.blockSize = `${String(grow * at)}px`;
             tick.style.width = `${String(at + 1)}px`;
             done();
@@ -71,7 +77,13 @@ const growDock = (page) =>
       observer.disconnect();
       tick.remove();
       grown.remove();
-      return { before, read, live: document.querySelector("[data-live]") !== null };
+      const read = [];
+      for (let at = 1; at <= frames; at += 1) if (reads.has(at)) read.push(reads.get(at));
+      return {
+        before: reads.get(0) ?? null,
+        read,
+        live: document.querySelector("[data-live]") !== null,
+      };
     },
     { grow: GROW_PX, frames: GROW_FRAMES },
   );

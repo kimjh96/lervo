@@ -20,7 +20,7 @@
 // its own commit had ended them kept pacing the text it started with, set the reply back to that
 // text's end each frame, and the reply shrank by up to 300 characters at the live end
 // (pli_c71799a3); the check reads every row whose text became a shorter start of what it showed.
-/* global document, Element, MutationObserver, WheelEvent -- handed to the page */
+/* global document, Element, MutationObserver, ResizeObserver, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How long the arrivals at the live end are watched: the agent's next reply comes each second. */
@@ -186,7 +186,10 @@ const RETURN_FRAMES = 6;
 /**
  * Takes the reader up from the live end and back down into its margin by their own scroll, then
  * waits until the view follows again. Reports how far each of the view's writes moved the
- * scroller in those frames, and whether it follows.
+ * scroller in those frames, and whether it follows. An agent keeps working at the live end, and
+ * the list lays out from its top, so the end moves away below a reader who stands above it: the
+ * reader scrolls down to the end as it stands then, and scrolls down again when it grew before the
+ * view heard them, as a reader keeps scrolling toward an end that grows away.
  */
 const intoMargin = (page, margin) =>
   page.evaluate(
@@ -197,18 +200,22 @@ const intoMargin = (page, margin) =>
         log.dispatchEvent(new WheelEvent("wheel", { deltaY: by, bubbles: true }));
         log.scrollTop += by;
       };
-      const away = 5 * margin;
-      wheel(-away);
+      const live = () => document.querySelector("[data-live]") !== null;
+      wheel(-5 * margin);
       for (let at = 0; at < 3; at += 1) await frame();
-      wheel(away - margin);
-      const inMargin = log.scrollTop;
+      const toMargin = () => {
+        wheel(log.scrollHeight - log.clientHeight - log.scrollTop - margin);
+        return { top: log.scrollTop, height: log.scrollHeight };
+      };
+      let inMargin = toMargin();
       const moved = [];
       for (let at = 0; at < frames; at += 1) {
         await frame();
-        if (log.scrollTop !== inMargin) moved.push(log.scrollTop - inMargin);
-        if (document.querySelector("[data-live]") !== null) break;
+        if (log.scrollTop !== inMargin.top) moved.push(log.scrollTop - inMargin.top);
+        if (live()) break;
+        if (log.scrollHeight !== inMargin.height) inMargin = toMargin();
       }
-      return { moved, live: document.querySelector("[data-live]") !== null };
+      return { moved, live: live() };
     },
     { margin, frames: RETURN_FRAMES },
   );
@@ -229,12 +236,18 @@ const growInMargin = (page) =>
       const row = Array.from(log.querySelectorAll("[data-index]")).at(-1);
       const frame = () => new Promise((done) => globalThis.requestAnimationFrame(() => done()));
       const fromEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop;
+      const live = () => document.querySelector("[data-live]") !== null;
+      // Read where the frame that grew the list paints, after the view followed: in an observer of
+      // the list's content made after the view's. Read in an animation frame, the stream's growth
+      // since the last frame was not yet followed: 6 px from the end in 1 of 13 runs (2026-12-22).
+      let followed = null;
+      const observer = new ResizeObserver(() => {
+        followed = { fromEnd: fromEnd(), live: live() };
+      });
+      observer.observe(log.firstElementChild);
       row.style.paddingBlockEnd = `${String(grow)}px`;
       for (let at = 0; at < 3; at += 1) await frame();
-      const followed = {
-        fromEnd: fromEnd(),
-        live: document.querySelector("[data-live]") !== null,
-      };
+      observer.disconnect();
       log.dispatchEvent(new WheelEvent("wheel", { deltaY: -up, bubbles: true }));
       log.scrollTop -= up;
       for (let at = 0; at < 3; at += 1) {
@@ -242,12 +255,7 @@ const growInMargin = (page) =>
         await frame();
         await frame();
       }
-      return {
-        followed,
-        grewAfter: grow * 3,
-        fromEnd: fromEnd(),
-        live: document.querySelector("[data-live]") !== null,
-      };
+      return { followed, grewAfter: grow * 3, fromEnd: fromEnd(), live: live() };
     },
     { up: UNHEARD_UP_PX, grow: MARGIN_GROW_PX },
   );
@@ -289,6 +297,7 @@ export const liveEndChecks = {
         "the view did not follow after the reader reached the live end",
       );
       const found = await growInMargin(page);
+      assert.notEqual(found.followed, null, "no frame was read after the row grew");
       assert.equal(found.followed.live, true, "the view stopped following as the row grew");
       assert.ok(
         Math.abs(found.followed.fromEnd) < 1,
