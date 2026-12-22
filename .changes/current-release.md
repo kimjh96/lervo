@@ -1,14 +1,15 @@
-<!-- lervo-release package="@lervo/cli" version="0.105.4" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.105.5" schema="1" -->
 
 ## What's changed
 
-- A failed repository health refresh is logged as itself instead of as failed knowledge convergence
-- A keep of the work ledger fold through a read-only handle no longer opens the fold's rows once more each time.
-- Health and the back-link planner now share one definition of an amendment that is not linked back, so the count reaches zero when every line is written and reads unknown when the relation web cannot refresh.
-- Health keeps Find and the longest stop measured on a busy repository: stage records fold into the stops still open and those that closed in the last eight days, per-turn activity is read back only to that window, and each part is judged complete on its own.
-- Keep the reason a review sent work back as its author's lesson, on the files it is about, and bring it first at the next edit of those files.
-- Keep the worktrees of open conversations when the launch-record file does not read or holds records another version wrote: such records are set aside or kept, never written over.
-- Look at every folder of a conversation before the owner's removal takes the first, say what went when it stops later, and name folders Lervo leaves
-- Refuse to read a repository with a damaged HEAD or ref as one without commits
-- Repository health keeps the recorded convergence measure while the knowledge resident only moves between idle, running and busy, so queued normalization work stays visible while the resident works on it; a stop or a recovery since the projection still reads as unknown.
-- When an agent receives the answer to a question another agent asked, the message now names that question.
+- A slow Git in one repository's background knowledge check no longer holds up the other repositories the knowledge host serves: the change fence and discovery wait for Git without stopping the process.
+- A turn that ends without a Stop hook, such as an interrupted one, now gets the same check for changed code no canonical document names, and its session is asked to name it.
+- Background knowledge convergence runs several stages in one turn: its 30 seconds start at the first stage, and clearing a superseded request no longer takes the turn.
+- Check every document whose code changed since the last check, even when main moved in between, and show one meaning of stale documents.
+- Judge repeated corrections over the same 24 hours before and after, and keep why a result was sent back with lervo work return --reason as its worker's lesson.
+- Keep build output, dependencies, and caches that tools can make again within 10 GiB in the worktrees agents rest in, whatever the language, and leave worktrees in use and every other file alone.
+- Keep conversations listed when the launch-record file is damaged: every record that still reads is taken back, the damaged file is kept (at most 8), and an attention item names it.
+- Knowledge lint no longer fails because a document was deleted after the last knowledge refresh; it reports the leftover concept as due for refresh and still fails when a stage loses a document.
+- Knowledge resident failure lines and host cycle lines state the Mac's load average and how many cycles were running and waiting, so a slow Git can be compared with load.
+- Record the form of every owner rule a knowledge delivery carried and the kind of call it answered, and show in the rule reports whether a rule had arrived whole before the act.
+- Rules about one surface get their scope: a derivation stays confident when only a further area is in doubt, judges each clause on its own, and adds the areas its check names as missed.

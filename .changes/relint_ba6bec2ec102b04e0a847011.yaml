@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ba6bec2ec102b04e0a847011"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record the form of every owner rule a knowledge delivery carried and the kind of call it answered, and show in the rule reports whether a rule had arrived whole before the act."
