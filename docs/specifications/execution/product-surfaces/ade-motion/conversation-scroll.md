@@ -7,13 +7,13 @@ Part of [ADE motion](../ade-motion.md), "Following the stream". It records how t
 
 ## Decision
 
-The conversation list is a virtual list in reading order from the top, and the virtualizer's own chat settings keep the reader's place: `anchorTo: "end"`, `followOnAppend`, and `scrollEndThreshold`. The interface adds no correction of its own. Besides the virtualizer, the scroll is written for a reader's action and when the view's height or the dock's room changes at the live end (`useEndInView`).
+The conversation list is a virtual list in reading order from the top, and the virtualizer's own chat settings keep the reader's place: `anchorTo: "end"` and `scrollEndThreshold`. The interface adds no correction of its own. Besides the virtualizer, the scroll is written for a reader's action, and to go to the end when the rows, the view's height, or the dock's room change while the view stands at the live end (`useEndInView`). The list no longer uses the virtualizer's `followOnAppend`, which knows only a new last row (pli_108b245e).
 
 The list before this one, merged as #2001, was laid out from its end (`column-reverse`) and turned the virtualizer's place keeping off. The owner rejected its preview (`a9369d69c`) on 2026-12-22: it still jumped, while the reference chat list they had given (`RoomMessageList.tsx`) did not when they tried it. That list had been described as the same as the reference without a comparison of the settings. The reference leaves the virtualizer's place keeping on. "Do not correct" ruled out the interface's own added code, not the library's default behavior (pli_50a93aec).
 
-The owner accepted the preview of this list (`f21b27c01`) on 2026-12-22. It merged in #2013 as `25b5a930b` and first shipped in ADE 0.27.12 (`2b7767fa0`), installed the same day. The owner rejected the installed app the same day: each time a message arrived, the view twitched upward ("스크롤 또 왜 망가졌냐. 메시지 새로 올라올때마다 위로 움찔거리잖아", pli_fccd7b72). The scroll code is the same in the accepted preview and in 0.27.12. The preview had been judged by reading up, and nothing had measured what arrives at the live end. [What arrives at the live end](#what-arrives-at-the-live-end) names the cause. The fix (`1d97306ec`) waits for the owner's verdict on its preview (pli_24a68018), and no real app window has been measured with it yet (pli_9713a311).
+The owner accepted the preview of this list (`f21b27c01`) on 2026-12-22. It merged in #2013 as `25b5a930b` and first shipped in ADE 0.27.12 (`2b7767fa0`), installed the same day. The owner rejected the installed app the same day: each time a message arrived, the view twitched upward ("스크롤 또 왜 망가졌냐. 메시지 새로 올라올때마다 위로 움찔거리잖아", pli_fccd7b72). The scroll code is the same in the accepted preview and in 0.27.12. The preview had been judged by reading up, and nothing had measured what arrives at the live end. [What arrives at the live end](#what-arrives-at-the-live-end) names the cause. The owner accepted the preview of the fix (`1d97306ec`) on 2026-12-22 (pli_24a68018). The list's code changed after that, for causes 3 and 4 there, so that acceptance does not cover the code as it stands and the owner judges it again (pli_04bf1b4c).
 
-The list runs on `@tanstack/react-virtual` 3.15.4 (virtual-core 3.22.2), whose `anchorTo` and `followOnAppend` the earlier 3.13.12 did not have. The interface carries no patch of it.
+The list runs on `@tanstack/react-virtual` 3.15.4 (virtual-core 3.22.2), whose `anchorTo` the earlier 3.13.12 did not have. The interface carries no patch of it.
 
 ## What the installed WebKit does
 
@@ -50,13 +50,20 @@ A row now holds only the room above it, which is known when it mounts, so no row
 | A mixed burst, one item each 200 ms           | 94 (156 px)                     | 0     |
 | Mixed items in a window at `MAX_WINDOW_ITEMS` | 20 (156 px)                     | 0     |
 
-A dock that grows and shrinks by 48 px moves the rows by 48 px before and after the fix: the end follows the dock. Messages of other agents, code, and tables were not measured.
+A dock that grows and shrinks by 48 px moves the rows by 48 px before and after the fix: the end follows the dock. Code and tables were not measured there.
+
+Two more causes were found in review of that fix and measured in a headless WebKit, on the page of `check-main-area.mjs` (pli_108b245e). `followOnAppend` follows only when the last row is a new one and the count grew:
+
+3. **A row that joins before the last, or a last row that is replaced, was not followed.** A room orders every agent's items by when they were made (`roomView`), so another agent's reply can land before the newest row. The end was then left 44 px below the view, and 58 px when a waiting notice replaced the last tool lines.
+4. **The last page was followed by a reader who was not at the live end.** A reader at the end of the pages loaded, with later ones still to come, was thrown 540 px when the last page landed.
+
+The list now goes to the end itself, in the commit that changes its rows, when the view stood at the live end before that commit. Each of the three cases then ends within 1 px.
 
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, moved to where the first of them starts, inside a box as tall as every row.
 - **Above the reader**, a row that is measured or an earlier page that lands is kept from moving the row being read by the virtualizer (`anchorTo: "end"`).
-- **At the live end**, within 4 px of it (`END_PX`), the virtualizer follows a row that grows and a row that arrives. The room the dock covers is the list's end padding (`useDockRoom`), which the virtualizer does not follow, so the list goes to the end itself in the commit that changes it (`useEndInView`).
+- **At the live end**, within 4 px of it (`END_PX`), the virtualizer follows a row that grows. The list goes to the end itself in the commit that changes its rows, wherever a row joins, or the room the dock covers, which is its end padding (`useDockRoom`, `useEndInView`). It is judged by where the view stood before that commit.
 - **Below the reader**, a row that grows, is measured, or arrives moves nothing in view, because the layout runs from the top.
 - **A view that is resized** at the live end stays there: the browser keeps the view's top, so the list goes to the end in the frame of the resize (`useEndInView`).
 - **Pages** load when the view comes within 1.5 viewports of either edge of the window (`PREFETCH_VIEWPORTS`). The distance is read from the virtualizer's offset, since the element lags it while a correction is held; read from the element, one page asked for the next. When the window changes, the list asks again only at the edge that grew (`grownEdges`).
@@ -77,6 +84,6 @@ These are limits, stated so a reader can test them. None has a correction of the
 
 ## Checks
 
-`check-main-area.mjs` brings tool lines, replies, messages, and a growing reply to the live end, one by one and in a burst, and fails when a row already there comes down more than 1 px between two painted frames. The code before `1d97306ec` fails it.
+`check-main-area.mjs` brings tool lines, replies, messages, and a growing reply to the live end, one by one and in a burst, and fails when a row already there comes down more than 1 px between two painted frames. The code before `1d97306ec` fails it. It also types into the message box, and fails when the room between the newest row and the box changes by 1 px in any frame. It brings another agent's reply in before the newest row, at the end and below a reader, lands the last page under a reader at a loaded end, and takes one page through seven endings that replace the last items. The list of `870606fc8` fails the join at the end, the last page, and the endings.
 
 No automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the distance from the end and the live-end judgment, and `row-estimate.test.ts` checks the estimates.

@@ -11,26 +11,43 @@ const ROWS = '[role="log"] [data-index]';
 const ARRIVALS = ["tool", "tool", "reply", "message", "growing", "tool", "reply", "message"];
 /** How far apart arrivals come, in ms: each at rest, and several within one entrance. */
 const PACES = { "one by one": 350, "in a burst": 60 };
+/** How many times the growing reply grows before the next arrival. */
+const GROWTHS = 7;
+/**
+ * Everything the live end receives, in order, each `after` the first in arrivals' gaps. A frame
+ * brings one at most, so a run whose frames are slower than the gap still brings every one
+ * (pli_37dfcaac).
+ */
+const CHANGES = ARRIVALS.flatMap((kind, index) => [
+  { after: index, call: ["arrive", kind, 10_000 + index] },
+  ...(kind === "growing"
+    ? Array.from({ length: GROWTHS }, (_, grown) => ({
+        after: index + (grown + 1) / (GROWTHS + 1),
+        call: ["grow", 10_000 + index],
+      }))
+    : []),
+]);
+/** How long rows are followed after the last change, in ms: past every entrance. */
+const FOLLOWED_MS = 600;
 /** How far a row may stand lower than before, in px: a scroll rests on whole pixels. */
 const DOWN_TOLERANCE = 1;
 
 /**
- * Brings `ARRIVALS` to the live end, `everyMs` apart, and follows where each row is painted. A new
+ * Brings `CHANGES` to the live end, arrivals `everyMs` apart, and follows where each row is painted. A new
  * intersection observer each frame answers with the places of that frame's own paint: they are taken
  * after its resize observers moved rows, and no later task has a part in them. Answers how far any
  * row there before came down between two frames, and how far the rows rose in all.
  */
 const followArrivals = (page, everyMs) =>
   page.evaluate(
-    ([arrivals, every, rows]) =>
+    ([changes, every, rows, after]) =>
       new Promise((resolve) => {
-        const growing = arrivals.indexOf("growing");
         const down = [];
         let rose = 0;
         let before = new Map();
         let sent = 0;
-        let grown = 0;
         let frames = 0;
+        let last = 0;
         const started = performance.now();
         const painted = (entries, observer) => {
           observer.disconnect();
@@ -52,14 +69,13 @@ const followArrivals = (page, everyMs) =>
           rose -= Math.min(0, ...moves);
           before = now;
           frames += 1;
-          if (sent < arrivals.length && at >= sent * every) {
-            globalThis.__mainArea.arrive(arrivals[sent], 10_000 + sent);
+          if (sent < changes.length && at >= changes[sent].after * every) {
+            const [call, ...given] = changes[sent].call;
+            globalThis.__mainArea[call](...given);
             sent += 1;
-          } else if (sent === growing + 1 && at >= growing * every + (grown + 1) * (every / 8)) {
-            globalThis.__mainArea.grow(10_000 + growing);
-            grown += 1;
+            last = at;
           }
-          if (at > arrivals.length * every + 600) resolve({ down, rose, frames, grown });
+          if (sent === changes.length && at > last + after) resolve({ down, rose, frames });
           else requestAnimationFrame(follow);
         };
         const follow = () => {
@@ -68,19 +84,148 @@ const followArrivals = (page, everyMs) =>
         };
         requestAnimationFrame(follow);
       }),
-    [ARRIVALS, everyMs, ROWS],
+    [CHANGES, everyMs, ROWS, FOLLOWED_MS],
   );
 
-/** Each check by its name; `open` shows the conversation at rest at its end. */
-export const liveEndChecks = (theme, open) =>
-  Object.entries(PACES).map(([pace, everyMs]) => [
+/**
+ * Follows one row for `FOLLOWED_MS` while `change`, a call of the harness's page and its
+ * arguments, changes the list's rows. `back` px above the end is where the reader stands: the row
+ * followed is the first in view there, and the newest at the end. Answers the row's farthest move
+ * between any two painted frames, how far the list then ends from the view's end, and how many rows
+ * it gained.
+ */
+const followChange = (page, [call, ...args], back) =>
+  page.evaluate(
+    ([rows, name, given, up, during]) =>
+      new Promise((resolve) => {
+        const log = document.querySelector('[role="log"]');
+        const mounted = () => [...document.querySelectorAll(rows)];
+        const newest = () => Math.max(...mounted().map((row) => Number(row.dataset.index)));
+        log.scrollTop -= up;
+        const tops = [];
+        let followed;
+        let before;
+        let started;
+        const follow = () => {
+          new IntersectionObserver((entries, observer) => {
+            observer.disconnect();
+            tops.push(entries[0].boundingClientRect.top);
+            if (tops.length === 1) {
+              started = performance.now();
+              globalThis.__mainArea[name](...given);
+            }
+            if (performance.now() - started < during) requestAnimationFrame(follow);
+            else
+              resolve({
+                moved: Math.max(...tops) - Math.min(...tops),
+                rest:
+                  log.getBoundingClientRect().bottom -
+                  log.querySelector("[data-placed]").getBoundingClientRect().bottom,
+                gained: newest() - before,
+                frames: tops.length,
+              });
+          }).observe(followed);
+        };
+        // The scroll is heard, and the rows it brings are measured, before anything changes.
+        setTimeout(() => {
+          before = newest();
+          const view = log.getBoundingClientRect();
+          followed =
+            up === 0
+              ? mounted().at(-1)
+              : mounted().find((row) => row.getBoundingClientRect().top >= view.top);
+          requestAnimationFrame(follow);
+        }, 300);
+      }),
+    [ROWS, call, args, back, FOLLOWED_MS],
+  );
+
+/**
+ * Follows the room from the newest row to the message box while `text` is typed into it and then
+ * cleared, so the dock grows and shrinks. Answers the least and the most room any painted frame
+ * showed, and how far the message box moved.
+ */
+const followDock = async (page, text) => {
+  await page.evaluate((rows) => {
+    const field = document.querySelector("textarea");
+    const seen = { rooms: [], tops: [], following: true };
+    globalThis.__dockSeen = seen;
+    const follow = () => {
+      const newest = [...document.querySelectorAll(rows)].at(-1);
+      const observer = new IntersectionObserver((entries) => {
+        observer.disconnect();
+        const box = (target) => entries.find((entry) => entry.target === target).boundingClientRect;
+        seen.rooms.push(box(field).top - box(newest).bottom);
+        seen.tops.push(box(field).top);
+        if (seen.following) requestAnimationFrame(follow);
+      });
+      observer.observe(field);
+      observer.observe(newest);
+    };
+    requestAnimationFrame(follow);
+  }, ROWS);
+  for (const typed of [text, ""]) {
+    await page.locator("textarea").fill(typed);
+    await page.waitForTimeout(FOLLOWED_MS);
+  }
+  return page.evaluate(() => {
+    const { rooms, tops } = globalThis.__dockSeen;
+    globalThis.__dockSeen.following = false;
+    const least = Math.min(...rooms);
+    return { least, most: Math.max(...rooms), moved: Math.max(...tops) - Math.min(...tops) };
+  });
+};
+
+/** How far above the end a reader reads back, in px. */
+const READING_BACK = 900;
+
+/** Each check by its name; `open` shows the conversation of `count` items at rest at its end. */
+export const liveEndChecks = (theme, count, open) => [
+  ...Object.entries(PACES).map(([pace, everyMs]) => [
     `what arrives at the live end ${pace} only raises the rows there, in ${theme}`,
     async (page) => {
       await open(page);
-      const { down, rose, frames, grown } = await followArrivals(page, everyMs);
+      const { down, rose, frames } = await followArrivals(page, everyMs);
       const worst = down.filter(({ px }) => px > DOWN_TOLERANCE);
       assert.deepEqual(worst, [], `${theme}, ${pace}: rows came down in ${frames} frames`);
-      assert.ok(grown > 0, `${theme}, ${pace}: the growing reply never grew`);
       assert.ok(rose > 200, `${theme}, ${pace}: the arrivals raised the rows ${rose} px`);
     },
-  ]);
+  ]),
+  [
+    `another agent's reply that joins before the newest row leaves the end in view, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { moved, rest, gained, frames } = await followChange(page, ["join", count - 1.5], 0);
+      assert.equal(gained, 1, `${theme}: the reply joined as ${gained} rows`);
+      assert.ok(Math.abs(rest) < 1, `${theme}: the list ends ${rest.toFixed(2)} px off`);
+      assert.ok(moved <= DOWN_TOLERANCE, `${theme}: the newest row moved ${moved} px in ${frames}`);
+    },
+  ],
+  [
+    `a dock that grows and shrinks at the live end keeps its room under the newest row, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { least, most, moved } = await followDock(page, "a\nb\nc");
+      assert.ok(moved > 20, `${theme}: the message box grew ${moved} px`);
+      assert.ok(most - least < 1, `${theme}: the room went from ${least} to ${most} px`);
+    },
+  ],
+  [
+    `another agent's reply that joins below a reader leaves the row they read, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { moved, frames } = await followChange(page, ["join", count - 1.5], READING_BACK);
+      assert.ok(moved < 1, `${theme}: the row being read moved ${moved} px in ${frames} frames`);
+    },
+  ],
+  [
+    `the last page that lands under a reader at a loaded end leaves their rows, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.evaluate((items) => globalThis.__mainArea.hold(items, true), count);
+      const { moved, gained } = await followChange(page, ["hold", count + 20, false], 0);
+      assert.ok(gained > 0, `${theme}: the page brought no row`);
+      assert.ok(moved < 1, `${theme}: the row being read moved ${moved} px`);
+    },
+  ],
+];

@@ -49,11 +49,7 @@ const ENDED = 40;
  * The endings the harness lays out (`Ending` in its page): a notice that is over ends two of them,
  * so the end must skip it as it skips a silent mark (Orin on #1394).
  */
-const ENDINGS = [
-  ["tools", "reply", "ended"],
-  ["waiting", "waited"],
-  ["stopping", "stopped"],
-];
+const ENDINGS = ["tools", "reply", "ended", "waiting", "waited", "stopping", "stopped"];
 /** Half a device pixel at 2x, the step the compositor places a layer on. */
 const ROOM_TOLERANCE = 0.25;
 
@@ -299,28 +295,23 @@ const checks = Object.fromEntries(
         await assertWorks(page, `after a change, ${theme}`);
       },
     ],
-    ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
+    ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
     [
       `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,
       async (page) => {
-        // A conversation only grows at its end, so each ending follows the one it grows from on one
-        // page, and the first of each run opens anew: swapping one run's last item for another's is
-        // a change the core never sends, and the list follows only what was appended.
-        for (const run of ENDINGS) {
-          await show(page, "start", theme);
-          for (const ending of run) {
-            await show(page, ENDED, theme, ending);
-            const { room, rest, above } = await roomAboveLine(page);
-            assert.ok(
-              Math.abs(rest) < 1,
-              `${theme}: the list ends ${rest.toFixed(2)} px off under ${ending}`,
-            );
-            assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
-            assert.ok(
-              Math.abs(above - room) <= ROOM_TOLERANCE,
-              `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
-            );
-          }
+        // One page through every ending: the last items change as well as grow, and the end stays.
+        for (const ending of ENDINGS) {
+          await show(page, ENDED, theme, ending);
+          const { room, rest, above } = await roomAboveLine(page);
+          assert.ok(
+            Math.abs(rest) < 1,
+            `${theme}: the list ends ${rest.toFixed(2)} px off under ${ending}`,
+          );
+          assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
+          assert.ok(
+            Math.abs(above - room) <= ROOM_TOLERANCE,
+            `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
+          );
         }
       },
     ],

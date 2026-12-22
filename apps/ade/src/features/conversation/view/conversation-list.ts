@@ -35,7 +35,9 @@ const PREFETCH_VIEWPORTS = 1.5;
  * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
  * settings keep the reader's place, and the list adds no correction to them: `anchorTo: "end"`
  * keeps the row being read while earlier pages land and rows above it are measured, and follows a
- * row that grows while the view stands at the end; `followOnAppend` follows a new row there.
+ * row that grows while the view stands at the end. What else changes there, the list follows itself
+ * (`useEndInView`): the virtualizer's `followOnAppend` knows only a new last row, and a room also
+ * gains rows before its last (`roomView`) and changes the last one in place (pli_108b245e).
  *
  * It does not lay out from its end (`column-reverse`): the WebKit the app runs on paints such a
  * scroller one frame off by the change of its height when that changes during a scroll, and a
@@ -106,7 +108,6 @@ export function useConversationList<W extends ShownWindow>(input: {
     paddingStart: input.startRoom,
     paddingEnd: endRoom,
     anchorTo: "end",
-    followOnAppend: true,
     scrollEndThreshold: END_PX,
     // A row is measured as the browser lays it out, to the fraction of a pixel, so the rows not
     // mounted keep the height they had.
@@ -123,7 +124,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   }, [live, readBack]);
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(virtualizer, count > 0, input.continues, input.arriving);
-  useEndInView(scroller, virtualizer, live, endRoom);
+  useEndInView(scroller, virtualizer, live, shown, endRoom);
   return { shown, behind, virtualizer, live, placed, follow };
 }
 
@@ -170,28 +171,40 @@ function useEdges(
 }
 
 /**
- * Keeps the live end in view when the view's height changes, as when the window is resized, or when
- * the room the dock covers does: the browser keeps the view's top, and the virtualizer follows its
- * rows, not its view or its padding. It goes there in the frame of the change, before that frame
- * paints.
+ * Keeps the live end in view: a view that stands there goes to the end of whatever changes its
+ * rows, the room the dock covers, or its own height, as when the window is resized. It goes there
+ * in the commit or the frame of the change, before that paints. Rows that leave the view at the end,
+ * such as a reply's new words before they are measured, ask for no scroll.
+ *
+ * It is judged by where the view stood before the change: the page that brings the live end lands
+ * below a reader who had come to the end of the pages loaded, and leaves them where they read.
  */
 function useEndInView(
   scroller: RefObject<HTMLDivElement | null>,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   live: boolean,
+  rows: readonly ConversationItem[],
   endRoom: number,
 ): void {
-  const resized = useEffectEvent(() => {
-    if (live) virtualizer.scrollToEnd();
-  });
+  const stood = useRef(live);
+  const toEnd = useCallback(() => {
+    if (stood.current) virtualizer.scrollToEnd();
+  }, [virtualizer]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    const observer = new ResizeObserver(() => resized());
+    const observer = new ResizeObserver(() => toEnd());
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scroller]);
-  useLayoutEffect(() => resized(), [endRoom]);
+  }, [scroller, toEnd]);
+  useLayoutEffect(() => toEnd(), [toEnd, endRoom]);
+  useLayoutEffect(() => {
+    if (!virtualizer.isAtEnd()) toEnd();
+  }, [virtualizer, toEnd, rows]);
+  // Last, so the effects above judge by where the view stood before their commit.
+  useLayoutEffect(() => {
+    stood.current = live;
+  }, [live]);
 }
 
 /** Both edges of the window. */

@@ -6,7 +6,8 @@
 // that grows to its content's height: on 2026-12-05 ADE 0.22.1 did, in a long conversation only.
 // It also ends a conversation with tool lines, a reply, or a notice while an agent works, so a
 // driver reads the room above the working line under each, and brings items to its live end, so a
-// driver follows how far each arrival moves the rows already there.
+// driver follows how far each arrival moves the rows already there, or another agent's item between
+// two of its rows, as `roomView` places one that reaches the app late.
 // `scripts/check-main-area.mjs` drives it in WebKit through `__mainArea`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -30,6 +31,7 @@ import frame from "../../src/app/Frame.module.css";
 import { FrameBox } from "../../src/app/FrameBox";
 import { MainView } from "../../src/app/MainView";
 import { appendLive } from "../../src/features/conversation/model/live-append";
+import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { applyDelta } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
@@ -243,6 +245,7 @@ function show(
   later = false,
 ): void {
   document.documentElement.dataset.theme = theme;
+  useRoomStore.setState({ members: {} });
   if (view !== "start")
     useConversationStore.setState({
       sessionId: `ses_${view}`,
@@ -302,5 +305,29 @@ function grow(at: number): void {
   }));
 }
 
-const page = { show, deliver, arrive, grow };
+/** Another agent of the conversation, whose session the room shows with the lead's. */
+const MEMBER = { agentId: "agt_member", sessionId: "ses_member" };
+
+/**
+ * Brings a reply another agent of the conversation wrote `at`, which may be before the rows already
+ * there: `roomView` orders every session's items by when they were made.
+ */
+function join(at: number): void {
+  const reply: ConversationItem = {
+    kind: "agent_message",
+    itemId: `item_${at}`,
+    createdAtMs: at,
+    state: "complete",
+    text: words(1),
+  };
+  const lane = { ...MEMBER, window: { items: [reply], hasEarlier: false, hasLater: false } };
+  useRoomStore.setState({ members: { [MEMBER.sessionId]: lane } });
+}
+
+/** Holds the conversation's first `messages` items, with later ones left to load when `hasLater`. */
+function hold(messages: number, hasLater: boolean): void {
+  useConversationStore.setState({ window: { ...windowOf(messages), hasLater } });
+}
+
+const page = { show, deliver, arrive, grow, join, hold };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;
