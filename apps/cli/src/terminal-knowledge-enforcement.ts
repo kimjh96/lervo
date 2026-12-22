@@ -53,7 +53,10 @@ export interface KnowledgeEnforcement {
   session: TerminalKnowledgeSession;
 }
 
-/** The session with the rules it is first given as its baseline, and this call's writes kept. */
+/**
+ * The session with the rules it is first given as its baseline, and the writes `triggers` name
+ * kept: this call's, and those a look at the checkout found.
+ */
 export function withSessionEnforcementState(
   session: TerminalKnowledgeSession,
   rules: Pick<DeliverableKnowledgeRules, "deliverySetDigest" | "version">,
@@ -61,7 +64,9 @@ export function withSessionEnforcementState(
 ): TerminalKnowledgeSession {
   // A possible write names paths it may never write (ADR-0860), so none of them counts as written.
   const written = triggers.flatMap((trigger) =>
-    trigger.kind === "write" && trigger.possible !== true ? trigger.paths : [],
+    trigger.kind === "written" || (trigger.kind === "write" && trigger.possible !== true)
+      ? trigger.paths
+      : [],
   );
   return {
     ...session,

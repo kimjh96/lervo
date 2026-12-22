@@ -6,7 +6,12 @@ import { isAbsolute, resolve } from "node:path";
 
 import type { KnowledgeToolCall } from "./knowledge-delivery-reading.js";
 import { shellConsequentialActions } from "./shell-actions.js";
-import { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
+import {
+  shellCommandWords,
+  shellOutputFiles,
+  shellStatements,
+  type Words,
+} from "./shell-statements.js";
 
 /** Shell commands that read every operand. */
 const READS_OPERANDS = new Set(["cat", "head", "tail", "less", "more", "wc", "nl", "ls", "find"]);
@@ -89,6 +94,8 @@ function namedPaths(statement: Words, directory: string): string[] {
  * action, or a plain read (ADR-0860). Such a statement runs a program whose writes Lervo does not
  * model, such as `python3 -c`, `prettier --write`, or `git apply`, so it may write any path; the
  * write names the paths its words name, and with none it still selects the rules for every edit.
+ * A statement whose output is redirected to a file plainly writes that file, whatever its command
+ * reads (ADR-0886).
  * What another program the command runs does is not read (ADR-0808).
  */
 export function shellStatementCalls(
@@ -97,9 +104,16 @@ export function shellStatementCalls(
 ): KnowledgeToolCall[] {
   const calls: KnowledgeToolCall[] = [];
   const possible = new Set<string>();
+  const written = new Set<string>();
   let unread = false;
   let directory = workingDirectory;
   for (const statement of shellStatements(command)) {
+    for (const file of shellOutputFiles(statement.words)) {
+      const path = UNRESOLVED_NAME.test(file) ? null : absolute(file, directory);
+      // A file whose name only the shell knows may be any file.
+      if (path === null) unread = true;
+      else written.add(path);
+    }
     const words = shellCommandWords(statement.words);
     if (words.length === 0) continue;
     if (words[0] === "cd" && words[1] !== undefined) {
@@ -120,5 +134,6 @@ export function shellStatementCalls(
     for (const path of namedPaths(statement, directory)) possible.add(path);
   }
   if (unread) calls.push({ kind: "write", paths: [...possible], possible: true });
+  if (written.size > 0) calls.push({ kind: "write", paths: [...written] });
   return calls;
 }

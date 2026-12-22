@@ -25,9 +25,11 @@ import {
   listPendingKnowledgeObservations,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
-  type PendingKnowledgeObservation,
-  type TerminalKnowledgeObservation,
 } from "./terminal-knowledge-session.js";
+import type {
+  PendingKnowledgeObservation,
+  TerminalKnowledgeObservation,
+} from "./terminal-pending-observation.js";
 import { withoutUnobservedDeliveries } from "./terminal-knowledge-unobserved.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { listEndedTurns, recordEndedTurnRuleChecks } from "./terminal-turn-rules-record.js";

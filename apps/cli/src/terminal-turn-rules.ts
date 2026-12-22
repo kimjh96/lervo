@@ -62,9 +62,22 @@ function selectedBy(
   );
 }
 
+/** Whether a rule that comes whole for any edited file is still to reach the session. */
+export function editRulesAwaited(
+  rules: readonly KnowledgeRuleProfile[],
+  delivered: Readonly<Record<string, string>>,
+): boolean {
+  return selectedBy(rules, { kind: "written", paths: [] }).some(
+    (rule) =>
+      rule.state !== "dormant" &&
+      rule.weight !== "reference" &&
+      turnRuleState(rule, delivered) !== "held",
+  );
+}
+
 /**
- * The line for a call the hook let run, or null when it may write nothing: each rule its writes,
- * possible ones too (ADR-0860), select, held when `delivered`, the set before this call's answer, holds it in full. Text the
+ * The line for writes that ran, or null when there are none: each rule the writes, those a look at
+ * the checkout found too (ADR-0886), select, held when `delivered`, the set before this call's answer, holds it in full. Text the
  * answer itself carries reaches the model after the call was written, so it does not count.
  */
 export function checkedWriteLine(input: {
@@ -77,7 +90,9 @@ export function checkedWriteLine(input: {
   agentId: string | null;
   now: Date;
 }): TurnWriteLine | null {
-  const writes = input.triggers.filter((trigger) => trigger.kind === "write");
+  const writes = input.triggers.filter(
+    (trigger) => trigger.kind === "write" || trigger.kind === "written",
+  );
   if (writes.length === 0) return null;
   const rules: Record<string, TurnRuleState> = {};
   for (const write of writes)
@@ -91,7 +106,13 @@ export function checkedWriteLine(input: {
     agentId: input.agentId,
     version: input.version,
     // A possible write selects its rules, but names paths it may never write (ADR-0860).
-    paths: [...new Set(writes.flatMap((write) => (write.possible === true ? [] : write.paths)))],
+    paths: [
+      ...new Set(
+        writes.flatMap((write) =>
+          write.kind === "write" && write.possible === true ? [] : write.paths,
+        ),
+      ),
+    ],
     rules,
   };
 }

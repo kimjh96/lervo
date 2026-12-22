@@ -1,23 +1,26 @@
 import type { KnowledgeRuleForm } from "@lervo/schemas";
 
 import {
+  deliveryCandidates,
+  fullBlock,
+  KNOWLEDGE_NAMED_DELIVERY,
+  wholeTrigger,
+  type DeliveryCandidate as Candidate,
+} from "./knowledge-delivery-candidates.js";
+import {
   actionDeferredLine,
   deferredLine,
   omittedLine,
   repositoryRuleTooLongLine,
   sessionCountLine,
   titleLine,
+  writtenDeferredLine,
+  writtenFilesLine,
 } from "./knowledge-delivery-lines.js";
-import {
-  knowledgeScopeMatch,
-  type KnowledgeDeliveryActor,
-  type KnowledgeDeliveryTrigger,
+import type {
+  KnowledgeDeliveryActor,
+  KnowledgeDeliveryTrigger,
 } from "./knowledge-delivery-scope.js";
-import {
-  knowledgeRuleBlock,
-  knowledgeRuleRepositoryWide,
-  repositoryRulePartCharacters,
-} from "./knowledge-repository-rule-set.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 /**
@@ -83,29 +86,8 @@ export interface KnowledgeDeliverySelection {
   session: KnowledgeDeliverySessionState;
 }
 
-const WEIGHT_ORDER = { required: 0, normal: 1, reference: 2 } as const;
-/** What a session's delivered set holds for a rule named by ID in place of its text. */
-export const KNOWLEDGE_NAMED_DELIVERY = "named:";
-const NAMED = KNOWLEDGE_NAMED_DELIVERY;
 const MAXIMUM_DELIVERED = 256;
 const MAXIMUM_DENIED_SCOPES = 64;
-
-interface Candidate {
-  rule: KnowledgeRuleProfile;
-  narrowness: number;
-  changed: boolean;
-}
-
-/** Relevance (delivery, "Before an action"): weight, how narrowly the scope matches, used share. */
-function byRelevance(usedShare: ReadonlyMap<string, number>) {
-  return (left: Candidate, right: Candidate) =>
-    WEIGHT_ORDER[left.rule.weight] - WEIGHT_ORDER[right.rule.weight] ||
-    right.narrowness - left.narrowness ||
-    (usedShare.get(right.rule.ruleId) ?? 0) - (usedShare.get(left.rule.ruleId) ?? 0) ||
-    (left.rule.ruleId < right.rule.ruleId ? -1 : left.rule.ruleId > right.rule.ruleId ? 1 : 0);
-}
-
-const fullBlock = (candidate: Candidate) => knowledgeRuleBlock(candidate.rule, candidate.changed);
 
 /**
  * The scopes a write or action delivered rules for: the action itself, or each path pattern of the
@@ -118,15 +100,6 @@ function scopeKeys(trigger: KnowledgeDeliveryTrigger, loaded: readonly Candidate
     for (const pattern of rule.scope.paths.length === 0 ? ["*"] : rule.scope.paths)
       keys.add(`path:${pattern}`);
   return [...keys].sort();
-}
-
-/**
- * Whether the trigger's rules arrive whole (ADR-0729): an action, and a write, which the hook
- * holds until the session has every rule its scope selects. A read never holds anything, so its
- * left-out rules are named and come with the next call their scope matches.
- */
-function wholeTrigger(trigger: KnowledgeDeliveryTrigger): boolean {
-  return trigger.kind === "action" || trigger.kind === "write";
 }
 
 const byRuleId = (left: Candidate, right: Candidate) =>
@@ -153,73 +126,19 @@ function packRepositoryWide(
 }
 
 /**
- * The rules a delivery chooses from, by kind: narrower rules sent in full or as a title line, in
- * relevance order; rules for every action, and those too long for one answer part; and the counts
- * of rules already received and of narrower rules later actions bring.
- */
-function deliveryCandidates(input: {
-  rules: readonly KnowledgeRuleProfile[];
-  trigger: KnowledgeDeliveryTrigger;
-  actor: KnowledgeDeliveryActor;
-  session: KnowledgeDeliverySessionState;
-  answerCharacterLimit?: number;
-  usedShare?: ReadonlyMap<string, number>;
-}) {
-  const { trigger, session } = input;
-  const full: Candidate[] = [];
-  const titles: Candidate[] = [];
-  const wide: Candidate[] = [];
-  const tooLong: Candidate[] = [];
-  const longest =
-    input.answerCharacterLimit === undefined
-      ? Number.POSITIVE_INFINITY
-      : repositoryRulePartCharacters(input.answerCharacterLimit);
-  let alreadyDelivered = 0;
-  let remaining = 0;
-  for (const rule of input.rules) {
-    if (rule.state === "superseded" || rule.state === "retired") continue;
-    if (knowledgeRuleRepositoryWide(rule)) {
-      // Only the full text counts as received: such a rule is never named in place of its text.
-      const held = session.delivered[rule.ruleId];
-      const candidate = { rule, narrowness: 0, changed: held !== undefined };
-      const long = fullBlock(candidate).length > longest;
-      if (held === (long ? `${NAMED}${rule.contentHash}` : rule.contentHash)) alreadyDelivered += 1;
-      else (long ? tooLong : wide).push(candidate);
-      continue;
-    }
-    const narrowness = knowledgeScopeMatch(rule, trigger, input.actor);
-    const received = session.delivered[rule.ruleId];
-    if (narrowness === null) {
-      if (trigger.kind === "session_start" && rule.state === "active" && received === undefined)
-        remaining += 1;
-      continue;
-    }
-    // A rule a read named by ID is not received: a write or action brings it whole (ADR-0729).
-    const named = received === `${NAMED}${rule.contentHash}`;
-    if (received === rule.contentHash || (named && !wholeTrigger(trigger))) {
-      alreadyDelivered += 1;
-      continue;
-    }
-    const candidate = { rule, narrowness, changed: received !== undefined };
-    if (rule.state === "dormant" || rule.weight === "reference") titles.push(candidate);
-    else full.push(candidate);
-  }
-  const order = byRelevance(input.usedShare ?? new Map());
-  full.sort(order);
-  titles.sort(order);
-  return { full, titles, wide, tooLong, alreadyDelivered, remaining };
-}
-
-/**
  * The line for rules left out for space: named by ID, shortening itself to fit `room`, or at an
- * action or write only counted, since its rules arrive whole with its retry (ADR-0729).
+ * action or write only counted, since its rules arrive whole with its retry (ADR-0729), or for
+ * files already written with the next call.
  */
 function leftOutLine(
-  action: boolean,
+  trigger: KnowledgeDeliveryTrigger,
   left: readonly Candidate[],
   room: number,
 ): { text: string; named: number } {
-  if (action) return { text: left.length === 0 ? "" : actionDeferredLine(left.length), named: 0 };
+  if (wholeTrigger(trigger)) {
+    const line = trigger.kind === "written" ? writtenDeferredLine : actionDeferredLine;
+    return { text: left.length === 0 ? "" : line(left.length), named: 0 };
+  }
   return omittedLine(
     left.map((candidate) => candidate.rule.ruleId),
     room,
@@ -236,7 +155,8 @@ function leftOutLine(
  * session has not received, in full whatever its weight, within `repositoryWideCharacterLimit`;
  * the rest are deferred to the next delivery, never left out (ADR-0719). A write or action is
  * denied, with the rules as the reason, while a `required` or `normal` rule it selects is
- * undelivered (ADR-0729), and once per scope for the rules that apply to every action.
+ * undelivered (ADR-0729), and once per scope for the rules that apply to every action. Files an
+ * earlier command wrote bring their rules the same way and deny nothing (ADR-0886).
  */
 export function selectKnowledgeDelivery(input: {
   header: string;
@@ -265,6 +185,7 @@ export function selectKnowledgeDelivery(input: {
   const { full, titles, wide, tooLong, alreadyDelivered, remaining } = deliveryCandidates(input);
 
   const parts = [input.header];
+  if (trigger.kind === "written" && full.length > 0) parts.push(writtenFilesLine(trigger.paths));
   const loaded: Candidate[] = [];
   const shown: Candidate[] = [];
   const omitted: Candidate[] = [];
@@ -294,7 +215,7 @@ export function selectKnowledgeDelivery(input: {
           input.wholeCharacterLimit - wideParts.join("\n\n").length - "\n\n".length,
         )
       : input.characterLimit;
-  const reserve = (left: readonly Candidate[]) => [leftOutLine(action, left, 0).text, countLine];
+  const reserve = (left: readonly Candidate[]) => [leftOutLine(trigger, left, 0).text, countLine];
   for (const [index, candidate] of full.entries()) {
     const block = fullBlock(candidate);
     const rest = [...omitted, ...full.slice(index + 1), ...titles];
@@ -317,7 +238,7 @@ export function selectKnowledgeDelivery(input: {
   if (lines.length > 0) parts.push(`Also applies; read before relying on it:\n${lines.join("\n")}`);
   const room = limit - length([countLine]) - 2 * "\n\n".length;
   const actionDeferred = action ? [...omitted] : [];
-  const leftOut = leftOutLine(action, omitted, room);
+  const leftOut = leftOutLine(trigger, omitted, room);
   parts.push(leftOut.text);
   const ruleForms = [
     ...inForm([...loaded, ...everywhere.loaded], "full"),
@@ -341,7 +262,9 @@ export function selectKnowledgeDelivery(input: {
   const fullRule = (candidate: Candidate) => full.includes(candidate);
   const deny =
     keys.some((key) => !session.deniedScopes.includes(key)) ||
-    (action && (loaded.some(fullRule) || actionDeferred.some(fullRule)));
+    (action &&
+      trigger.kind !== "written" &&
+      (loaded.some(fullRule) || actionDeferred.some(fullRule)));
   const delivered = { ...session.delivered };
   for (const candidate of [...loaded, ...shown])
     delivered[candidate.rule.ruleId] = candidate.rule.contentHash;
@@ -352,7 +275,7 @@ export function selectKnowledgeDelivery(input: {
       tooLong.includes(candidate) ||
       (!action && `${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit)
     )
-      delivered[candidate.rule.ruleId] = `${NAMED}${candidate.rule.contentHash}`;
+      delivered[candidate.rule.ruleId] = `${KNOWLEDGE_NAMED_DELIVERY}${candidate.rule.contentHash}`;
   const nothing = loaded.length + shown.length + omitted.length === 0;
   const text = parts.filter((part) => part !== "").join("\n\n");
   return {

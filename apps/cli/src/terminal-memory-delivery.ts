@@ -38,9 +38,9 @@ import {
 
 import {
   readTerminalKnowledgeSession,
-  withPendingObservation,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { withPendingObservation } from "./terminal-pending-observation.js";
 
 export interface SessionMemory {
   /** The entries that reach the agent, then those a handoff gave this session. */

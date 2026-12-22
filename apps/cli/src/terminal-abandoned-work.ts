@@ -55,6 +55,8 @@ export type TerminalWorkName =
   /** A turn's judgment against the owner rules (ADR-0738), bounded by the handler's time left. */
   | "turn_judgment"
   | "turn_rules_end"
+  /** The look at `Stop` for files the turn's shell commands wrote (ADR-0886). */
+  | "turn_writes"
   | "unchecked_record"
   | "unchecked_write"
   /** The context server's own warming, which a hook waits for before it runs. */
