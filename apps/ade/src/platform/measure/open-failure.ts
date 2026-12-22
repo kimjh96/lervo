@@ -5,8 +5,7 @@
 // or serves it with its provider, waits for the scene's first report that the conversation shows,
 // and then serves one `without-provider` in its place, so the reconnect fails over shown rows.
 
-import { HISTORY } from "./earlier";
-import { LOG, nextPaint, openWorkspace, type Report, rounded, waitFor } from "./page";
+import { HISTORY, LOG, nextPaint, openWorkspace, type Report, rounded, waitFor } from "./page";
 
 /** How long the conversation or the failure takes to show at most, past the open's deadline. */
 const SHOWN_MS = 60_000;

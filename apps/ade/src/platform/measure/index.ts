@@ -6,12 +6,8 @@
 import { captureScenes } from "./capture";
 import { chunkRestart } from "./chunk-restart";
 import { watchCovered } from "./covered";
-import { dragBusy } from "./drag-busy";
-import { earlierHeld } from "./earlier-held";
-import { earlierPages, pageKeys } from "./earlier";
 import { longConversation } from "./layout";
 import { openFailure } from "./open-failure";
-import { pastEnd } from "./past-end";
 import {
   LOG,
   nextPaint,
@@ -24,9 +20,7 @@ import {
   type,
   waitFor,
 } from "./page";
-import { roomWatch } from "./room-watch";
 import { watchStartup } from "./startup";
-import { streamingBelow, streamingNearEnd } from "./streaming-below";
 
 /** The session host's messages, as the composition root's client delivers them. */
 interface HostMessages {
@@ -284,28 +278,6 @@ async function keystroke(): Promise<Report> {
   };
 }
 
-/**
- * The room a room scene reads, as the shell injected it from `LERVO_ADE_MEASURE_ROOM`: the
- * project's name, a slash, and the room's title. Titles repeat across projects, so a room without
- * its project refuses.
- */
-function room(): { project: string; title: string } {
-  const named = (globalThis as { __LERVO_MEASURE__?: { room?: string | null } }).__LERVO_MEASURE__
-    ?.room;
-  if (typeof named !== "string") throw new Error("measure_room_unnamed");
-  const slash = named.indexOf("/");
-  if (slash <= 0 || slash === named.length - 1) throw new Error("measure_room_project_unnamed");
-  return { project: named.slice(0, slash), title: named.slice(slash + 1) };
-}
-
-/** Runs a room scene over the named room. */
-function inRoom(scene: (title: string, project: string) => Promise<Report>): () => Promise<Report> {
-  return () => {
-    const { project, title } = room();
-    return scene(title, project);
-  };
-}
-
 const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "cold-start": coldStart,
   "idle-visible": (host) => idle("field", host),
@@ -316,33 +288,10 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   conversation,
   "long-conversation-light": () => longConversation("light"),
   "long-conversation-dark": () => longConversation("dark"),
-  "earlier-pages-light": () => earlierPages("light"),
-  "earlier-pages-dark": () => earlierPages("dark"),
-  "page-keys-light": () => pageKeys("light"),
-  "page-keys-dark": () => pageKeys("dark"),
-  // The scripted core is held by whoever runs these, so an earlier read fails (earlier-held.ts).
-  "earlier-held-light": () => earlierHeld("light"),
-  "earlier-held-dark": () => earlierHeld("dark"),
-  "streaming-below-light": () => streamingBelow("light"),
-  "streaming-below-dark": () => streamingBelow("dark"),
-  "streaming-near-end-light": () => streamingNearEnd("light"),
-  "streaming-near-end-dark": () => streamingNearEnd("dark"),
-  "drag-busy-light": () => dragBusy("light"),
-  "drag-busy-dark": () => dragBusy("dark"),
   // The runner serves the scripted core without its provider, from the start or in place of one
   // that showed the conversation, so the open or the reconnect fails (open-failure.ts).
   "open-failure-light": () => openFailure("light", "open-failure-light"),
   "open-failure-dark": () => openFailure("dark", "open-failure-dark"),
-  // The last row grows under the reader outside any commit, so the list draws past its end.
-  "past-end-light": () => pastEnd("light"),
-  "past-end-dark": () => pastEnd("dark"),
-  // The same reads over a room of the app's own session host, which they only scroll.
-  "room-earlier-pages-light": inRoom((title, project) => earlierPages("light", title, project)),
-  "room-earlier-pages-dark": inRoom((title, project) => earlierPages("dark", title, project)),
-  "room-page-keys-light": inRoom((title, project) => pageKeys("light", title, project)),
-  "room-page-keys-dark": inRoom((title, project) => pageKeys("dark", title, project)),
-  "room-watch-light": inRoom((title, project) => roomWatch("light", title, project)),
-  "room-watch-dark": inRoom((title, project) => roomWatch("dark", title, project)),
   // Started through LaunchServices by a harness that replaces the program (chunk-restart.ts).
   "chunk-restart-light": () => chunkRestart("light", "chunk-restart-light"),
   "chunk-restart-dark": () => chunkRestart("dark", "chunk-restart-dark"),
