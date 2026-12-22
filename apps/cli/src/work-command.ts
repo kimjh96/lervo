@@ -38,6 +38,7 @@ import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
 import { keepProblemReason } from "./work-problem-reason.js";
+import { keepSentBackLesson } from "./work-sent-back-lesson.js";
 import {
   judgeWorkRoleChecks,
   roleCheckSubject,
@@ -157,7 +158,7 @@ export async function runWorkCommand(
         action === "done" &&
         record.worker.kind === "agent" &&
         record.worker.agentId !== caller.agent.agentId;
-      const beside = await keepBesideMove(context, roots, record, move, environment);
+      const beside = await keepBesideMove(context, roots, ledger, record, move, environment);
       const roleChecks = await judgedRoleChecks(action!, move, ledger, record, roots.evidenceRoot);
       const notes = [...beside, unanswered].filter((line) => line !== "");
       if (json) warnings.push(...notes);
@@ -258,13 +259,15 @@ async function judgedRoleChecks(
 /**
  * What a written move keeps beside it, each in its own store: what the agent learned (ADR-0726
  * decision 1, in its own words; the record and its verdicts already say what was done), a
- * problem's reason for each record it sends back (pli_58e7f215), and the owner rule results the
+ * problem's reason for each record it sends back (pli_58e7f215) and as its author's lesson
+ * (ADR-0885), and the owner rule results the
  * move gathered (ADR-0743, counted only for a move that was written). Each note says what could not
  * be kept; the move stands either way.
  */
 async function keepBesideMove(
   context: Context,
   roots: { readonly evidenceRoot: string; readonly executionRoot: string },
+  ledger: ReturnType<typeof readWorkLedger>,
   record: WorkRecord,
   move: Parameters<BeforeMove>[0],
   environment: NodeJS.ProcessEnv,
@@ -280,6 +283,18 @@ async function keepBesideMove(
         );
   const reason = { move, by: context.caller.agent, at: context.now.toISOString() };
   const unkept = await keepProblemReason(values.problem, reason, environment);
+  const untaught =
+    values.problem === undefined || !written
+      ? ""
+      : await keepSentBackLesson(values.problem, {
+          storage: context.storage,
+          roots,
+          ledger,
+          review: record,
+          reviewer: context.caller.agent,
+          commit: values.commit ?? null,
+          now: context.now,
+        });
   const uncounted = written ? await recordRulePoints(roots.evidenceRoot, context.rulePoints) : "";
-  return [learned, unkept, uncounted];
+  return [learned, unkept, untaught, uncounted];
 }

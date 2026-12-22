@@ -65,6 +65,7 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
       return (
         nullable(v.firstSafetyPath, text) &&
         ["stale", "evaluated", "unevaluated", "unknown"].every((k) => nullable(v[k], count)) &&
+        (v.verificationDue === undefined || nullable(v.verificationDue, count)) &&
         [
           "evaluationObservedAt",
           "evaluationValidUntil",

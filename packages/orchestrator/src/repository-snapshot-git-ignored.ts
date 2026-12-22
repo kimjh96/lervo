@@ -1,6 +1,6 @@
 // Git's ignored paths for a snapshot, and why they could not be established (pli_5b554789).
 import { gitTimeout } from "./repository-snapshot-git.js";
-import { runSnapshotGit } from "./repository-snapshot-git-run.js";
+import { gitFoundNoRepository, runSnapshotGit } from "./repository-snapshot-git-run.js";
 
 /** The Git process an ignored-path miss happened in. */
 type IgnoredPathsGitCommand = "work_tree_probe" | "ignored_listing";
@@ -89,17 +89,6 @@ function gitMiss(
   };
 }
 
-function outsideRepository(error: unknown): boolean {
-  const failure = error as { code?: unknown; stderr?: unknown } | null;
-  return (
-    failure?.code === 128 &&
-    typeof failure.stderr === "string" &&
-    /^fatal: not a git repository \(or any of the parent directories\): \.git\r?\n?$/u.test(
-      failure.stderr,
-    )
-  );
-}
-
 const GIT_COMMANDS: Record<IgnoredPathsGitCommand, string> = {
   work_tree_probe: "git rev-parse --is-inside-work-tree",
   ignored_listing: "git ls-files --others --ignored",
@@ -162,7 +151,7 @@ export async function repositorySnapshotGitIgnoredPaths(
     inside = probe.trim();
   } catch (error) {
     unused.abort();
-    if (outsideRepository(error)) return { status: "available", paths: new Set() };
+    if (gitFoundNoRepository(error)) return { status: "available", paths: new Set() };
     return { status: "unavailable", miss: gitMiss(error, "work_tree_probe", probeLimit) };
   }
   if (inside !== "true") {
