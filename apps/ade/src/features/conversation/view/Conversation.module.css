@@ -94,8 +94,9 @@
 
 /* A conversation placed after its view arrived fades in on its own; one placed while its view
    arrives shows with it, on the view's clock alone. The reply card stays where it is (ADE motion,
-   "Switching workspaces"). */
-.list[data-placed="arrive"] {
+   "Switching workspaces"). The view fades and rises, not the list in it: a list that rose made what
+   scrolls 4 px longer, and the view followed its end there and back (pli_4b6e6082). */
+.scroller:has(> .list[data-placed="arrive"]) {
   animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 

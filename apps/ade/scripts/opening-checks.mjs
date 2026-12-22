@@ -4,8 +4,9 @@
 // already seen, so "Opening the conversation" came up over the messages 300 ms after the opening
 // and stayed until about 1 s (scroll scene 14 in the real window, pli_9713a311). The list once showed
 // before it had come to its end, 22 px short of it for a frame, and read its first place as the top,
-// so each opening loaded an earlier page too.
-/* global document, DOMMatrix, getComputedStyle, requestAnimationFrame -- handed to the page */
+// so each opening loaded an earlier page too. It then waited for its end to hold still, so one opened
+// while a reply grew each frame stayed hidden until the reply stopped (pli_4b6e6082).
+/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 /** Before the wait is named (300 ms), as a kept page lands, and well after its words are whole. */
@@ -36,9 +37,8 @@ const followOpening = (page, theme, messages, afterMs) =>
           if (painted(list) === 0) return null;
           const last = rows.reduce((a, b) => (+a.dataset.index > +b.dataset.index ? a : b));
           const log = list.parentElement;
-          // The list rises into its place as it fades in; that is its entrance, not a wrong place.
-          const rise = new DOMMatrix(getComputedStyle(list).transform).m42;
-          return last.getBoundingClientRect().bottom - rise - log.getBoundingClientRect().top;
+          // In the view, which rises as it fades in: that is its entrance, not a wrong place.
+          return last.getBoundingClientRect().bottom - log.getBoundingClientRect().top;
         };
         const start = performance.now();
         const frames = [];
@@ -69,7 +69,64 @@ const followOpening = (page, theme, messages, afterMs) =>
     [theme, messages, afterMs, FOLLOWED_MS],
   );
 
+/** What a working agent brings each frame while a conversation opens. */
+const BUSY = { "a reply grows": "grow", "a tool line arrives": "arrive" };
+/** How long the agent keeps working after the window lands, in ms. */
+const BUSY_MS = 1000;
+/** The longest the list may stay hidden after its window lands, in ms: a few slow frames. */
+const HIDDEN_MS = 300;
+
+/**
+ * Opens a conversation whose agent works each frame from the landing on, and reads every frame.
+ * Answers how long after the landing the list first showed, or null, and how far above its end the
+ * view stood in the worst frame from then on.
+ */
+const openWhileBusy = (page, theme, messages, kind) =>
+  page.evaluate(
+    ([mode, count, change, until]) =>
+      new Promise((done) => {
+        globalThis.__mainArea.open(mode);
+        setTimeout(() => {
+          globalThis.__mainArea.deliverPage(count);
+          let at = 20_000;
+          if (change === "grow") globalThis.__mainArea.arrive("growing", at);
+          const landed = performance.now();
+          let shown = null;
+          let off = 0;
+          const frame = () => {
+            const passed = performance.now() - landed;
+            const log = document.querySelector('main [role="log"]');
+            const list = log?.firstElementChild;
+            const shows =
+              list?.querySelector("[data-index]") != null &&
+              getComputedStyle(list).visibility !== "hidden";
+            if (shows) {
+              shown ??= Math.round(passed);
+              off = Math.max(off, log.scrollHeight - log.clientHeight - log.scrollTop);
+            }
+            if (passed > until) return done({ shown, off });
+            if (change === "grow") globalThis.__mainArea.grow(at);
+            else globalThis.__mainArea.arrive("tool", (at += 1));
+            requestAnimationFrame(frame);
+          };
+          frame();
+        }, 100);
+      }),
+    [theme, messages, kind, BUSY_MS],
+  );
+
 export const openingChecks = (theme, messages) => [
+  ...Object.entries(BUSY).flatMap(([what, kind]) =>
+    [1, messages].map((count) => [
+      `a conversation of ${count} messages opened while ${what} each frame shows at its end, in ${theme}`,
+      async (page) => {
+        const { shown, off } = await openWhileBusy(page, theme, count, kind);
+        assert.ok(shown !== null, `${theme}: the list stayed hidden for ${BUSY_MS} ms`);
+        assert.ok(shown <= HIDDEN_MS, `${theme}: the list stayed hidden for ${shown} ms`);
+        assert.ok(off <= 1, `${theme}: the view stood ${off} px above the end`);
+      },
+    ]),
+  ),
   ...LANDS.map(({ when, afterMs, named }) => [
     `a conversation that lands ${when} shows whole at its end, with no opening words left over it, in ${theme}`,
     async (page) => {

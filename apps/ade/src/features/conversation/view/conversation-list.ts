@@ -185,9 +185,13 @@ function useEdges(
  * showed "Jump to latest" at the end for about 0.2 s (pli_9713a311).
  *
  * Returns whether the list has settled: the virtualizer has the rows at the end measured and the
- * view at the end they make, which takes it a few frames from the first rows' estimates. Until then
- * every change goes to the end and no scroll is the reader's. A reader who takes the scroll over
- * meanwhile settles it where they are.
+ * view at the end they make (`showsItsEnd`), which takes it a few frames from the first rows'
+ * estimates. Until then every change goes to the end and no scroll is the reader's. A reader who
+ * takes the scroll over meanwhile settles it where they are.
+ *
+ * It is read at each commit, not only told by the virtualizer: that answers once the end has held
+ * still for two frames, so a conversation opened on a reply that grew each frame stayed hidden for
+ * as long as the reply grew (pli_4b6e6082).
  */
 function useEndInView(
   scroller: RefObject<HTMLDivElement | null>,
@@ -248,6 +252,15 @@ function useEndInView(
     observer.observe(element);
     return () => observer.disconnect();
   }, [scroller, goToEnd, rests, reachesEnd]);
+  // Read from the layout each commit made, so the list shows before that commit paints.
+  const laid = useEffectEvent((element: HTMLElement) => {
+    if (!settled && showsItsEnd(virtualizer, element)) setSettled(true);
+  });
+  useLayoutEffect(() => {
+    // Only a commit's layout tells it, and it settles once.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (scroller.current !== null) laid(scroller.current);
+  });
   // Last, and after every commit, so the effects above judge by the layout before theirs.
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -264,6 +277,25 @@ function useEndInView(
     };
   });
   return settled;
+}
+
+/**
+ * Whether the view shows the list's end as it is: at the end of the length the list knows now, with
+ * the rows from the view's top to the last one mounted and measured, so none stands at an estimate.
+ */
+function showsItsEnd(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  element: HTMLElement,
+): boolean {
+  const rows = virtualizer.getVirtualItems();
+  const first = rows[0];
+  return (
+    first !== undefined &&
+    (first.index === 0 || first.start <= element.scrollTop) &&
+    rows.at(-1)?.index === virtualizer.options.count - 1 &&
+    rows.every(({ key }) => virtualizer.itemSizeCache.has(key)) &&
+    standsAtEnd(element.scrollTop, virtualizer.getTotalSize() - element.clientHeight)
+  );
 }
 
 /** The farthest an element scrolls. */

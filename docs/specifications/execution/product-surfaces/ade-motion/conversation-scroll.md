@@ -77,7 +77,13 @@ One more was found by the opening scene in a real window, and measured on the sa
 
 9. **A long conversation opened away from its end and jumped to it.** The list showed in the commit that first had rows, before the rows at the end were measured. The newest row was 71 to 103 px from its place for 2 to 9 frames in all 12 openings measured. The list also asked for an earlier page at each opening, because the scroll offset still read as the top.
 
-The list now stays hidden until its trip to the end has settled, which the virtualizer reports, and asks for pages only after that. The newest row then stood within 1 px of its place in every shown frame of 12 openings, and no page was asked for. The list shows a few frames later than before.
+The list first stayed hidden until the virtualizer reported that its trip to the end had settled (`61c6d285e`), and asked for pages only after that. That added a cause of its own, found in review and measured on the same page (pli_4b6e6082):
+
+- **A conversation opened while its reply grew stayed hidden until the reply stopped.** The virtualizer calls a trip settled after two frames in which nothing moved, and a reply that grows each frame leaves none. The list was still hidden after 1,000 ms.
+
+The list now shows in the first commit where every row from the view's top to the last is measured and the view stands at the end (`showsItsEnd`). In review's reproduction, with a reply growing or tool lines arriving, it then showed in the first frame of every opening, at its end.
+
+Showing that early brought cause 2 back in another place: the opening list itself rose 4 px inside the view that scrolls, which made the content 4 px longer, and the view followed its end there and back. The view now fades and rises as one, and nothing inside it does.
 
 One more was found by the fast reading scene with late pages, in a real window:
 
@@ -95,7 +101,7 @@ This makes the held amount smaller, not zero.
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, moved to where the first of them starts, inside a box as tall as every row.
-- **An opening list** is hidden until the virtualizer reports that it settled at the end (`useEndInView`). It then fades in, unless it continues a view already shown, and the edges start to ask for pages.
+- **An opening list** is hidden until every row in view is measured and the view stands at the end (`showsItsEnd`, `useEndInView`), whether or not a reply is growing. The view that holds it then fades in, unless it continues a view already shown, and the edges start to ask for pages.
 - **Above the reader**, a row that is measured or an earlier page that lands is kept from moving the row being read by the virtualizer (`anchorTo: "end"`).
 - **At the live end**, within 4 px of it (`END_PX`), the virtualizer follows a row that grows. The list goes to the end itself in the commit that changes its rows, wherever a row joins, or the room the dock covers, which is its end padding (`useDockRoom`, `useEndInView`). It is judged by where the element stood just before that commit, not by the last scroll event. "Jump to latest" shows by the same judgment, so rows that grow never bring it.
 - **Below the reader**, a row that grows, is measured, or arrives moves nothing in view, because the layout runs from the top.
