@@ -6,11 +6,10 @@ import { parseArgs, promisify } from "node:util";
 import * as prettier from "prettier";
 
 import {
-  formatIgnoreOutsideFrozenList,
   frozenFormatListProblems,
-  frozenFormatPathsIn,
   lervoLifecycleOwnedFormatPaths,
 } from "./lib/format-ownership.mjs";
+import { formatIgnoreOutsideFrozenList, frozenFormatPathsIn } from "./lib/frozen-format-list.mjs";
 
 const execFile = promisify(execFileCallback);
 
