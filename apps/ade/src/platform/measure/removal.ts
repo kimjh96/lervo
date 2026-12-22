@@ -18,6 +18,8 @@ const REMOVE = '[aria-label="Remove workspace"]';
 const CONFIRM = "Remove";
 /** The sidebar's way to the start screen. */
 const NEW_WORK = "New work";
+/** The note's retry ("start.unreadFolders.again"). */
+const CHECK_AGAIN = "Check again";
 
 const header = () => document.querySelector<HTMLElement>("main header");
 
@@ -50,8 +52,11 @@ export const PARTLY_REMOVED: Removed = { title: "Stream a long reply" };
 /** Removed, with a folder left. */
 const LEAVES_A_FOLDER: Removed = { title: "Tidy the deploy checks", project: "shiflo" };
 
-/** Removed without its work handed on, and the read of what it left fails. */
-const LEAVES_UNKNOWN: Removed = { title: "Echo in the terminal", terminal: true };
+/**
+ * Refused first with `worktrees_unreadable`, then removed without its work handed on. The first
+ * read of what it left fails with `worktrees_unreadable`, the next `workspace_members_unknown`.
+ */
+export const UNREADABLE: Removed = { title: "Echo in the terminal", terminal: true };
 
 /** Opens `workspace` in a window of `size`, and answers its trash button at rest. */
 async function opened(workspace: Removed, size: WindowSize): Promise<HTMLElement> {
@@ -114,12 +119,31 @@ export async function folderLeft(size: WindowSize): Promise<Report> {
   };
 }
 
-/** Removes a workspace of which nothing says what it left, and reports the start screen's note. */
-export async function foldersUnread(size: WindowSize): Promise<Report> {
-  await confirmed(await opened(LEAVES_UNKNOWN, size));
-  const alert = await waitFor(() => document.querySelector<HTMLElement>('[role="alert"]'));
+/** A button of the start screen's note, by its words. */
+const noteButton = (words: string) =>
+  [...document.querySelectorAll<HTMLElement>('main [role="status"] button')].find(
+    (button) => button.textContent?.trim() === words,
+  ) ?? null;
+
+/**
+ * Removes a workspace whose folders could not be read at first, on the second try, and reports the
+ * start screen's note about what that left. `again` presses the note's Check again first.
+ */
+export async function foldersUnread(size: WindowSize, again = false): Promise<Report> {
+  const remove = await opened(UNREADABLE, size);
+  await confirmed(remove);
+  const refusal = (code: string) =>
+    waitFor(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('[role="alert"]')].find((alert) =>
+          alert.textContent?.includes(code),
+        ) ?? null,
+    );
+  await refusal("worktrees_unreadable");
   await rest();
-  const refusal = { refusal: edges(alert), refused: alert.textContent ?? "" };
+  await confirmed(await waitFor(() => header()?.querySelector<HTMLElement>(REMOVE) ?? null));
+  await refusal("work_not_handed_on");
+  await rest();
   const start = await waitFor(
     () =>
       [...document.querySelectorAll<HTMLElement>("nav button")].find((button) =>
@@ -132,8 +156,15 @@ export async function foldersUnread(size: WindowSize): Promise<Report> {
     document.querySelector<HTMLElement>('main [role="status"]:has(button)'),
   );
   await rest();
+  if (again) {
+    const check = await waitFor(() => noteButton(CHECK_AGAIN));
+    check.click();
+    await waitFor(() =>
+      notice.textContent?.includes("workspace_members_unknown") ? notice : null,
+    );
+    await rest();
+  }
   return {
-    ...refusal,
     windowWidth: innerWidth,
     notice: edges(notice),
     said: notice.textContent ?? "",

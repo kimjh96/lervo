@@ -146,5 +146,33 @@
       "type": 0,
       "value": "Checking for left folders"
     }
+  ],
+  "start.unreadFolders.workspace_members_unknown": [
+    {
+      "type": 0,
+      "value": "A removal may have left agents' folders on disk, but Lervo no longer has the records that name them. To look for them, run git worktree list in the project. ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")"
+    }
+  ],
+  "start.unreadFolders.worktrees_unreadable": [
+    {
+      "type": 0,
+      "value": "A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again. ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")"
+    }
   ]
 }

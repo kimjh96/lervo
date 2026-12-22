@@ -492,6 +492,26 @@ describe("the folders of a removal whose answer names none (ADR-0884)", () => {
     expect(unreadNotice([gone])).toEqual({ code: "workspace_not_found", retries: false });
     expect(unreadNotice([gone, late])).toEqual({ code: "application_timeout", retries: true });
     expect(unreadNotice([{ ...gone, code: "command_unsupported" }])?.retries).toBe(false);
+    expect(unreadNotice([{ ...gone, code: "workspace_members_unknown" }])?.retries).toBe(false);
+    expect(unreadNotice([{ ...gone, code: "worktrees_unreadable" }])?.retries).toBe(true);
+  });
+
+  it("keep what is unknown of an earlier removal when a later one cannot be read either", async () => {
+    const earlier = { workspaceId: "wsp_b", code: "worktrees_unreadable" };
+    useLeftFolders.setState({ unread: [earlier] });
+    const fails = core(refused("work_not_handed_on"), async () => {
+      throw refused("workspace_members_unknown");
+    });
+    useWorkspaceStore.setState({ workspaces: [workspace] });
+    const input = { host: host("hangs").fake, commands: fails, lists, workspaceId: "wsp_a" };
+    await expect(retireWorkspace(input)).rejects.toThrow();
+    const later = { workspaceId: "wsp_a", code: "workspace_members_unknown" };
+    await vi.waitFor(() => expect(useLeftFolders.getState().unread).toEqual([earlier, later]));
+    // Dismiss takes what the notice said; the other reason was not shown yet, so it comes next.
+    useLeftFolders.getState().dismissUnread();
+    expect(useLeftFolders.getState().unread).toEqual([later]);
+    useLeftFolders.getState().dismissUnread();
+    expect(useLeftFolders.getState().unread).toEqual([]);
   });
 });
 

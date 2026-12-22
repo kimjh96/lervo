@@ -18,12 +18,16 @@ pub const HISTORY_SESSION: &str = "ses_history";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Removal {
     /// The refusal's code: `workspace_holds_only_copy` for a folder that may hold an only copy
-    /// (ADR-0867), `workspace_partly_removed` when something stopped it on the way (ADR-0884), and
+    /// (ADR-0867), `worktrees_unreadable` when its folders could not be read,
+    /// `workspace_partly_removed` when something stopped it on the way (ADR-0884), and
     /// `work_not_handed_on` when it was removed but its work was not handed on.
     Refused(&'static str),
     /// It is removed, and its answer names the folder Lervo left (ADR-0884).
     Removed,
 }
+
+/// The folder a removal left, if any, or the code of a read that failed.
+type Left = Result<Option<&'static str>, &'static str>;
 
 struct Workspace {
     id: &'static str,
@@ -33,10 +37,11 @@ struct Workspace {
     branch: &'static str,
     title: &'static str,
     mode: ConversationMode,
-    removal: Removal,
-    /// What `workspace.left` answers after the removal: the folder that stays, or the code of the
-    /// read's own failure, after which what was left is unknown.
-    left: Result<Option<&'static str>, &'static str>,
+    /// What each removal in turn answers; the last answer repeats.
+    removals: &'static [Removal],
+    /// What each `workspace.left` in turn answers after a removal, and the last again: the folder
+    /// that stays, or the code of the read's own failure, after which what was left is unknown.
+    left: &'static [Left],
 }
 
 static WORKSPACES: [Workspace; 4] = [
@@ -48,8 +53,8 @@ static WORKSPACES: [Workspace; 4] = [
         branch: "desktop-design",
         title: "Design the desktop app",
         mode: ConversationMode::Native,
-        removal: Removal::Refused("workspace_holds_only_copy"),
-        left: Ok(None),
+        removals: &[Removal::Refused("workspace_holds_only_copy")],
+        left: &[Ok(None)],
     },
     Workspace {
         id: "wks_stream",
@@ -59,8 +64,8 @@ static WORKSPACES: [Workspace; 4] = [
         branch: "stream-replies",
         title: "Stream a long reply",
         mode: ConversationMode::Native,
-        removal: Removal::Refused("workspace_partly_removed"),
-        left: Ok(Some("/Users/lervo/worktrees/lervo/stream-replies")),
+        removals: &[Removal::Refused("workspace_partly_removed")],
+        left: &[Ok(Some("/Users/lervo/worktrees/lervo/stream-replies"))],
     },
     Workspace {
         id: "wks_echo",
@@ -70,8 +75,14 @@ static WORKSPACES: [Workspace; 4] = [
         branch: "terminal-echo",
         title: "Echo in the terminal",
         mode: ConversationMode::Cli,
-        removal: Removal::Refused("work_not_handed_on"),
-        left: Err("git_failed"),
+        removals: &[
+            Removal::Refused("worktrees_unreadable"),
+            Removal::Refused("work_not_handed_on"),
+        ],
+        left: &[
+            Err("worktrees_unreadable"),
+            Err("workspace_members_unknown"),
+        ],
     },
     Workspace {
         id: "wks_deploy",
@@ -81,8 +92,8 @@ static WORKSPACES: [Workspace; 4] = [
         branch: "deploy-checks",
         title: "Tidy the deploy checks",
         mode: ConversationMode::Native,
-        removal: Removal::Removed,
-        left: Ok(Some("/Users/lervo/worktrees/shiflo/deploy-checks")),
+        removals: &[Removal::Removed],
+        left: &[Ok(Some("/Users/lervo/worktrees/shiflo/deploy-checks"))],
     },
 ];
 
@@ -100,6 +111,10 @@ pub enum Provider {
 /// and `workspace.list` reports it, so the interface's mode switch round-trips.
 pub struct InterfaceCore {
     modes: Mutex<HashMap<&'static str, ConversationMode>>,
+    /// How often each workspace was asked to be removed.
+    removals: Asked,
+    /// How often each workspace was asked what its removal left.
+    reads: Asked,
     provider: Provider,
 }
 
@@ -107,6 +122,8 @@ impl InterfaceCore {
     pub fn new(provider: Provider) -> Self {
         Self {
             modes: Mutex::default(),
+            removals: Asked::default(),
+            reads: Asked::default(),
             provider,
         }
     }
@@ -117,6 +134,32 @@ impl InterfaceCore {
             .ok()
             .and_then(|modes| modes.get(workspace.id).copied())
             .unwrap_or(workspace.mode)
+    }
+
+    /// The folders the removal of `workspace` left, as `leftWorktrees` lists them.
+    fn left(&self, workspace: &Workspace) -> Result<Value, Failure> {
+        let folder = self.reads.next(workspace.id, workspace.left)?;
+        let folders = folder.map_err(refused)?;
+        let folders = folders
+            .iter()
+            .map(|path| json!({ "workspaceId": workspace.id, "path": path }));
+        Ok(folders.collect())
+    }
+}
+
+/// How often each workspace was asked one thing, by its ID.
+#[derive(Default)]
+struct Asked(Mutex<HashMap<&'static str, usize>>);
+
+impl Asked {
+    /// The next of `answers` for `id`; the last one repeats.
+    fn next<T: Copy>(&self, id: &'static str, answers: &[T]) -> Result<T, Failure> {
+        let failed = || Failure::new(FailureCode::ApplicationFailed);
+        let mut asked = self.0.lock().map_err(|_| failed())?;
+        let turn = asked.entry(id).or_default();
+        let answer = answers.get(*turn).or(answers.last()).copied();
+        *turn += 1;
+        answer.ok_or_else(failed)
     }
 }
 
@@ -208,19 +251,19 @@ impl Core for InterfaceCore {
             // words can be seen in the real window.
             "workspace.retire" => {
                 let workspace = named(&arguments)?;
-                match workspace.removal {
+                match self.removals.next(workspace.id, workspace.removals)? {
                     Removal::Refused(code) => return Err(refused(code)),
                     Removal::Removed => json!({
                         "workspaceId": workspace.id,
                         "worktree": "absent",
                         "branch": "kept",
-                        "leftWorktrees": left(workspace)?,
+                        "leftWorktrees": self.left(workspace)?,
                     }),
                 }
             }
             "workspace.left" => {
                 let workspace = named(&arguments)?;
-                json!({ "workspaceId": workspace.id, "leftWorktrees": left(workspace)? })
+                json!({ "workspaceId": workspace.id, "leftWorktrees": self.left(workspace)? })
             }
             _ => return Err(Failure::new(FailureCode::ApplicationFailed)),
         };
@@ -249,15 +292,6 @@ fn refused(code: &str) -> Failure {
         core_code: Some(code.to_owned()),
         ..Failure::new(FailureCode::ApplicationFailed)
     }
-}
-
-/// The folders the removal of `workspace` left, as `leftWorktrees` lists them.
-fn left(workspace: &Workspace) -> Result<Value, Failure> {
-    let folders = workspace.left.map_err(refused)?;
-    let folders = folders
-        .iter()
-        .map(|path| json!({ "workspaceId": workspace.id, "path": path }));
-    Ok(folders.collect())
 }
 
 fn listed(workspace: &Workspace, mode: ConversationMode) -> Value {
@@ -306,27 +340,30 @@ mod tests {
         assert!(offered);
         for workspace in &WORKSPACES {
             let named = Map::from_iter([("workspaceId".to_owned(), json!(workspace.id))]);
-            match (
-                core.command("workspace.retire", named.clone()).await,
-                workspace.removal,
-            ) {
-                (Err(failure), Removal::Refused(code)) => {
-                    assert_eq!(failure.core_code.as_deref(), Some(code));
+            // One more than there are answers, since the last one repeats.
+            for removal in workspace.removals.iter().chain(workspace.removals.last()) {
+                let answer = core.command("workspace.retire", named.clone()).await;
+                match (answer, removal) {
+                    (Err(failure), Removal::Refused(code)) => {
+                        assert_eq!(failure.core_code.as_deref(), Some(*code));
+                    }
+                    (Ok(outcome), Removal::Removed) => {
+                        let path = outcome.result["leftWorktrees"][0]["path"].as_str();
+                        assert_eq!(Ok(path), workspace.left[0]);
+                    }
+                    _ => panic!("{} answered another way", workspace.id),
                 }
-                (Ok(outcome), Removal::Removed) => {
-                    let path = outcome.result["leftWorktrees"][0]["path"].as_str();
-                    assert_eq!(Ok(path), workspace.left);
-                }
-                _ => panic!("{} answered another way", workspace.id),
             }
-            let read = core.command("workspace.left", named).await;
-            let read = read.map(|outcome| outcome.result["leftWorktrees"].clone());
-            match (read, workspace.left) {
-                (Ok(folders), Ok(path)) => assert_eq!(folders[0]["path"].as_str(), path),
-                (Err(failure), Err(code)) => {
-                    assert_eq!(failure.core_code.as_deref(), Some(code));
+            for left in workspace.left.iter().chain(workspace.left.last()) {
+                let read = core.command("workspace.left", named.clone()).await;
+                let read = read.map(|outcome| outcome.result["leftWorktrees"].clone());
+                match (read, left) {
+                    (Ok(folders), Ok(path)) => assert_eq!(folders[0]["path"].as_str(), *path),
+                    (Err(failure), Err(code)) => {
+                        assert_eq!(failure.core_code.as_deref(), Some(*code));
+                    }
+                    _ => panic!("{} was read another way", workspace.id),
                 }
-                _ => panic!("{} was read another way", workspace.id),
             }
         }
     }

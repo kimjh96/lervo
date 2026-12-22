@@ -22,13 +22,18 @@ export const useLeftFolders = create<{
   /** Whether the person asked to read the unread ones again and the core has not answered yet. */
   checking: boolean;
   dismiss: () => void;
+  /** Drops the removals the notice speaks of; one with another reason is shown next. */
   dismissUnread: () => void;
 }>((set) => ({
   paths: [],
   unread: [],
   checking: false,
   dismiss: () => set({ paths: [] }),
-  dismissUnread: () => set({ unread: [] }),
+  dismissUnread: () =>
+    set(({ unread }) => {
+      const code = unreadNotice(unread)?.code;
+      return { unread: unread.filter((removal) => removal.code !== code) };
+    }),
 }));
 
 /** Adds the folders the removal of `workspaceId` left; one that is already named is named once. */
@@ -70,8 +75,15 @@ export async function readLeftFolders(
   }
 }
 
-/** The failures no second read can change: no record names the workspace, or the core cannot say. */
-const FINAL_FAILURES: ReadonlySet<string> = new Set(["workspace_not_found", UNSUPPORTED]);
+/**
+ * The failures no second read can change: no record names the workspace or the folder of one of
+ * its agents, or the core cannot say.
+ */
+const FINAL_FAILURES: ReadonlySet<string> = new Set([
+  "workspace_not_found",
+  "workspace_members_unknown",
+  UNSUPPORTED,
+]);
 
 const readable = (unread: readonly UnreadFolders[]) =>
   unread.filter(({ code }) => !FINAL_FAILURES.has(code));

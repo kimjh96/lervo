@@ -2147,6 +2147,14 @@
     "defaultMessage": "Checking for left folders",
     "description": "While Lervo reads which folders a removal left."
   },
+  "start.unreadFolders.workspace_members_unknown": {
+    "defaultMessage": "A removal may have left agents' folders on disk, but Lervo no longer has the records that name them. To look for them, run git worktree list in the project. ({code})",
+    "description": "Under the start card when the record of an agent's folder in the removed conversation is gone, so whether that folder was left is unknown and asking again cannot tell. git worktree list is a command and stays as it is; code is workspace_members_unknown."
+  },
+  "start.unreadFolders.worktrees_unreadable": {
+    "defaultMessage": "A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again. ({code})",
+    "description": "Under the start card when Git or a folder could not be read, so which folders a removal left is unknown; Check again stands beside it. code is worktrees_unreadable."
+  },
   "start.question": {
     "defaultMessage": "What should Lervo do?",
     "description": "The start screen heading."
@@ -2218,6 +2226,10 @@
   "workspace.retire.failed.workspace_partly_removed": {
     "defaultMessage": "Lervo removed some of this workspace's folders and could not remove the rest. Try again. (workspace_partly_removed)",
     "description": "Removing a workspace whose agents have folders of their own stopped after at least one folder was removed. Trying again removes the rest or names what stops it. The code in parentheses stays as it is."
+  },
+  "workspace.retire.failed.worktrees_unreadable": {
+    "defaultMessage": "Lervo could not read this workspace's folders, so it removed nothing. Make sure the project's disk is connected and readable, then try again. (worktrees_unreadable)",
+    "description": "Removing refused before anything was removed because Git or one of the workspace's folders could not be read. The code in parentheses stays as it is."
   },
   "workspace.retire.failed.workspace_worktree_unresolved": {
     "defaultMessage": "This workspace's folder was moved or switched to another branch. Remove that folder, then try again.",

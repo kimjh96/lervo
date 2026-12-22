@@ -103,6 +103,12 @@
       "value": "This workspace's folder was moved or switched to another branch. Remove that folder, then try again."
     }
   ],
+  "workspace.retire.failed.worktrees_unreadable": [
+    {
+      "type": 0,
+      "value": "Lervo could not read this workspace's folders, so it removed nothing. Make sure the project's disk is connected and readable, then try again. (worktrees_unreadable)"
+    }
+  ],
   "workspace.retire.question": [
     {
       "type": 0,

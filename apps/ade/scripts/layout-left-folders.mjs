@@ -90,12 +90,15 @@ export const leftFoldersChecks = {
       await page.setViewportSize({ width, height: 700 });
       for (const [code, buttons] of [
         ["application_unavailable", [AGAIN, DISMISS]],
+        ["worktrees_unreadable", [AGAIN, DISMISS]],
+        ["workspace_members_unknown", [DISMISS]],
         ["workspace_not_found", [DISMISS]],
       ]) {
         await show(page, [], unknown(code));
         const seen = await note(page);
         const where = `${code} at ${String(width)} px`;
-        const words = MESSAGES["start.unreadFolders"].defaultMessage.replace("{code}", code);
+        const own = MESSAGES[`start.unreadFolders.${code}`] ?? MESSAGES["start.unreadFolders"];
+        const words = own.defaultMessage.replace("{code}", code);
         assert.equal(seen.sentence, words, where);
         assert.equal(seen.cut, false, `${where}: the sentence is cut`);
         assert.equal(seen.outside, 0, `${where}: a button stands outside the note`);

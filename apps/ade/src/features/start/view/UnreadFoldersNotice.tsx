@@ -1,9 +1,15 @@
-import { FormattedMessage, useIntl } from "react-intl";
+import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { Button, Presence, Waiting } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
 import { checkLeftFoldersAgain, unreadNotice, useLeftFolders } from "../../workspaces";
 import styles from "./RemovalNotice.module.css";
+
+/** The reasons a person can act on; any other code shows the generic text with the code. */
+const reasons: Readonly<Record<string, MessageDescriptor>> = {
+  worktrees_unreadable: { id: "start.unreadFolders.worktrees_unreadable" },
+  workspace_members_unknown: { id: "start.unreadFolders.workspace_members_unknown" },
+};
 
 /**
  * After a removal that failed or whose answer was lost, when the core could not say either whether
@@ -24,7 +30,10 @@ export function UnreadFoldersNotice() {
       {notice === null ? null : (
         <div className={styles.notice} role="status">
           <span className={styles.text}>
-            <FormattedMessage id="start.unreadFolders" values={{ code: notice.code }} />
+            <FormattedMessage
+              {...(reasons[notice.code] ?? { id: "start.unreadFolders" })}
+              values={{ code: notice.code }}
+            />
           </span>
           {/* motion: Changing in place */}
           <Presence as="span" className={styles.slot} justify="end" contentKey={actions}>
