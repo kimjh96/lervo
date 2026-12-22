@@ -26,7 +26,11 @@ import {
   retireParties,
 } from "./conversation-work.js";
 import { carryFiles, FilesNotCarried } from "./conversation-worktree-carry.js";
-import { worktreeState, type WorktreeState } from "./conversation-worktree-state.js";
+import {
+  type UncommittedChanges,
+  worktreeState,
+  type WorktreeState,
+} from "./conversation-worktree-state.js";
 import {
   hostedConversationProfilesPath,
   ownerConversationTitle,
@@ -48,8 +52,8 @@ export interface KeptWorktree {
 export interface ConversationClosingEffects {
   /** Refuses with `conversation_not_finished` unless it is a sub-conversation whose work ended. */
   assertFinished(root: string, launch: HostedLaunchRecord): Promise<void>;
-  /** What becomes of the worktree as it is now. */
-  state(worktree: string): Promise<WorktreeState>;
+  /** What becomes of the worktree as it is now; `uncommitted` is `open` unless said otherwise. */
+  state(worktree: string, uncommitted?: UncommittedChanges): Promise<WorktreeState>;
   title(launch: HostedLaunchRecord, worktree: string | null): Promise<string>;
   /** Lists why the conversation stays open, or that a worktree was left when it closed. */
   kept(launch: HostedLaunchRecord, kept: KeptWorktree): Promise<void>;

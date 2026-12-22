@@ -30,6 +30,7 @@ const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
   workspace_has_changes: { id: "workspace.retire.failed.workspace_has_changes" },
   workspace_changes_not_kept: { id: "workspace.retire.failed.workspace_changes_not_kept" },
   workspace_nested_repository: { id: "workspace.retire.failed.workspace_nested_repository" },
+  workspace_holds_only_copy: { id: "workspace.retire.failed.workspace_holds_only_copy" },
   session_stop_timeout: { id: "workspace.retire.failed.session_stop_timeout" },
   workspace_integration_pending: { id: "workspace.retire.failed.workspace_integration_pending" },
   workspace_worktree_unresolved: { id: "workspace.retire.failed.workspace_worktree_unresolved" },
