@@ -839,6 +839,42 @@ describe("holding on a push", () => {
     assert.equal(ended.posted("/rerun").length, 1);
   });
 
+  it("holds every affected head when one head's other runs cannot be read", async () => {
+    // One failed read used to end the push's holds, and both heads' older passes admitted the
+    // merge (Orin, #2092).
+    for (const failure of [
+      new GitHubCallError("HTTP 502", 502),
+      new BudgetSpentError("github_budget_spent"),
+    ]) {
+      const { outcomes, posted } = await holdWith({
+        open: [
+          { number: 7, head: { sha: head1391 } },
+          { number: 8, head: { sha: otherHead } },
+        ],
+        routes: {
+          [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: ({
+            path,
+          }) => {
+            if (path.includes(head1391)) throw failure;
+            return { workflow_runs: [] };
+          },
+        },
+      });
+      assert.deepEqual(
+        outcomes.map(({ number, outcome }) => [number, outcome]),
+        [
+          [7, "sweep"],
+          [8, "rerun"],
+        ],
+      );
+      assert.equal(posted("/rerun").length, 1);
+      assert.deepEqual(
+        posted("/check-runs").map(({ body }) => body.head_sha),
+        [head1391, otherHead],
+      );
+    }
+  });
+
   it("leaves a refused rerun to the sweep", async () => {
     const { outcomes, posted } = await holdWith({
       routes: {

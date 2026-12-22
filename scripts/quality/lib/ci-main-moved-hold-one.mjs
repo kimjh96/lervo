@@ -1,6 +1,7 @@
-// Holding one pull request head on a `main` commit (ADR-0786): its finished Code quality run is
-// asked to run again first, unless a base change is verifying the head already, then the required check on the head is opened as in progress, naming
-// that run (ADR-0802). A push to `main` and a base change no event reported both hold this way.
+// Holding one pull request head on a `main` commit (ADR-0786). Its finished Code quality run is
+// asked to run again first, unless a base change is verifying the head already. Then the required
+// check on the head is opened as in progress, naming that run (ADR-0802). A push to `main` and a
+// base change no event reported both hold this way.
 import {
   headSuperseded,
   newestPullRequestRun,
@@ -12,16 +13,30 @@ import { CODE_QUALITY_WORKFLOW, activeRunBeside, headRuns } from "./ci-main-move
 import { openHold } from "./ci-main-moved-holds.mjs";
 import { MAIN_MOVED_WORKFLOW } from "./ci-main-moved-sweep.mjs";
 
+/**
+ * Whether a rerun of the ended `run` could cancel another verification of its head (ADR-0899). A
+ * list that cannot be read counts as one that could: the hold must still open, or the head's older
+ * pass admits the merge, and the sweep reads the list again before it reruns the run.
+ */
+async function rerunMayCancel({ api, repository, run, log }) {
+  try {
+    const active = await activeRunBeside(api, repository, run.head_sha, run.id);
+    if (active) log(`run ${active.id} verifies ${run.head_sha}; ${run.id} is not rerun beside it`);
+    return active !== null;
+  } catch (error) {
+    // A spent budget too: opening the hold is the next call, and it stops there if none is left.
+    log(
+      `::warning::${run.head_sha}: its other runs could not be read (${error.message}); the sweep reruns ${run.id}`,
+    );
+    return true;
+  }
+}
+
 /** Starts the verification of a finished `run`; returns who settles the hold. */
 async function verifyAgain({ api, repository, run, jobs, totalCount, log }) {
   if (run.status === "completed") {
-    // A base-change run of the head is still going: it settles the hold or opens it again, and the
-    // sweep reruns the named run only if it ends without doing either (ADR-0899).
-    const active = await activeRunBeside(api, repository, run.head_sha, run.id);
-    if (active) {
-      log(`run ${active.id} verifies ${run.head_sha}; ${run.id} is not rerun beside it`);
-      return "sweep";
-    }
+    // The other run settles the hold or opens it again; the sweep reruns the named run if not.
+    if (await rerunMayCancel({ api, repository, run, log })) return "sweep";
     try {
       await api(`repos/${repository}/actions/runs/${run.id}/rerun`, { method: "POST" });
       return "rerun";
