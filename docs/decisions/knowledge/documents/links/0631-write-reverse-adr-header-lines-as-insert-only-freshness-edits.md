@@ -30,7 +30,7 @@ A reverse header candidate inserts new header lines into a decision record and c
 - A full supersession that the record's `Status:` line does not declare is never written, because changing the status would overwrite the owner's line.
 - A declaring record whose own `Status:` is `proposed` is not named yet. A proposal declares nothing until it is accepted ([ADR-0716](../freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md)), so the line is planned once its status becomes `accepted`. The lifecycle check reads the same rule, so it does not count the line as missing either. Until this rule, Lervo planned such lines: 3 of the 5 proposals declined in pull request #1880 named ADR-0700 or ADR-0781 while each was still proposed.
 - The plan is checked against the header grammar. The output must keep every earlier header target and the status, and add exactly the declared lines. Otherwise nothing is written: for example, when the record has no `Status:` line or no header room is left within 80 lines.
-- The documentation bound does not count these lines ([ADR-0876](0876-leave-reverse-header-lines-out-of-the-documentation-bound.md)), so a line is written into a record at the bound too. Until ADR-0876, a line that would push the record past the bound was refused, and its reason stayed open until the record was split.
+- The documentation bound does not count the links that Lervo writes on these lines ([ADR-0876](0876-leave-reverse-header-lines-out-of-the-documentation-bound.md)), so a line is written into a record at the bound too. Until ADR-0876, a line that would push the record past the bound was refused, and its reason stayed open until the record was split.
 
 ### No provider call
 

@@ -15,22 +15,23 @@ Decision records are written up to the bound. Each later amendment adds one link
 
 ## Decision
 
-1. **The bound counts what the authors wrote.** `scripts/quality/lib/document-bound.mjs` owns the measure that `scripts/quality/check-docs.mjs` applies. Within a document's header, it does not count `Amended by:` or `Superseded in part by:` lines, with or without a list marker. It does not count blank lines there either. The header ends at the first section heading (`##` to `######`) or after 80 lines, the header-grammar limit. All other bytes and lines count as before, including the same words in the body.
-2. **The planner no longer checks the bound.** A reverse header edit inserts only lines the measure leaves out, plus at most one blank separator line in the header. So it can never push a document past the bound. `planReverseHeaderEdit` loses its `document_bound` refusal and its own copy of the bound, which duplicated the documentation check's number.
+1. **The bound counts what the authors wrote.** `scripts/quality/lib/document-bound.mjs` owns the bounds and the measure that `scripts/quality/check-docs.mjs` applies. Within a document's header, on an `Amended by:` or `Superseded in part by:` line with or without a list marker, it leaves out only what the planner writes: a link of the form `[ADR-n](path)` and, after a link on a `Superseded in part by:` line, a part label of at most 120 characters in parentheses. A line that holds nothing else is left out whole, with the one blank line directly before it, because the planner writes that separator. Any other text on such a line counts, and so does every other header line, blank or not. The header starts after front matter of at most 64 lines and ends at the first section heading (`##` to `######`) or after 80 lines, the header-grammar limits. The same words in the body count.
+2. **The planner no longer checks the bound.** A reverse header edit inserts only what the measure leaves out, plus a two-byte separator when it extends a line that also holds authored text. `planReverseHeaderEdit` loses its `document_bound` refusal and its own copy of the bound, which duplicated the documentation check's number.
 3. **Every other rule of ADR-0631 and ADR-0805 holds:** insert-only edits, the header-grammar self-check, `no_status_line`, the canonical roots, and at most 8 documents per cycle.
 
 ## States, privacy, and failure meaning
 
 - No new event or state. The `ReverseHeaderPlan` skip reason `document_bound` is removed. No stored record carries a plan's skip reason, so nothing stored reads differently.
-- A record whose authored bytes pass the bound still fails the documentation check, with the same message. The measure only stops counting the reverse lines and the header blank lines.
+- A record whose authored bytes pass the bound still fails the documentation check, with the same message. Text that an author adds to a reverse header line can make it fail.
 - The measure reads only the document's own bytes.
 
 ## Consequences
 
-- The 59 refused lines can be planned. They reach the repository through the back-link step and its store proposals, at most 8 documents per cycle. The count of missing back-links can fall to the lines that a person must settle: those with no `Status:` line or no header room.
-- A record amended many times keeps a long `Amended by:` line. The bound no longer limits that line, because it grows with the decision web, not with the record's own text.
+- The 59 refused lines can be planned. They reach the repository through the back-link step and its store proposals, at most 8 documents per cycle.
+- This decision alone does not bring the count of missing back-links to zero. Of the 99 pairs in the baseline, 35 are never declared to the planner, so it writes no line for them. In 17 the declaring record is `proposed`, which ADR-0716 leaves out until it is accepted. In 13 the amended record names the ADR in its header without a link, and in 5 it names it elsewhere in the document. The planner accepts any naming, while the count requires a link. `pli_80492371` holds the work of giving the count and the planner one definition.
+- A record amended many times keeps a long list of links. The bound no longer limits that list, because it grows with the decision web, not with the record's own text.
 
 ## Verification
 
-- `scripts/quality/test/document-bound.test.mjs` checks four cases. A record's authored lines all count. Plain and list reverse lines, with a blank separator, measure the same as the record without them. A reverse-looking line in the body counts. CRLF line ends count as written. Each of four mutations of the measure fails at least one of these tests: counting reverse lines, counting header blank lines, reading past the first section heading, and assuming one-byte line ends.
+- `scripts/quality/test/document-bound.test.mjs` checks the measure: planner-written links and labels are left out, while authored text on a reverse line, a label over 120 characters, a plain ADR number, a reverse-looking line in the body or past the 80-line limit, and other blank header lines count. It also checks front matter, CRLF line ends, the exact bounds, the entrypoint bounds, and that `check-docs.mjs` uses only this measure. Each of twelve mutations of the measure or its caller fails at least one test.
 - `packages/repository-knowledge/test/document-reverse-headers.test.ts` checks that a record a few bytes under the byte bound, and a record at 240 lines, each get their `Amended by:` line.

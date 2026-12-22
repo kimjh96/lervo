@@ -12,8 +12,8 @@ import type { RelationWeb } from "./relation-web.js";
  * `Status:` header line, such as a specification. The edit only inserts a new header line; it
  * never changes an existing byte. A full supersession that this document's `Status:` line does not
  * declare would overwrite the owner's status, so it is never planned here. ADR-0876: the
- * documentation bound counts neither these lines nor the blank lines between header lines, so the
- * edit never pushes a document past it and no document waits for a split to get its lines.
+ * documentation bound does not count the links and part labels this edit writes, so no document
+ * waits for a split to get its lines. Text an author wrote on such a line still counts.
  */
 export interface ReverseHeaderDeclaration {
   kind: "amended" | "superseded_in_part";
