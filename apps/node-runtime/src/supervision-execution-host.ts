@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { hostname, platform } from "node:os";
 import { promisify } from "node:util";
+import { execFile } from "@lervo/bounded-process";
 import type { OperatingMandate } from "@lervo/application-contract";
 import { assertOperatingMandate, operatingContractHash } from "@lervo/work-controller";
 

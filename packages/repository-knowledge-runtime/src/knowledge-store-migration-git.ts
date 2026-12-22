@@ -1,11 +1,13 @@
 // The Git boundary of the knowledge store migration: reading the base tree, blobs, a publication
 // pull request's changes, and each moved file's history, and building the cleanup branch. Reads
 // never touch the working tree or refs; only `cleanupBranch` writes, inside its own worktree.
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { baseBranchRef } from "./checkout-base-branch.js";
 import { revertKnowledgeCleanup } from "./knowledge-store-migration-revert.js";

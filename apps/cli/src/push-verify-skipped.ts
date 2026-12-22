@@ -4,10 +4,10 @@
 // hook refuses it before it runs and keeps a private record of the attempt in the repository's
 // Lervo state, which the attention report shows for a day as `git_push_verify_skipped`. Elsewhere
 // a push without hooks runs as before, like `git commit --no-verify` (ADR-0687).
-import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 

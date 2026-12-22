@@ -56,6 +56,7 @@
       "@lervo/interaction": ["packages/interaction/src/index.ts"],
       "@lervo/interaction-sqlite": ["packages/interaction-sqlite/src/index.ts"],
       "@lervo/knowledge-graph": ["packages/knowledge-graph/src/index.ts"],
+      "@lervo/bounded-process": ["packages/bounded-process/src/index.ts"],
       "@lervo/sqlite-connection": ["packages/sqlite-connection/src/index.ts"],
       "@lervo/node-work-admission": ["packages/node-work-admission/src/index.ts"],
       "@lervo/node-runtime": ["apps/node-runtime/src/index.ts"],

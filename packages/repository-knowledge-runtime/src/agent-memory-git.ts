@@ -1,6 +1,6 @@
 // The base branch as agent memory upkeep reads it (ADR-0693 decision 5, ADR-0726 decision 4):
 // reverts and deleted paths put entries to rest only on what the base branch holds.
-import { execFile } from "node:child_process";
+import { execFile } from "@lervo/bounded-process";
 
 export const AGENT_MEMORY_STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 

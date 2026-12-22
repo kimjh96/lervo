@@ -1,6 +1,7 @@
-import { execFile } from "node:child_process";
 import { posix } from "node:path";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 const execute = promisify(execFile);
 const MAXIMUM_BYTES = 256 * 1024;

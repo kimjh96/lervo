@@ -1,7 +1,8 @@
-import { execFile } from "node:child_process";
 import { access, readFile, realpath } from "node:fs/promises";
 import { basename, sep } from "node:path";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 const execute = promisify(execFile);
 const TIMEOUT_MS = 3000;

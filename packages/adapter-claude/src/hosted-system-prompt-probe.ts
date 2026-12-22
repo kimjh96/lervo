@@ -2,7 +2,8 @@
 // launch. A resume sends the first launch's system prompt unless `--system-prompt-snapshot off` is
 // passed, so the block needs a Claude Code whose `--help` lists that option. The answer is kept
 // once per executable and version; an older CLI launches without the block.
-import { execFile } from "node:child_process";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { CLAUDE_SESSION_MARKERS } from "./hosted-session.js";
 
