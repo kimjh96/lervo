@@ -187,6 +187,7 @@ describe("a turn's rules", () => {
       sessionDigest: hash("c"),
       afterSeq: 4,
       from: "2026-12-22T00:00:00.000Z",
+      stoppedAt: "2026-12-22T00:01:00.000Z",
     };
     expect(read.mock.calls).toEqual([
       [[{ ...window, before: "2026-12-22T00:20:00.000Z" }]],

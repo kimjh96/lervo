@@ -8,6 +8,8 @@ export interface TerminalRuleUseWindow {
   sessionDigest: string;
   afterSeq: number;
   from: string;
+  /** When the turn's first `Stop` was recorded; a held turn goes on after it. */
+  stoppedAt: string;
   /** The session's next prompt, not itself in the turn; null when none followed. */
   before: string | null;
 }
@@ -60,6 +62,7 @@ function turnWindow(
         sessionDigest,
         afterSeq: startSeq,
         from: context.occurredAt,
+        stoppedAt: turns[0]!.occurredAt,
         before: next?.occurredAt ?? null,
       };
   return "turn_start_unknown";

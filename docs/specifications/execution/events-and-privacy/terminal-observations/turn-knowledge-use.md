@@ -19,7 +19,14 @@ A record of the knowledge store belongs to the turn when all of these hold:
 - It occurred at or after the turn's `terminal.context.prepared`.
 - It occurred before the same session's next `terminal.context.prepared`, when there is one. A turn held at its `Stop` goes on, and its later `Stop` records no turn, so the `Stop` is not the bound.
 
-An observation belongs to the turn of the delivery it settles, whenever it was written. Rules delivered at session start or launch come before the turn. When the next prompt records no context, its records count in the turn before it.
+An observation belongs to the turn of the delivery it settles, whenever it was written.
+
+Two kinds of delivery in that span are not the turn's:
+
+- One whose trigger is `launch`. Its rules went into the system prompt before any prompt, and no observer looks for them.
+- One whose trigger is `session_start`, at or after the turn's first `Stop`, when the session recorded no other delivery and no acknowledgement after it in the span. It is a compaction or clear between turns. One that such a record follows came inside a held turn and belongs to it.
+
+When the next prompt records no context, its records count in the turn before it.
 
 ## What the report shows
 
@@ -46,4 +53,4 @@ Each turn's `knowledgeUse` has `rules` and `documents`, each with `injected` and
 
 Documents are always `unknown`: `injected` with `unmanaged_no_adapter_receipt`, and `used` with `internal_use_unsupported`. A document the turn read stays in `loaded`, and one it named stays in `referenced`.
 
-An unknown is never shown as 0. The report reads the knowledge store once, from the earliest shown turn's `startSeq` to the end. A read that fails after the store opened fails the command.
+An unknown is never shown as 0. The report reads the knowledge store once, from the earliest shown turn's `startSeq` to the end. When the store does not open, the command also writes that failure's code and message to standard error. A read that fails after the store opened fails the command.

@@ -7,6 +7,9 @@ const PAGE = 1000;
 const DELIVERY = "knowledge.delivery.recorded";
 const OBSERVED = "knowledge.delivery.observed";
 const ACKNOWLEDGED = "knowledge.delivery.acknowledged";
+/** Rules a launch put in the system prompt: before any turn, and in no transcript (ADR-0728). */
+const LAUNCH = "launch";
+const SESSION_START = "session_start";
 
 /** Where one turn's records are: its session's, from its prompt up to the session's next one. */
 export interface TurnRuleUseWindow {
@@ -15,6 +18,8 @@ export interface TurnRuleUseWindow {
   /** The store's newest sequence at the turn's prompt. */
   afterSeq: number;
   from: string;
+  /** When the turn's first `Stop` was recorded; a held turn goes on after it. */
+  stoppedAt: string;
   /** The session's next prompt, not itself in the turn; null when none followed. */
   before: string | null;
 }
@@ -46,9 +51,16 @@ function fullRules(payload: Payload): string[] {
   ];
 }
 
+/** Adds a delivery; one hook answer can record several, and the observer settles them together. */
+function deliver(delivered: Map<string, string[]>, key: string, rules: string[]): void {
+  delivered.set(key, [...(delivered.get(key) ?? []), ...rules]);
+}
+
 interface TurnRecords {
   window: TurnRuleUseWindow;
   delivered: Map<string, string[]>;
+  /** Session starts after the `Stop`: the turn's own only if the session then worked on. */
+  restarts: [key: string, rules: string[]][];
   applied: Set<string>;
 }
 
@@ -63,6 +75,7 @@ export function scanTurnRuleUse(
   const turns = windows.map((window): TurnRecords => ({
     window,
     delivered: new Map(),
+    restarts: [],
     applied: new Set(),
   }));
   const observed = new Map<string, string[]>();
@@ -83,18 +96,24 @@ export function scanTurnRuleUse(
         continue;
       }
       const at = Date.parse(text(payload.occurredAt) ?? "");
-      for (const { window, delivered, applied } of turns) {
+      if (payload.trigger === LAUNCH) continue;
+      for (const { window, delivered, restarts, applied } of turns) {
         if (window.sessionDigest !== session || event.seq <= window.afterSeq) continue;
         if (!(at >= Date.parse(window.from))) continue;
         if (window.before !== null && at >= Date.parse(window.before)) continue;
+        const rules = fullRules(payload);
+        const key = `${session}\0${text(payload.turnDigest)}`;
+        if (payload.trigger === SESSION_START && at >= Date.parse(window.stoppedAt)) {
+          // A compaction or clear between turns answers the next prompt, not this turn's.
+          if (rules.length > 0) restarts.push([key, rules]);
+          continue;
+        }
+        for (const [restart, carried] of restarts.splice(0)) deliver(delivered, restart, carried);
         if (event.type === ACKNOWLEDGED) {
           for (const id of ids(payload.appliedRuleIds)) applied.add(id);
           continue;
         }
-        const rules = fullRules(payload);
-        const key = `${session}\0${text(payload.turnDigest)}`;
-        // One hook answer can record more than one delivery; the observer settles them together.
-        if (rules.length > 0) delivered.set(key, [...(delivered.get(key) ?? []), ...rules]);
+        if (rules.length > 0) deliver(delivered, key, rules);
       }
     }
     more = page.length === PAGE;
