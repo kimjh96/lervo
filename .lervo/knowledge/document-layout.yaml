@@ -105,6 +105,10 @@ routes:
     path: knowledge/repository/layout
     priority: 95
     description: "How repository document layout capacity, roles, and permits bound document writes, and when existing overflow blocks them."
+  - id: knowledge.repository.entrypoints
+    path: knowledge/repository/entrypoints
+    priority: 95
+    description: "How root instruction entrypoints and provider bridges are created and ordered: which plan goes first when the canonical entrypoint is missing."
   - id: knowledge.repository.source-intake
     path: knowledge/repository/source-intake
     priority: 95
@@ -164,7 +168,7 @@ routes:
   - id: coordination.sync.knowledge-ownership
     path: coordination/sync/knowledge-ownership
     priority: 83
-    description: "Cross-host knowledge convergence ownership: owner-host derivation, Hub credentials, standalone fallback, and leases."
+    description: "Cross-host knowledge convergence ownership: owner-host derivation, Hub credentials, standalone fallback, leases, and seeding a delegation on a host that has none."
   - id: coordination.sync
     path: coordination/sync
     priority: 82
