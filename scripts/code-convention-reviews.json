@@ -235,14 +235,14 @@
     },
     {
       "path": "packages/schemas/src/event-writer-coordinate.ts",
-      "contentHash": "sha256:0c8236e8c33a8b0f184084b67e1e36de77d48ad5dc6e7da9af0cb16e494304de",
+      "contentHash": "sha256:dc0b24e7fd7855596bb231101aef16c50042d49850a206149cbdd1199ce94a50",
       "responsibility": "Event writer coordinate and activation evidence schemas",
       "rationale": "The module declares the persisted writer coordinate and the activation evidence it carries. The coordinate is one branch per selectable event schema version, each a frozen contract that a store already written at that version must keep validating, so a new version adds one branch rather than changing a shared one. Activation planning, reader inventory, persistence, and validation run elsewhere.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:70ff7b89243a952bef2dd46c56a50b4cf8c69fceba229cf1dc1fb6c149350e22",
+      "contentHash": "sha256:25e12d3baa8e4ef74313e5efdee78dd3a03fe28b6b6f01217740262938af2c64",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
