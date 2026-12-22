@@ -78,7 +78,10 @@ function every(calls: string[], answer: "agree" | "low" | "fail" = "agree"): Kno
     calls.push(stage);
     if (answer === "fail") return { status: "failed" };
     if (stage === "check")
-      return { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } };
+      return {
+        status: "answered",
+        value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+      };
     return {
       status: "answered",
       value: {
