@@ -3,7 +3,7 @@
 // `pnpm --filter @lervo/ade prune:build-cache`. It holds the lock Cargo builds under, so nothing is
 // removed from under a build. While a build runs it removes nothing, says so, and stays due.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -40,14 +40,17 @@ function prune(directory) {
   );
 }
 
-/** Runs this script again while it holds the lock of every profile the cache has. */
+/**
+ * Runs this script again while it holds the lock of every profile the prune may empty. A profile
+ * the cache does not have yet is locked too, so its first build waits instead of losing what it
+ * wrote after the prune began (Bora on #2008).
+ */
 function pruneUnderLocks(directory) {
-  const command = PROFILES.map((profile) => join(directory, profile, CARGO_LOCK))
-    .filter((file) => existsSync(file))
-    .reduceRight(
-      (inner, file) => under(file, inner),
-      [process.execPath, fileURLToPath(import.meta.url), HOLDING, directory],
-    );
+  for (const profile of PROFILES) mkdirSync(join(directory, profile), { recursive: true });
+  const command = PROFILES.map((profile) => join(directory, profile, CARGO_LOCK)).reduceRight(
+    (inner, file) => under(file, inner),
+    [process.execPath, fileURLToPath(import.meta.url), HOLDING, directory],
+  );
   const run = spawnSync(command[0], command.slice(1), { stdio: "inherit" });
   if (run.error) throw run.error;
   if (run.status === BUSY)

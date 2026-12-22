@@ -16,9 +16,9 @@ Every worktree of a checkout was meant to build the ADE's Rust code into one dir
 
 1. **Cargo's own configuration shares the builds.** `.cargo/config.toml` at the repository root sets `build.build-dir` to `lervo-ade-build` in Cargo's home, so every command in every worktree uses it, whoever starts it.
 2. **Finished programs stay in their worktree.** `apps/ade/target` holds only the programs, examples, and bundles its own source built. Nothing another worktree builds can replace a program that is being tested, measured, or installed.
-3. **Workspace crates are built per worktree, dependencies once.** A `rustc-workspace-wrapper` that only starts the compiler has an absolute path in each worktree, and Cargo makes that path part of the name of a workspace crate's build. Clippy replaces the wrapper, so `CLIPPY_CONF_DIR`, which it records, does the same for its findings.
+3. **Workspace crates are built per worktree, dependencies once.** A `rustc-workspace-wrapper` that only starts the compiler has an absolute path in each worktree, and Cargo makes that path part of the name of a workspace crate's build. The wrapper runs in bash: dash, the `sh` of CI's Ubuntu, drops the variables in which Cargo names a program with a dash in its name to the integration tests. Clippy replaces the wrapper, so `CLIPPY_CONF_DIR`, which it records, does the same for its findings.
 4. **The cache has one bound, 16 GB, checked at most once a day by a push.** The pre-push check runs the prune and never lets it decide the push. It drops what has gone unused; over the bound it drops incremental caches, then builds that a newer one followed a day later or more, and last everything.
-5. **The prune holds Cargo's own locks.** While a build runs it removes nothing, says so, and stays due.
+5. **The prune holds Cargo's own locks**, of the debug and the release profile, also one the cache does not have yet: its first build waits for the prune. While a build runs it removes nothing, says so, and stays due.
 6. **The wrapper script, the directory's lock, and the re-run under it are removed.** What they protected is no longer shared.
 
 ## Consequences
