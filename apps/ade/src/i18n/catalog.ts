@@ -16,10 +16,10 @@ const viewCatalogs = {
   conversation: () => import("./generated/en/conversation.json"),
   "first-run": () => import("./generated/en/first-run.json"),
   "hire-menu": () => import("./generated/en/hire-menu.json"),
-  "kept-changes": () => import("./generated/en/kept-changes.json"),
   "notice-detail": () => import("./generated/en/notice-detail.json"),
   "project-sheet": () => import("./generated/en/project-sheet.json"),
   "project-switcher": () => import("./generated/en/project-switcher.json"),
+  "removal-notes": () => import("./generated/en/removal-notes.json"),
   "workspace-header": () => import("./generated/en/workspace-header.json"),
 } satisfies Record<string, () => Promise<{ default: unknown }>>;
 

@@ -51,6 +51,7 @@
     "@lervo/agent-organization": "workspace:*",
     "@lervo/agent-workforce": "workspace:*",
     "@lervo/application-contract": "workspace:*",
+    "@lervo/bounded-process": "workspace:*",
     "@lervo/capabilities": "workspace:*",
     "@lervo/cas": "workspace:*",
     "@lervo/context": "workspace:*",

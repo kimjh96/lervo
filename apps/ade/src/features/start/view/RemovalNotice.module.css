@@ -1,5 +1,5 @@
-/* The kept changes' notice under the start card: one line, with its two buttons beside it, which
-   wrap below it in a narrow window. */
+/* A removal's notice under the start card: one line, with its buttons beside it, which wrap below
+   it in a narrow window. */
 .notice {
   display: flex;
   flex-wrap: wrap;

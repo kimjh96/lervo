@@ -92,6 +92,15 @@ export async function runKnowledgeGate(
         `Lervo could not remove old check claims (knowledge_check_claims_unremoved, ${(error as Error).name}); the next gate tries again.\n`,
       ),
     );
+  // ADR-0716: every commit that runs is checked once for the documents it makes suspect, also one
+  // whose decision came late: past the hook's wait the check records its own miss.
+  let documentsChecked = false;
+  const checkDocuments = async (): Promise<void> => {
+    if (action !== "commit" || documentsChecked) return;
+    documentsChecked = true;
+    const notice = await freshnessNoticeAtCommit({ workingDirectory, now, until });
+    if (notice !== null) io.stderr(`${notice}\n`);
+  };
   try {
     if (action === "commit") {
       const deletion = await heldOwnerRuleDeletion(workingDirectory, environment);
@@ -104,6 +113,7 @@ export async function runKnowledgeGate(
       environment,
       now,
       ...(claim === undefined ? {} : { claim }),
+      beforeRecord: checkDocuments,
     });
     if (checked.replayFailure !== null)
       io.stderr(`${gateMarkerReplayNotice(checked.replayFailure)}\n`);
@@ -126,17 +136,15 @@ export async function runKnowledgeGate(
       // Whoever owns the result, the check finished without deciding; under the hook's check ID
       // a reader counts it as failed, not as never finished.
       await owner(claim);
+      // Before the record, which waits for the store's writer.
+      await checkDocuments();
       await recordFailedOpenCheck(workingDirectory, action, "git_hook", now, {
         cause: "check_failed",
         ...(claim === undefined ? {} : { checkId: claim.id }),
       });
     }
   }
-  // ADR-0716: every commit the gate lets run is checked for the documents it makes suspect.
-  if (action === "commit") {
-    const notice = await freshnessNoticeAtCommit({ workingDirectory, now, until });
-    if (notice !== null) io.stderr(`${notice}\n`);
-  }
+  await checkDocuments();
   return 0;
 
   /** Holds a commit that deletes an owner rule, or, past the hook's wait, records that it ran. */
@@ -147,6 +155,7 @@ export async function runKnowledgeGate(
     }
     if ((await owner(held, { outcome: "held", reason: deletion })) === "gate")
       return GATE_HELD_EXIT;
+    await checkDocuments();
     await recordFailedOpenCheck(workingDirectory, "commit", "git_hook", now, {
       cause: "deadline",
       checkId: held.id,

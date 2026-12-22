@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
 import { resolve } from "node:path";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { CommandFailure } from "./command-error-output.js";
 import {

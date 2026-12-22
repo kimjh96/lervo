@@ -2,11 +2,11 @@
 // the command names, or the paths the agent gives with `--learned-path`. A given path that is a
 // directory in the checkout is written as one, with a trailing slash, so the subject Lervo names
 // from it is that directory and not its parent (pli_9d9575ab).
-import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { lessonPaths } from "@lervo/repository-knowledge";
 
 const run = promisify(execFile);

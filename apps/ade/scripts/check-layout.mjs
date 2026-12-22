@@ -8,7 +8,8 @@
 // row's marks in the middle of their ring (`layout-marks.mjs`),
 // plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
 // closes mention suggestions every way a person does (`layout-mentions.mjs`),
-// and keeps the header still under every refusal to remove a workspace (`layout-removal.mjs`).
+// keeps the header still under every refusal to remove a workspace (`layout-removal.mjs`),
+// and names each folder a removal left (`layout-left-folders.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -18,6 +19,7 @@
 //   node scripts/check-layout.mjs
 import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
+import { leftFoldersChecks } from "./layout-left-folders.mjs";
 import { marksChecks } from "./layout-marks.mjs";
 import { mentionChecks } from "./layout-mentions.mjs";
 import { removalChecks } from "./layout-removal.mjs";
@@ -37,4 +39,5 @@ await runLayoutChecks({
   ...arrivalChecks,
   ...mentionChecks,
   ...removalChecks,
+  ...leftFoldersChecks,
 });

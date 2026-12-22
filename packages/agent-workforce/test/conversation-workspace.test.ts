@@ -262,6 +262,15 @@ describe("conversation workspace records", () => {
         startedAt: first.workspace.createdAt,
       },
     ]);
+    // The newest-record reads skip the removed generation, and the full listing still has it.
+    expect(await readNewestConversationWorkspace(fixture.root, conversationId)).toEqual(
+      second.workspace,
+    );
+    expect(await readNewestCheckoutWorkspace(fixture.root, checkout)).toEqual(second.workspace);
+    expect((await listWorkspaces(fixture.root)).map((workspace) => workspace.state)).toEqual([
+      "removed",
+      "ready",
+    ]);
   });
 
   it("refuse a generation when another record speaks for the checkout", async () => {

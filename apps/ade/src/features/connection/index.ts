@@ -10,6 +10,7 @@ export {
   settleHostUpdate,
   updateFor,
 } from "./model/update";
+export { bindAttention } from "./model/attention";
 export { bindCoreReach } from "./model/core";
 export { bindPlannedHostRestart } from "./model/restart";
 export { FooterNotices } from "./view/FooterNotices";

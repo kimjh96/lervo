@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@lervo/application-contract": "workspace:*",
+    "@lervo/bounded-process": "workspace:*",
     "@lervo/work-controller": "workspace:*",
     "@lervo/agent-workforce": "workspace:*",
     "@lervo/adapter-contract": "workspace:*",
