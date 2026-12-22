@@ -41,10 +41,9 @@ import {
 import {
   hostedLaunchRecordsPath,
   type HostedPlace,
-  openConversationAbove,
   readHostedLaunchRecords,
 } from "./hosted-launch-records.js";
-import { roomSessionRecords } from "./hosted-launch-conversations.js";
+import { openConversationAbove, roomSessionRecords } from "./hosted-launch-conversations.js";
 import { type ReadSessionTranscript, sessionTranscript } from "./room-session-transcript.js";
 import { keepClosedWords } from "./work-closed-words.js";
 import { workWordsDirectory } from "./work-words-store.js";

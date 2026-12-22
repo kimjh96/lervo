@@ -11,6 +11,7 @@ export interface RetainedRecord {
   readonly access?: "read";
   readonly room?: string;
   readonly retiredAt?: string;
+  readonly membersForgotten?: true;
 }
 
 /** One session's records: each launch of the same session in the same place. */
@@ -86,6 +87,26 @@ function dropIdlestConversations<T extends RetainedRecord>(records: readonly T[]
   };
 }
 
+/**
+ * `kept`, with every record of a conversation marked `membersForgotten` once the last record of one
+ * of its members' workspaces left. All of them carry the mark, so it lasts while any of them does.
+ */
+function markForgotten<T extends RetainedRecord>(records: readonly T[], kept: readonly T[]): T[] {
+  const workspaces = new Set(kept.map((record) => record.workspaceId));
+  const forgotten = new Set<string>();
+  for (const record of records)
+    if (
+      record.membersForgotten === true ||
+      (record.room !== undefined && !workspaces.has(record.workspaceId))
+    )
+      forgotten.add(conversationOf(record));
+  return kept.map((record) =>
+    record.membersForgotten !== true && forgotten.has(conversationOf(record))
+      ? { ...record, membersForgotten: true as const }
+      : record,
+  );
+}
+
 /** What a rewrite keeps, and the open conversations' records it still had to drop. */
 export interface Retention<T> {
   readonly kept: T[];
@@ -103,6 +124,9 @@ export interface Retention<T> {
  *    finds that worktree. Readers pick each agent's newest record, never that older one.
  * 3. Past the bound still, open conversations' records leave too (`dropIdlestConversations`), and
  *    the caller notes them, so the file never grows past the bound and the loss is never silent.
+ *
+ * A conversation that loses a member's workspace this way, open or retired, says so on the records
+ * that stay (`membersForgotten`), so no reader takes the members it still finds for all of them.
  */
 export function retainRecords<T extends RetainedRecord>(
   records: readonly T[],
@@ -110,8 +134,9 @@ export function retainRecords<T extends RetainedRecord>(
 ): Retention<T> {
   const sessions = lastOf(records, sessionKey);
   const latest = records.filter((_record, index) => sessions.has(index));
-  if (latest.length <= limit) return { kept: latest, evicted: [] };
+  if (latest.length <= limit) return { kept: markForgotten(records, latest), evicted: [] };
   const places = lastOf(latest, placeKey);
   const open = dropOldest(latest, limit, (index) => places.has(index) && !retired(latest[index]));
-  return dropIdlestConversations(open, limit);
+  const { kept, evicted } = dropIdlestConversations(open, limit);
+  return { kept: markForgotten(records, kept), evicted };
 }

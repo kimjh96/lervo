@@ -18,7 +18,11 @@ import {
   latestHostedLaunch,
   markHostedWorkspaceRetired,
 } from "./hosted-launch-records.js";
-import { hostedSessionsOfWorkspace, memberWorkspacesOf } from "./hosted-launch-conversations.js";
+import {
+  hostedSessionsOfWorkspace,
+  memberWorkspacesOf,
+  membersForgotten,
+} from "./hosted-launch-conversations.js";
 import { hostedSessionSettingsDirectory } from "./hosted-session-settings.js";
 import type { WorkspaceRetireEffects } from "./hosted-workspace-retire.js";
 import { branchMergedIntoDefault } from "./hosted-branch-merged.js";
@@ -88,6 +92,7 @@ export function hostedWorkspaceRetireEffects(): WorkspaceRetireEffects {
   return {
     latestLaunch: (workspaceId) => latestHostedLaunch(records, workspaceId),
     membersOf: (workspaceId) => memberWorkspacesOf(records, workspaceId),
+    membersForgotten: (workspaceId) => membersForgotten(records, workspaceId),
     sessionsOf: (workspaceId) => hostedSessionsOfWorkspace(records, workspaceId),
     async repositoryRoot(projectId) {
       const registrations = await listRegisteredRepositories(defaultRepositoryRegistryPath());
