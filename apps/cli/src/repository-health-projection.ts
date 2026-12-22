@@ -318,19 +318,26 @@ function brokenLinks(
   const measure = observed(
     {
       count: web.brokenCount,
-      missingBacklinkCount: web.missingBacklinkCount,
+      ...(web.missingBacklinkCount === null
+        ? {}
+        : { missingBacklinkCount: web.missingBacklinkCount }),
       orphanCount: web.orphanCount,
     },
     web.observedAt,
     DAY,
     [LINK_WEB],
-    web.brokenCount > 0 || web.missingBacklinkCount > 0,
+    web.brokenCount > 0 || web.missingBacklinkCount !== 0,
     input.now,
   );
   // A document past the extraction bound may hide links, so counts are a lower bound.
   if ((web.truncatedCount ?? 0) > 0 && measure.value !== null) {
     measure.coverage = "partial";
     measure.reason = "link_extraction_bounded";
+  }
+  // Amendments nobody could count are unknown, so the measure stays a gap and names why.
+  if (web.missingBacklinkCount === null && measure.value !== null) {
+    measure.coverage = "partial";
+    measure.reason = "relation_web_stale";
   }
   return measure;
 }
