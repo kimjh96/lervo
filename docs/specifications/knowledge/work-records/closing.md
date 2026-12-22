@@ -66,6 +66,14 @@ Either stays for 24 hours after it was prepared, or after its coordination recor
 
 A worktree of Lervo's that nothing says whose it was stays. The core's log line `unused_agent_places` counts it as `unowned`, beside `closed`, `kept`, `used` (taken up again meanwhile), `waiting` (past the 32), and `unread` (projects whose records could not be read, of which nothing is closed).
 
+## Output in resting places
+
+What tools can make again is bounded while conversations go on ([ADR-0874](../../../decisions/coordination/work-records/0874-bound-what-tools-can-make-again-in-resting-places.md)). In all resting places of the host together, directories a tool marked as its own take at most 10 GiB. The mark is the one a closing looks for: a valid cache directory tag, or a `node_modules` its installer marked, with no other repository inside. Everything else Git ignores stays.
+
+A place is a worktree Lervo made, with the registered worktrees inside it. It rests when no process works in it and nothing used it for 6 hours. After a session ends, at most once in 6 hours, the resident core starts one pass as a low-priority process. Past the bound, the pass clears the place at rest longest first, and asks again right before whether it is in use. The owner's own checkouts are never looked at.
+
+The core's log line `resting_output` holds the outcome: `before` and `after` in bytes, `cleared` and `failed` directories, places `inUse` and `recent`, and `unread` places and projects. `resting_output_failed` says a pass did not finish.
+
 ## Where work goes
 
 When a conversation is removed, or an agent is retired, its records move in one write by the rules: to whoever asked, or to the owner when that one is gone too. Whoever is gone is given nothing until the owner writes to it.
