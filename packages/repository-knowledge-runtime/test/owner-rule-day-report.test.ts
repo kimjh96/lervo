@@ -483,6 +483,78 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(await readFile(path, "utf8")).toBe(bytes);
   });
 
+  it("waits for a check that may still finish late before it counts the day's actions (ADR-0855)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    await writeTurnJudgments(
+      root,
+      [entry("t1", "2026-12-06T10:00:00.000Z", [result("rule_language", "kept")])],
+      { now, waitMs: 1000 },
+    );
+    const read = vi.fn(async () => ({ rules, unreadable: [] }));
+    const actionChecks = vi.fn(async (window: { afterSeq: number }) => ({
+      records: [
+        {
+          occurredAt: "2026-12-06T23:58:00.000Z",
+          sessionDigest: "sha256:session",
+          checkoutDigest: hash("c"),
+          action: "commit",
+          enforcementPoint: "provider_hook",
+          outcome: "failed_open" as const,
+          failedOpenCause: "deadline" as const,
+          lateOutcome: null,
+          checkId: "chk_1",
+        },
+        {
+          occurredAt: "2026-12-07T00:01:00.000Z",
+          sessionDigest: "sha256:session",
+          checkoutDigest: hash("c"),
+          action: "commit",
+          enforcementPoint: "provider_hook",
+          outcome: "failed_open" as const,
+          failedOpenCause: "deadline" as const,
+          lateOutcome: "held" as const,
+          checkId: "chk_1",
+        },
+      ],
+      afterSeq: window.afterSeq,
+      throughSeq: 2,
+    }));
+    const early = new Date("2026-12-07T00:05:00.000Z");
+    expect(
+      await runOwnerRuleDayReportCycle({ root, now: early, rules: read, actionChecks }),
+    ).toEqual({ status: "waiting", day: "2026-12-06", until: "2026-12-07T00:10:00.000Z" });
+    expect(read).not.toHaveBeenCalled();
+    expect(actionChecks).not.toHaveBeenCalled();
+    expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
+
+    expect(await runOwnerRuleDayReportCycle({ root, now, rules: read, actionChecks })).toEqual({
+      status: "written",
+      day: "2026-12-06",
+      pruned: 0,
+    });
+    expect(actionChecks).toHaveBeenCalledWith({
+      from: "2026-12-05T23:50:00.000Z",
+      to: "2026-12-07T00:10:00.000Z",
+      afterSeq: 0,
+    });
+    const written = await readOwnerRuleDayReport(root, "2026-12-06");
+    expect(written?.actionChecks).toMatchObject({
+      status: "read",
+      throughSeq: 2,
+      agents: [
+        {
+          agentId: "agt_noel",
+          actions: 1,
+          decidedInTime: 0,
+          missed: 1,
+          late: { allowed: 0, held: 1, unidentified: 0 },
+          neverFinished: 0,
+        },
+      ],
+    });
+  });
+
   it("records the day's CI results for the rules in force before it counts them", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
     roots.push(root);

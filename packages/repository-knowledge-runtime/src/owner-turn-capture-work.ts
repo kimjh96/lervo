@@ -16,6 +16,7 @@ import {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
+import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
 import {
   readReportedRules,
@@ -142,6 +143,7 @@ export async function runOwnerTurnCaptureWork(input: {
           ciChecks: () => readKnowledgeRuleCiChecks(root),
           forge: ghOwnerRuleCiForge(root),
         }),
+      actionChecks: (window) => readActionCheckRecords(root, window),
     });
   }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.
