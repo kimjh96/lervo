@@ -247,6 +247,19 @@ describe("when records next move, as a look in parts reads it (pli_a39b02bf)", (
     expect(host.waits(work)).toBe(false);
   });
 
+  it("answers a deadline that passed while the first part wrote the end of another wait", async () => {
+    const host = new Host();
+    const ended = host.waiting("2026-12-22T09:05:00.000Z");
+    const work = host.waiting(DEADLINE);
+    host.ms = Date.parse(DEADLINE) - 5;
+    host.moveMs = 10;
+    expect(await rest(host.room.look())).toBe(DEADLINE);
+    expect(host.waits(ended)).toBe(false);
+    expect(host.waits(work)).toBe(true);
+    expect(await rest(host.room.look())).toBeNull();
+    expect(host.waits(work)).toBe(false);
+  });
+
   it("answers it too for a repository whose cut-off turns are not settled", async () => {
     const host = new Host();
     host.waiting(DEADLINE);

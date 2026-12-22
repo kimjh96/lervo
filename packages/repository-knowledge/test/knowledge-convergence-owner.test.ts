@@ -135,8 +135,8 @@ async function fixture() {
     host,
     calls,
     cycle,
-    drift: () => {
-      snapshotHash = sha256("new source");
+    drift: (source = "new source") => {
+      snapshotHash = sha256(source);
     },
     commitAt: (stage: string) => {
       commitAt = stage;
@@ -465,7 +465,36 @@ it("links a changed baseline to a successor and never dispatches its old continu
           event.payload.terminalState === "superseded",
       );
     expect(superseded?.payload.successorId).toMatch(/^kconv_/u);
-    expect(f.calls).toEqual(["assessment", "assessment"]);
+    // The old continuation is cleared, and both stages of the turn go to the successor.
+    expect(f.calls).toEqual(["assessment", "assessment", "canonical_review"]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("runs the newest obligation's stage in one yielding turn behind settled deliveries (ADR-0893)", async () => {
+  const f = await fixture();
+  const cycle = (stageAdmitted: boolean, maximumStages = 1) =>
+    processKnowledgeConvergence({
+      events: f.events,
+      artifacts: f.artifacts,
+      host: f.host,
+      workerId: "worker",
+      writableEventSchemaVersion: 4,
+      maximumStages,
+      shouldYield: () => true,
+      stageAdmitted: () => stageAdmitted,
+    });
+  try {
+    for (const source of ["first", "second", "third", "fourth"]) {
+      f.drift(source);
+      await cycle(false);
+    }
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(4);
+    expect(await cycle(true)).toMatchObject({ activeStage: "canonical_review" });
+    expect(f.calls).toEqual(["assessment"]);
+    // Only the next stage of the newest obligation is left.
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(1);
   } finally {
     f.events.close();
   }

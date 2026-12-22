@@ -2730,8 +2730,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/review-evidence-and-assignments.md
 # sha256:203bf89fc161cda299105d5f8291e5c6e0f5172f337e3cd16c6d6a43ab3baff6
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission.md
-# sha256:d83dcb7eb83b8f54fe4a1d79456f81f9a404cff44418c40f198a80b6a3f301b0
-/docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md
 # sha256:9916b4b9f92867c9d63b6db6674e5a9b8db0aeecefc3f9ac65463aa5c909fb3e
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle.md
 # sha256:9b2a81b2ac37ac73700700b2701970514b030aafd12a83df70512e0db47c6bfc
@@ -2800,8 +2798,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-compilation.md
 # sha256:0cc92f4952171b6642058cf5c2f7979e3a541a26e1c464af9195890100c93a20
 /docs/specs/repository-knowledge-compilation/document-drift.md
-# sha256:2c7c4a1e6454a395dfaaa37d9afc3798197e38d4041afd36c1381b6fef2be417
-/docs/specs/repository-knowledge-compilation/document-drift/drift-findings.md
 # sha256:9b90541ce019112605dec4f1c746a74231e0ea7534f08d22b1be2b567577ff19
 /docs/specs/repository-knowledge-compilation/document-drift/historical-documents.md
 # sha256:98081fffb00e822420013578c2f1d0807d309720c45197c44f0782328e21f1c3
@@ -2842,8 +2838,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/branch-repair-and-layout-migration.md
 # sha256:7d7e3af478eb78af8745f97ad2eb43e46687df202ebe08e4f1aa32d7f18a5f51
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/canonical-sources-and-projections.md
-# sha256:3fbaa5ec2ca2221b2c6659e8dfb05d66d67fe5ab40724765ca7c239039c6c88d
-/docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/ordered-stage-convergence.md
 # sha256:5f39482ce2d22a66be3dd65432cc4840894fa047f01654b91e88d2f4890ce6ed
 /docs/specs/repository-knowledge-lifecycle-convergence/rewrite-ownership.md
 # sha256:4ee6f449ce97236d66a98d1c700d538dc193116bc9c745c1d1b4db99be205b46

@@ -5,6 +5,7 @@ import {
   knowledgeRuleScopeCheckInstruction,
   knowledgeRuleScopeInstruction,
   type KnowledgeRuleLanguage,
+  type KnowledgeRuleScopeCheck,
   type KnowledgeRuleScopeCheckReason,
   type KnowledgeRuleScopeMap,
   type KnowledgeRuleScopeProposal,
@@ -104,12 +105,13 @@ export function knowledgeRuleScopeProposalFaults(input: {
  * proposal needs the check's agreement: `every_reply` decides which rules end each prompt and
  * tool answer, and a narrower one where a rule arrives. A check that disputes only the documents
  * or the language keeps the reach and scope, without what it disputed: a disputed language is
- * left unjudged.
+ * left unjudged. One that names the paths a scope misses completes it (ADR-0891): the named paths
+ * pass the proposal's own tests, and they only widen the scope, so the rule reaches no less work.
  */
 export function decideKnowledgeRuleScope(input: {
   ruleText: string;
   proposal: KnowledgeRuleScopeProposal;
-  check: { verdict: "agree" | "disagree"; reasonIds: KnowledgeRuleScopeCheckReason[] } | null;
+  check: KnowledgeRuleScopeCheck | null;
   trackedPaths: readonly string[];
   documentPaths: readonly string[];
 }): KnowledgeRuleScopeDecision {
@@ -118,19 +120,36 @@ export function decideKnowledgeRuleScope(input: {
   if (faults.length > 0) return { outcome: "unsure", reasonIds: faults };
   if (check === null) return { outcome: "unsure", reasonIds: ["check_unavailable"] };
   if (check.verdict === "agree") return derivedScope(proposal);
-  const separable = check.reasonIds.every(
-    (reason) => reason === "document_not_named" || reason === "language_wrong",
-  );
-  if (separable)
-    return derivedScope({
-      ...proposal,
-      documents: check.reasonIds.includes("document_not_named") ? [] : proposal.documents,
-      language: check.reasonIds.includes("language_wrong") ? null : proposal.language,
-    });
+  const settled = settledProposal(proposal, check);
+  if (
+    settled !== null &&
+    knowledgeRuleScopeProposalFaults({ ...input, proposal: settled }).length === 0
+  )
+    return derivedScope(settled);
   return {
     outcome: "unsure",
     reasonIds: ["check_disagreed", ...check.reasonIds.map((reason) => `check_${reason}` as const)],
   };
+}
+
+/** The proposal with what a disagreeing check disputed settled, or null when that is not possible. */
+function settledProposal(
+  proposal: KnowledgeRuleScopeProposal,
+  check: KnowledgeRuleScopeCheck,
+): KnowledgeRuleScopeProposal | null {
+  const settled = { ...proposal };
+  for (const reason of check.reasonIds) {
+    if (reason === "document_not_named") settled.documents = [];
+    else if (reason === "language_wrong") settled.language = null;
+    else if (
+      reason === "misses_governed_work" &&
+      proposal.paths.length > 0 &&
+      check.missedPaths.length > 0
+    )
+      settled.paths = [...proposal.paths, ...check.missedPaths];
+    else return null;
+  }
+  return settled;
 }
 
 function derivedScope(proposal: KnowledgeRuleScopeProposal): KnowledgeRuleScopeDecision {

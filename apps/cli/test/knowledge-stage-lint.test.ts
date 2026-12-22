@@ -86,6 +86,31 @@ describe("knowledge stage lint", () => {
     });
   });
 
+  it("blocks a stage that removed a document its concept names, though lint only warns about it", () => {
+    const deleted = (path: string) => ({
+      code: "publication_missing",
+      severity: "warning" as const,
+      path,
+      message: "The document was deleted after its concept was compiled.",
+    });
+    const byItsAuthor = deleted("docs/adr/0001-decision.md");
+    const input = {
+      stage: "document normalization",
+      before: result([byItsAuthor]),
+      ownedErrorCodes: new Set<string>(),
+    };
+    expect(validateKnowledgeStage({ ...input, after: result([byItsAuthor]) }).valid).toBe(true);
+    const byTheStage = deleted("docs/adr/0002-decision.md");
+    expect(() =>
+      validateKnowledgeStage({ ...input, after: result([byItsAuthor, byTheStage]) }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "knowledge_lint_failed",
+        findings: [{ code: "publication_missing", path: byTheStage.path }],
+      }),
+    );
+  });
+
   it("reports new blockers and the pre-rollback coordinates", () => {
     expect(() =>
       validateKnowledgeStage({

@@ -76,13 +76,22 @@ const result: AgentMemoryEntry = {
   recordedAt: "2026-12-01T10:00:00.000Z",
 };
 
-/** A reviewer's problem verdict on the same work, given to the worker (ADR-0701 decision 4). */
+/** Why a review sent the same work back: it names the work as evidence only (ADR-0885). */
 const feedback: AgentMemoryEntry = {
   ...result,
-  subject: `review/${"c".repeat(24)}`,
+  subject: `sent-back/${"d".repeat(24)}/00000000`,
   kind: "feedback",
   text: "A reviewer found a problem with the parser.",
-  source: { origin: "observed", sessionDigest: null, workDigest: null, evidence: [] },
+  source: {
+    origin: "observed",
+    sessionDigest: null,
+    workDigest: null,
+    evidence: [
+      { kind: "plan_item", itemId: `pli_${"d".repeat(24)}` },
+      { kind: "plan_item", itemId: `pli_${"c".repeat(24)}` },
+    ],
+  },
+  anchors: [],
   recordedAt: "2026-12-01T11:05:00.000Z",
 };
 

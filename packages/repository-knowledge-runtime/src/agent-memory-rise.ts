@@ -160,6 +160,7 @@ function risenEntry(
 ): AgentMemoryEntry {
   const paths = [...new Set(members.flatMap((member) => member.entry.scope.paths))].slice(0, 16);
   const actions = [...new Set(members.flatMap((member) => member.entry.scope.actions))];
+  const pathsFrom = members.find((member) => member.entry.pathsFrom !== undefined)?.entry.pathsFrom;
   return {
     schemaVersion: 1,
     agentId: members[0]!.entry.agentId,
@@ -168,6 +169,7 @@ function risenEntry(
     kind: members.every((member) => member.entry.kind === "feedback") ? "feedback" : "decision",
     text: group.text,
     scope: { paths, actions },
+    ...(pathsFrom === undefined ? {} : { pathsFrom }),
     source: { origin: "rise", sessionDigest: null, workDigest: null, evidence: [] },
     anchors: [],
     closesOn: [],

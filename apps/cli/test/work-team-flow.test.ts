@@ -216,7 +216,7 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
       // The problem calls Juno at once, who sends the work and the review back.
       expect(await at.called()).toEqual([at.juno]);
       await at.begin(at.juno);
-      expect((await at.run(at.juno, "return", parser)).code).toBe("ok");
+      expect((await at.run(at.juno, "return", parser, "--reason", "R1 fails")).code).toBe("ok");
       await at.end(at.juno, root);
       expect(await at.called()).toEqual([at.haru]);
       await at.begin(at.haru);

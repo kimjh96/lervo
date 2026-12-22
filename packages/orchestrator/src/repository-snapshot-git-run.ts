@@ -26,3 +26,18 @@ export async function runSnapshotGit(args: string[], run: SnapshotGitRun): Promi
   });
   return stdout;
 }
+
+/**
+ * Whether a run with `LC_ALL=C` was rejected because Git found no repository at the root or above
+ * it. Git says the same of a repository whose HEAD it cannot parse.
+ */
+export function gitFoundNoRepository(error: unknown): boolean {
+  const failure = error as { code?: unknown; stderr?: unknown } | null;
+  return (
+    failure?.code === 128 &&
+    typeof failure.stderr === "string" &&
+    /^fatal: not a git repository \(or any of the parent directories\): \.git\r?\n?$/u.test(
+      failure.stderr,
+    )
+  );
+}
