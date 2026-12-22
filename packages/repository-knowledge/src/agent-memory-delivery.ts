@@ -170,8 +170,10 @@ function handedOver(stored: DeliverableAgentMemory, delivered: Readonly<Record<s
 /**
  * Chooses from `candidates` in their order. Only the first `KNOWLEDGE_EVENT_ITEM_LIMIT` are
  * selected, so the delivery's record names each selected, loaded, and omitted entry within the
- * contract; the rest wait for a later delivery. At session start they are the lowest ranked, and
- * the start share holds far fewer subject lines than the limit (pli_dcd2902f).
+ * contract; this delivery names none of the rest. At session start they are the lowest ranked,
+ * so no start names them while the ranking holds, and the start share holds far fewer subject
+ * lines than the limit. A read, action, or prompt chooses only from the entries it matches, so one
+ * of them can still bring such an entry's text (pli_dcd2902f).
  */
 function textSelection(
   candidates: readonly DeliverableAgentMemory[],
