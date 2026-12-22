@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amends: [ADR-0445](../repository/canonicalization/0445-scope-baseline-assessment-to-observed-obligations.md)
+Amends: [ADR-0445](../0445-scope-baseline-assessment-to-observed-obligations.md)
 
 ## Context
 
