@@ -198,9 +198,11 @@ async function runKnowledgeWorkerCycle(
   if (!(await observeTerminalSkillsUnlessUpgradeWaits(input))) return yieldedToUpgrade;
   const signal = input.signal ?? new AbortController().signal;
   const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
-  const providerQuantum = {
-    remaining: input.maximumProviderCallsPerTurn ?? Number.MAX_SAFE_INTEGER,
-  };
+  const callsPerTurn = input.maximumProviderCallsPerTurn ?? Number.MAX_SAFE_INTEGER;
+  // ADR-0881: owner-turn work runs before convergence in every turn and nearly always has a call to
+  // make, so it holds a quantum of its own and cannot spend the one convergence needs.
+  const ownerTurnQuantum = { remaining: callsPerTurn };
+  const providerQuantum = { remaining: callsPerTurn };
   const practiceContext = {
     providerQuantum,
     storage: input.storage,
@@ -224,7 +226,7 @@ async function runKnowledgeWorkerCycle(
           ? {}
           : { admissionDirectory: input.admissionDirectory }),
         signal,
-        providerQuantum,
+        providerQuantum: ownerTurnQuantum,
         liveWorkPending,
       }),
     );
