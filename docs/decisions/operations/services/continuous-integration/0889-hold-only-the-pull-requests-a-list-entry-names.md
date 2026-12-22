@@ -26,6 +26,8 @@ An ordinary change to a frozen document or a long function also changes its entr
 
 This is safe because an entry is read only for its own path. A frozen entry decides the format and hash checks of the document it names. A baseline entry decides the length check of functions in the file it names. A pull request that did not change that path merges into the same bytes and the same entry that `main` has, so those checks give it `main`'s own result.
 
+One case is outside this reasoning: a pull request that changes how a check works, such as `.prettierrc.json` or a check script. Its rules can judge a path it did not change, so a new entry on `main` can turn it red, and this push does not run it again. The limit is older than this decision: ADR-0786 does not select such a pull request for a push that changes only ordinary files either. The Code quality run on `main` after the merge is the check left for it.
+
 ## Consequences
 
 - **Fewer runs start over.** Replaying the 35 pushes against the pull requests open at the time selects 173 instead of 591. 138 of the 173 share a path. The other 35 changed over 100 files, and the replay read only the first 100, so it counts them as selected. `9d2c36f62` selects 4 instead of 17, and `531b43b47` 9 instead of 18. The replay used each pull request's files and base as they were later on 2026-12-22, so the counts are estimates.
