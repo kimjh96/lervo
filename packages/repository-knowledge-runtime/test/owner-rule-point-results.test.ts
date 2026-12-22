@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   OWNER_RULE_EVIDENCE_MAXIMUM_CHARACTERS,
+  OWNER_RULE_UNKNOWN_REASON_MAXIMUM_CHARACTERS,
   OWNER_RULE_POINT_RESULTS_DIRECTORY,
   readOwnerRulePointResults,
   recordOwnerRulePointResult,
@@ -145,6 +146,29 @@ describe("the owner rule point result record (ADR-0743)", () => {
     expect(await readOwnerRulePointResults(at, "2026-12-06")).toEqual({
       results: [kept],
       skipped: 3,
+    });
+  });
+
+  it("keeps an unknown result with its reason, and skips one without, or a reason elsewhere", async () => {
+    const at = await root();
+    const file = resolve(at, OWNER_RULE_POINT_RESULTS_DIRECTORY, "2026-12-06.jsonl");
+    await mkdir(resolve(file, ".."), { recursive: true });
+    const reason = "w".repeat(OWNER_RULE_UNKNOWN_REASON_MAXIMUM_CHARACTERS);
+    const base = { ...refused("2026-12-06T01:00:00.000Z"), point: "review" };
+    const unknown = { ...base, outcome: "unknown", reason };
+    await writeFile(
+      file,
+      [
+        JSON.stringify({ ...base, outcome: "unknown" }),
+        JSON.stringify({ ...unknown, reason: "" }),
+        JSON.stringify({ ...unknown, reason: `${reason}w` }),
+        JSON.stringify({ ...unknown, outcome: "kept" }),
+        JSON.stringify(unknown),
+      ].join("\n"),
+    );
+    expect(await readOwnerRulePointResults(at, "2026-12-06")).toEqual({
+      results: [unknown],
+      skipped: 4,
     });
   });
 

@@ -36,6 +36,21 @@ export async function readReviewRules(
   };
 }
 
+/**
+ * The rules with the line each rests on, rules on one line together: the requester sees where to
+ * look, and one line given for many rules reads as what it is.
+ */
+function atTheirLines(results: readonly OwnerRulePointResult[]): string {
+  const rulesAt = new Map<string | undefined, string[]>();
+  for (const { ruleId, evidence } of results)
+    rulesAt.set(evidence, [...(rulesAt.get(evidence) ?? []), ruleId]);
+  return [...rulesAt]
+    .map(
+      ([line, ids]) => `${ids.join(", ")} ${line === undefined ? "without a line" : `at ${line}`}`,
+    )
+    .join("; ");
+}
+
 /** One clause for the result's line. */
 export function reviewRuleWords(reading: ReviewRuleReading | undefined): string {
   if (reading === undefined) return "owner rules judged: unknown, this process does not read them";
@@ -46,12 +61,21 @@ export function reviewRuleWords(reading: ReviewRuleReading | undefined): string 
       ? ""
       : `; ${skipped} ${skipped === 1 ? "line" : "lines"} of that day's record did not read`;
   if (results.length === 0) return `owner rules judged: none recorded${unread}`;
-  const of = (outcome: OwnerRulePointResult["outcome"]) =>
-    results.filter((each) => each.outcome === outcome);
-  const kept = of("kept");
-  const bare = kept.filter(({ evidence }) => evidence === undefined).length;
-  const violated = of("violated").map(({ ruleId, evidence }) =>
-    evidence === undefined ? ruleId : `${ruleId} at ${evidence}`,
-  );
-  return `owner rules judged: ${kept.length} kept${bare === 0 ? "" : ` (${bare} without a line)`}, ${violated.length} violated${violated.length === 0 ? "" : ` (${violated.join(", ")})`}, ${of("untouched").length} not touched${unread}`;
+  const said = (
+    outcome: OwnerRulePointResult["outcome"],
+    name: string,
+    detail?: (of: readonly OwnerRulePointResult[]) => string,
+  ) => {
+    const of = results.filter((each) => each.outcome === outcome);
+    return `${of.length} ${name}${of.length === 0 || detail === undefined ? "" : ` (${detail(of)})`}`;
+  };
+  const whys = (of: readonly OwnerRulePointResult[]) =>
+    of.map(({ ruleId, reason }) => `${ruleId}: ${reason}`).join("; ");
+  const counts = [
+    said("kept", "kept", atTheirLines),
+    said("violated", "violated", atTheirLines),
+    said("untouched", "not touched"),
+    said("unknown", "not known", whys),
+  ];
+  return `owner rules judged: ${counts.join(", ")}${unread}`;
 }

@@ -26,19 +26,27 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * What a point did for a rule: `refused`, it stopped the action before it ran; `kept`, it checked
  * the action and let it pass; `violated`, it found the rule broken, as a `problem` verdict that
  * names the rule or a failed CI job does; `untouched`, a reviewer found nothing in the change that
- * is the rule's subject (ADR-0890).
+ * is the rule's subject; `unknown`, a reviewer could not tell, and `reason` says why (ADR-0890).
  */
-export const OWNER_RULE_POINT_OUTCOMES = ["refused", "kept", "violated", "untouched"] as const;
+export const OWNER_RULE_POINT_OUTCOMES = [
+  "refused",
+  "kept",
+  "violated",
+  "untouched",
+  "unknown",
+] as const;
 export type OwnerRulePointOutcome = (typeof OWNER_RULE_POINT_OUTCOMES)[number];
 
 /** The longest subject a result keeps. */
 const MAXIMUM_SUBJECT_CHARACTERS = 200;
 /** The longest evidence a result keeps; the writer refuses a longer one. */
 export const OWNER_RULE_EVIDENCE_MAXIMUM_CHARACTERS = 1_000;
+/** The longest reason an `unknown` result keeps; the writer refuses a longer one. */
+export const OWNER_RULE_UNKNOWN_REASON_MAXIMUM_CHARACTERS = 300;
 
 /**
  * One result of a point for one rule. It holds no command text or title, and no path but a review's
- * evidence; the provider session only as its sha256. A result Lervo reads from outside a session,
+ * evidence and what its reason says; the provider session only as its sha256. A result Lervo reads from outside a session,
  * such as a CI job, has an empty provider and session.
  */
 export interface OwnerRulePointResult {
@@ -59,10 +67,15 @@ export interface OwnerRulePointResult {
   subject?: string;
   /** The line a review verdict rests on, as `<repository path>:<line>` at its commit (ADR-0890). */
   evidence?: string;
+  /** Why a reviewer could not tell, in the reviewer's words; only on `unknown` (ADR-0890). */
+  reason?: string;
 }
 
 const POINTS = new Set<string>(KNOWLEDGE_RULE_ENFORCEMENT_POINTS.filter((p) => p !== "turn_words"));
 const OUTCOMES = new Set<string>(OWNER_RULE_POINT_OUTCOMES);
+
+const optionalText = (value: unknown, maximum: number): boolean =>
+  value === undefined || (typeof value === "string" && value !== "" && value.length <= maximum);
 
 function result(value: unknown): OwnerRulePointResult | null {
   const entry = value as Record<string, unknown> | null;
@@ -77,14 +90,10 @@ function result(value: unknown): OwnerRulePointResult | null {
     typeof entry.provider !== "string" ||
     typeof entry.sessionDigest !== "string" ||
     (entry.agentId !== null && typeof entry.agentId !== "string") ||
-    (entry.subject !== undefined &&
-      (typeof entry.subject !== "string" ||
-        entry.subject === "" ||
-        entry.subject.length > MAXIMUM_SUBJECT_CHARACTERS)) ||
-    (entry.evidence !== undefined &&
-      (typeof entry.evidence !== "string" ||
-        entry.evidence === "" ||
-        entry.evidence.length > OWNER_RULE_EVIDENCE_MAXIMUM_CHARACTERS))
+    !optionalText(entry.subject, MAXIMUM_SUBJECT_CHARACTERS) ||
+    !optionalText(entry.evidence, OWNER_RULE_EVIDENCE_MAXIMUM_CHARACTERS) ||
+    !optionalText(entry.reason, OWNER_RULE_UNKNOWN_REASON_MAXIMUM_CHARACTERS) ||
+    (entry.outcome === "unknown") !== (entry.reason !== undefined)
   )
     return null;
   return entry as unknown as OwnerRulePointResult;

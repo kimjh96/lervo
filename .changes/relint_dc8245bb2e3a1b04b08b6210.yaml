@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dc8245bb2e3a1b04b08b6210"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An approval that names a commit is refused until each owner rule its change reaches is judged with a changed line, as not touched, or as not known and why; the requester sees each answer."

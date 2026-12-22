@@ -132,6 +132,12 @@ describe("the rules a review verdict names (ADR-0743, review)", () => {
     const cases: [ReviewRuleValues, "approve" | "problem" | null, string | null, string][] = [
       [{ "rule-kept": [KEPT] }, null, "c1", "go with --approve or --problem."],
       [{ "rule-untouched": [KEPT] }, null, "c1", "go with --approve or --problem."],
+      [{ "rule-unknown": [`${KEPT}=why`] }, null, "c1", "go with --approve or --problem."],
+      [{ "rule-unknown": [KEPT] }, "approve", "c1", "says why you could not tell"],
+      [{ "rule-unknown": [`${KEPT}=  `] }, "problem", "c1", "says why you could not tell"],
+      [{ "rule-unknown": [`${KEPT}=a\nb`] }, "approve", "c1", "says why you could not tell"],
+      [{ "rule-unknown": [`${KEPT}=${"w".repeat(301)}`] }, "approve", "c1", "at most 300"],
+      [{ "rule-untouched": [KEPT], "rule-unknown": [`${KEPT}=w`] }, "approve", "c1", "more than"],
       [{ "rule-violated": [BROKEN] }, "approve", "c1", "An approval names no violated rule"],
       [{ "rule-kept": ["rule_55bb"] }, "problem", "c1", "take an owner rule ID such as"],
       [{ "rule-kept": [KEPT], "rule-violated": [KEPT] }, "problem", "c1", "more than once"],
@@ -199,6 +205,17 @@ describe("an approval judges every rule its change reaches (ADR-0890)", () => {
     expect(whole.map(({ ruleId, outcome }) => [ruleId, outcome])).toEqual([
       [KEPT, "kept"],
       [BROKEN, "untouched"],
+    ]);
+  });
+
+  it("takes a rule the reviewer could not judge with why, apart from one not touched", async () => {
+    const judged = await approve(
+      { "rule-untouched": [KEPT], "rule-unknown": [`${BROKEN}= the run needs a=b, not here `] },
+      ports(["packages/a.ts"]),
+    );
+    expect(judged.map(({ ruleId, outcome, reason }) => [ruleId, outcome, reason])).toEqual([
+      [KEPT, "untouched", undefined],
+      [BROKEN, "unknown", "the run needs a=b, not here"],
     ]);
   });
 

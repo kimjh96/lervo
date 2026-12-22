@@ -121,7 +121,7 @@ function refuseUnjudged(
     [
       `The change (${change.paths.size} ${change.paths.size === 1 ? "file" : "files"} since ${change.base}) reaches ${left.length} owner ${left.length === 1 ? "rule" : "rules"} this approval does not judge; no verdict was given.`,
       ...lines,
-      "Read a rule with `lervo knowledge rules show <rule-id>`. Judge each with --rule-kept <rule-id>=<path>:<line> or --rule-untouched <rule-id>, or send --problem with --rule-violated.",
+      "Read a rule with `lervo knowledge rules show <rule-id>`. Judge each with --rule-kept <rule-id>=<path>:<line>, --rule-untouched <rule-id>, or --rule-unknown <rule-id>=<why>, or send --problem with --rule-violated.",
     ].join("\n"),
     { ruleIds: left.map(({ ruleId }) => ruleId) },
   );
@@ -184,7 +184,7 @@ export async function reviewRuleResults(
       );
     }
   const checks = new Map(points.map(({ ruleId, check }) => [ruleId, check]));
-  return judged.map(({ ruleId, outcome, evidence }) => ({
+  return judged.map(({ ruleId, outcome, evidence, reason }) => ({
     at: at.now.toISOString(),
     ruleId,
     point: "review",
@@ -195,6 +195,7 @@ export async function reviewRuleResults(
     agentId: at.caller.agent.agentId,
     subject: reviewSubject(verdict.itemId, commit),
     ...(evidence === null ? {} : { evidence: evidenceText(evidence) }),
+    ...(reason === null ? {} : { reason }),
   }));
 }
 

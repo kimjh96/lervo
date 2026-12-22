@@ -360,7 +360,7 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
     expect(await at.outcomes()).toEqual([["untouched", "review", at.orin]]);
     const given = (await at.records()).get(reviewId)!.verdicts.at(-1)!;
     expect(reviewRuleWords(await readReviewRules(at.root, reviewId, given))).toBe(
-      "owner rules judged: 0 kept, 0 violated, 1 not touched",
+      "owner rules judged: 0 kept, 0 violated, 1 not touched, 0 not known",
     );
   });
 

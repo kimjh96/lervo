@@ -243,7 +243,7 @@ type ReportPoint = NonNullable<OwnerRuleDayReport["rules"][number]["points"]>[nu
 
 /** A point's recorded counts and its note; a count that could not be read is not shown as zero. */
 const pointLine = (point: ReportPoint) => {
-  const counts = (["refused", "kept", "violated", "untouched"] as const)
+  const counts = (["refused", "kept", "violated", "untouched", "unknown"] as const)
     .filter((outcome) => typeof point[outcome] === "number")
     .map((outcome) => `${outcome} ${point[outcome]}`);
   return [...counts, ...(point.note === null ? [] : [point.note])].join(" · ");

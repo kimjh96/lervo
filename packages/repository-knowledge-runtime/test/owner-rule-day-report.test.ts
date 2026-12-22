@@ -211,7 +211,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
             ),
           ),
           // Each outcome is counted apart, and only at the point that recorded it.
-          ...(["kept", "violated", "violated", "untouched"] as const).map((outcome) =>
+          ...(["kept", "violated", "violated", "untouched", "unknown"] as const).map((outcome) =>
             refused("rule_product", "2026-12-06T08:00:00.000Z", "", "review", outcome),
           ),
           refused("rule_product", "2026-12-06T08:00:00.000Z", "", "ci", "violated"),
@@ -251,6 +251,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
           kept: 1,
           violated: 2,
           untouched: 1,
+          unknown: 1,
           note: "counts the verdicts that name the rule",
         },
       ],
@@ -393,6 +394,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
         kept: null,
         violated: null,
         untouched: null,
+        unknown: null,
         note: "results could not be read",
       },
     ]);

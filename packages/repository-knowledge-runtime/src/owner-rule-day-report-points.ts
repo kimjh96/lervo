@@ -34,6 +34,8 @@ export interface OwnerRuleDayReportPoint {
   violated?: number | null;
   /** Verdicts that found nothing in the change the rule speaks of; `review` only, as `kept`. */
   untouched?: number | null;
+  /** Verdicts whose reviewer could not tell; `review` only, as `kept`, and never one of them. */
+  unknown?: number | null;
   note: string | null;
 }
 
@@ -123,7 +125,7 @@ export function ownerRuleDayReportPoints(
           : point === "work_record"
             ? { refused: null, kept: null }
             : point === "review"
-              ? { kept: null, violated: null, untouched: null }
+              ? { kept: null, violated: null, untouched: null, unknown: null }
               : { kept: null, violated: null };
       return { point, check, counted: false, ...unread, note: "results could not be read" };
     }
@@ -154,6 +156,7 @@ export function ownerRuleDayReportPoints(
           kept: of("kept"),
           violated: of("violated"),
           untouched: of("untouched"),
+          unknown: of("unknown"),
           note: "counts the verdicts that name the rule",
         };
       case "ci":

@@ -58,16 +58,18 @@ describe("the owner rules a shown verdict judged", () => {
     );
   });
 
-  it("counts each outcome, names the broken rules and the kept ones without a line", () => {
+  it("shows the line each kept or broken rule rests on, and why a rule is not known", () => {
     const results = [
       entry({ evidence: "a.ts:3" }),
       entry({ ruleId: "rule_b" }),
       entry({ ruleId: "rule_c", outcome: "violated", evidence: "b.ts:9" }),
       entry({ ruleId: "rule_d", outcome: "violated" }),
       entry({ ruleId: "rule_e", outcome: "untouched" }),
+      entry({ ruleId: "rule_f", outcome: "unknown", reason: "no window here" }),
+      entry({ ruleId: "rule_g", evidence: "a.ts:3" }),
     ];
     expect(reviewRuleWords({ results, skipped: 0 })).toBe(
-      "owner rules judged: 2 kept (1 without a line), 2 violated (rule_c at b.ts:9, rule_d), 1 not touched",
+      "owner rules judged: 3 kept (rule_a, rule_g at a.ts:3; rule_b without a line), 2 violated (rule_c at b.ts:9; rule_d without a line), 1 not touched, 1 not known (rule_f: no window here)",
     );
     expect(reviewRuleWords({ results: [], skipped: 0 })).toBe("owner rules judged: none recorded");
     expect(reviewRuleWords({ results: [], skipped: 2 })).toBe(

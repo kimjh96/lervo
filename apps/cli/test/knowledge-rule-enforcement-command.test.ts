@@ -517,7 +517,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     const counts = "given 1 · kept 1 · violated 0 · cleared 0 · not judgeable 0 · unchecked 0";
     expect(block("rule_words")).toEqual([`  turn_words: ${counts}`]);
     expect(block("rule_review")).toEqual([
-      "  review: kept 0 · violated 1 · untouched 1 · counts the verdicts that name the rule",
+      "  review: kept 0 · violated 1 · untouched 1 · unknown 0 · counts the verdicts that name the rule",
       `  turn judge: ${counts}`,
     ]);
     expect(block("rule_new")).toEqual([
