@@ -142,6 +142,10 @@ Closing finished conversations and [the places agents left](../../knowledge/work
 
 `conversation_cleanup_degraded` (`action_required`, cause `report_unreadable`, consequence `owner_host_file`) means the report cannot be read, so no conversation is closed. Lervo never writes over the file. Its instruction says to move it aside rather than delete it, because it holds the commands that bring conversations back.
 
+## Launch records set aside
+
+`launch_records_set_aside` (`action_required`, consequence `owner_host_file`) means the host's [launch records](../product-surfaces/ade-sessions.md) did not read as a whole at least once, so Lervo kept the file under another name and went on from the records that still read. There is one item for the host, shown in every project. It carries `paths` (the kept files, oldest first, absolute and host-local), `limit` (8, past which the oldest leave), and `since` (when the oldest kept file was set aside). The files hold identifiers and branch names, never message text, and no event carries the item. It never blocks. Its instruction says to remove the files once no conversation is missing from the list, because only a kept file may name one that is; the item leaves with them. When the state directory cannot be listed, whether a file is kept is unknown: the item then has null `paths` and `since`, and its instruction asks the owner to make the folder readable.
+
 ## Cross-host knowledge convergence
 
 [ADR-0466](../../../decisions/coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) defines two item kinds; ADR-0468 adds a second publication item:

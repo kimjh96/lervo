@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_00a5e05962f22568e2acd08c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge resident failure lines and host cycle lines state the Mac's load average and how many cycles were running and waiting, so a slow Git can be compared with load."

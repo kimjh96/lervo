@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
-import { canonicalJson, recordSynchronousGitProcess, sha256 } from "@lervo/repository-knowledge";
+import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { OutboxStore } from "@lervo/storage-contract";
@@ -13,6 +14,7 @@ import { repositoryHeadIdentity } from "./repository-head-identity.js";
 import { earliestMoment, residentLocalWake } from "./resident-local-wake.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
 
+const execute = promisify(execFile);
 const MAXIMUM_OBSERVED_PATHS = 20_000;
 const KNOWLEDGE_STATE = ".lervo/state/knowledge";
 
@@ -36,13 +38,16 @@ export interface ConvergenceSourceFingerprint {
 /** The earlier of two optional moments. */
 export { earliestMoment };
 
-function git(root: string, args: string[]): string {
-  recordSynchronousGitProcess(args);
-  return execFileSync("git", ["--no-optional-locks", "-C", root, ...args], {
+/**
+ * ADR-0894: awaited, because one resident process serves every repository, and a slow Git here
+ * would hold them all. It has no time limit, so no answer is lost to one (ADR-0892).
+ */
+async function git(root: string, args: string[]): Promise<string> {
+  const { stdout } = await execute("git", ["--no-optional-locks", "-C", root, ...args], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "ignore"],
   });
+  return stdout;
 }
 
 function metadata(path: string): string[] | null {
@@ -168,13 +173,13 @@ function instructionCaptureQueueNames(root: string): string[] {
  * The cheap change fence of ADR-0461. Any read failure propagates so the caller runs a full cycle;
  * equality proves only that the observed inputs did not change, never document currency.
  */
-export function convergenceRepositoryDigest(root: string): string {
-  const [indexPath, head] = git(root, ["rev-parse", "--git-path", "index", "HEAD"])
+export async function convergenceRepositoryDigest(root: string): Promise<string> {
+  const [indexPath, head] = (await git(root, ["rev-parse", "--git-path", "index", "HEAD"]))
     .trim()
     .split("\n");
   if (indexPath === undefined || head === undefined || !/^[a-f0-9]{40,64}$/u.test(head))
     throw new Error("Repository head observation is invalid.");
-  const status = git(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
+  const status = await git(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
   const index = metadata(resolve(root, indexPath));
   const settings = convergenceSourceCaptureSettings(root);
   return sha256(
@@ -219,7 +224,7 @@ export function nonOwnerRepositoryDigest(root: string): string {
 }
 
 /** The non-owner digest, or the full one when the checkout's Git metadata cannot be read directly. */
-function residentRepositoryDigest(root: string, owner: boolean): string {
+async function residentRepositoryDigest(root: string, owner: boolean): Promise<string> {
   if (owner) return convergenceRepositoryDigest(root);
   try {
     return nonOwnerRepositoryDigest(root);
@@ -228,7 +233,7 @@ function residentRepositoryDigest(root: string, owner: boolean): string {
   }
 }
 
-export function convergenceSourceFingerprint(input: {
+export async function convergenceSourceFingerprint(input: {
   repositoryRoot: string;
   events: OutboxStore;
   /** The store's paths, so its work ledger read is reused across observations (ADR-0736). */
@@ -240,8 +245,8 @@ export function convergenceSourceFingerprint(input: {
    * ownership observation, and any owner, keeps the full digest.
    */
   owner?: boolean;
-}): ConvergenceSourceFingerprint {
-  const sourceDigest = residentRepositoryDigest(input.repositoryRoot, input.owner !== false);
+}): Promise<ConvergenceSourceFingerprint> {
+  const sourceDigest = await residentRepositoryDigest(input.repositoryRoot, input.owner !== false);
   const now = Date.now();
   const { practiceDue, localWakeAt, exchange } = residentLocalWake(
     input.repositoryRoot,
