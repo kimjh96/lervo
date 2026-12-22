@@ -74,7 +74,7 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
     - The core then stops watching the records and stops its reset timer, and gives nothing out from then on: no look, no `work_call_given` or other call trace line, no record moved by a look, and no offer. It still judges every turn that ends on it, and still takes `turns.report`. The session host tells the new process of such an end with `turns.ended` (rule 12). The core logs `work_calls_unwatched` once and answers `core.result`.
     - The session host never asks a process older than the one it asked last: process generations only grow, so an older one drains. Before this, a base command answered late by the draining process made the session host ask it again and send `turns.unwatch` to the newer one. The newer one was then asked again but gave nothing out until it ended (Orin, #1842).
     - A core that hears `turns.watch` after `turns.unwatch` gives calls out again, so being asked always means handing out, whatever came before.
-    - Limit: a look that had already started when `turns.unwatch` arrived finishes, and the call it gives may still be logged as given once. A session host built before this rule never sends `turns.unwatch`, so a replaced process keeps looking until it ends.
+    - Limit: the part of a look that had already started when `turns.unwatch` arrived finishes, and the call it gives may still be logged as given once. A session host built before this rule never sends `turns.unwatch`, so a replaced process keeps looking until it ends.
 
 ## In the session host
 
