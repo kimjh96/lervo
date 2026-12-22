@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amends: [ADR-0185](../0185-profiled-provider-instruction-bridge.md)
+Amends: [ADR-0185](../0185-profiled-provider-instruction-bridge.md), [ADR-0469](../../../coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md) (template seed roots)
 
 ## Context
 
@@ -19,7 +19,10 @@ On the installed Mac, `kimjh96.github.io` has neither file and has never had one
 - While the structural migration plan creates the bridge profile's canonical path, the bridge waits. `planInstructionBridgeAfterMigration(migration, input)` returns no plan in that case and decides it from the migration plan alone. Otherwise it plans the bridge as before.
 - `inspectRepositoryKnowledgeCurrency` reports `instruction_bridge_pending` for a waiting bridge, next to `knowledge_migration_pending`.
 - `verifyConvergenceLifecycle` plans the migration first and then the bridge through the same function. A waiting bridge is not pending, so the migration applies and commits the generated `AGENTS.md`. The next `lifecycle_verification` plans the bridge from that snapshot.
+- A delegation seeded from the continuity template keeps each template root that is present in the checkout or that the structural migration creates there. Before this, seeding kept present roots only. A repository without `AGENTS.md` then got a delegation without it, and `verifyConvergenceLifecycle` refused the migration that writes `AGENTS.md` with `knowledge_authority_unavailable`. A root that is neither present nor created is still dropped.
 - A repository that has `AGENTS.md` plans its bridge as before. A present `AGENTS.md` that is neither included nor an exact recorded generation still fails with `knowledge_reconciliation_conflict`. This ADR does not change what the bridge accepts. It changes only when the bridge is planned.
+
+Out of scope: an `AGENTS.md` that is a symbolic link, or that Git ignores, is present but is not an included instruction source. The bridge still fails with `knowledge_reconciliation_conflict` there. This is the existing rule for a present file that Lervo does not own. Migration never replaces a present file, so the owner keeps that choice. On 2026-12-22, none of the 13 repositories in the Lervo projects location on the installed Mac had such an `AGENTS.md`: 11 had a plain file and 2 had none.
 
 ## Failure and privacy
 
@@ -29,4 +32,6 @@ No event, field, or failure code is added. The removed failure is the conflict r
 
 - `instruction-bridge-missing-canonical.test.ts` shows the bridge waits on a repository with no entrypoint and stops waiting once migration creates it. The resulting bridge plan is `review_required`. It also shows currency reports both pending reasons instead of throwing. Before this change the function does not exist, and the currency case fails with `knowledge_reconciliation_conflict`.
 - `lifecycle-missing-canonical.test.ts` removes `AGENTS.md` from a delegated fixture, discovers a baseline, and runs `lifecycle_verification`. Migration creates the generated `AGENTS.md`, and the stage continues to another `lifecycle_verification`. Before this change it fails with the same conflict.
+- In `lifecycle-missing-canonical.test.ts`, a template seed on a repository without `AGENTS.md` keeps the `AGENTS.md` root and drops an absent one. A lifecycle run with those roots then creates `AGENTS.md`. With the old seed the test fails.
+- The same file shows the order: with `AGENTS.md` present, a pending bridge comes before a migration that has changes, and a parked exact bridge plan yields to that migration. Planning the migration first fails it, and so does ignoring the parking.
 - Installed verification: on a build with this change, `kimjh96.github.io` logs no further `knowledge_reconciliation_conflict`. That repository has no convergence delegation, so where its next cycle stops is unknown until the build is installed.

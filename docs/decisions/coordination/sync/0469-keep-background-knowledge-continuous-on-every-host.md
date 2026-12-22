@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-10-06
 Amends: [ADR-0466](0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) (host configuration, Hub permission), [ADR-0434](../../knowledge/repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md) (delegation continuity)
 Related: [ADR-0453](../conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md), [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0451](../../knowledge/repository/canonicalization/0451-keep-terminal-hooks-off-the-developer-critical-path.md), [ADR-0467](../../knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md), [ADR-0468](0468-propagate-knowledge-supersession-across-replicated-checkouts.md)
-Amended by: [ADR-0478](0478-renew-each-delegation-with-one-writer.md) (one renewal writer, deterministic renewal), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (Lervo debt)
+Amended by: [ADR-0478](0478-renew-each-delegation-with-one-writer.md) (one renewal writer, deterministic renewal), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (Lervo debt), [ADR-0872](../../knowledge/repository/entrypoints/0872-plan-the-instruction-bridge-after-migration-creates-agents.md) (a template seed keeps roots migration creates)
 
 
 ## Context
@@ -66,7 +66,7 @@ Each resident publishes a **host record** through the Hub holding its ADR-0466 l
 A host without a delegation may seed one under a policy allowing seeding:
 
 - **From a peer:** use the freshest active peer scope within policy limits. Repository identity must match. Local role contracts, profiles, and capability bindings must resolve to the peer's exact hashes; the plan revalidates suites. Only the accountable agent is local: an active agent with the parent role contract, or a newly hired `Knowledge Steward` with that role. [ADR-0477](0477-carry-delegation-bound-definitions-across-hosts.md) amends this: before seeding, install missing bound suites, repository roles, and the asset manifest from the exact reviewed bytes another host shared through the Hub.
-- **From the template:** use roots present in this checkout, locally resolved role pins, and the repository's latest `repository.default.vN` suite (else `repository.default`, else its only non-pilot suite).
+- **From the template:** use roots present in this checkout, and roots the structural migration creates here ([ADR-0872](../../knowledge/repository/entrypoints/0872-plan-the-instruction-bridge-after-migration-creates-agents.md)), locally resolved role pins, and the repository's latest `repository.default.vN` suite (else `repository.default`, else its only non-pilot suite).
 
 `lervo knowledge convergence delegation seed` runs the same reconciliation immediately.
 
