@@ -2,6 +2,7 @@
 
 Status: `planned`
 As of: 2026-12-04
+Amended by: [ADR-0737](../../decisions/coordination/work-records/0737-judge-work-records-by-what-they-wait-for.md)
 
 The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md). The commands are in [work commands](work-records/commands.md), how conversations close in [closing](work-records/closing.md), which names a turn backs in [names](work-records/names.md), how a turn that ends while what it started still runs waits for that work in [waits](work-records/waits.md), and how a change reaches its agent where it works and a question for the owner becomes a record in [reach](work-records/reach.md).
 
