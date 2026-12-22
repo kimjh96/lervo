@@ -124,3 +124,24 @@ export async function pathsDifferingFromCommit(input: {
     ),
   );
 }
+
+/**
+ * The hash a repository snapshot of `commit` gives each of `paths` it holds; a path it does not
+ * hold is left out. Past `deadlineAt` (`performance.now()`), it starts no further Git command.
+ */
+export async function commitFileHashes(input: {
+  root: string;
+  commit: string;
+  paths: readonly string[];
+  deadlineAt: number | undefined;
+}): Promise<Record<string, string>> {
+  if (input.paths.length === 0) return {};
+  stopPastDeadline(input.deadlineAt);
+  const held = [...(await commitFiles(input.root, input.commit, new Set(input.paths)))];
+  stopPastDeadline(input.deadlineAt);
+  const hashes = await snapshotHashes(
+    input.root,
+    held.map(([, file]) => file),
+  );
+  return Object.fromEntries(held.map(([path], index) => [path, hashes[index]!]));
+}

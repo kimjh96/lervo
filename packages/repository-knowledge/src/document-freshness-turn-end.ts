@@ -304,7 +304,13 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
   const occurredAt = input.now.toISOString();
   const set: DocumentFreshnessSuspicionSetV1 = {
     schemaVersion: 1,
-    suspicionSetId: stableId("kfsus", { changeDigest, occurredAt, point: "turn_end" }),
+    // A turn that moved ends in two checkouts at once, where the same change has the same digest.
+    suspicionSetId: stableId("kfsus", {
+      changeDigest,
+      occurredAt,
+      point: "turn_end",
+      checkout: input.checkoutDigest,
+    }),
     enforcementPoint: "turn_end",
     changeDigest,
     baseRevision: change.baseRevision,

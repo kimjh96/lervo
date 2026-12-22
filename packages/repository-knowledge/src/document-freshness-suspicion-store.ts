@@ -176,7 +176,8 @@ export async function recordDocumentFreshnessSuspicionSet(
 
 /**
  * Settles the open suspicion of one document: the entry in the newest set naming it, when that
- * entry is unsettled, `unresolved`, or `queued`. Returns the settled set's identifier, or null when
+ * entry is unsettled, `unresolved`, or `queued`. When one turn end recorded the document in two
+ * checkouts, `checkoutDigest`'s entry is the one settled. Returns the settled set's identifier, or null when
  * the document has no open suspicion.
  */
 export async function settleDocumentFreshnessSuspicion(
@@ -184,10 +185,11 @@ export async function settleDocumentFreshnessSuspicion(
   now: Date,
   documentPath: string,
   settlement: DocumentFreshnessSuspicionSettlement,
+  checkoutDigest?: string,
 ): Promise<string | null> {
   let settled: string | null = null;
   await updateDocumentFreshnessSuspicionSets(root, now, (sets) => {
-    const open = openDocumentFreshnessSuspicions(sets).find(
+    const open = openDocumentFreshnessSuspicions(sets, checkoutDigest).find(
       (item) => item.document.documentPath === documentPath,
     );
     if (open === undefined) return sets;

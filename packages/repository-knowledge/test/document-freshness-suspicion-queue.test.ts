@@ -19,6 +19,7 @@ import {
   documentFreshnessPolicySectionValid,
 } from "../src/document-freshness-policy.js";
 import {
+  openDocumentFreshnessSuspicions,
   queuedDocumentFreshnessSuspicions,
   type DocumentFreshnessSuspicionSetV1,
   type DocumentFreshnessSuspectDocument,
@@ -113,6 +114,24 @@ describe("ADR-0716 suspicion queue", () => {
       ]),
     ];
     expect(queuedDocumentFreshnessSuspicions(sets, now)).toEqual([]);
+  });
+
+  it("never hides an entry behind the set the same turn end left in another checkout", () => {
+    const ended = "2026-12-01T00:00:00.000Z";
+    const path = "docs/specs/a.md";
+    const updated = set("1", ended, [document(path, settled("updated", ended))]);
+    const left = set("2", ended, [document(path, settled("unresolved", ended))]);
+    for (const sets of [
+      [updated, left],
+      [left, updated],
+    ]) {
+      expect(queuedDocumentFreshnessSuspicions(sets, now)).toMatchObject([
+        { suspicionSetId: left.suspicionSetId },
+      ]);
+      expect(openDocumentFreshnessSuspicions(sets)).toMatchObject([
+        { suspicionSetId: left.suspicionSetId },
+      ]);
+    }
   });
 
   it("stores sets in one bounded file and drops settled sets after retention", async () => {

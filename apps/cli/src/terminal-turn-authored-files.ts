@@ -74,6 +74,28 @@ export interface CreatedCommit {
   subject: string;
 }
 
+/** One step of HEAD in this checkout's reflog; the time is in the reflog's whole seconds. */
+interface HeadStep {
+  hash: string;
+  time: number;
+  subject: string;
+}
+
+/** HEAD's steps in this checkout, newest first. */
+async function headSteps(root: string, deadlineAt: number | undefined): Promise<HeadStep[]> {
+  const output = await turnGit(
+    root,
+    ["reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"],
+    deadlineAt,
+  );
+  return output.split("\n").map((line) => {
+    const [hash = "", selector = "", subject = ""] = line.split("\0");
+    return { hash, time: Number(/@\{(\d+)\}$/u.exec(selector)?.[1]), subject };
+  });
+}
+
+const createsCommit = (subject: string) => CREATING_ENTRY.test(subject) && !movesHead(subject);
+
 /**
  * The turn's created commits from HEAD's reflog, which keeps the host's own time of each step, even
  * when a rebase keeps author dates as commit dates. Null means the reflog cannot be read, and the
@@ -86,26 +108,36 @@ export async function createdCommits(
   ended = Number.POSITIVE_INFINITY,
 ): Promise<CreatedCommit[] | null> {
   try {
-    const entries = (
-      await turnGit(
-        root,
-        ["reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"],
-        deadlineAt,
-      )
-    )
-      .split("\n")
-      .map((line) => line.split("\0"));
-    return entries.flatMap(([hash, selector, subject = ""], index) => {
-      const time = Number(/@\{(\d+)\}$/u.exec(selector ?? "")?.[1]);
-      const creates = CREATING_ENTRY.test(subject) && !movesHead(subject);
-      if (!hash || !Number.isFinite(time) || time < started || time > ended || !creates) return [];
+    const steps = await headSteps(root, deadlineAt);
+    return steps.flatMap(({ hash, time, subject }, index) => {
+      if (!hash || !Number.isFinite(time) || time < started || time > ended) return [];
+      if (!createsCommit(subject)) return [];
       // Newest first, so the next entry is where HEAD was before this one.
-      return [{ hash, previous: entries[index + 1]?.[0] || null, subject }];
+      return [{ hash, previous: steps[index + 1]?.hash || null, subject }];
     });
   } catch (error) {
     if (error instanceof WorkDeadlineExceededError) throw error;
     return null;
   }
+}
+
+/**
+ * The commit this checkout was on when the turn began: HEAD's last step before it, or, for a
+ * checkout made during the turn, the commit it was made at. Null when the reflog does not say.
+ */
+export async function headBeforeTurn(
+  root: string,
+  turnStartedAt: Date,
+  deadlineAt: number | undefined,
+): Promise<string | null> {
+  const started = Math.floor(turnStartedAt.getTime() / 1000);
+  const steps = (await headSteps(root, deadlineAt)).filter(
+    ({ hash, time }) => hash !== "" && Number.isFinite(time),
+  );
+  const before = steps.find(({ time }) => time < started);
+  if (before !== undefined) return before.hash;
+  const first = steps.at(-1);
+  return first === undefined || createsCommit(first.subject) ? null : first.hash;
 }
 
 const AMENDING_ENTRY = /^commit \(amend\)/u;

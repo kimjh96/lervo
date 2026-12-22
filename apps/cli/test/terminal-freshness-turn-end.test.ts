@@ -1,15 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { documentFreshnessCheckoutDigest, sha256 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
-import { readDocumentFreshnessUncheckedStore } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import {
+  readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessUncheckedStore,
+} from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
 import { RELATION_WEB_STATE_PATH } from "../../../packages/repository-knowledge/src/relation-web-store.js";
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
@@ -23,11 +26,12 @@ import {
   terminalEventDraft,
   unmanagedTerminalCoordinates,
 } from "../src/terminal-event-coordinates.js";
+import { freshnessTurnChange } from "../src/terminal-freshness-turn-change.js";
 import {
   freshnessBlockAtStop,
   freshnessConfirmationTurn,
   freshnessOpenAtDeclaration,
-  freshnessTurnChange,
+  freshnessTurnDeltaLines,
   settleFreshnessAtReenteredStop,
 } from "../src/terminal-freshness-turn-end.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
@@ -292,6 +296,166 @@ describe("ADR-0716 turn change at Stop", () => {
       "Lervo: docs/specs/runtime.md is still suspect (names src/runtime.ts); update it in this work or run lervo knowledge freshness confirm docs/specs/runtime.md.",
     );
     expect((await next("session-2")).additionalContext).not.toContain("still suspect");
+  });
+});
+
+describe("a turn that moves to another worktree (pli_c414a75e)", () => {
+  /** A turn begun in the main checkout that makes a worktree and goes on there. */
+  async function movedTurn(existing = false) {
+    const repo = await repository();
+    // The main checkout keeps its event store, so a linked worktree records there.
+    await (await openProjectStorage(repo.root)).close();
+    const moved = `${await realpath(repo.root)}-moved`;
+    roots.push(moved);
+    const add = () => repo.git("worktree", "add", "-q", "-b", "side", moved);
+    if (existing) {
+      add();
+      await writeFile(resolve(moved, "src/runtime.ts"), "export const alive = 1;\n");
+    }
+    const turn = await startTurn(repo.root);
+    if (!existing) add();
+    const stop = { workingDirectory: moved, providerSessionId: "session-1", now: new Date() };
+    return {
+      ...repo,
+      root: await realpath(repo.root),
+      moved,
+      turn,
+      stop,
+      block: () => freshnessBlockAtStop({ ...stop, ...turn }),
+      declare: () =>
+        freshnessOpenAtDeclaration({ workingDirectory: moved, ...turn, now: new Date() }),
+      writeMoved: (path: string, content: string) => writeFile(resolve(moved, path), content),
+      commitMoved: () =>
+        execFileSync("git", ["-C", moved, "commit", "-q", "-am", "change the runtime"]),
+      misses: async () => (await readDocumentFreshnessUncheckedStore(repo.root)).changes,
+      sets: () => readDocumentFreshnessSuspicionSets(repo.root),
+    };
+  }
+
+  it("checks what the turn committed in the worktree it made", async () => {
+    const at = await movedTurn();
+    await at.writeMoved("src/runtime.ts", "export const alive = false;\n");
+    at.commitMoved();
+    const block = await at.block();
+    expect(block).toContain("docs/specs/runtime.md");
+    expect(block).not.toContain("where this turn began");
+    expect(await at.misses()).toEqual([]);
+    const [set] = await at.sets();
+    expect(set?.checkedCommits).toEqual([at.git("rev-parse", "side")]);
+    expect(set?.baseRevision).toBe(at.git("rev-parse", "main"));
+  });
+
+  it("checks both checkouts, names the one the turn left, and settles each in its own", async () => {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    expect((await at.declare()).documents).toEqual([
+      `docs/specs/runtime.md --root ${at.root}`,
+      "docs/specs/runtime.md",
+    ]);
+    const block = await at.block();
+    expect(block).toContain(`In ${at.root}, where this turn began`);
+    expect(block?.split("docs/specs/runtime.md:")).toHaveLength(3);
+    // Only the checkout the turn left gets its document updated.
+    await at.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now false.\n");
+    await settleFreshnessAtReenteredStop(at.stop);
+    const settled = Object.fromEntries(
+      (await at.sets()).map((set) => [
+        set.checkoutDigest,
+        set.documents.map((document) => document.settlement?.settlement),
+      ]),
+    );
+    expect(settled).toEqual({
+      [documentFreshnessCheckoutDigest(at.root)]: ["updated"],
+      [documentFreshnessCheckoutDigest(at.moved)]: ["unresolved"],
+    });
+    const delta = (executionRoot: string) =>
+      freshnessTurnDeltaLines({
+        root: at.root,
+        executionRoot,
+        providerSessionId: "session-1",
+        now: new Date(),
+      });
+    expect((await delta(at.moved))[0]).toMatch(/confirm docs\/specs\/runtime\.md\.$/u);
+    expect((await delta(at.root))[0]).toContain(
+      `confirm docs/specs/runtime.md --root ${at.moved}.`,
+    );
+  });
+
+  it("settles the suspicion of the checkout confirm is run for", async () => {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    await at.block();
+    const confirmed = async () =>
+      (await at.sets())
+        .filter((set) => set.documents.every((document) => document.settlement !== null))
+        .map((set) => set.checkoutDigest);
+    for (const [root, settled] of [
+      [at.moved, [at.moved]],
+      [at.root, [at.root, at.moved]],
+    ] as const) {
+      await confirmDocumentFreshnessSuspicion({
+        root,
+        stateRoot: at.root,
+        documentPath: "docs/specs/runtime.md",
+        sessionDigest: "sha256:session-1",
+        now: new Date(),
+      });
+      expect((await confirmed()).sort()).toEqual(
+        settled.map(documentFreshnessCheckoutDigest).sort(),
+      );
+    }
+  });
+
+  it("does not count what a worktree already held uncommitted before the turn", async () => {
+    const at = await movedTurn(true);
+    expect(await at.block()).toBeNull();
+    expect(await at.misses()).toEqual([]);
+    expect(await at.sets()).toEqual([]);
+    // Writing the same file again in the turn makes it the turn's.
+    await at.writeMoved("src/runtime.ts", "export const alive = 2;\n");
+    expect(await at.block()).toContain("docs/specs/runtime.md");
+  });
+
+  it("counts a file the turn removed in the worktree it moved to", async () => {
+    const at = await movedTurn(true);
+    await rm(resolve(at.moved, "src/runtime.ts"));
+    expect(await at.block()).toContain("which this turn removes");
+  });
+
+  it("confirms the document of the checkout it is run for", async () => {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    const changeOf = (workingDirectory: string) =>
+      freshnessConfirmationTurn({ workingDirectory, ...at.turn });
+    expect(await changeOf(at.moved)).toBeNull();
+    expect(await changeOf(at.root)).toMatchObject({
+      change: { authoredPaths: ["src/runtime.ts"] },
+      checkoutDigest: documentFreshnessCheckoutDigest(at.root),
+    });
+  });
+
+  it("records the checkout whose start its reflog does not tell, and still checks the other", async () => {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    execFileSync("git", ["-C", at.moved, "reflog", "expire", "--expire=now", "--all"]);
+    expect(await at.block()).toContain(`In ${at.root}`);
+    expect(await at.misses()).toMatchObject([
+      { reasonCode: "store_unavailable", failedStep: "turn_change" },
+    ]);
+  });
+
+  it("records a turn whose snapshot no checkout holds", async () => {
+    const at = await movedTurn();
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    expect(
+      await freshnessBlockAtStop({ ...at.stop, ...at.turn, observationId: "tobs_nowhere0001" }),
+    ).toBeNull();
+    expect(await at.misses()).toMatchObject([
+      { reasonCode: "store_unavailable", failedStep: "prepared_snapshot" },
+    ]);
   });
 });
 
