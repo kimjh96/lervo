@@ -20,11 +20,11 @@ A title and a done-when are where an agent decides what is to be done and how fa
 ## Decision
 
 1. **The records a stretch wrote are evidence, whole.** The judge receives the title and done-when of every work record the agent made in the stretch it judges, uncut. A break can name a `record`, its position, and a quote from its title or done-when. The independent check reads that one record.
-2. **They come from the work ledger, never from the command.** The ledger says who made a record and when, and the transcript's own line times say which stretch that was. No command text is parsed. A record Lervo made in the agent's name is left out, because its words are not the agent's.
-3. **Stretches share no record and leave none out.** A stretch covers the time after the last line before it, up to its own last line. A record's place is the line it came after, so the line check and the judgment at `Stop` name the same place and one break goes back once.
-4. **No judgment call is added per tool call.** The records go with the words the line check already judges. A stretch with no message makes no call, as before. The only added call is the independent check of a break that was named.
+2. **They come from the work ledger, never from the command.** The ledger keeps who made each record (`writtenBy`) from the change that made it, because a hand-over or an agent that is gone moves the requester: of 4,351 records agents asked for, 58 had their requester changed later. It also says when, and the transcript's own line times say which stretch that was. No command text is parsed. A record Lervo made in the agent's name is left out, because its words are not the agent's.
+3. **Stretches share no record and leave none out.** A stretch covers the time after the last line before it, up to its own last line. A turn whose earliest lines are too long to read still covers the records made in them. A record's place is the line it came after, so the line check and the judgment at `Stop` name the same place and one break goes back once.
+4. **No judgment call is added per tool call.** The records go with the words the line check already judges. A stretch with no message is judged only when the agent made a record in it, so what is added is at most one judgment for each such stretch and the independent check of a break that was named. A stretch with neither makes no call.
 5. **A record is not a message of the conversation.** The judge is told so, as it is for an action. A rule about the conversation's language does not cover a record.
-6. **Records that cannot be read are never read as none.** The line check still judges the words and counts the stretch as unchecked. A judgment at `Stop` is left unchecked with `work_unreadable`, and the resident judges the turn again.
+6. **Records that cannot be read are never read as none.** The ledger, the session's agent, and the transcript lines before the stretch can each fail to be read. The line check still judges the words and counts the stretch as unchecked, with or without a message in it. A judgment at `Stop` is left unchecked with `work_unreadable`, and the resident judges the turn again.
 
 An adapter offers the time of a transcript line through the optional `lineTime`. A provider without it, Codex today, is judged without records.
 
@@ -45,6 +45,5 @@ Reading the records from a store of 4,366 took 7.1 ms at the median and 42.7 ms 
 ## Consequences
 
 - **The record that raised this would still pass.** Nothing in it, or in its turn's words, says that other languages have the same problem, so its words do not show that it is too narrow. A judge of words finds a narrowing that the words show. One that takes knowledge of the product to see stays with the reviewer.
-- A break goes back in its own turn only when a message and a tool call follow the record. That held for 206 of 336 assigning calls since 2026-12-20. The other 130 go back at the first tool call of the next turn, because a served `Stop` answers before its judgment ends (ADR-0845).
-- A turn read only in part covers only the records of the part that was read.
+- A break goes back in its own turn only when tool calls follow the record: one starts the check and a later one carries the break back. Of 381 assigning calls since 2026-12-20, at most 269 had two or more later steps with a tool call in the same turn, 68 had one, and 44 had none. The rest go back at the first tool call of the next turn, because a served `Stop` answers before its judgment ends (ADR-0845).
 - How many breaks are missed and how many are named wrongly is counted over one day on the installed build.

@@ -362,10 +362,11 @@ export interface WorkLedger {
    */
   readonly forOwner: ReadonlySet<string>;
   /**
-   * The records Lervo made in an agent's name, such as a review of what landed: the agent asks for
-   * them, but their words are Lervo's (ADR-0877). Item IDs only, kept from the change that made each.
+   * Who made each record, and so whose words its title and done-when are (ADR-0877): an agent, the
+   * owner, or Lervo in an agent's name. Kept from the change that made it, since a hand-over or a
+   * party that is gone moves the requester. Agent and workspace IDs only.
    */
-  readonly lervoWritten: ReadonlySet<string>;
+  readonly writtenBy: ReadonlyMap<string, WorkParty>;
   /**
    * By the digest of a delivered turn's text: the agent whose words it carried, as the core named
    * it when it made the turn (pli_79b5ffe8). Never read from the text itself.
@@ -502,7 +503,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   causedBy: LayeredMap.empty(plainShape<WorkParty>()),
   notByWorker: LayeredMap.empty(plainShape<number>()),
   forOwner: LayeredSet.empty(),
-  lervoWritten: LayeredSet.empty(),
+  writtenBy: LayeredMap.empty(plainShape<WorkParty>()),
   deliveredFrom: LayeredMap.empty(plainShape<string>()),
   causes: LayeredMap.empty(plainShape<WorkCause>()),
   changedAt: LayeredMap.empty(CHANGED_AT_SHAPE),
@@ -597,7 +598,7 @@ export function foldWorkLedger(
   const causedBy = derivedMap(base.causedBy, plainShape());
   const notByWorker = derivedMap(base.notByWorker, plainShape());
   const forOwner = derivedSet(base.forOwner);
-  const lervoWritten = derivedSet(base.lervoWritten);
+  const writtenBy = derivedMap(base.writtenBy, plainShape());
   const deliveredFrom = derivedMap(base.deliveredFrom, plainShape());
   const causes = derivedMap(base.causes, plainShape());
   const changedAt = derivedMap(base.changedAt, CHANGED_AT_SHAPE);
@@ -670,7 +671,7 @@ export function foldWorkLedger(
     const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
     const writes = {
       ...fold,
-      lervoWritten,
+      writtenBy,
       causes,
       changedAt,
       reached,
@@ -688,7 +689,7 @@ export function foldWorkLedger(
     causedBy,
     notByWorker,
     forOwner,
-    lervoWritten,
+    writtenBy,
     deliveredFrom,
     causes,
     changedAt,
@@ -717,6 +718,7 @@ type RecordChangeFold = {
       | "changedOrder"
       | "waits"
       | "causedBy"
+      | "writtenBy"
       | "notByWorker"
       | "causes"
       | "changedAt"
@@ -725,7 +727,7 @@ type RecordChangeFold = {
       | "resultOfVerdict"
       | "messages"
   ]: Mutable<WorkLedger[Key]>;
-} & { readonly [Key in "questions" | "forOwner" | "lervoWritten"]: LayeredSet };
+} & { readonly [Key in "questions" | "forOwner"]: LayeredSet };
 
 /**
  * Applies one record change, at place `order` in the store's order, and says whether it applied. A
@@ -748,8 +750,7 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
     return false;
   records.set(record.itemId, record);
   if (current === undefined && change.cause === "asked") questions.add(record.itemId);
-  if (current === undefined && change.by.kind === "lervo" && record.requester.kind === "agent")
-    ledger.lervoWritten.add(record.itemId);
+  if (current === undefined) ledger.writtenBy.set(record.itemId, change.by);
   changedOrder.set(record.itemId, order);
   const wait = waits.get(record.itemId);
   if (wait?.ended === null && !withWorker(record, wait.agent))

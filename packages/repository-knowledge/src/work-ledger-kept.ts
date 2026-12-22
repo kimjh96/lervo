@@ -81,6 +81,7 @@ export const WORK_LEDGER_MAPS = [
   "sessions",
   "undelivered",
   "causedBy",
+  "writtenBy",
   "notByWorker",
   "deliveredFrom",
   "causes",
@@ -101,7 +102,6 @@ export const WORK_LEDGER_MAPS = [
 /** The ledger's sets a kept fold holds as rows whose value is `true`. */
 export const WORK_LEDGER_SETS = [
   "forOwner",
-  "lervoWritten",
   "questions",
 ] as const satisfies readonly (keyof WorkLedger)[];
 export type WorkLedgerMapName = (typeof WORK_LEDGER_MAPS)[number];

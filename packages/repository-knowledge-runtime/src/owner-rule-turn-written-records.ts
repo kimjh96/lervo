@@ -36,11 +36,12 @@ export interface WrittenRecordsSpan {
 }
 
 /**
- * The records `writer` made within `span`, oldest first, in an order later changes never move. One
- * Lervo made in the agent's name is left out: its words are not the agent's.
+ * The records `writer` made within `span`, oldest first, in an order later changes never move:
+ * who made a record stays its writer when its requester changes. One Lervo made in the agent's
+ * name is left out: its words are not the agent's.
  */
 export function workRecordsWritten(
-  ledger: Pick<WorkLedger, "records" | "changedAt" | "lervoWritten">,
+  ledger: Pick<WorkLedger, "records" | "changedAt" | "writtenBy">,
   writer: WorkAgent,
   span: WrittenRecordsSpan,
 ): WrittenWorkRecord[] {
@@ -48,8 +49,8 @@ export function workRecordsWritten(
   return changedSince(ledger, new Date(span.since).toISOString())
     .flatMap(([itemId]) => {
       const record = ledger.records.get(itemId);
-      if (record === undefined || ledger.lervoWritten.has(itemId)) return [];
-      if (!sameParty(record.requester, writer)) return [];
+      const by = ledger.writtenBy.get(itemId);
+      if (record === undefined || by === undefined || !sameParty(by, writer)) return [];
       const made = Date.parse(record.createdAt);
       return made > span.since && made <= span.until ? [record] : [];
     })
@@ -89,16 +90,23 @@ function firstTime(
   return null;
 }
 
+/** Answers for a line written no later than `made`. */
+const madeAfter = (timeOf: (line: string) => number | null, made: number) => (line: string) => {
+  const time = timeOf(line);
+  return time !== null && time <= made ? time : null;
+};
+
 /**
  * The records written while these `lines` of the transcript at `path` were recorded, each with its
  * place. They cover the time after the last line before them, up to their own last line, so
- * stretches that follow each other share no record and leave none out. A turn read only in part
- * covers the part read, as its messages do; none when no line was read or the adapter reads no
- * line's time.
+ * stretches that follow each other share no record and leave none out. `from` is where the stretch
+ * starts: one read only in part covers the records of its unread start too. None when no line was
+ * read or the adapter reads no line's time; a transcript that cannot be read rejects.
  */
 export async function turnWrittenRecords(input: {
   reading: KnowledgeDeliveryReading;
   path: string;
+  from: number;
   lines: readonly string[];
   starts: readonly number[];
   read(span: WrittenRecordsSpan): Promise<WrittenWorkRecord[]>;
@@ -110,7 +118,7 @@ export async function turnWrittenRecords(input: {
   const first = firstTime(lines, timeOf);
   const until = firstTime(lines.toReversed(), timeOf);
   if (first === null || until === null) return [];
-  const before = await findLineBefore(input.path, start, timeOf);
+  const before = await findLineBefore(input.path, input.from, timeOf);
   const written = await input.read({ since: before?.value ?? first, until });
   if (written.length === 0) return [];
   // Only a stretch in which something was written pays for reading every line's time.
@@ -118,10 +126,14 @@ export async function turnWrittenRecords(input: {
     const time = timeOf(line);
     return time === null ? [] : [{ time, start: starts[at]! }];
   });
-  if (before !== null) times.unshift({ time: before.value, start: before.offset });
-  return written.map(({ title, doneWhen, createdAt }) => {
+  const placed: TurnWrittenRecord[] = [];
+  for (const { title, doneWhen, createdAt } of written) {
     const made = Date.parse(createdAt);
-    const after = times.findLast(({ time }) => time <= made);
-    return { title, doneWhen, at: after?.start ?? start };
-  });
+    const after = times.findLast(({ time }) => time <= made)?.start;
+    // Made before the lines read: the line it came after is looked for where they start.
+    const place =
+      after ?? (await findLineBefore(input.path, start, madeAfter(timeOf, made)))?.offset;
+    placed.push({ title, doneWhen, at: place ?? start });
+  }
+  return placed;
 }

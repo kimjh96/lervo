@@ -203,6 +203,30 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     });
   });
 
+  it("judges a record written in a stretch with no message, in one judgment (ADR-0877)", async () => {
+    const { root, path } = await transcript([prompt("p1"), toolUse]);
+    const record = { title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 7 };
+    const fake = ports({ ask: recordJudge, writtenRecords: async () => [record] });
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(fake.opened).toHaveLength(1);
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 0, bytes: 0 },
+      sendBacks: [{ quote: record.doneWhen, at: 7 }],
+    });
+  });
+
+  it("counts a stretch with no message unchecked, without a call, when its records cannot be read", async () => {
+    const { root, path } = await transcript([prompt("p1"), toolUse]);
+    const fake = ports({
+      writtenRecords: async () => {
+        throw new Error("store");
+      },
+    });
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(fake.opened).toEqual([]);
+    expect(await readSendBackRecord(root, session)).toMatchObject({ unchecked: { stretches: 1 } });
+  });
+
   it("still sends the words back but counts them unchecked when the records cannot be read", async () => {
     const unreadable = async () => {
       throw new Error("store");

@@ -8,6 +8,8 @@ import {
   assignWork,
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
+  handWork,
+  retireParty,
   type WorkAgent,
   type WorkLedgerEvent,
 } from "@lervo/repository-knowledge";
@@ -75,11 +77,13 @@ async function transcript(lines: string[]) {
   );
   return {
     starts,
-    /** The records found in the lines from `from` up to `to`. */
-    written: (from: number, to: number, ledger: ReturnType<typeof ledgerOf>) =>
+    path,
+    /** The records found in the lines from `from` up to `to`, of a stretch that starts at `start`. */
+    written: (from: number, to: number, ledger: ReturnType<typeof ledgerOf>, start = from) =>
       turnWrittenRecords({
         reading,
         path,
+        from: starts[start]!,
         lines: lines.slice(from, to),
         starts: starts.slice(from, to),
         read: async (span) => workRecordsWritten(ledger, yuna, span),
@@ -100,6 +104,35 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
     expect(
       workRecordsWritten(ledger, yuna, { since: ms(1), until: ms(5) }).map(({ title }) => title),
     ).toEqual(["work 3", "work 5"]);
+  });
+
+  it("stay their writer's after a hand-over or a party that is gone moves the requester", () => {
+    const orin = agent("orin");
+    const mine = `pli_${"0".repeat(23)}1`;
+    const child = assignWork(ledgerOf(assigned(1, orin)), {
+      itemId: `pli_${"0".repeat(23)}2`,
+      by: juno,
+      to: agent("bora"),
+      parentId: mine,
+      title: "work 2",
+      doneWhen: "done 2",
+      after: [],
+      now: at(2),
+    });
+    if (!child.ok) throw new Error(child.code);
+    const before = ledgerOf(assigned(1, orin), child.events);
+    const handed = handWork(before, { itemId: mine, by: orin, to: yuna });
+    if (!handed.ok) throw new Error(handed.code);
+    const gone = retireParty(before, { party: juno, lead: yuna });
+    if (!gone.ok) throw new Error(gone.code);
+    for (const events of [handed.events, gone.events]) {
+      const after = foldWorkLedger(events, before);
+      expect(after.records.get(child.itemId)?.requester).toEqual(yuna);
+      const titles = (writer: WorkAgent) =>
+        workRecordsWritten(after, writer, { since: ms(1), until: ms(5) }).map(({ title }) => title);
+      expect(titles(juno)).toEqual(["work 2"]);
+      expect(titles(yuna)).toEqual([]);
+    }
   });
 
   it("leaves out a record Lervo made in the agent's name", () => {
@@ -139,12 +172,34 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
       );
   });
 
+  it("of a stretch read only from a later line are all its records, each at its own line", async () => {
+    const { written, starts } = await transcript([
+      "T:1 prompt",
+      "T:2 말",
+      "T:4 call",
+      "T:6 result",
+    ]);
+    const ledger = ledgerOf(assigned(1), assigned(3), assigned(5));
+    expect(await written(3, 4, ledger, 1)).toEqual([
+      { title: "work 3", doneWhen: "done 3", at: starts[1] },
+      { title: "work 5", doneWhen: "done 5", at: starts[2] },
+    ]);
+  });
+
+  it("are unknown, never none, when the lines before the stretch cannot be read", async () => {
+    const { written, path } = await transcript(["T:1 prompt", "T:9 말"]);
+    const ledger = ledgerOf(assigned(5));
+    expect(await written(1, 2, ledger)).toHaveLength(1);
+    await rm(path);
+    await expect(written(1, 2, ledger)).rejects.toThrow("ENOENT");
+  });
+
   it("are none, without a read of the store, when no line says its time", async () => {
     const { starts } = await transcript(["untimed"]);
     const read = async () => {
       throw new Error("read");
     };
-    const stretch = { path: "/nowhere", lines: ["untimed"], starts, read };
+    const stretch = { path: "/nowhere", from: 0, lines: ["untimed"], starts, read };
     expect(await turnWrittenRecords({ ...stretch, reading })).toEqual([]);
     expect(
       await turnWrittenRecords({

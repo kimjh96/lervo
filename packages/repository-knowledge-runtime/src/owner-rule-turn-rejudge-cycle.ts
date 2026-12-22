@@ -93,12 +93,12 @@ export type OwnerRuleTurnResidentAsk = (
   call: Parameters<OwnerRuleTurnAsk>[0],
 ) => Promise<OwnerRuleTurnResidentAnswer>;
 
-/** The work records the turn's agent wrote in what was read of it (ADR-0877). */
+/** The work records the turn's agent wrote in it (ADR-0877). */
 async function writtenIn(
   storage: InstructionCaptureContext["storage"],
   entry: TurnJudgmentEntry,
   reading: KnowledgeDeliveryReading,
-  path: string,
+  range: { path: string; start: number },
   transcript: TurnTranscript,
 ): Promise<TurnWrittenRecord[]> {
   const { agentId } = entry;
@@ -106,7 +106,8 @@ async function writtenIn(
   if (agentId === null || conversationId === null) return [];
   return turnWrittenRecords({
     reading,
-    path,
+    path: range.path,
+    from: range.start,
     lines: transcript.lines,
     starts: transcript.starts,
     read: (span) =>
@@ -180,7 +181,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
   if (read.status !== "read") return settleUnreadable(context, root, target, read);
   const { transcript } = read;
   // ADR-0877: a turn is never judged as if it wrote no records because they could not be read.
-  const records = await writtenIn(context.storage, entry, reading, range.path, transcript).catch(
+  const records = await writtenIn(context.storage, entry, reading, range, transcript).catch(
     () => null,
   );
   if (records === null) return { status: "unavailable" };

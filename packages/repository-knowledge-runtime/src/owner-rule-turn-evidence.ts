@@ -101,33 +101,35 @@ export async function readTurnTranscriptOutcome(
 export const TURN_PROMPT_SEARCH_BYTES = 16 * 1024 * 1024;
 const TURN_PROMPT_CHUNK_BYTES = 1024 * 1024;
 
-/** The last line before `end` that `turnPrompt` names as a turn's prompt, as `findLineBefore`. */
+/**
+ * The last line before `end` that `turnPrompt` names as a turn's prompt, as `findLineBefore`; null
+ * also when the transcript cannot be read, since the turn is then judged on its last message.
+ */
 export async function findTurnPrompt(
   path: string,
   end: number,
   turnPrompt: (line: string) => string | null,
 ): Promise<{ id: string; offset: number } | null> {
-  const found = await findLineBefore(path, end, turnPrompt);
+  const found = await findLineBefore(path, end, turnPrompt).catch(() => null);
   return found === null ? null : { id: found.value, offset: found.offset };
 }
 
 /**
  * The last line before `end` that `read` answers for, with its answer and where the line starts,
  * looked for backwards over at most the last `TURN_PROMPT_SEARCH_BYTES`, whole lines only; null
- * when none is found there or the transcript cannot be read safely. The adapter reads each line;
- * this only splits the file into lines.
+ * when none is found there. A transcript that cannot be read safely rejects: a line not read is not
+ * a line that is not there. The adapter reads each line; this only splits the file into lines.
  */
 export async function findLineBefore<T>(
   path: string,
   end: number,
   read: (line: string) => T | null,
 ): Promise<{ value: T; offset: number } | null> {
-  if (!isAbsolute(path)) return null;
-  let handle;
+  if (!isAbsolute(path)) throw new Error("The transcript path is not absolute.");
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const stats = await handle.stat();
-    if (!stats.isFile()) return null;
+    if (!stats.isFile()) throw new Error("The transcript is not a regular file.");
     let until = Math.min(end, stats.size);
     const floor = Math.max(0, until - TURN_PROMPT_SEARCH_BYTES);
     // The bytes read after the nearest newline so far, in file order: the end of the line before.
@@ -145,7 +147,7 @@ export async function findLineBefore<T>(
       const from = Math.max(floor, until - TURN_PROMPT_CHUNK_BYTES);
       const chunk = Buffer.alloc(until - from);
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, from);
-      if (bytesRead !== chunk.length) return null;
+      if (bytesRead !== chunk.length) throw new Error("The transcript was cut while it was read.");
       let lineEnd = chunk.length;
       for (let at = chunk.lastIndexOf(0x0a, lineEnd - 1); at !== -1;) {
         const value = named([chunk.subarray(at + 1, lineEnd), ...tail]);
@@ -161,10 +163,8 @@ export async function findLineBefore<T>(
     // Only the file's first line is whole without a newline before it.
     const value = until === 0 ? named(tail) : null;
     return value === null ? null : { value, offset: 0 };
-  } catch {
-    return null;
   } finally {
-    await handle?.close();
+    await handle.close();
   }
 }
 

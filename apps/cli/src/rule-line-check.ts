@@ -1,7 +1,7 @@
 // ADR-0854 (the build of ADR-0852 §4): a tool call's line check. It claims the session's words
-// written since its last check, with the work records written meanwhile (ADR-0877), judges them against every owner rule about the turn's words, and
-// records what it confirmed broken in the session's send-back record, from which a later tool call
-// is denied once with the rule and the words. The hook never waits for it: its reads run in the
+// written since its last check, with the work records written meanwhile (ADR-0877), judges them
+// against every owner rule about the turn's words, and records what it confirmed broken in the
+// session's send-back record, from which a later tool call is denied once with the rule and words. The hook never waits for it: its reads run in the
 // hook's slot, its judgment is parked, so the call runs while the check is made.
 import { lstat } from "node:fs/promises";
 
@@ -87,6 +87,7 @@ async function writtenIn(
       agent: { agentId: found.agent.agentId, conversationId: found.agent.conversationId },
       reading: input.reading,
       path: input.transcriptPath,
+      from: words.start,
       lines: words.lines,
       starts: words.starts,
     });
@@ -107,13 +108,19 @@ async function judged(
 }> {
   const read = words.end - words.start;
   const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
-  // Words with no message of the agent in them break no rule about its words: no call is made.
-  if (!messages.some((entry) => entry.kind === "text" && entry.text.trim() !== ""))
-    return { unchecked: words.skipped, judgment: null, rules: [] };
+  const spoke = messages.some((entry) => entry.kind === "text" && entry.text.trim() !== "");
+  const records = await writtenIn(input, ports, words);
+  // A stretch with no message and no record of the agent breaks no rule about its words: no call
+  // is made. One whose records could not be read is not known to be such a stretch.
+  if (!spoke && (records === null || records.length === 0))
+    return {
+      unchecked: words.skipped + (records === null ? read : 0),
+      judgment: null,
+      rules: [],
+    };
   const rules = await ports.rules({ ...input, now: ports.now() });
   if (rules === null) return { unchecked: words.skipped + read, judgment: null, rules: [] };
   if (rules.length === 0) return { unchecked: words.skipped, judgment: null, rules };
-  const records = await writtenIn(input, ports, words);
   const evidence = {
     ...turnJudgmentEvidence({
       reading: input.reading,

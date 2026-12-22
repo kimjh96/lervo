@@ -49,6 +49,7 @@ async function writtenIn(
       agent: { agentId, conversationId },
       reading,
       path: job.range.path,
+      from: job.range.start,
       lines: transcript.lines,
       starts: transcript.starts,
     })
