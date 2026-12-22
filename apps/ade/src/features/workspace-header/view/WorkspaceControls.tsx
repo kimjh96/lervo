@@ -32,10 +32,16 @@ function codeOf(failure: unknown): string {
   return typeof core === "string" ? core : failure.code;
 }
 
-const refusalOf = (failure: unknown): Refusal => ({
-  code: codeOf(failure),
-  focusLost: document.activeElement === null || document.activeElement === document.body,
-});
+/**
+ * The refusal, and whether the focus goes with `question`: the pressed Remove holds it until the
+ * question has faded out, and nothing does after that.
+ */
+function refusalOf(failure: unknown, question: HTMLElement | null): Refusal {
+  const focused = document.activeElement;
+  const focusLost =
+    focused === null || focused === document.body || question?.contains(focused) === true;
+  return { code: codeOf(failure), focusLost };
+}
 
 /**
  * The header's controls (Lervo ADE sessions, "Retiring a workspace"): when the core answers
@@ -60,7 +66,7 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
     return () => setResting((current) => (current === group ? null : current));
   }, []);
 
-  const retire = (discardChanges: boolean) => {
+  const retire = (discardChanges: boolean, question: HTMLElement | null) => {
     setStep({ kind: "waiting", step: "removing" });
     retireWorkspace({
       host,
@@ -69,7 +75,9 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
       workspaceId: props.workspaceId,
       discardChanges,
       onStep: (step) => setStep({ kind: "waiting", step }),
-    }).catch((failure: unknown) => setStep({ kind: "failed", refusal: refusalOf(failure) }));
+    }).catch((failure: unknown) =>
+      setStep({ kind: "failed", refusal: refusalOf(failure, question) }),
+    );
   };
   const cancelOnEscape = (event: KeyboardEvent) => {
     if (event.key === "Escape") setStep({ kind: "idle" });
@@ -90,7 +98,10 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
                 ? intl.formatMessage({ id: "workspace.retire.questionWithChanges" })
                 : intl.formatMessage({ id: "workspace.retire.question" })}
             </span>
-            <Button variant="secondary" onClick={() => retire(step.discard)}>
+            <Button
+              variant="secondary"
+              onClick={(event) => retire(step.discard, event.currentTarget.parentElement)}
+            >
               <FormattedMessage id="workspace.retire.confirm" />
             </Button>
             <Button

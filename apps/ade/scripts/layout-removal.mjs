@@ -49,13 +49,21 @@ const places = (page) =>
     };
   }, TRASH);
 
+/** How a person presses a button: with the pointer, or with a key on the focused button. */
+const click = (target) => target.click();
+const key = (name) => async (target) => {
+  await target.focus();
+  await target.press(name);
+};
+const PRESSES = { "a click": click, Enter: key("Enter"), Space: key("Space") };
+
 /** Removes the workspace against `code`, and answers where the header's parts stood before. */
-async function refused(page, code) {
+async function refused(page, code, press = click) {
   await page.evaluate((code) => globalThis.__layout.removal(code), code);
   await page.waitForTimeout(SETTLED_MS);
   const before = await places(page);
-  await page.click(TRASH);
-  await button(page, "workspace.retire.confirm").click();
+  await press(page.locator(TRASH));
+  await press(button(page, "workspace.retire.confirm"));
   await page.waitForSelector(ALERT, { state: "visible" });
   await page.waitForTimeout(SETTLED_MS);
   return before;
@@ -107,23 +115,30 @@ export const removalChecks = {
     }
     assert.deepEqual(wrong, []);
   },
-  "a removal's refusal closes on Escape and a press elsewhere, and offers its changes": async (
-    page,
-  ) => {
-    await refused(page, "workspace_has_changes");
-    await page.keyboard.press("Escape");
-    await gone(page, "Escape");
-    assert.ok(await onTrash(page), "Escape left the focus off the trash button");
-
+  // The core refuses at once here, while the pressed Remove still holds the focus as it fades out.
+  "a removal's refusal takes the focus its question held, and Escape gives it to the trash button":
+    async (page) => {
+      const wrong = [];
+      for (const reducedMotion of ["reduce", "no-preference"]) {
+        await page.emulateMedia({ reducedMotion });
+        for (const [how, press] of Object.entries(PRESSES)) {
+          const where = `${how}, reduced motion ${reducedMotion}`;
+          await refused(page, "workspace_has_changes", press);
+          if (!(await page.evaluate(() => document.activeElement.matches('[role="dialog"]'))))
+            wrong.push(`${where}: the refusal did not take the focus`);
+          await page.keyboard.press("Escape");
+          await gone(page, "Escape");
+          if (!(await onTrash(page))) wrong.push(`${where}: Escape left it off the trash button`);
+        }
+      }
+      assert.deepEqual(wrong, []);
+    },
+  "a removal's refusal closes on a press elsewhere, and offers its changes": async (page) => {
     await refused(page, "workspace_has_changes");
     await page.click("[data-elsewhere]");
     await gone(page, "a press elsewhere");
 
     await refused(page, "workspace_has_changes");
-    assert.ok(
-      await page.evaluate(() => document.activeElement.matches('[role="dialog"]')),
-      "the refusal did not take the focus the question left nowhere",
-    );
     await button(page, "workspace.retire.withChanges").click();
     await gone(page, "Remove with changes");
     await page.getByText(say("workspace.retire.questionWithChanges")).waitFor();

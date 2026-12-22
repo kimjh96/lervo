@@ -18,7 +18,7 @@ const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
   application_unavailable: { id: "workspace.retire.failed.application_unavailable" },
 };
 
-/** A refused removal: its code, and whether the focus was nowhere when it came. */
+/** A refused removal: its code, and whether the focus was nowhere or on the question as it came. */
 export interface Refusal {
   readonly code: string;
   readonly focusLost: boolean;
@@ -28,8 +28,9 @@ export interface Refusal {
  * Why the workspace was not removed, in a popover under the header's controls (Lervo ADE sessions,
  * "Retiring a workspace"). It takes no room in the header, so a sentence of any length reads whole
  * and moves neither the title nor the controls. Escape or a press elsewhere closes it. The pressed
- * Remove left with the question, so when the focus is nowhere the controls take it back and the
- * popover takes it from them; a person who went on to type keeps the focus.
+ * Remove leaves with the question, so when the focus is nowhere or still on the question the
+ * controls take it back and the popover takes it from them; a person who went on to type keeps the
+ * focus.
  */
 export function RemovalRefusal(props: {
   /** Null while nothing was refused. */
