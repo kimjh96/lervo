@@ -7,6 +7,7 @@ import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
 import { retainRecords } from "./hosted-launch-retention.js";
+import { unreadFileSetAside } from "./hosted-launch-set-aside.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
 
@@ -159,12 +160,18 @@ export type ContinuedSessionRecords = "dropped" | "kept";
 /**
  * The record file, for a reader that must tell a file that does not read from one without the
  * record it seeks. `entries` are the file's records in order, a malformed one included so that a
- * reader can refuse its own.
+ * reader can refuse its own. `since` is when the file began without the records before it, because
+ * there was no file or it did not read: whatever is older may have had a record that is not here.
+ * Null for a file from before Lervo wrote it.
  */
 export type HostedLaunchFile =
   | { readonly status: "absent" }
   | { readonly status: "unreadable" }
-  | { readonly status: "read"; readonly entries: readonly unknown[] };
+  | {
+      readonly status: "read";
+      readonly entries: readonly unknown[];
+      readonly since: string | null;
+    };
 
 export async function readHostedLaunchFile(
   path: string,
@@ -172,10 +179,16 @@ export async function readHostedLaunchFile(
 ): Promise<HostedLaunchFile> {
   const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
   if (file.status === "absent") return { status: "absent" };
-  const records =
-    file.status === "read" ? (file.value as { records?: unknown } | null)?.records : null;
+  const { records, since } =
+    file.status === "read"
+      ? ((file.value ?? {}) as { records?: unknown; since?: unknown })
+      : { records: null, since: null };
   if (!Array.isArray(records)) return { status: "unreadable" };
-  return { status: "read", entries: continued === "kept" ? records : withoutContinued(records) };
+  return {
+    status: "read",
+    entries: continued === "kept" ? records : withoutContinued(records),
+    since: typeof since === "string" ? since : null,
+  };
 }
 
 /** The well-formed records, without a continued session's; a file that does not read has none. */
@@ -199,23 +212,59 @@ export function listedTime(record: HostedLaunchRecord): string {
   return record.listedAt ?? record.preparedAt;
 }
 
+/** What a write starts from. A file that does not read is set aside first, so nothing of it is lost. */
+async function readForRewrite(
+  path: string,
+  at: string,
+): Promise<{ entries: readonly unknown[]; since: string | null }> {
+  let file = await readHostedLaunchFile(path, "kept");
+  if (file.status === "unreadable") {
+    const setAside = await unreadFileSetAside(path);
+    // The first read may have failed for a moment only.
+    file = await readHostedLaunchFile(path, "kept");
+    if (file.status === "unreadable") await setAside();
+  }
+  return file.status === "read" ? file : { entries: [], since: at };
+}
+
+/** How a write changes the records: each known one by `revise`, then `added` at the end. */
+interface RecordsChange {
+  readonly revise?: (record: HostedLaunchRecord) => HostedLaunchRecord;
+  readonly added?: readonly HostedLaunchRecord[];
+}
+
 /**
  * Rewrites the records under the file's lock, keeping at most the bound (`retainRecords`), and
- * notes each record an open conversation lost to it.
+ * notes each record an open conversation lost to it. An entry of a shape this version does not know
+ * stays as it is, in its place and outside the bound: another version of Lervo wrote it, within a
+ * bound of its own, and this one never adds any.
  */
 async function rewriteRecords(
   path: string,
-  change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[] | Promise<HostedLaunchRecord[]>,
+  { revise = (record) => record, added = [] }: RecordsChange,
 ): Promise<void> {
   await withPrivateFileLock(path, async () => {
-    const file = await readHostedLaunchFile(path, "kept");
-    const records = file.status === "read" ? file.entries.filter(isHostedLaunchRecord) : [];
-    const { kept, evicted } = retainRecords(
-      markContinued(await change(records)),
+    const at = new Date().toISOString();
+    const { entries, since } = await readForRewrite(path, at);
+    const changed = markContinued([
+      ...entries.map((entry) => (isHostedLaunchRecord(entry) ? revise(entry) : entry)),
+      ...added,
+    ]);
+    const known = changed.flatMap((entry, index) =>
+      isHostedLaunchRecord(entry) ? [{ entry, index }] : [],
+    );
+    const { kept, keptAt, evicted } = retainRecords(
+      known.map(({ entry }) => entry),
       HOSTED_LAUNCH_RECORD_LIMIT,
     );
-    await writePrivateJsonFile(path, { schemaVersion: 1, records: kept });
-    const at = new Date().toISOString();
+    const stays = new Map(kept.map((record, at) => [known[keptAt[at]!]!.index, record]));
+    await writePrivateJsonFile(path, {
+      schemaVersion: 1,
+      ...(since === null ? {} : { since }),
+      records: changed.flatMap((entry, index) =>
+        isHostedLaunchRecord(entry) ? (stays.get(index) ?? []) : [entry],
+      ),
+    });
     await noteHostedLaunchEvictions(
       path,
       evicted.map((record) => ({
@@ -236,21 +285,26 @@ async function rewriteRecords(
  * work records, which names who wrote a past record by its session.
  */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
-  await rewriteRecords(path, (records) => [...records, record]);
+  await rewriteRecords(path, { added: [record] });
 }
 
 /**
- * `records` with each record of a session that another record continues marked `continuedBy` that
+ * `entries` with each record of a session that another record continues marked `continuedBy` that
  * record's session. A mark already written stays.
  */
-function markContinued(records: readonly HostedLaunchRecord[]): HostedLaunchRecord[] {
-  const continuing = records.filter((record) => record.continues !== undefined);
-  if (continuing.length === 0) return [...records];
-  return records.map((kept) => {
-    if (kept.continuedBy !== undefined) return kept;
+function markContinued(entries: readonly unknown[]): unknown[] {
+  const continuing = continuingRecords(entries);
+  if (continuing.length === 0) return [...entries];
+  return entries.map((kept) => {
+    if (!isHostedLaunchRecord(kept) || kept.continuedBy !== undefined) return kept;
     const successor = continuing.find((record) => continues(record, kept));
     return successor === undefined ? kept : { ...kept, continuedBy: successor.sessionId };
   });
+}
+
+/** The records that say their session continues another. */
+function continuingRecords(entries: readonly unknown[]): HostedLaunchRecord[] {
+  return entries.filter(isHostedLaunchRecord).filter((record) => record.continues !== undefined);
 }
 
 /**
@@ -259,9 +313,7 @@ function markContinued(records: readonly HostedLaunchRecord[]): HostedLaunchReco
  * earlier wrote. A malformed entry stays for its reader to judge.
  */
 function withoutContinued<Entry>(entries: readonly Entry[]): Entry[] {
-  const continuing: HostedLaunchRecord[] = [];
-  for (const entry of entries)
-    if (isHostedLaunchRecord(entry) && entry.continues !== undefined) continuing.push(entry);
+  const continuing = continuingRecords(entries);
   return entries.filter(
     (kept) =>
       !isHostedLaunchRecord(kept) ||
@@ -284,13 +336,12 @@ export async function markHostedWorkspaceRetired(
   workspaceId: string,
   at: string,
 ): Promise<void> {
-  await rewriteRecords(path, (records) =>
-    records.map((record) =>
+  await rewriteRecords(path, {
+    revise: (record) =>
       record.workspaceId !== workspaceId || record.retiredAt !== undefined
         ? record
         : { ...record, retiredAt: at },
-    ),
-  );
+  });
 }
 
 /** Every kept record of a workspace, in record order: its lead's, its readers', and its members'. */

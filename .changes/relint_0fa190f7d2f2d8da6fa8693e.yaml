@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0fa190f7d2f2d8da6fa8693e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the reason a review sent work back as its author's lesson, on the files it is about, and bring it first at the next edit of those files."

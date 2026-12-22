@@ -1,6 +1,7 @@
-// ADR-0701 decision 3: the plan command writes the decision a cancelled or superseded item makes,
-// in the same command and with no AI call. Work results and verdicts write none (ADR-0726). The change itself is already made: a memory that cannot be written
-// is said with its reason and never fails the command.
+// Memory a command writes beside its own change, with no AI call: the decision a cancelled or
+// superseded plan item makes (ADR-0701 decision 3), and the reason a review sent work back for
+// (ADR-0885). The change itself is already made: a memory that cannot be written is said with its
+// reason and never fails the command.
 import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   createAgentMemoryEvidenceCheck,
