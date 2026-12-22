@@ -290,15 +290,14 @@ export async function prepareAndRecordTerminalPrompt({
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
     await writeLearnedNoticeCursor(root, learned, occurredAt).catch(() => undefined);
-  if (context.everyReply !== undefined)
-    await recordPromptRuleForms({
-      evidenceRoot: root,
-      provider,
-      providerSessionId,
-      agentId: context.sessionAgentId ?? null,
-      ending: context.everyReply,
-      occurredAt,
-    }).catch(() => undefined);
+  await recordPromptRuleForms({
+    evidenceRoot: root,
+    provider,
+    providerSessionId,
+    agentId: context.sessionAgentId ?? null,
+    ending: context.everyReply ?? null,
+    occurredAt,
+  }).catch(() => undefined);
   // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
   await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
   return context.additionalContext;

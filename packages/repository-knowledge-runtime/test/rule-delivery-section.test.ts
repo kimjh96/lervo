@@ -18,6 +18,7 @@ const delivery = (fields: Partial<RuleDelivery>): RuleDelivery => ({
   loadedRuleIds: [],
   ruleForms: [],
   callKinds: ["read"],
+  contextStartedAt: null,
   ...fields,
 });
 const turn = (fields: Partial<TurnRulesCheck>): TurnRulesCheck => ({

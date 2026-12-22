@@ -1,24 +1,42 @@
 // Records the rules for every reply a prompt's context ended with, each in the form the model got
 // (ADR-0853), once the prompt's answer is given. Losing the record loses only what is known of the
-// prompt, so its forms read as unknown; it never fails or changes the prompt.
+// prompt, so its forms read as unknown; it never fails or changes the prompt. Where every prompt
+// empties the context as far as Lervo can tell, a prompt that ended with no such rule is recorded
+// too, so the emptying is known.
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   knowledgeStoreWritable,
+  readKnowledgeStore,
   recordKnowledgeDelivery,
   ruleDeliveryFormWritable,
 } from "@lervo/repository-knowledge-runtime";
 
 import type { LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
+import { contextResets } from "./terminal-knowledge-reading.js";
+import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 
 export async function recordPromptRuleForms(input: {
   evidenceRoot: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   agentId: string | null;
-  ending: LoadedEveryReplyEnding;
+  /** The rules for every reply that end the prompt's context, or null when it has none. */
+  ending: LoadedEveryReplyEnding | null;
   occurredAt: string;
 }): Promise<void> {
+  const { ending } = input;
+  const empties = contextResets(input.provider, "prompt");
+  if (ending === null && !empties) return;
+  const contextStartedAt = empties
+    ? input.occurredAt
+    : (
+        await readTerminalKnowledgeSession(
+          input.evidenceRoot,
+          input.provider,
+          input.providerSessionId,
+        )
+      ).contextStartedAt;
   const storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   try {
     if (!knowledgeStoreWritable(storage) || !ruleDeliveryFormWritable(storage)) return;
@@ -30,13 +48,14 @@ export async function recordPromptRuleForms(input: {
         adapter: input.provider,
         trigger: "prompt",
         turnDigest: sha256(`${input.providerSessionId}\0prompt:${input.occurredAt}`),
-        version: input.ending.version,
+        version: ending?.version ?? readKnowledgeStore(storage).version,
         selectedRuleIds: [],
         loadedRuleIds: [],
         omittedRules: [],
-        ruleForms: input.ending.ruleForms,
+        ruleForms: ending?.ruleForms ?? [],
+        ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
         decision: "context",
-        outputCharacters: input.ending.text.length,
+        outputCharacters: ending?.text.length ?? 0,
       },
       new Date(input.occurredAt),
     );

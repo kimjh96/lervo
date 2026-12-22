@@ -96,6 +96,7 @@ export const actionCheckCauseEventSchemaVersion = 29 as const;
 export const workOriginEventSchemaVersion = 30 as const;
 /**
  * The writer version whose `knowledge.delivery.recorded` lists every rule the answer carried with
- * its form, the rules for every reply included, and the kind of each call it answered (ADR-0853).
+ * its form, the rules for every reply included, the kinds of calls it answered, and when the
+ * session's context was last emptied (ADR-0853).
  */
 export const ruleDeliveryFormEventSchemaVersion = 31 as const;

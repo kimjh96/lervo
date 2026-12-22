@@ -174,6 +174,6 @@ export const knowledgeStoreBeforeV31 = {
     required: ["schemaVersion"],
   },
   then: whenType("knowledge.delivery.recorded", {
-    propertyNames: { not: { enum: ["ruleForms", "callKinds"] } },
+    propertyNames: { not: { enum: ["ruleForms", "callKinds", "contextStartedAt"] } },
   }),
 } as const;

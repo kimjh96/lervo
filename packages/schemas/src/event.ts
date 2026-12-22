@@ -325,8 +325,9 @@ export const eventTypesV29 = eventTypesV28;
  */
 export const eventTypesV30 = eventTypesV29;
 /**
- * ADR-0853 `knowledge.delivery.recorded` names the form of every rule its answer carried and the
- * kind of each call it answered (`knowledgeStoreBeforeV31`); no new event type.
+ * ADR-0853 `knowledge.delivery.recorded` names the form of every rule its answer carried, the
+ * kinds of calls it answered, and when the session's context was last emptied
+ * (`knowledgeStoreBeforeV31`); no new event type.
  */
 export const eventTypesV31 = eventTypesV30;
 export const eventTypes = eventTypesV31;

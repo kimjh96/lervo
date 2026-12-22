@@ -31,6 +31,8 @@ export interface RuleDelivery {
   ruleForms: readonly { ruleId: string; form: KnowledgeRuleForm }[] | null;
   /** Null in a record written without them, whose calls are unknown. */
   callKinds: readonly KnowledgeCallKind[] | null;
+  /** When the session's context was last emptied; null in a record that does not know it. */
+  contextStartedAt: number | null;
 }
 
 /** One ended turn's writes and the rules their scopes select, as the report reads it. */
@@ -86,6 +88,7 @@ function delivery(payload: Payload, at: number): RuleDelivery | null {
   const trigger = text(payload.trigger);
   if (sessionDigest === null || turnDigest === null || trigger === null) return null;
   const kinds = payload.callKinds;
+  const contextStartedAt = Date.parse(text(payload.contextStartedAt) ?? "");
   return {
     at,
     sessionDigest,
@@ -99,6 +102,7 @@ function delivery(payload: Payload, at: number): RuleDelivery | null {
     callKinds: Array.isArray(kinds)
       ? kinds.map((kind) => (known(KNOWLEDGE_CALL_KINDS, kind) ? kind : "unknown"))
       : null,
+    contextStartedAt: Number.isNaN(contextStartedAt) ? null : contextStartedAt,
   };
 }
 

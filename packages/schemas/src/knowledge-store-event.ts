@@ -312,21 +312,27 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
       },
     },
     /**
-     * From schema 31: what each call this answer was for does, in the order of the tool call's
-     * statements: a read, a write, a write the call may make (ADR-0860), an action (ADR-0729), or
-     * `unknown` for one Lervo could not classify.
+     * From schema 31: what the calls this answer was for do, each kind once, in the order the tool
+     * call's statements first show it: a read, a write, a write the call may make (ADR-0860), an
+     * action (ADR-0729), or `unknown` for one Lervo could not classify.
      */
     callKinds: {
       type: "array",
       maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
       items: { enum: KNOWLEDGE_CALL_KINDS },
     },
+    /**
+     * From schema 31: when the session's context was last emptied before this delivery, as far as
+     * Lervo knows. A delivery made earlier than it is no longer in the context, unless a launch's
+     * system prompt carries it. Absent when no emptying is known.
+     */
+    contextStartedAt: occurredAt,
     occurredAt,
   },
   // Schema 20 requires both and schema 19, as 0.76.0 shipped it, has neither
   // (`knowledgeStoreBeforeV20`, `knowledgeStoreFromV20`). The memory fields are schema 21's
   // (`knowledgeStoreBeforeV21`), and the memory measures 24's (`knowledgeStoreBeforeV24`).
-  // The rule forms and call kinds are schema 31's (`knowledgeStoreBeforeV31`).
+  // The rule forms, call kinds, and context start are schema 31's (`knowledgeStoreBeforeV31`).
   [
     "adapter",
     "decision",
@@ -337,6 +343,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     "memorySelection",
     "ruleForms",
     "callKinds",
+    "contextStartedAt",
   ],
 );
 

@@ -15,7 +15,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface RuleDeliveryAgentRow {
   agentId: string | null;
-  /** Ended turns that wrote at least one path. */
+  /** Ended turns that wrote at least one path, or ran a write unchecked, whose paths are not known. */
   writingTurns: number;
   /** Of them, those whose writes' rules had all arrived whole, with nothing left uncounted. */
   heldTurns: number;
@@ -23,6 +23,7 @@ export interface RuleDeliveryAgentRow {
   missingTurns: number;
   /** Of them, those with a write or a rule that was not checked, and none known missing. */
   unprovenTurns: number;
+  /** Paths known written; an unchecked write adds none, so a turn may be counted without one. */
   writtenPaths: number;
   deliveries: RuleDeliveryCounts;
 }

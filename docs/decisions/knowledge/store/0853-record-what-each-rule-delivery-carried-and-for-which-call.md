@@ -25,7 +25,8 @@ Repeating a rule did not stop the break, so more delivery is not the fix. The ch
 ## Decision
 
 - **Every rule an answer carried is recorded, with its form.** `knowledge.delivery.recorded` lists each rule the answer carried, with its form: `full`, `title`, `id` (named for space), or `counted` (deferred in a count line). The rules for every reply are recorded with the answer they end; an answer that carried nothing else is recorded only when their forms differ from the last ones recorded for the session since its last prompt or start. `selectedRuleIds`, `loadedRuleIds`, and `omittedRules` keep their meaning for older readers.
-- **A tool answer records its call.** A `tool_call` record names the kind of each call it answered: `read`, `write`, or an action as ADR-0729 classifies it. It reuses the classification the gate already makes, so a command that may write but does not read as a write is `possible_write`, not `write`. A record that cannot name it says `unknown`.
+- **A tool answer records its calls.** A `tool_call` record names each kind of call it answered, once per kind: `read`, `write`, or an action as ADR-0729 classifies it. It reuses the classification the gate already makes, so a command that may write but does not read as a write is `possible_write`, not `write`. A record that cannot name it says `unknown`.
+- **Every record names when its context was last emptied.** The session's state keeps that time, and each delivery carries it as `contextStartedAt`. The start of an emptied context is recorded even when it had nothing to give, because a compaction otherwise leaves no trace and a rule that arrived whole before it reads as still held. For a provider whose prompts are its only signal, every prompt is such a start. A later record names the same start, so a lost start record is recovered by the next delivery. Without any known start, only a launch's rules are proven; everything else is `unknown`.
 - **The rule report counts reach before the act.** Per agent and day, it counts the turns that wrote and whether every rule their writes select had arrived whole, from `knowledge.turn.rules_checked`; ADR-0855's section counts the actions. A check that did not finish counts as not proven. It also counts the recorded deliveries by kind of call, so rules carried by a call not known to write or act are visible with their denominator, which is recorded deliveries and not all calls. Each confirmed break shows the form in which its rule last reached the session before the act, or `unknown` when no record covers it.
 
 No rule is delivered more often or in a new place.
@@ -40,7 +41,9 @@ ADR-0852's implementation order gains this decision in its step 2, with sections
 
 ## Consequences
 
-- Each delivery record grows by the rules for every reply and a call kind per call. Both need event schema 31; below it a delivery is recorded without them and reads as `unknown`.
+- Each delivery record grows by the rules for every reply, its kinds of call, and the context's start. All need event schema 31; below it a delivery is recorded without them and reads as `unknown`.
+- Every emptied start now has a `session_start` record, so counts per `session_start` from before schema 31 have a smaller denominator and do not compare directly.
+- If an emptied start's record is lost, a break before the session's next recorded delivery can still read an earlier whole rule as held.
 - Recording every tool answer that only ends with the rules for every reply would add about 8,000 records a day for the room agents, against 567 to 3,975 delivery records a day in December 2026. Recording changed forms only keeps the fact and drops the repeats.
 - Some answers still leave no forms: the separate every-reply hook, a denial that sends a break back, a push check's denial, and an answer past its deadline.
 - The rule report can show, per break, whether the rule reached the session before the act, and in which form.
@@ -60,4 +63,6 @@ Measured on this Mac over the first full UTC day after a release with this decis
   - A prompt answer and a tool answer record the rules for every reply they end, with their forms.
   - A rule named for space is recorded as `id`, and one in a count line as `counted`.
   - A tool answer records its call kind, or `unknown`.
+  - A compaction whose start gives nothing is recorded, and a rule that arrived whole before it does not count as held after it, with and without a launch prompt.
+  - A command with more calls than a record may name keeps its record.
   - A break whose session has no delivery record shows `unknown`, never `full`.

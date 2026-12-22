@@ -1,5 +1,5 @@
-// ADR-0853: a delivery's rule forms and call kinds are written once the writer selects schema 31,
-// and left out below it with the rest of the delivery kept; the report's scan reads both.
+// ADR-0853: a delivery's rule forms, call kinds, and context start are written once the writer selects schema 31,
+// and left out below it with the rest of the delivery kept; the report's scan reads them.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -66,6 +66,7 @@ function recordedAndRead(storage: ProjectStorage) {
       omittedRules: [],
       ruleForms: [{ ruleId, form: "id" }],
       callKinds: ["read"],
+      contextStartedAt: "2026-12-21T23:00:00.000Z",
       outputCharacters: 120,
     },
     new Date("2026-12-22T00:00:00.000Z"),
@@ -77,14 +78,23 @@ function recordedAndRead(storage: ProjectStorage) {
   }).deliveries;
 }
 
-it("records the forms and call kinds at schema 31", async () => {
+it("records the forms, the call kinds, and the context's start at schema 31", async () => {
   expect(recordedAndRead(await project(31))).toEqual([
-    expect.objectContaining({ ruleForms: [{ ruleId, form: "id" }], callKinds: ["read"] }),
+    expect.objectContaining({
+      ruleForms: [{ ruleId, form: "id" }],
+      callKinds: ["read"],
+      contextStartedAt: Date.parse("2026-12-21T23:00:00.000Z"),
+    }),
   ]);
 });
 
 it("keeps the delivery without them below schema 31, where they read as unknown", async () => {
   expect(recordedAndRead(await project(29))).toEqual([
-    expect.objectContaining({ selectedRules: 1, ruleForms: null, callKinds: null }),
+    expect.objectContaining({
+      selectedRules: 1,
+      ruleForms: null,
+      callKinds: null,
+      contextStartedAt: null,
+    }),
   ]);
 });

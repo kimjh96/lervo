@@ -1,5 +1,5 @@
-// ADR-0853: the forms of the rules a delivery carried and the kinds of the calls it answered are
-// schema 31's; every earlier schema stays as it shipped and refuses them.
+// ADR-0853: the forms of the rules a delivery carried, the kinds of the calls it answered, and when
+// its context was last emptied are schema 31's; every earlier schema stays as it shipped and refuses them.
 import { describe, expect, it } from "vitest";
 
 import { validateSchema } from "../src/index.js";
@@ -43,7 +43,11 @@ const valid = (version: number, fields: Record<string, unknown>) =>
 
 describe("the rule forms and call kinds of a delivery", () => {
   it("are read from schema 31 and refused below it", () => {
-    for (const fields of [{ ruleForms: [{ ruleId, form: "title" }] }, { callKinds: ["read"] }]) {
+    for (const fields of [
+      { ruleForms: [{ ruleId, form: "title" }] },
+      { callKinds: ["read"] },
+      { contextStartedAt: "2026-12-22T00:00:00.000Z" },
+    ]) {
       expect(valid(31, fields)).toBe(true);
       expect(valid(30, fields)).toBe(false);
     }
@@ -59,6 +63,7 @@ describe("the rule forms and call kinds of a delivery", () => {
       { ruleForms: [{ ruleId }] },
       { ruleForms: [{ ruleId, form: "full", title: "words" }] },
       { callKinds: ["git status"] },
+      { contextStartedAt: "startup" },
     ])
       expect(shape(fields), JSON.stringify(fields)).toBe(false);
   });

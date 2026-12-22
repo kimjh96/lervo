@@ -21,8 +21,8 @@ import {
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 
 /**
- * How far before the period a session's records are read. A session whose last reset is older than
- * this has unknown reach unless a later record carried the rule.
+ * How far before the period a session's records are read. A rule last delivered before this reads as
+ * not received, or unknown when no later record names the context's start.
  */
 const REACH_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 /** A longer transcript line is not read, so its time is unknown. */
@@ -74,12 +74,7 @@ async function reachOf(
   const line = await transcriptLineAt(transcript.path, violation.at);
   const before = line === null ? null : reading.lineTime(line);
   if (before === null) return UNKNOWN_RULE_REACH;
-  return ruleReachBefore({
-    deliveries,
-    ruleId: violation.ruleId,
-    before,
-    resetsAtPrompt: reading.contextResetSources === "each_prompt",
-  });
+  return ruleReachBefore({ deliveries, ruleId: violation.ruleId, before });
 }
 
 /** Reads the deliveries around the period and settles each break of its entries against them. */

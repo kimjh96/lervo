@@ -36,8 +36,9 @@ function callKind(call: TerminalKnowledgeCall): KnowledgeCallKind | null {
   }
 }
 
+/** Each kind once: a command may have more statements than one record lists. */
 function callKinds(calls: readonly TerminalKnowledgeCall[]): KnowledgeCallKind[] {
-  return calls.flatMap((call) => callKind(call) ?? []);
+  return [...new Set(calls.flatMap((call) => callKind(call) ?? []))];
 }
 
 /**

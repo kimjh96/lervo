@@ -31,7 +31,7 @@ export function ruleDeliveryCountLines(counts: RuleDeliveryCounts): string[] {
 
 function rowLines(row: Row): string[] {
   return [
-    `  ${row.agentId ?? "no agent known"} · ${row.writingTurns} turns wrote ${row.writtenPaths} paths · ${row.heldTurns} held every rule in full before · ${row.missingTurns} missed one · ${row.unprovenTurns} not proven`,
+    `  ${row.agentId ?? "no agent known"} · ${row.writingTurns} turns wrote or may have written, ${row.writtenPaths} paths known written · ${row.heldTurns} held every rule in full before · ${row.missingTurns} missed one · ${row.unprovenTurns} not proven`,
     ...ruleDeliveryCountLines(row.deliveries).map((line) => `    ${line}`),
   ];
 }
