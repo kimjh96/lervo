@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { keepsStoreApart, PRIVATE_STORE, windowsOf } from "./real-window.mjs";
 import { environment, serveScriptedCore, sleep } from "./scripted-core.mjs";
 import { judge, readReport, together } from "./scroll-shots.mjs";
+import { readShot } from "./shot-rows.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GROUPS = [
@@ -161,14 +162,13 @@ async function run(group, theme, directory, capturer) {
 
 /** Judges a captured group again from its files. */
 function judged(directory) {
-  const { parts, samples, wheel } = readReport(
-    JSON.parse(readFileSync(join(directory, "report.json"), "utf8")),
-  );
+  const written = JSON.parse(readFileSync(join(directory, "report.json"), "utf8"));
+  const { parts, samples, wheel } = readReport(written);
   const shots = readFileSync(join(directory, "shots.jsonl"), "utf8")
     .split("\n")
     .flatMap((line) => {
       try {
-        return [JSON.parse(line)];
+        return [readShot(JSON.parse(line), written.dockId)];
       } catch {
         // The capture ends in the middle of its last line.
         return [];

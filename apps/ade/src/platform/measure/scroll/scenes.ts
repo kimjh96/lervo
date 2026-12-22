@@ -8,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { HISTORY, openWorkspace, replyField, type Report, startScreen, waitFor } from "../page";
 import { fling, resize, say, scrollBy, write, writeIn } from "./gestures";
 import { jumpButton, log, Recording, rows, sleep } from "./recording";
-import { SEGMENT_PX, STRIP_PX, stripLeft } from "./strips";
+import { DOCK_ID, SEGMENT_PX, STRIP_PX, stripLeft } from "./strips";
 
 /** The scripted core's empty conversation, which only a play fills. */
 const SHORT = "Tidy the deploy checks";
@@ -302,6 +302,7 @@ function group(
         stripLeft: stripLeft(),
         stripPx: STRIP_PX,
         segmentPx: SEGMENT_PX,
+        dockId: DOCK_ID,
       }),
     });
     await sleep(REST_MS);

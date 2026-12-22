@@ -2,7 +2,8 @@
 // that frames which cannot tell are never read as kept.
 import { describe, expect, it } from "vitest";
 
-import { blank, judge, movement, together } from "../scripts/scroll-shots.mjs";
+import { judge, together } from "../scripts/scroll-shots.mjs";
+import { blank, movement, readShot } from "../scripts/shot-rows.mjs";
 
 type Run = [number, number, number?];
 const shot = (at: number, runs: Run[], h = 800) => ({ at, h, runs });
@@ -127,6 +128,32 @@ describe("scroll shots", () => {
   it("breaks a list that shows no rows", () => {
     const flash = [rows(0, 300), shot(16, [[-1, 0]]), rows(32, 300)];
     expect(judge(part("shown"), flash, SAMPLES, []).verdict).toBe("broken");
+  });
+
+  it("ends the list at the dock the shot shows, not at one the page laid out since", () => {
+    const DOCK = 215;
+    // The dock shrank: the page has it at 700 already, while the shot still shows it at 540.
+    const painted = (at: number, dock: number, h = 800) =>
+      readShot(shot(at, [[-1, 0], [1, 300], [2, 420], [-1, dock - 20], [DOCK, dock]], h), DOCK); // prettier-ignore
+    const read = [painted(0, 540), painted(16, 540)];
+    expect(judge(part("shown"), read, SAMPLES, [])).toMatchObject({
+      verdict: "kept",
+      maxBlankPx: 20,
+    });
+    // A list that ends far above the dock it is painted with is still blank.
+    const left = [0, 16].map((at) => readShot(shot(at, [[1, 300], [-1, 400], [DOCK, 700]]), DOCK)); // prettier-ignore
+    expect(judge(part("shown"), left, SAMPLES, [])).toMatchObject({
+      verdict: "broken",
+      maxBlankPx: 300,
+    });
+  });
+
+  it("writes down a window that grew before its page was painted", () => {
+    const DOCK = 215;
+    const at = (when: number, end: number) =>
+      readShot(shot(when, [[1, 300], [DOCK, 540], ...(end < 800 ? [[-1, end] as Run] : [])]), DOCK); // prettier-ignore
+    const read = judge(part("shown"), [at(0, 640), at(16, 800)], SAMPLES, []);
+    expect(read).toMatchObject({ verdict: "written", unpaintedShots: 1, maxUnpaintedPx: 160 });
   });
 
   it("does not call a row that fades in a blank, but does call a flash before whole rows one", () => {

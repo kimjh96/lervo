@@ -1,7 +1,8 @@
 // Marks each conversation row for the capture beside this scene (`scripts/capture-strips.swift`): a
 // thin strip of three bands. The first two name the row, and the third changes color every
 // `SEGMENT_PX` down the row, so a captured frame tells which row was painted where, even while one
-// row taller than the view shows neither of its edges.
+// row taller than the view shows neither of its edges. The dock is marked the same way, so a frame also
+// tells where the dock was painted, whatever the page has laid out since.
 // The strips lie over the rows and take no room, so they change no row's place.
 
 /** The strip's width; each band is a third of it. */
@@ -18,12 +19,16 @@ const LEVELS = 6;
 const DARKEST = 60;
 const STEP = 27;
 const IDS = LEVELS ** 3 - 1;
+/** The number the dock's strip shows; the rows share the numbers before it. */
+export const DOCK_ID = IDS;
 /** How far down a row each color of the third band reaches. */
 export const SEGMENT_PX = 200;
 /** The segments a row is marked with. Further down it, no mark tells the row's place. */
 const SEGMENTS = 60;
 
 const ROWS = '[role="log"] [data-index]';
+/** The dock floats over the log's end, as the log's next sibling. */
+const DOCKS = '[role="log"] + *';
 
 /** The key React keeps for the row, which stays while its index changes as pages load. */
 function keyOf(row: Element): string {
@@ -73,28 +78,35 @@ export function markRows(): Strips {
     const key = keyOf(row);
     const known = ids.get(key);
     if (known !== undefined) return known;
-    const id = (ids.size % IDS) + 1;
+    const id = (ids.size % (IDS - 1)) + 1;
     ids.set(key, id);
     return id;
   };
   const place = (row: HTMLElement, strip: HTMLElement) => {
     strip.style.left = `${String(left - row.getBoundingClientRect().left)}px`;
   };
+  const marked = (box: HTMLElement) => box.querySelector(":scope > i[data-strip]") !== null;
+  const stripFor = (box: HTMLElement, id: number): HTMLElement => {
+    const [near, far] = colors(id);
+    const strip = document.createElement("i");
+    strip.dataset.strip = "";
+    strip.style.cssText =
+      `position:absolute;top:0;width:${String(STRIP_PX)}px;height:100%;z-index:99;` +
+      `pointer-events:none;background:linear-gradient(${near},${near}) 0 0/${BAND} no-repeat,` +
+      `linear-gradient(${far},${far}) 50% 0/${BAND} no-repeat,` +
+      `${SEGMENT_BAND} 100% 0/${BAND} no-repeat`;
+    place(box, strip);
+    return strip;
+  };
   const mark = () => {
     for (const row of document.querySelectorAll<HTMLElement>(ROWS)) {
-      if (row.querySelector(":scope > i[data-strip]") !== null) continue;
+      if (marked(row)) continue;
       if (getComputedStyle(row).position === "static") row.style.position = "relative";
-      const [near, far] = colors(idOf(row));
-      const strip = document.createElement("i");
-      strip.dataset.strip = "";
-      strip.style.cssText =
-        `position:absolute;top:0;width:${String(STRIP_PX)}px;height:100%;z-index:99;` +
-        `pointer-events:none;background:linear-gradient(${near},${near}) 0 0/${BAND} no-repeat,` +
-        `linear-gradient(${far},${far}) 50% 0/${BAND} no-repeat,` +
-        `${SEGMENT_BAND} 100% 0/${BAND} no-repeat`;
-      place(row, strip);
-      row.append(strip);
+      row.append(stripFor(row, idOf(row)));
     }
+    // First in the dock, so the reply card stays its last child.
+    for (const dock of document.querySelectorAll<HTMLElement>(DOCKS))
+      if (!marked(dock)) dock.prepend(stripFor(dock, DOCK_ID));
   };
   new MutationObserver(mark).observe(document.body, { childList: true, subtree: true });
   // A window of another width moves the column, and the strips stay where the capture reads them.
