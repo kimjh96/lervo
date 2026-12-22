@@ -165,10 +165,10 @@ cannot grant those effects. Other failures do not establish owner authority. The
 
 `attention.read` answers what only a person can solve, for the ADE's sidebar footer ([patterns](../product-surfaces/ade-design-patterns.md), "Sidebar footer notices"). It takes `projectId`, reads only, and runs only the checks whose items can need the user, so its cost does not follow the whole report's. Attribution still decides whether an item needs the user.
 
-- **Checks.** `git_index_lock_stale`, `agent_memory_unattributed`, `workspace_worktree_foreign`, `cli_resident_stale`, `session_block_unsupported`, `turn_judgments_unreadable`, `denial_effects_unaudited`, `conversation_cleanup_degraded`, `work_records_unavailable` with `work_ledger_fold_unkept`, and `knowledge_convergence_owner`. A new kind that can need the user joins them in the same change.
-- **Left out.** `work_for_owner`, which its conversation shows, and the `cli_resident_stale` of `application_serve`, which the ADE offers to restart as "Lervo updated".
+- **Checks.** `git_index_lock_stale`, `agent_memory_unattributed`, `launch_records_set_aside`, `workspace_worktree_foreign`, `cli_resident_stale`, `session_block_unsupported`, `turn_judgments_unreadable`, `denial_effects_unaudited`, `conversation_cleanup_degraded`, `work_records_unavailable` with `work_ledger_fold_unkept`, and `knowledge_convergence_owner`. A new kind that can need the user joins them in the same change.
+- **Left out.** `work_for_owner`, which its conversation shows, and the `cli_resident_stale` of `application_serve`, which the ADE offers to restart as "Lervo updated". Of `launch_records_set_aside`, a file Lervo kept, since it went on by itself: only a folder that cannot be listed needs a person.
 - **`items`.** Each holds `id`, `code` (the item's kind), and, each null when it has none: `path`, the file or folder to act on; `name`, the program or provider; `command`, the exact command to run; and `reason`, which tells two next steps of one code apart. No sentence crosses the link.
-- **`unread`.** The codes of the checks that failed or could not tell. An empty `items` means nothing needs a person only when `unread` is empty too.
+- **`unread`.** The codes of the checks that failed or could not tell. `workspace_worktree_foreign` is here while the launch records do not read as a whole, beside the items their readable records still give. An empty `items` means nothing needs a person only when `unread` is empty too.
 - **Failure.** A project that is not registered or cannot be read fails the request. One failed check fails only itself.
 - **Privacy.** The answer stays on this host and is not stored. Unlike the report, a `path` may be absolute, because the person has to find the file.
 

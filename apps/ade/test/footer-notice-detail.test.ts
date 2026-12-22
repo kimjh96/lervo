@@ -129,8 +129,16 @@ describe("a problem only a person can solve", () => {
 
   it("says what is wrong, the next step, and the code", () => {
     expect(said({ code: "git_index_lock_stale", path: "/work/.git/index.lock" })).toEqual([
-      "A Git lock was left behind",
-      "No Git command holds it, and commits fail until it is gone. Delete /work/.git/index.lock (git_index_lock_stale).",
+      "A Git lock blocks commits",
+      "Lervo sees no Git command running, but another program may use the lock. Close every editor, container, and computer that uses this repository, then delete /work/.git/index.lock (git_index_lock_stale).",
+    ]);
+    // The records' permissions or their content can be why they do not read.
+    expect(said({ code: "agent_memory_unattributed", path: "/s/launches.json" })[1]).toBe(
+      "If your account cannot open /s/launches.json, make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads (agent_memory_unattributed).",
+    );
+    expect(said({ code: "launch_records_set_aside", path: "/s" })).toEqual([
+      "Lervo could not list its data folder",
+      "Make /s readable for your account (launch_records_set_aside).",
     ]);
   });
 
@@ -139,9 +147,9 @@ describe("a problem only a person can solve", () => {
     expect(said(record)[1]).toBe(
       "Repair judgments.json or move it aside (turn_judgments_unreadable).",
     );
-    // Moving a newer Lervo's record aside would drop what it holds.
+    // The record may be a newer Lervo's, or damaged; moved aside, a newer one's judgments are lost.
     expect(said({ ...record, command: "lervo host upgrade" })[1]).toBe(
-      "A newer Lervo wrote judgments.json. Run lervo host upgrade to update this one (turn_judgments_unreadable).",
+      "A newer Lervo may have written judgments.json. Run lervo host upgrade to update this one. If this stays, repair the file; do not move it aside (turn_judgments_unreadable).",
     );
     const resident = { code: "cli_resident_stale", name: "lervo x", command: "run it" };
     expect(said({ ...resident, reason: "host_follow" })[1]).toBe(

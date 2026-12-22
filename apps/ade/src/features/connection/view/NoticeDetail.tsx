@@ -66,6 +66,7 @@ const monospace = (chunks: ReactNode) => (
 const steps: Readonly<Record<string, { id: string }>> = {
   git_index_lock_stale: { id: "connection.notice.attention.git_index_lock_stale.detail" },
   agent_memory_unattributed: { id: "connection.notice.attention.agent_memory_unattributed.detail" },
+  launch_records_set_aside: { id: "connection.notice.attention.launch_records_set_aside.detail" },
   workspace_worktree_foreign: {
     id: "connection.notice.attention.workspace_worktree_foreign.detail",
   },
@@ -84,7 +85,7 @@ const steps: Readonly<Record<string, { id: string }>> = {
 };
 
 function stepOf({ code, command, reason }: Problem): { id: string } {
-  // The core names a command for the record only when a newer Lervo wrote it.
+  // The core names a command for the record only when a newer Lervo may have written it.
   if (code === "turn_judgments_unreadable" && command !== null)
     return { id: "connection.notice.attention.turn_judgments_unreadable.newer.detail" };
   if (code === "cli_resident_stale" && reason === "knowledge_worker")

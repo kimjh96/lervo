@@ -1,11 +1,13 @@
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cliResidentAttentionItems } from "../src/cli-resident-attention.js";
 import type { StaleCliResident } from "../src/cli-resident-inspection.js";
+import { hostedLaunchRecordsPath } from "../src/hosted-launch-records.js";
 import { AGENT_MEMORY_UNATTRIBUTED } from "../src/memory-session-agent.js";
 import { ownerAttention, type OwnerAttentionChecks } from "../src/owner-attention-read.js";
 import { SESSION_BLOCK_SIZE } from "../src/session-block-size.js";
@@ -13,6 +15,7 @@ import {
   ruleComplianceUncheckedItems,
   turnJudgmentsUnreadableItem,
 } from "../src/turn-judgment-attention.js";
+import { workspacePathFor } from "../src/workspace-start.js";
 
 const observed = vi.hoisted(() => ({ stale: [] as unknown[], unknownCount: 0 }));
 vi.mock("../src/cli-resident-inspection.js", async (original) => ({
@@ -46,8 +49,9 @@ async function record(path: string, text: string): Promise<void> {
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "lervo-owner-attention-"));
+  root = await realpath(await mkdtemp(join(tmpdir(), "lervo-owner-attention-")));
   vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "user-state"));
+  vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "workspaces"));
   observed.stale = [];
   observed.unknownCount = 0;
 });
@@ -123,4 +127,61 @@ it("leaves an outdated core to the application's own restart", async () => {
   expect(shown.map(({ name }) => name)).toEqual(["lervo knowledge worker"]);
   // A resident whose version could not be told is not one that is current.
   expect(unread).toContain("cli_resident_stale");
+});
+
+it("says launch records that do not read are unread, beside the foreign folders they still name", async () => {
+  execFileSync("git", ["init", "--quiet", root]);
+  const branch = "lervo/foreign-aaaaaa";
+  const folder = workspacePathFor(root, branch);
+  expect(folder.startsWith(root)).toBe(true);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "notes.md"), "unsaved\n");
+  const text = JSON.stringify({
+    records: [
+      {
+        schemaVersion: 1,
+        workspaceId: "wsp_foreign",
+        sessionId: "11111111-1111-4111-8111-111111111111",
+        provider: "claude",
+        projectId: place().projectId,
+        branch,
+        conversationMode: "native",
+        preparedAt: now.toISOString(),
+      },
+    ],
+  });
+  const path = hostedLaunchRecordsPath();
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const code = "workspace_worktree_foreign";
+  const told = async () => {
+    const { items, unread } = await ownerAttention(place());
+    return {
+      paths: items.filter((item) => item.code === code).map((item) => item.path),
+      unread: unread.includes(code),
+    };
+  };
+  expect(await told()).toEqual({ paths: [], unread: false });
+  await writeFile(path, text, { mode: 0o600 });
+  expect(await told()).toEqual({ paths: [folder], unread: false });
+  // Cut short, its whole record still names the folder, and what else it held is unknown.
+  await writeFile(path, text.slice(0, -2));
+  expect(await told()).toEqual({ paths: [folder], unread: true });
+  await chmod(path, 0o000);
+  expect(await told()).toEqual({ paths: [], unread: true });
+});
+
+it("asks for a data folder it cannot list, and not for a damaged file it kept", async () => {
+  const path = hostedLaunchRecordsPath();
+  const folder = dirname(path);
+  const told = async () =>
+    (await ownerAttention(place())).items.filter(({ code }) => code === "launch_records_set_aside");
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  await writeFile(join(folder, "hosted-launches.unread-0123456789abcdef.json"), "{");
+  expect(await told()).toEqual([]);
+  await chmod(folder, 0o300);
+  try {
+    expect(await told()).toEqual([expect.objectContaining({ path: folder })]);
+  } finally {
+    await chmod(folder, 0o700);
+  }
 });

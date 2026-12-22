@@ -240,13 +240,19 @@
   "connection.notice.attention.git_index_lock_stale": [
     {
       "type": 0,
-      "value": "A Git lock was left behind"
+      "value": "A Git lock blocks commits"
     }
   ],
   "connection.notice.attention.knowledge_convergence_owner": [
     {
       "type": 0,
       "value": "A retired Hub holds the knowledge"
+    }
+  ],
+  "connection.notice.attention.launch_records_set_aside": [
+    {
+      "type": 0,
+      "value": "Lervo could not list its data folder"
     }
   ],
   "connection.notice.attention.other": [

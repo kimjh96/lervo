@@ -116,6 +116,23 @@ describe("reading what only a person can solve", () => {
     expect(shown()).toEqual(clear);
   });
 
+  it("drops an answer still on its way when nothing is read for the next project", async () => {
+    const { tell, reads, list } = bound();
+    list();
+    tell.project?.(null);
+    reads[0]?.answer(problem);
+    await settled();
+    expect(shown()).toBeNull();
+
+    tell.project?.("prj_b");
+    tell.state?.("reconnecting");
+    tell.project?.("prj_c");
+    reads[1]?.answer(problem);
+    await settled();
+    expect(reads).toHaveLength(2);
+    expect(shown()).toBeNull();
+  });
+
   it("keeps a failed read as not known, and never as nothing", async () => {
     const { reads, list } = bound();
     list();

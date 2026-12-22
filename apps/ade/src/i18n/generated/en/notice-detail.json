@@ -2,7 +2,7 @@
   "connection.notice.attention.agent_memory_unattributed.detail": [
     {
       "type": 0,
-      "value": "Make "
+      "value": "If your account cannot open "
     },
     {
       "type": 8,
@@ -16,7 +16,7 @@
     },
     {
       "type": 0,
-      "value": " readable for your account ("
+      "value": ", make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads ("
     },
     {
       "type": 1,
@@ -142,7 +142,7 @@
   "connection.notice.attention.git_index_lock_stale.detail": [
     {
       "type": 0,
-      "value": "No Git command holds it, and commits fail until it is gone. Delete "
+      "value": "Lervo sees no Git command running, but another program may use the lock. Close every editor, container, and computer that uses this repository, then delete "
     },
     {
       "type": 8,
@@ -185,6 +185,34 @@
     {
       "type": 0,
       "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.launch_records_set_aside.detail": [
+    {
+      "type": 0,
+      "value": "Make "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " readable for your account ("
     },
     {
       "type": 1,
@@ -278,7 +306,7 @@
   "connection.notice.attention.turn_judgments_unreadable.newer.detail": [
     {
       "type": 0,
-      "value": "A newer Lervo wrote "
+      "value": "A newer Lervo may have written "
     },
     {
       "type": 8,
@@ -306,7 +334,7 @@
     },
     {
       "type": 0,
-      "value": " to update this one ("
+      "value": " to update this one. If this stays, repair the file; do not move it aside ("
     },
     {
       "type": 1,

@@ -17,6 +17,7 @@ import {
   resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 import type { AttentionReadResult } from "@lervo/session-host-contract";
+import { dirname } from "node:path";
 
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import {
@@ -33,7 +34,9 @@ import {
 import { denialEffectAttentionItems } from "./denial-effect-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { setAsideFiles } from "./hosted-launch-set-aside.js";
 import { knowledgeConvergenceAttentionItems } from "./knowledge-convergence-attention.js";
+import { launchRecordsAttentionItems } from "./launch-records-attention.js";
 import { agentMemoryUnattributedReading } from "./memory-session-agent.js";
 import { attributeOperatingAttention } from "./operating-attention-ownership.js";
 import { sessionBlockAttentionItems } from "./session-block-attention.js";
@@ -82,8 +85,18 @@ const checks: OwnerAttentionChecks = {
       now,
     ),
   }),
-  workspace_worktree_foreign: async ({ repositoryRoot, projectId }) => ({
-    items: foreignWorktreeAttentionItems(await foreignWorktrees(repositoryRoot, projectId)),
+  workspace_worktree_foreign: async ({ repositoryRoot, projectId }) => {
+    const { foreign, partial } = await foreignWorktrees(repositoryRoot, projectId);
+    return { items: foreignWorktreeAttentionItems(foreign), partial };
+  },
+  // Lervo went on from a file it set aside; only a folder it cannot list needs a person.
+  launch_records_set_aside: async () => ({
+    items: launchRecordsAttentionItems(
+      await setAsideFiles(hostedLaunchRecordsPath()).then(
+        () => [],
+        () => null,
+      ),
+    ),
   }),
   cli_resident_stale: async () => {
     const observation = await observeCliResidents();
@@ -148,6 +161,8 @@ function shown(item: OperatingAttentionItemV1): AttentionItem {
       return { ...base, path: item.path };
     case "agent_memory_unattributed":
       return { ...base, path: hostedLaunchRecordsPath() };
+    case "launch_records_set_aside":
+      return { ...base, path: dirname(hostedLaunchRecordsPath()) };
     case "cli_resident_stale":
       return {
         ...base,
