@@ -118,7 +118,7 @@ Owner-turn capture (ADR-0467) assesses the owner's messages in a conversation wi
 - the writer selects schema 21;
 - an independent no-capability check (`agent_feedback_cross_check`) agrees that the owner's turn corrects the preceding agent turn's own work, that the stored subject and text say what the owner said and nothing more, and that it is about that agent's conduct rather than a standing rule for every agent. Owner wording alone never skips it, because the stored text is not the rule text.
 
-The entry is on the files the owner's words or the stored text name, else those the answered agent turn names, so an edit there brings it ([ADR-0892](../../../decisions/knowledge/store/agent-memory/0892-judge-repeated-corrections-over-one-look-back-and-keep-why-a-result-came-back.md)). When neither names one, it is on no file and only a session start can show it. When the repository's files cannot be listed, it is kept on none and the notice says that no edit brings it.
+The entry is on the files the owner's words or the stored text name, else those the answered agent turn names, so an edit there brings it ([ADR-0892](../../../decisions/knowledge/store/agent-memory/0892-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md)). When neither names one, it is on no file and only a session start can show it. When the repository's files cannot be listed, it is kept on none and the notice says that no edit brings it.
 
 Anything else stays a rule. That covers `all_agents`, `unsure`, a malformed field, a disagreeing or failed check, and a store that cannot be written. A deferred check waits for a later cycle.
 

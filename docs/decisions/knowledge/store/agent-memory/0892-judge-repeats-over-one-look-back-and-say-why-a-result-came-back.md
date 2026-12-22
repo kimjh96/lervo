@@ -1,9 +1,9 @@
-# ADR-0892: Judge repeated corrections over one look-back, and keep why a result came back
+# ADR-0892: Judge repeats over one look-back, and say why a result came back
 
 Status: `proposed`
 Decision date: 2026-12-22
-Amends: [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (returns, evidence, and the repeat measure), [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (the repeat target)
-Related: [agent memory performance](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#how-the-report-counts), [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-review-sent-back), pli_744874952e21e2d1277e1db0, pli_e7c5e7356c4db0a7ec5f8064
+Amends: [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (returns, evidence, and the repeat measure)
+Related: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md), [agent memory performance](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#how-the-report-counts), [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-review-sent-back), pli_744874952e21e2d1277e1db0, pli_e7c5e7356c4db0a7ec5f8064
 
 ## Context
 

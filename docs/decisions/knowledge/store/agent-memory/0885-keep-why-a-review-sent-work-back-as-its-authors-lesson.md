@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-22
 Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (what a `problem` verdict leaves in memory), [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (why lessons miss where they apply)
-Amended by: [ADR-0892](0892-judge-repeated-corrections-over-one-look-back-and-keep-why-a-result-came-back.md) (returns, evidence, and the repeat measure)
+Amended by: [ADR-0892](0892-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (returns, evidence, and the repeat measure)
 Related: [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-review-sent-back), [ADR-0701](../0701-take-agent-memory-from-work-records-not-from-reading-turns.md), pli_34cf6939707a412bbeb7ffe1
 
 ## Context
