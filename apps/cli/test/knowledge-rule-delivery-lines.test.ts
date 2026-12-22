@@ -28,7 +28,9 @@ describe("the day report's rule reach lines (ADR-0853)", () => {
         },
       ],
     }).join("\n");
-    expect(text).toContain("no agent known · 3 turns wrote or may have written, 4 paths known written");
+    expect(text).toContain(
+      "no agent known · 3 turns wrote or may have written, 4 paths known written",
+    );
     expect(text).toContain("1 not proven");
     expect(text).toMatch(/3 of 5 recorded tool call deliveries at commands that may write/u);
     expect(text).toMatch(/2 of 5 recorded tool call deliveries at calls of unknown kind/u);
