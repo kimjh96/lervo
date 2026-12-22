@@ -613,6 +613,56 @@ describe("lervo work (ADR-0700)", () => {
     ]);
   });
 
+  // ADR-0885: the reason reached its author once, with the call, and no later edit of the files.
+  describe("the lesson of a problem verdict", () => {
+    /** Juno's change on a branch, and Orin's review of it. */
+    async function reviewed() {
+      const at = await setup();
+      await at.git("update-ref", "refs/remotes/origin/main", at.commit);
+      await at.git("checkout", "-q", "-b", "feature");
+      for (const name of ["parser.ts", "printer.ts"]) {
+        await writeFile(resolve(at.root, name), "export {};\n");
+        await at.git("add", name);
+        await at.git("commit", "-q", "-m", name);
+      }
+      const head = await at.git("rev-parse", "HEAD");
+      await at.owner(at.juno);
+      const work = ["--title", "Write it", "--done-when", "It is written"];
+      const own = await at.run(at.juno, "assign", "--to", at.juno, ...work);
+      const review = await at.run(
+        ...([at.juno, "assign", "--to", at.orin, "--title", "Review it"] as const),
+        ...["--done-when", "A verdict", "--reviews", own.record!.itemId, "--parent", ROOT],
+      );
+      expect(review.code, review.text).toBe(0);
+      await at.turn(at.orin, review.record!);
+      return { at, head };
+    }
+
+    it("goes to the author alone, on the files of the whole change the reason names", async () => {
+      const { at, head } = await reviewed();
+      const reason = "parser.ts:4 drops the last line; keep it and add a test.";
+      const problem = await at.run(at.orin, "done", "--problem", reason, "--commit", head);
+      expect(problem.code, problem.text).toBe(0);
+      // The head commit holds only printer.ts; the change under review holds both.
+      expect(await memory(at.root, at.juno)).toMatchObject([
+        {
+          kind: "feedback",
+          text: `A review sent this back at ${head.slice(0, 9)}: ${reason}`,
+          scope: { paths: ["parser.ts"], actions: [] },
+        },
+      ]);
+      expect(await memory(at.root, at.orin)).toEqual([]);
+    });
+
+    it("is said when it was kept on no files, and the verdict stands", async () => {
+      const { at } = await reviewed();
+      const problem = await at.run(at.orin, "done", "--problem", "It does the wrong thing.");
+      expect(problem.code, problem.text).toBe(0);
+      expect(problem.text).toContain("but on no files: the review names no commit");
+      expect(await memory(at.root, at.juno)).toHaveLength(1);
+    });
+  });
+
   // pli_9d2c82ed: #1112 was approved at its head, took main twice, and landed by a merge commit.
   describe("a merge commit that lands an approved head with main merged on top", () => {
     /** Juno's own work, reviewed by Orin, who approves its head on branch `feature`. */

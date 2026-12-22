@@ -105,6 +105,61 @@ describe("agent memory delivery (ADR-0693)", () => {
     expect(selection.text).not.toContain("review/");
   });
 
+  // ADR-0885: a review's reason came after older entries, so the short room before an edit cut it.
+  describe("what a review sent back", () => {
+    const file = "apps/cli/src/work-words-store.ts";
+    const scope = { paths: [file], actions: [] };
+    const source = {
+      origin: "observed" as const,
+      sessionDigest: null,
+      workDigest: null,
+      evidence: [],
+    };
+    const sentBack = (index: number, subject: string, day: number) =>
+      stored(index, {
+        kind: "feedback",
+        subject: `sent-back/${subject}`,
+        text: `Reason ${index}. ${"x".repeat(300)}`,
+        scope,
+        source,
+        recordedAt: `2026-12-0${day}T10:00:00.000Z`,
+      });
+    const older = Array.from({ length: 8 }, (_, index) =>
+      stored(index + 1, { scope, text: "y".repeat(300) }),
+    );
+    const write = (path: string, delivered: Record<string, string> = {}) =>
+      selectAgentMemoryForAction({
+        entries: [...older, sentBack(10, "b", 1), sentBack(12, "a/2", 2), sentBack(11, "a", 2)],
+        states: none,
+        trigger: { kind: "write", paths: [path] },
+        delivered,
+        characterLimit: 1_300,
+      });
+
+    it("comes first before an edit of its files, the newest review first and its parts in order", () => {
+      const loaded = write(file).loadedMemory.map(({ itemId }) => itemId);
+      expect(loaded).toEqual([11, 12, 10].map((index) => stored(index).itemId));
+      expect(write("apps/other.ts").loadedMemory).toEqual([]);
+      // Once per session, so the next edit has room for the rest.
+      const again = write(file, write(file).deliveredText).loadedMemory;
+      expect(again[0]?.itemId).toBe(stored(1).itemId);
+    });
+
+    it("is named at a start only when the session's work touches its files", () => {
+      const start = (relevantPaths: string[]) =>
+        selectAgentMemoryAtStart({
+          entries: [stored(1), sentBack(2, "a", 1)],
+          states: none,
+          conversationId: null,
+          characterLimit: 2_000,
+          relevantPaths,
+        }).text;
+      expect(start([file])).toContain("sent-back/a");
+      expect(start(["apps/other.ts"])).not.toContain("sent-back/");
+      expect(start([])).toContain("area/topic-1");
+    });
+  });
+
   it("selects no more entries than one delivery record names, at start and before a write (pli_dcd2902f)", () => {
     // Noel's start chose 314 entries and Bora's 323; the record names at most the contract's limit.
     const many = Array.from({ length: KNOWLEDGE_EVENT_ITEM_LIMIT + 58 }, (_, index) =>

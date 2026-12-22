@@ -1,0 +1,105 @@
+/**
+ * What a review that sends work back teaches its author (ADR-0885): the reason in the reviewer's
+ * own words, on the files it is about. A reason is often longer than one entry's text, and what to
+ * change usually stands at its end, so it is kept in parts rather than cut at the first entry's
+ * bound. Pure: callers read the review, the change's files, and the store.
+ */
+import { AGENT_MEMORY_TEXT_LIMIT, type AgentMemoryEntry } from "./agent-memory-entry.js";
+import { sha256 } from "./integrity.js";
+
+const SUBJECT_PREFIX = "sent-back/";
+/** Parts one reason takes at most: four held 414 of 435 reasons whole (ADR-0885). */
+const SENT_BACK_PART_LIMIT = 4;
+const REASON_KEY_LENGTH = 8;
+
+export interface SentBackReview {
+  /** The review's record. */
+  readonly itemId: string;
+  /** The commit it judged, when it named one. */
+  readonly commit: string | null;
+  readonly reason: string;
+}
+
+/** Whether the entry is a reason a review sent its agent's work back for. */
+export function isSentBackLesson(entry: AgentMemoryEntry): boolean {
+  return entry.source.origin === "observed" && entry.subject.startsWith(SUBJECT_PREFIX);
+}
+
+/** Where the longest whole sentence within `limit` characters ends; else a word, else the limit. */
+function breakAt(characters: readonly string[], limit: number): number {
+  if (characters.length <= limit) return characters.length;
+  let word = 0;
+  for (let at = limit; at > 0; at -= 1) {
+    if (characters[at] !== " ") continue;
+    if (word === 0) word = at;
+    // A sentence end in the first half would leave most of the entry empty.
+    if (at < limit / 2) break;
+    if (/[.!?]/u.test(characters[at - 1]!)) return at;
+  }
+  return word === 0 ? limit : word;
+}
+
+/** The reason in reading order, each part within `limit`, and how many characters are left out. */
+function reasonParts(reason: string, limit: number): { parts: string[]; omitted: number } {
+  let rest = [...reason.replace(/\s+/gu, " ").trim()];
+  const parts: string[] = [];
+  while (rest.length > 0 && parts.length < SENT_BACK_PART_LIMIT) {
+    const end = breakAt(rest, limit);
+    parts.push(rest.slice(0, end).join(""));
+    rest = [...rest.slice(end).join("").trimStart()];
+  }
+  return { parts, omitted: rest.length };
+}
+
+/**
+ * The reason as entries' subjects and texts, in order. A subject names the review and the reason,
+ * so a review that sends work back twice keeps both reasons, and the same one again is no new item.
+ */
+export function sentBackLessons(review: SentBackReview): { subject: string; text: string }[] {
+  const at = review.commit === null ? "" : ` at ${review.commit.slice(0, 9)}`;
+  const label = (part: number, count: number) =>
+    `A review sent this back${at}${count === 1 ? "" : ` (${part}/${count})`}: `;
+  const left = (count: number) => (count === 0 ? "" : ` [${count} more characters not kept]`);
+  const room = AGENT_MEMORY_TEXT_LIMIT - label(SENT_BACK_PART_LIMIT, SENT_BACK_PART_LIMIT).length;
+  const whole = reasonParts(review.reason, room);
+  // Only a reason that does not fit gives up room to say how much of it is missing.
+  const { parts, omitted } =
+    whole.omitted === 0
+      ? whole
+      : reasonParts(review.reason, room - left(review.reason.length).length);
+  const key = sha256(review.reason).slice("sha256:".length).slice(0, REASON_KEY_LENGTH);
+  const subject = `${SUBJECT_PREFIX}${review.itemId.slice("pli_".length)}/${key}`;
+  return parts.map((text, index) => ({
+    subject: index === 0 ? subject : `${subject}/${index + 1}`,
+    text: `${label(index + 1, parts.length)}${text}${index === parts.length - 1 ? left(omitted) : ""}`,
+  }));
+}
+
+/**
+ * The files of the reviewed change the reason is about: those it names, by their whole path or the
+ * end of it, such as a file name; all of them when it names none.
+ */
+export function sentBackPaths(reason: string, changed: readonly string[]): string[] {
+  const named = new Set(
+    (reason.match(/[\w@./-]+/gu) ?? []).map((token) => token.replace(/^\.?\/|[./]+$/gu, "")),
+  );
+  const about = changed.filter((path) => {
+    const parts = path.split("/");
+    return parts.some((_, from) => named.has(parts.slice(from).join("/")));
+  });
+  return about.length === 0 ? [...changed] : about;
+}
+
+/** Lessons of a review first, the newest review first and its parts in order; the rest as given. */
+export function sentBackFirst<Stored extends { readonly entry: AgentMemoryEntry }>(
+  entries: readonly Stored[],
+): Stored[] {
+  const lessons = entries.filter(({ entry }) => isSentBackLesson(entry));
+  if (lessons.length === 0) return [...entries];
+  lessons.sort(
+    ({ entry: left }, { entry: right }) =>
+      Date.parse(right.recordedAt) - Date.parse(left.recordedAt) ||
+      (left.subject < right.subject ? -1 : 1),
+  );
+  return [...lessons, ...entries.filter(({ entry }) => !isSentBackLesson(entry))];
+}
