@@ -87,9 +87,6 @@ export function readsReport(reads: readonly Read[]): Report {
         )
         .join("; ") || "none",
     anchoring: CSS.supports("overflow-anchor", "auto"),
-    pastEndMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastEndMaxPx))),
-    pastEndSteps: reads.reduce((sum, found) => sum + found.pastEndSteps, 0),
-    pastZeroMaxPx: rounded(Math.max(0, ...reads.map((found) => found.pastZeroMaxPx))),
     steps: reads.reduce((sum, found) => sum + found.steps, 0),
     readSteps: reads.reduce((sum, found) => sum + found.readSteps, 0),
     strayCount: strayCount(...reads),

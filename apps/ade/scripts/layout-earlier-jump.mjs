@@ -22,7 +22,7 @@ const atTheEnd = (page) =>
   page.evaluate(() => {
     const log = document.querySelector('[role="log"]');
     const view = log.getBoundingClientRect();
-    const newest = log.querySelector('[data-index="0"]')?.getBoundingClientRect();
+    const newest = Array.from(log.querySelectorAll("[data-index]")).at(-1)?.getBoundingClientRect();
     return {
       scrollTop: log.scrollTop,
       newestInView:

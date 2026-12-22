@@ -7,7 +7,7 @@
 
 import { HISTORY, readsReport } from "./earlier";
 import { type Report, rounded } from "./page";
-import { read, strayCount } from "./reading";
+import { fromEndOf, read, strayCount } from "./reading";
 import { countWrites } from "./writes";
 import { streamingReply } from "./streaming-below";
 
@@ -77,6 +77,6 @@ export async function dragBusy(theme: "light" | "dark"): Promise<Report> {
     // How far the page grew over the drags, landings and the reply together: a run where nothing
     // landed and nothing streamed checked a calm page, not a busy one.
     grewPx: rounded(log.scrollHeight - started),
-    offEndPx: rounded(-log.scrollTop),
+    offEndPx: rounded(fromEndOf(log)),
   };
 }

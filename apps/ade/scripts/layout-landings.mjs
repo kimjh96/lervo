@@ -60,7 +60,7 @@ const dragUp = (page) =>
       let scroller = log;
       while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
         scroller = scroller.parentElement;
-      const fromStart = () => scroller.scrollTop + scroller.scrollHeight - scroller.clientHeight;
+      const fromStart = () => scroller.scrollTop;
       scroller.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       let frames = 0;
       let waited = 0;
@@ -189,7 +189,7 @@ const landAtRest = (page) =>
     }
     if (row === null) return null;
     const before = row.getBoundingClientRect().top;
-    const fromEnd = -scroller.scrollTop;
+    const fromEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     const end = globalThis.__layout.earlierEnd();
     const landed = globalThis.__layout.earlierLandLater();
     await new Promise((done) => setTimeout(done, wait));
@@ -222,7 +222,7 @@ const landAtWindowEnd = async (page, found) => {
     note(found.steps, after, found);
     found.steps += 1;
     asked ||= await page.evaluate(() => globalThis.__layout.earlierLaterAsked());
-    // A step down scrolls by a negative amount, toward the list's end at zero.
+    // A step down scrolls by a negative amount, toward the list's end.
     const stopped = -after.scrolled < STEP_PX;
     if (asked && (stopped || (await windowEndInView(page)))) break;
     if (!asked && stopped) {
@@ -255,13 +255,11 @@ const readDown = (phase, down) => {
     [],
     `${phase}, the held row strayed from the scroll in ${String(down.strays.length)} of ${String(down.steps)} steps`,
   );
-  // A landing or rest that began where the room under the newest row showed follows the agent's
-  // reply, as a step there does (`note`): at e976c20a5 the drag scene's only failing rest stood
-  // 18 px above the end with the newest row's end 2 px above the view's bottom, and the row grew
-  // 110 px with no write (pli_750bd8c7).
+  // A landing or rest that began where the view follows the live end moves with the agent's
+  // reply, as a step there does (`note`).
   const strayed = down.landings.filter(
     (landing) =>
-      landing.moved === null || (!landing.endRoomInView && Math.abs(landing.moved) >= STILL_PX),
+      landing.moved === null || (!landing.followsEnd && Math.abs(landing.moved) >= STILL_PX),
   );
   assert.deepEqual(
     strayed.slice(0, 4),

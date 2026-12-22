@@ -57,8 +57,7 @@ export const feedbackEntries: readonly Entry[] = [
     purpose:
       "Marks a line that opens. It turns with what it opens, over motion.duration.enter as it opens and motion.duration.leave as it closes, on the fade easing.",
     use: [
-      "A tool line, a notice, or a failure in the conversation, whose details open above it so the line stays where it was pressed: closed toward the end, open pointing up",
-      "A conversation's fold in the sidebar, which opens under it: closed toward the end, open pointing down",
+      "A tool line, a notice, or a failure in the conversation, or a conversation's fold in the sidebar, which opens under it: closed toward the end, open pointing down",
       "A footer notice or the project switcher, which open downward: closed pointing down, open pointing up",
     ],
     avoid: [
@@ -68,11 +67,7 @@ export const feedbackEntries: readonly Entry[] = [
     variants: [
       {
         name: "Closed, toward the end",
-        render: () => <DisclosureCaret open={false} turn="end-up" />,
-      },
-      {
-        name: "Open above the line, pointing up",
-        render: () => <DisclosureCaret open turn="end-up" />,
+        render: () => <DisclosureCaret open={false} turn="end-down" />,
       },
       {
         name: "Open under the line, pointing down",

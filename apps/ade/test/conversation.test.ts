@@ -65,7 +65,7 @@ describe("the conversation window", () => {
       "before",
       agent(1).itemId,
     );
-    // The list lays out from its end, so dropping the newest items would move every row read.
+    // Dropping the oldest items would move every row read, and the newest stay below the reader.
     expect(back.items).toHaveLength(MAX_WINDOW_ITEMS + 1);
     expect(back.items[0]?.itemId).toBe("i0");
     expect(back.items.at(-1)?.itemId).toBe(agent(MAX_WINDOW_ITEMS).itemId);
@@ -282,7 +282,7 @@ describe("the conversation window", () => {
         "before",
         first.itemId,
       );
-      // The list lays out from its end, so the window drops none of the rows below the reader.
+      // The window drops none of the rows below the reader, so reading down needs no later page.
       expect(window.items).toEqual(range(Math.max(0, to - PAGE_ITEMS), newest));
       expect(window.hasLater).toBe(false);
       expect(window.readBack).toBe(true);

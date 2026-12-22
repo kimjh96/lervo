@@ -1,10 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import {
-  elementScroll,
-  observeElementOffset,
-  useVirtualizer,
-  type Virtualizer,
-} from "@tanstack/react-virtual";
+import { observeElementOffset, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
   useCallback,
@@ -13,12 +8,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 
 import { grownEdges } from "../model/grown-edges";
 import { showsNothing } from "../model/shown-items";
-import { distanceFromEnd, standsAtEnd } from "./live-end";
+import { useFollowEnd } from "./follow-end";
+import { distanceFromEnd } from "./live-end";
+import { useEarlierLanding, usePlacedRows } from "./placed-rows";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -29,9 +25,12 @@ interface ShownWindow {
   readonly readBack?: boolean;
 }
 
+/** How the virtualizer hears where the scroll stands. */
+type OffsetReport = (offset: number, scrolling: boolean) => void;
+
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
-/** A row's height before it is measured. */
+/** A row's height before it is measured, for rows placed below the reader unmeasured. */
 const ESTIMATED_ROW_PX = 72;
 /** How many rows mount past each edge of the view. */
 const OVERSCAN_ROWS = 8;
@@ -42,22 +41,24 @@ const OVERSCAN_ROWS = 8;
 const PREFETCH_VIEWPORTS = 1.5;
 
 /**
- * The conversation's virtualized list, built as the owner's reference chat list builds one
- * (RoomMessageList.tsx, on the same library version): a scroller laid out from its end
- * (`column-reverse`), whose scroll is 0 at the end and negative above it, and a virtual list in
- * reverse, its index 0 the newest row. The virtualizer runs as it ships; only its offset is turned
- * around: it reads the scroll's distance from the end (`observeElementOffset`) and writes its
- * negative (`scrollToFn`). Nothing else corrects the scroll.
+ * The conversation's virtualized list, laid out from its top in reading order. WebKit, which the
+ * app runs on, has no scroll anchoring, and a list laid out from its end (`column-reverse`) moved
+ * the reader by whatever grew below them; laid out from the top, what grows below the reader moves
+ * nothing they read. So the list writes the scroll in three places only: at the live end, to follow
+ * it (`useFollowEnd`); once for each page that lands above the rows (`useEarlierLanding`), whose
+ * rows were measured before they were placed (`usePlacedRows`); and at a jump to the latest.
  *
- * `endRoom` is the room under the newest row, which the dock covers, counted as the list's start
- * padding as the reference counts its own.
+ * `rowsBox` is the box of the rows, below the room above them, which is `scrollMargin` tall.
  */
 export function useConversationList<W extends ShownWindow>(input: {
   scroller: RefObject<HTMLDivElement | null>;
+  /** The list's content, whose height is the scroll's. */
+  content: RefObject<HTMLDivElement | null>;
+  rowsBox: RefObject<HTMLDivElement | null>;
+  scrollMargin: number;
   window: W;
   /** The items whose rows show nothing, now or once they are over. */
   over: ReadonlySet<string>;
-  endRoom: number;
   /** Shows the list at once, when the view continues one already on screen. */
   continues: boolean;
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
@@ -73,6 +74,14 @@ export function useConversationList<W extends ShownWindow>(input: {
   /** The items the list shows, from its window's first whole turn, and how many come before. */
   shown: readonly ConversationItem[];
   behind: number;
+  /** Where the placed rows start among `shown`; the virtual list's index 0 is `shown[from]`. */
+  from: number;
+  /** The items measured out of sight before they are placed, and when to measure them. */
+  measuring: readonly ConversationItem[];
+  opening: boolean;
+  onMeasured: (heights: ReadonlyMap<string, number>) => void;
+  /** Whether the room above the rows waits for earlier pages. */
+  holdsEarlier: boolean;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
@@ -82,23 +91,42 @@ export function useConversationList<W extends ShownWindow>(input: {
 } {
   const { scroller, window } = input;
   const { behind, shown } = useShownItems(window);
+  const { from, sizeOf, measuring, opening, onMeasured } = usePlacedRows(shown);
   const startsConversation = !window.hasEarlier;
-  const atEnd = useAtEnd(scroller, input, window);
+  const count = shown.length - from;
+  const offsets = useRef<OffsetReport | null>(null);
+  const scrollTo = useCallback(
+    (top: number) => {
+      const element = scroller.current;
+      if (element === null) return;
+      element.scrollTop = top;
+      // The virtualizer hears the scroll's event a frame later; told now, it mounts the rows at the
+      // new place before the frame paints instead of after.
+      offsets.current?.(element.scrollTop, false);
+    },
+    [scroller],
+  );
+  const atEnd = useFollowEnd({
+    scroller,
+    content: input.content,
+    follows: !window.hasLater,
+    scrollTo,
+  });
   const live = atEnd && !window.hasLater;
   const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
   const readBack = window.readBack === true;
   useEffect(() => {
     if (live === readBack) standsAt(live);
   }, [live, readBack]);
-  const count = shown.length;
+  useEdgeLoads(scroller, input, window, from > 0);
   // The conversation's first item keeps one key, so the session's copy of the first message
   // replaces the stand-in of work just sent in place instead of mounting its row again.
   const getItemKey = useCallback(
     (index: number) => {
-      const at = count - 1 - index;
+      const at = from + index;
       return at === 0 && startsConversation ? FIRST_ROW : (shown[at]?.itemId ?? index);
     },
-    [shown, count, startsConversation],
+    [shown, from, startsConversation],
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
@@ -106,55 +134,74 @@ export function useConversationList<W extends ShownWindow>(input: {
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    // A row that shows nothing is 0 px tall, so it stands as 0 px before it mounts too.
+    // A row placed above the reader stands at the height it was measured at before it was placed;
+    // one placed below them unmeasured stands at an estimate, and a row that shows nothing at 0 px.
     estimateSize: (index) => {
-      const item = shown[count - 1 - index];
-      return item !== undefined && showsNothing(item, input.over) ? 0 : ESTIMATED_ROW_PX;
+      const item = shown[from + index];
+      if (item === undefined) return ESTIMATED_ROW_PX;
+      return sizeOf(item.itemId) ?? (showsNothing(item, input.over) ? 0 : ESTIMATED_ROW_PX);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
-    paddingStart: input.endRoom,
-    observeElementOffset: (instance, report) =>
-      observeElementOffset(instance, (offset, scrolling) => report(Math.abs(offset), scrolling)),
-    scrollToFn: (offset, options, instance) => elementScroll(-offset, options, instance),
+    scrollMargin: input.scrollMargin,
+    observeElementOffset: (instance, report) => {
+      offsets.current = report;
+      return observeElementOffset(instance, report);
+    },
   });
-  const follow = useJump(virtualizer, window.hasLater);
-  const placed = usePlacement(count > 0, input.continues, input.arriving);
-  return { shown, behind, virtualizer, live, placed, follow };
+  const holdsEarlier = window.hasEarlier || from > 0;
+  useEarlierLanding({
+    rowsBox: input.rowsBox,
+    shown,
+    from,
+    startOf: (index) => {
+      const start = virtualizer.measurementsCache[index]?.start;
+      return start === undefined ? undefined : start - input.scrollMargin;
+    },
+    holdsEarlier,
+    scrollBy: (by) => {
+      const element = scroller.current;
+      if (element !== null) scrollTo(element.scrollTop + by);
+    },
+  });
+  const toEnd = () => {
+    const element = scroller.current;
+    if (element !== null) scrollTo(element.scrollHeight - element.clientHeight);
+  };
+  const follow = useJump(toEnd, window.hasLater, count);
+  const placed = usePlacement(count > 0, input.continues, input.arriving, toEnd);
+  return {
+    shown,
+    behind,
+    from,
+    measuring,
+    opening,
+    onMeasured,
+    holdsEarlier,
+    virtualizer,
+    live,
+    placed,
+    follow,
+  };
 }
 
 /**
- * Whether the view rests at the list's end, read where the scroll stands at each render and heard
- * at each scroll: the virtualizer renders again only when its range changes. Heard only at the
- * scroll's event, a frame after the scroll, an item that arrived between them landed as at the
- * live end under a reader who had already scrolled away: the agent's next reply landed in the task
- * of the reader's first step up and moved the row they held 20 px against their 60 px scroll (CI
- * run 50502034679, and every local run of that step, pli_750bd8c7). Each scroll asks for the page
- * at either edge the view is within reach of, so the page lands as the reader rests at the end of
- * what the view holds.
+ * Asks for the page at either edge the view is within reach of, at each scroll, so the page lands
+ * as the reader rests at the end of what the view holds. While an earlier page is measured before
+ * it is placed, the list asks for no other earlier page.
  */
-function useAtEnd(
+function useEdgeLoads(
   scroller: RefObject<HTMLDivElement | null>,
   loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
   window: ShownWindow,
-): boolean {
+  measuringEarlier: boolean,
+): void {
   const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
-    const offset = distanceFromEnd(element.scrollTop);
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
-    const toStart = element.scrollHeight - element.clientHeight - offset;
-    if (edges.earlier && window.hasEarlier && toStart < reach) loaders.onLoadEarlier();
-    if (edges.later && window.hasLater && offset < reach) loaders.onLoadLater();
+    const toEarlier = edges.earlier && window.hasEarlier && !measuringEarlier;
+    if (toEarlier && element.scrollTop < reach) loaders.onLoadEarlier();
+    if (edges.later && window.hasLater && distanceFromEnd(element) < reach) loaders.onLoadLater();
   });
-  // The scroll's subscription, made once: the scroller's ref object never changes.
-  const [heard] = useState(() => (changed: () => void) => {
-    const element = scroller.current;
-    if (element === null) return () => undefined;
-    element.addEventListener("scroll", changed, { passive: true });
-    return () => element.removeEventListener("scroll", changed);
-  });
-  const atEnd = useSyncExternalStore(heard, () =>
-    scroller.current === null ? true : standsAtEnd(scroller.current),
-  );
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
@@ -172,8 +219,7 @@ function useAtEnd(
   useEffect(() => {
     const element = scroller.current;
     if (element !== null) load(element, grown.edges);
-  }, [scroller, grown.edges]);
-  return atEnd;
+  }, [scroller, grown.edges, measuringEarlier]);
 }
 
 /** Both edges of the window. */
@@ -186,19 +232,21 @@ const NO_ITEMS: readonly ConversationItem[] = [];
 
 /**
  * The jump to the latest: it waits for `read` of the newest page, and goes to the end in the commit
- * that shows a window reaching the live end. A read that fails ends the jump where the reader is.
+ * that places a window reaching the live end. A read that fails ends the jump where the reader is.
  */
 function useJump(
-  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  toEnd: () => void,
   hasLater: boolean,
+  count: number,
 ): (read: Promise<boolean>) => void {
   const [jumps, setJumps] = useState(0);
   const waiting = useRef(false);
+  const go = useEffectEvent(toEnd);
   useLayoutEffect(() => {
-    if (!waiting.current || hasLater) return;
+    if (!waiting.current || hasLater || count === 0) return;
     waiting.current = false;
-    virtualizer.scrollToOffset(0);
-  }, [virtualizer, jumps, hasLater]);
+    go();
+  }, [jumps, hasLater, count]);
   return useCallback((read: Promise<boolean>) => {
     waiting.current = true;
     setJumps((jumped) => jumped + 1);
@@ -209,18 +257,21 @@ function useJump(
 }
 
 /**
- * When the list first shows: in the commit that first has its rows, since a list laid out from its
- * end opens at its end; it then fades in. A list placed while its view still arrives, or one that
- * continues a list already on screen, such as new work's first message, shows at once.
+ * When the list first shows: in the commit that first places its rows, at its end; it then fades
+ * in. A list placed while its view still arrives, or one that continues a list already on screen,
+ * such as new work's first message, shows at once.
  */
 function usePlacement(
   hasItems: boolean,
   continues: boolean,
   arriving: boolean,
+  toEnd: () => void,
 ): "now" | "arrive" | null {
   const [placed, setPlaced] = useState<"now" | "arrive" | null>(null);
+  const opens = useEffectEvent(toEnd);
   useLayoutEffect(() => {
     if (placed !== null || !hasItems) return;
+    opens();
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-rows");
     performance.mark("lervo:conversation-placed");

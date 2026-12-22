@@ -7,9 +7,9 @@ import { shownItem } from "./delivered";
  * What arrives at its end, live or in a later page, drops the oldest items. While the reader stands
  * away from the live end (`ConversationWindow.readBack`), what arrives stops at the bound instead,
  * and the rest waits in the index for the later page they read down to. The earlier pages they read
- * stay whole until they stand at the live end again: the list lays out from its end, so dropping
- * its newest items would move every row they read, and the window then keeps the bound from its
- * oldest items once more (`applyReaderAtLiveEnd`).
+ * stay whole until they stand at the live end again: dropping the oldest would move every row they
+ * read, and the newest stay below them, so reading down needs no later page. The window then keeps
+ * the bound from its oldest items once more (`applyReaderAtLiveEnd`).
  */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
@@ -101,8 +101,8 @@ export function applyPage(
 
 /**
  * Extends the window with an earlier page, which the reader reads up to (`readBack`). It drops
- * none of the window's items: the list lays out from its end, so dropping the newest would move
- * every row the reader reads. The window keeps the bound from its oldest items again once they
+ * none of the window's items: dropping the oldest would move every row the reader reads, and the
+ * newest stay below them, so reading down needs no later page. The window keeps the bound from its oldest items again once they
  * stand at the live end (`applyReaderAtLiveEnd`).
  */
 function beforePage(
@@ -165,8 +165,8 @@ export function applyAppended(
 /**
  * Applies where the reader stands, as the view hears it: away from the live end (`live` false), the
  * window drops none of the rows they read (`readBack`). At the live end of a window that reaches it, it keeps the
- * bound again from the oldest items: the list lays out from its end, so rows dropped at its start
- * move none the reader sees there.
+ * bound again from the oldest items: the view follows the end there, so rows dropped at the list's
+ * start move none the reader sees.
  */
 export function applyReaderAtLiveEnd(
   window: ConversationWindow,

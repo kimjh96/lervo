@@ -1,5 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -32,6 +33,7 @@ import { listPaces } from "../model/pacing";
 import { type RowMarks, rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { EarlierFailureLine } from "./EarlierFailureLine";
+import { RowMeasurer } from "./RowMeasurer";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import { useDockRoom } from "./dock-room";
@@ -90,8 +92,8 @@ function RowItem(props: {
  */
 function ConversationRow(props: {
   item: ConversationItem;
-  /** The row's index in the virtual list, newest first. */
-  at: number;
+  /** The row's index in the virtual list; a row measured out of sight has none. */
+  at: number | undefined;
   measure: (node: HTMLDivElement | null) => void;
   marks: RowMarks | undefined;
   last: boolean;
@@ -161,17 +163,17 @@ export function SpeakerPlace(props: {
 }
 
 /**
- * The native conversation, virtualized in a scroller laid out from its end: only items near the
- * viewport mount, in reading order, each measured as it mounts, in the scroller's flow
- * (`useConversationList`). It follows the live end until the user scrolls up, by however little,
- * and then offers "Jump to latest" (ADE motion, "Following the stream"). Pages load at either edge
- * of the window.
+ * The native conversation, virtualized in a scroller laid out from its top: only items near the
+ * viewport mount, in reading order (`useConversationList`). An item that comes above the rows on
+ * screen is measured out of sight first (`RowMeasurer`) and placed at that height, so the view
+ * writes its scroll once for each earlier page that lands. It follows the live end until the user
+ * scrolls up, by however little, and then offers "Jump to latest" (ADE motion, "Following the
+ * stream"). Pages load at either edge of the window.
  *
  * The conversation runs to the bottom of the window, and `dock`, such as the reply card, floats
- * over it on glass; the list keeps room for the dock below its last item, which holds still while
- * the reader is away from the live end (`useDockRoom`). `dock` learns whether
- * the view is at the live end, so a part it hides away from the live end also leaves the focus
- * order instead of staying reachable while unseen.
+ * over it on glass; the list keeps room for the dock below its last item (`useDockRoom`), which
+ * moves nothing above it. `dock` learns whether the view is at the live end, so a part it hides
+ * away from the live end also leaves the focus order instead of staying reachable while unseen.
  */
 export function Conversation(props: {
   onLoadEarlier: () => void;
@@ -197,29 +199,36 @@ export function Conversation(props: {
 }) {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const rowsBox = useRef<HTMLDivElement>(null);
   const { window } = room;
-  // A streaming reply's row continues its pace when the list mounts it again.
+  // A streaming reply's row continues its pace when the list mounts it again; a row measured out
+  // of sight keeps its own, so measuring it advances no pace on screen.
   const [paces] = useState(listPaces);
+  const [measuredPaces] = useState(listPaces);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
   const frame = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
-  const endRoomBox = useRef<HTMLDivElement>(null);
-  const endRoom = useBoxHeight(endRoomBox);
   const over = useOver(window.items);
-  const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
+  const list = useConversationList({
     scroller,
+    content,
+    rowsBox,
+    // The rows start below the room above them, the earlier line's.
+    scrollMargin: useBoxHeight(head),
     window,
     over,
-    endRoom,
     continues: props.continues === true,
     arriving: useContext(Arriving),
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
-  useDockRoom(dock, frame, live);
+  const { shown, behind, from, virtualizer, live, placed } = list;
+  useDockRoom(dock, frame);
   const end = useEndRow(shown, over, window.hasLater);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
@@ -227,12 +236,37 @@ export function Conversation(props: {
     () => queuedReplies(window.items, queuedSince),
     [window.items, queuedSince],
   );
-  const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
+  const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, list.follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
-    if (index !== -1) virtualizer.scrollToIndex(shown.length - 1 - index, { align: "center" });
+    if (index >= from) virtualizer.scrollToIndex(index - from, { align: "center" });
   });
+  const indexOf = useMemo(() => new Map(shown.map((item, at) => [item.itemId, at])), [shown]);
+  // One row as the list places it or as it is measured out of sight, at `at` among `shown`.
+  const row = (
+    item: ConversationItem,
+    at: number,
+    index: number | undefined,
+    measure: (node: HTMLDivElement | null) => void,
+  ) => (
+    <ConversationRow
+      item={item}
+      at={index}
+      measure={measure}
+      marks={rowMarks(window.items, at + behind, over)}
+      last={item.itemId === end}
+      // A row measured out of sight never arrives; it is placed still.
+      arrived={index !== undefined && (arrived.has(item.itemId) || roomArrived.has(item.itemId))}
+      room={room}
+      over={over}
+      history={window.items[0]?.itemId}
+      queued={queued.has(item.itemId)}
+      leads={at === 0 && !window.hasEarlier}
+      lead={props.lead}
+    />
+  );
   const rows = virtualizer.getVirtualItems();
+  const margin = virtualizer.options.scrollMargin;
 
   return (
     <Questions view={questions}>
@@ -247,42 +281,54 @@ export function Conversation(props: {
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
         >
-          <div className={styles.list} data-placed={placed ?? undefined}>
-            <EarlierFailureLine window={window} onRetry={props.onRetryEarlier} />
-            {/* As in the reference, a box as tall as the whole list holds the mounted rows at
-                its end, lifted by where the newest mounted row starts; the room above them stands
-                for the earlier rows not mounted. The rows lie in reading order, newest at the
-                bottom, so assistive technology and the focus read them as the eye does. */}
-            <div className={styles.rowsBox} style={{ blockSize: virtualizer.getTotalSize() }}>
-              <div className={styles.rows} style={{ paddingBlockEnd: rows[0]?.start ?? 0 }}>
+          <div ref={content} className={styles.list} data-placed={placed ?? undefined}>
+            <div ref={head} className={styles.head}>
+              <EarlierFailureLine
+                window={window}
+                holdsEarlier={list.holdsEarlier}
+                onRetry={props.onRetryEarlier}
+              />
+            </div>
+            {/* A box as tall as the placed rows, with the mounted rows lowered to where the first
+                of them starts; the room above them stands for the rows not mounted. The rows lie
+                in reading order, so the eye, assistive technology, and the focus meet them in one
+                order. */}
+            <div
+              ref={rowsBox}
+              className={styles.rowsBox}
+              style={{ blockSize: virtualizer.getTotalSize() }}
+            >
+              <div
+                className={styles.rows}
+                style={{ paddingBlockStart: (rows[0]?.start ?? margin) - margin }}
+              >
                 <ListPaces value={paces}>
-                  {[...rows].reverse().map((row) => {
-                    const at = shown.length - 1 - row.index;
+                  {rows.map((placedRow) => {
+                    const at = from + placedRow.index;
                     const item = shown[at];
                     if (item === undefined) return null;
                     return (
-                      <ConversationRow
-                        key={row.key}
-                        item={item}
-                        at={row.index}
-                        measure={virtualizer.measureElement}
-                        marks={rowMarks(window.items, at + behind, over)}
-                        last={item.itemId === end}
-                        arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                        room={room}
-                        over={over}
-                        history={window.items[0]?.itemId}
-                        queued={queued.has(item.itemId)}
-                        leads={at === 0 && !window.hasEarlier}
-                        lead={props.lead}
-                      />
+                      <Fragment key={placedRow.key}>
+                        {row(item, at, placedRow.index, virtualizer.measureElement)}
+                      </Fragment>
                     );
                   })}
                 </ListPaces>
               </div>
             </div>
-            {/* Measured only: the list counts this room as its start padding. */}
-            <div ref={endRoomBox} className={styles.endRoom} aria-hidden="true" />
+            {/* The room under the newest row, which the dock covers. It follows the rows, so its
+                height moves nothing above it. */}
+            <div className={styles.endRoom} aria-hidden="true" />
+            <ListPaces value={measuredPaces}>
+              <RowMeasurer
+                items={list.measuring}
+                beforePaint={list.opening}
+                onMeasured={list.onMeasured}
+                row={(item, measure) =>
+                  row(item, indexOf.get(item.itemId) ?? 0, undefined, measure)
+                }
+              />
+            </ListPaces>
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>

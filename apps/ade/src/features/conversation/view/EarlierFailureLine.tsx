@@ -9,16 +9,19 @@ import styles from "./Conversation.module.css";
 /**
  * Where the list ends, why its earlier page could not be read, by its code, and "Try again" when
  * reading it again can succeed (ADE sessions, "Reading earlier pages"). It stands above the first
- * row, in the flow above the list, so its height moves no row in view. While earlier pages
- * remain, its place stays open at that end, empty until a read fails, so the line comes where a
- * reader resting there looks.
+ * row, in the room above the rows. While earlier rows remain, placed or not yet read, its place
+ * stays open, empty until a read fails, so the line comes into a place the reader already sees
+ * and moves no row.
  */
 export function EarlierFailureLine({
   window,
+  holdsEarlier,
   onRetry,
 }: {
   /** The window the list shows; a failure shows only while the window still starts at its read. */
   window: ConversationWindow;
+  /** Whether earlier rows remain above the placed rows, read or not. */
+  holdsEarlier: boolean;
   onRetry: () => void;
 }) {
   const failure = shownEarlierFailure(
@@ -26,7 +29,7 @@ export function EarlierFailureLine({
     window,
   );
   return (
-    <div className={styles.earlier} data-earlier={window.hasEarlier ? "" : undefined}>
+    <div className={styles.earlier} data-earlier={holdsEarlier ? "" : undefined}>
       <Presence dwell={false}>
         {failure === null ? null : (
           <div className={styles.earlierLine}>

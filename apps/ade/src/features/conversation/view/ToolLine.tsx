@@ -267,11 +267,10 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
 
 /**
  * One tool call as a quiet line: the tool, what it acted on, and its result. A shell command shows
- * as its program and subcommand, and opens to the whole command. A call with output or a change
- * opens to its preview, above the line. Opening and closing move the details' space with their
- * fade (ADE motion, "Disclosure"). A line without detail, such as one stored before details
- * existed or a call whose input names nothing, shows the tool and its status, aligned with the
- * others. `ToolLinesProvider` keeps which lines are open.
+ * as its program and subcommand, and opens to the whole command. A call with output
+ * or a change opens to its preview. Opening and closing move the details' space with their fade
+ * (ADE motion, "Disclosure"). A line without detail, such as one stored before details existed or a
+ * call whose input names nothing, shows the tool and its status, aligned with the others. `ToolLinesProvider` keeps which lines are open.
  */
 export function ToolLine({ item }: { item: ToolItem }) {
   const [opened, toggle] = useToolLine(item.itemId);
@@ -284,29 +283,12 @@ export function ToolLine({ item }: { item: ToolItem }) {
     detail !== undefined && (detail.preview !== undefined || lervo !== undefined || shortened);
   return (
     <div className={styles.tool}>
-      {/* Opened details open their space above the line and fade in; closed ones fade out and close
-          it. The list lays out from its end, so space above the line moves only the rows above it
-          and the line stays where it was pressed. Details open in loaded history show at once (ADE
-          motion, "Disclosure"; pli_2ca6971b). */}
-      <Presence dwell={false} enterOnMount={false}>
-        {opened && opens ? (
-          <PreviewLines
-            command={lervo === undefined && !shortened ? undefined : detail.subject.text}
-            search={
-              lervo?.hits === undefined
-                ? undefined
-                : { hits: lervo.hits, found: lervo.found ?? lervo.hits.length }
-            }
-            preview={detail.preview}
-          />
-        ) : null}
-      </Presence>
       <SummaryRow opens={opens} opened={opened} toggle={toggle}>
         {/* A call with nothing to show lines up with the others: the caret's place, then its
             name. A call that gains details as it finishes fades its caret in. */}
         <span className={styles.caret}>
           <Presence as="span" enterOnMount={false}>
-            {opens ? <DisclosureCaret open={opened} turn="end-up" /> : null}
+            {opens ? <DisclosureCaret open={opened} turn="end-down" /> : null}
           </Presence>
         </span>
         {/* What the line says changes in place as the call runs, repeats, finishes, or gains its
@@ -333,6 +315,21 @@ export function ToolLine({ item }: { item: ToolItem }) {
           )}
         </Presence>
       </SummaryRow>
+      {/* Opened details open their space and fade in; closed ones fade out and close it. Details
+          open in loaded history show at once (ADE motion, "Disclosure"). */}
+      <Presence dwell={false} enterOnMount={false}>
+        {opened && opens ? (
+          <PreviewLines
+            command={lervo === undefined && !shortened ? undefined : detail.subject.text}
+            search={
+              lervo?.hits === undefined
+                ? undefined
+                : { hits: lervo.hits, found: lervo.found ?? lervo.hits.length }
+            }
+            preview={detail.preview}
+          />
+        ) : null}
+      </Presence>
     </div>
   );
 }

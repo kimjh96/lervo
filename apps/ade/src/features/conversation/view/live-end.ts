@@ -4,13 +4,16 @@
  */
 const END_PX = 4;
 
+/** Where a scroller stands and how much it holds, as its element reports them. */
+export type ScrollPlace = Pick<HTMLElement, "scrollTop" | "scrollHeight" | "clientHeight">;
+
 /**
- * How far above its end a scroller laid out from its end (`column-reverse`) shows, from its
- * `scrollTop`: 0 at the end and negative above it. A bounce past the end makes `scrollTop` positive
- * for a moment; that view stands at the end, not above it, so it counts 0 (pli_a0c2b645).
+ * How far above its end a scroller laid out from its top shows: 0 at the end. A bounce past the end
+ * makes `scrollTop` larger than the end for a moment; that view stands at the end, not above it, so
+ * it counts 0 (pli_a0c2b645).
  */
-export function distanceFromEnd(scrollTop: number): number {
-  return Math.max(0, -scrollTop);
+export function distanceFromEnd(place: ScrollPlace): number {
+  return Math.max(0, place.scrollHeight - place.clientHeight - place.scrollTop);
 }
 
 /** Whether a view standing `distance` above its end stands at its end and follows it. */
@@ -18,7 +21,7 @@ export function followsEnd(distance: number): boolean {
   return distance <= END_PX;
 }
 
-/** Whether a scroller laid out from its end (`column-reverse`) stands at its end. */
-export function standsAtEnd(element: Pick<HTMLElement, "scrollTop">): boolean {
-  return followsEnd(distanceFromEnd(element.scrollTop));
+/** Whether a scroller stands at its end. */
+export function standsAtEnd(place: ScrollPlace): boolean {
+  return followsEnd(distanceFromEnd(place));
 }

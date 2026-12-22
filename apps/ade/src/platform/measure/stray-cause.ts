@@ -95,7 +95,7 @@ function boxMoves(was: { log: number; list: number }, log: HTMLElement): string 
  * How the rows rendered before and after a step moved, as runs of neighbouring rows that moved
  * alike, read as `first..last move` by their index after the step: a view that moved whole has
  * one run, and a change between two rows splits them. A row keeps its element while the list's
- * indexes, counted from its end, shift as later items come and go.
+ * indexes, counted from its first placed row, shift as earlier items are placed.
  */
 function rowMoves(was: Map<Element, number>, log: HTMLElement): string {
   const runs: { first: string; last: string; move: number }[] = [];

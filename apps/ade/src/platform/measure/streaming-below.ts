@@ -8,7 +8,7 @@
 
 import { HISTORY, openHistory, readsReport } from "./earlier";
 import { replyField, type Report, rounded, type, waitFor } from "./page";
-import { read, strayCount } from "./reading";
+import { fromEndOf, read, strayCount } from "./reading";
 import { countWrites } from "./writes";
 
 /** A reply the scripted core streams one line at a time, every 150 ms, for about 90 seconds. */
@@ -73,7 +73,7 @@ export async function streamingBelow(theme: "light" | "dark"): Promise<Report> {
     // How far the reply grew below the resting reader, and how far they stood above the end: a
     // rest that saw no growth, or one at the end, checked nothing.
     grewPx: rounded(grewPx),
-    offEndPx: rounded(-log.scrollTop),
+    offEndPx: rounded(fromEndOf(log)),
   };
 }
 
@@ -100,6 +100,6 @@ export async function streamingNearEnd(theme: "light" | "dark"): Promise<Report>
     // How far the list grew under the moving hand. The hold keeps the reply from it; rows mounted
     // above the reader change it by their measured height.
     grewPx: rounded(grewPx),
-    offEndPx: rounded(-log.scrollTop),
+    offEndPx: rounded(fromEndOf(log)),
   };
 }

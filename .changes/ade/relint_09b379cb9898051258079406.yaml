@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_09b379cb9898051258079406"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation list lays out top-down, so a row that grows below the reader no longer moves what they read, and a line's details open under it."

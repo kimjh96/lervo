@@ -103,10 +103,8 @@ export const rested = async (page, wait) => {
       rows: log.querySelectorAll("[data-index]").length,
       scrollTop: scroller.scrollTop,
       scrollHeight: scroller.scrollHeight,
-      // Whether the room under the newest row still shows, as a step reads it (`turn`).
-      endRoomInView:
-        (log.querySelector('[data-index="0"]')?.getBoundingClientRect().bottom ?? Infinity) <
-        scroller.getBoundingClientRect().bottom,
+      // Whether the view follows the live end, as a step reads it (`turn`).
+      followsEnd: scroller.dataset.live === "true",
     });
     globalThis.__wrote = [];
     // A row the rest picks anew is read where the next frame paints it.
@@ -127,7 +125,7 @@ export const rested = async (page, wait) => {
       held,
       // A rest that began where the room under the newest row showed, where the view moves with
       // the agent's reply as at the live end.
-      endRoomInView: before.endRoomInView,
+      followsEnd: before.followsEnd,
       before,
       after,
       wrote: globalThis.__wrote,
@@ -209,12 +207,8 @@ export const turn = async (page, step) => {
       let scroller = log;
       while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
         scroller = scroller.parentElement;
-      // A list that lays out from its end scrolls to positions below zero, its end's position.
-      const fromStart = () =>
-        scroller.scrollTop +
-        (getComputedStyle(scroller).flexDirection === "column-reverse"
-          ? scroller.scrollHeight - scroller.clientHeight
-          : 0);
+      // The list lays out from its start, at scroll zero.
+      const fromStart = () => scroller.scrollTop;
       const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - fromStart();
       const began = performance.now();
       globalThis.__wrote = [];
@@ -277,13 +271,10 @@ export const turn = async (page, step) => {
         holdsLiveEnd: globalThis.__layout.earlierHoldsLiveEnd(),
         took: Math.round(performance.now() - began),
         rested: performance.now() - globalThis.__moved >= rest,
-        // Whether the room under the newest row still shows: the newest row's end stands in the
-        // view, under the dock, and the view moves with that row as it does at the live end, so the
-        // agent's reply moves the rows in view by its growth (conversation-scroll.md, "Rows below
-        // the reader"; pli_750bd8c7).
-        endRoomInView:
-          (log.querySelector('[data-index="0"]')?.getBoundingClientRect().bottom ?? Infinity) <
-          view.bottom,
+        // Whether the view follows the live end: it writes the end as the agent's reply grows, so
+        // the reply moves the rows in view by its growth. Anywhere else a row growing below the
+        // reader moves nothing they see (conversation-scroll.md, "Rows below the reader").
+        followsEnd: scroller.dataset.live === "true",
       };
       // Whether the list follows the live end is what the view rendered once it heard the step's
       // scroll. The browser sends the scroll's event before the painted frame, and the view renders
@@ -338,7 +329,7 @@ export const turn = async (page, step) => {
         wrote,
         took: settled.took,
         rested: settled.rested,
-        endRoomInView: settled.endRoomInView,
+        followsEnd: settled.followsEnd,
       };
     },
     { by: step, rest: REST_MS },

@@ -154,13 +154,10 @@ const scroll = (page, action) =>
             writes = 0;
           }
           previous = timestamp;
-          // A list that lays out from its end scrolls up to below zero, where its start is.
-          const start =
-            getComputedStyle(scroller).flexDirection === "column-reverse"
-              ? scroller.clientHeight - scroller.scrollHeight
-              : 0;
-          atStart = scroller.scrollTop === start ? atStart + 1 : 0;
-          atEnd = down && Math.abs(scroller.scrollTop) <= STILL ? atEnd + 1 : 0;
+          // The list lays out from its start, at scroll zero, down to the end of its range.
+          const fromEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+          atStart = scroller.scrollTop === 0 ? atStart + 1 : 0;
+          atEnd = down && Math.abs(fromEnd) <= STILL ? atEnd + 1 : 0;
           if (back && !down && atStart > 30) down = true;
           const step = back ? steps[index % steps.length] : steps[index];
           index += 1;

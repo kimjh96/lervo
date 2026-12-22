@@ -33,8 +33,8 @@
 // A second check reads up to the window's start, where the list asks for the earlier page, and
 // rests there while the read gets no answer; the read then fails. Its line must show whole in the
 // view, where the reader rests, and move no row they read: a line that opened its place only with
-// the failure opened above the view, since the scroller keeps the reader's distance from its end,
-// and the reader never saw it (44 px above the view in the real window; pli_f95bf0dc).
+// the failure opened above the view, since the reversed scroller then kept the reader's distance
+// from its end, and the reader never saw it (44 px above the view in the real window; pli_f95bf0dc).
 /* global document, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -110,7 +110,7 @@ const restingAtStart = (page) =>
     return {
       index: row?.getAttribute("data-index") ?? null,
       top: row === undefined ? null : row.getBoundingClientRect().top - view.top,
-      fromStart: log.scrollTop + log.scrollHeight - log.clientHeight,
+      fromStart: log.scrollTop,
     };
   });
 
@@ -203,11 +203,11 @@ export const earlierChecks = {
       const asked = await page.evaluate(async (still) => {
         const log = document.querySelector('[role="log"]');
         for (let frame = 0, resting = 0; frame < 600 && resting < 10; frame += 1) {
-          const by = log.scrollTop + log.scrollHeight - log.clientHeight;
+          const by = log.scrollTop;
           log.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
           log.scrollTop -= by;
           await new Promise((painted) => requestAnimationFrame(painted));
-          const atStart = Math.abs(log.scrollTop + log.scrollHeight - log.clientHeight) < still;
+          const atStart = Math.abs(log.scrollTop) < still;
           resting = atStart && globalThis.__layout.earlierEarlierAsked() ? resting + 1 : 0;
         }
         return globalThis.__layout.earlierEarlierAsked();

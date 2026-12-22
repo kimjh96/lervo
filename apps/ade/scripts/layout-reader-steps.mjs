@@ -37,12 +37,12 @@ export const WAITS = 10;
  * painted frame read, with the writes the list made in it, and a step whose frame came after the
  * scroll rested. A write of the list's own is no failure by itself: the list keeps the reader's rows
  * by writing the change of the rows below them, and only a row the reader sees move is one
- * (pli_750bd8c7). A step that ends where the room under the newest row still shows is not judged
- * by the scroll: the view moves with the agent's reply there, as at the live end.
+ * (pli_750bd8c7). A step that ends where the view follows the live end is not judged by the
+ * scroll: the view moves with the agent's reply there.
  */
 export const note = (step, after, { strays, rests }) => {
   if (
-    (after.kept && !after.endRoomInView && Math.abs(after.moved - after.scrolled) >= STILL_PX) ||
+    (after.kept && !after.followsEnd && Math.abs(after.moved - after.scrolled) >= STILL_PX) ||
     after.left === "unpainted"
   )
     strays.push({
@@ -138,7 +138,7 @@ export const scrollDown = async (page, { open = true, rest = false } = {}) => {
         left: after.left,
         scrolled: after.scrolled,
         below: after.below,
-        endRoomInView: after.endRoomInView,
+        followsEnd: after.followsEnd,
       });
       landed = steps;
       // A reader who stops after a page landed: what waited lands while they rest, and the row

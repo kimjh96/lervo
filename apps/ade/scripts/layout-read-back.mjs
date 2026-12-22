@@ -13,7 +13,7 @@ export const readBackAndReconnect = (page) =>
   page.evaluate(async () => {
     const log = document.querySelector('[role="log"]');
     for (let frame = 0; frame < 600 && !globalThis.__layout.earlierHoldsStart(); frame += 1) {
-      const by = log.scrollTop + log.scrollHeight - log.clientHeight;
+      const by = log.scrollTop;
       log.dispatchEvent(new WheelEvent("wheel", { deltaY: -by, bubbles: true }));
       log.scrollTop -= by;
       await new Promise((painted) => requestAnimationFrame(painted));

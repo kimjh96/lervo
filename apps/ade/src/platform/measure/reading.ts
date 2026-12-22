@@ -21,18 +21,6 @@ const PAGE_SHARE_MIN = 0.8;
 /** An alert the window shows where something failed, the conversation's open failure among them. */
 export const ALERT = '[role="alert"]';
 
-/**
- * How far past the conversation's end the list is drawn, read from its rendered `translate`: a room
- * below zero draws the list past the end (`roomLayout`), and the scroller's range then reaches above
- * zero. Read from the rendered style, so the report shows the path the real window took.
- */
-export function pastEndOf(log: HTMLElement): number {
-  const list = log.firstElementChild;
-  if (list === null) return 0;
-  const [, y] = getComputedStyle(list).translate.split(" ");
-  return y === undefined ? 0 : Number.parseFloat(y);
-}
-
 /** Where a row stands in the window. */
 const topOf = (row: Element) => row.getBoundingClientRect().top;
 
@@ -56,21 +44,17 @@ function within(log: HTMLElement, top: number): boolean {
   return top >= view.top && top <= view.bottom - 40;
 }
 
-/**
- * How far the log stands below its start. The log lays out from its end, whose scroll position is
- * zero, and scrolls up to negative positions.
- */
+/** How far the log stands below its start. The log lays out from its start, at scroll zero. */
 export function fromStart(log: HTMLElement): number {
-  return log.scrollTop + log.scrollHeight - log.clientHeight;
+  return log.scrollTop;
 }
 
 /**
- * How far the log stands above its end: the end is at zero, or past it by as far as the list is
- * drawn past it (`pastEndOf`). Counted from zero, a read down stopped short of the end by that
- * much and never reached the rows drawn there (Bora on #1690).
+ * How far the log stands above its end, the bottom of its scroll range. The list lays out in
+ * normal flow, so its range ends where the list ends and nothing is drawn past it.
  */
 export function fromEndOf(log: HTMLElement): number {
-  return pastEndOf(log) - log.scrollTop;
+  return log.scrollHeight - log.clientHeight - log.scrollTop;
 }
 
 /** How far one press of Page Up or Page Down scrolls the log. */
@@ -126,11 +110,6 @@ export interface Read {
   movingNamed: readonly string[];
   frames: number[];
   named: string[];
-  /** The farthest the list was drawn past the end, and in how many steps it was. */
-  pastEndMaxPx: number;
-  pastEndSteps: number;
-  /** The farthest the scroller stood above zero, which only a list drawn past the end allows. */
-  pastZeroMaxPx: number;
   /** The step at which an alert first showed in the window, or null when none did. */
   alertStep: number | null;
   /**
@@ -182,9 +161,6 @@ export async function read(
     movingNamed: [],
     frames: [],
     named: [],
-    pastEndMaxPx: 0,
-    pastEndSteps: 0,
-    pastZeroMaxPx: 0,
     alertStep: null,
     stepOffsets: [],
     stepWrites: [],
@@ -228,10 +204,6 @@ export async function read(
     const at = await paintedFrame();
     found.frames.push(at - previous);
     previous = at;
-    const pastEnd = pastEndOf(log);
-    if (pastEnd > 0) found.pastEndSteps += 1;
-    found.pastEndMaxPx = Math.max(found.pastEndMaxPx, pastEnd);
-    found.pastZeroMaxPx = Math.max(found.pastZeroMaxPx, log.scrollTop);
     if (found.alertStep === null && document.querySelector(ALERT) !== null)
       found.alertStep = found.steps;
     const landed = log.scrollHeight !== height;

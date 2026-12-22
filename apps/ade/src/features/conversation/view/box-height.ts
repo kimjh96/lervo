@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useState } from "react";
 
 /**
- * The height of `box`, such as the room under the newest row, for the virtual list to count in its
+ * The height of `box`, such as the room above the rows, for the virtual list to count in its
  * offsets. It is measured before the first paint, and each later height renders as an ordinary
  * update, after the frame, as the rows do: the list's layout stands on the boxes themselves, and
  * the room for the rows not mounted is what the list sums less these heights, so a height counted a

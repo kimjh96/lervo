@@ -1,16 +1,15 @@
 // A reader near the live end of the long conversation in the real window while a row below them
 // grows outside any commit of the list, as a space that opens or an image that loads grows it
 // (ADE motion, "Following the stream"; pli_570049f8). The list holds what the core sends until the
-// reader rests, so no other scene grows a row under a moving hand near the end: each of 11 real-window
-// runs of the room's change drew its list 0 px past the end (Bora on #1690). This scene grows the
-// conversation's last row itself while the reader reads up, so the room takes the growth below zero
-// and the list draws its rows past its end. The held row must stay, the list must write no scroll
-// while the hand moves, a read down must reach the end those rows make, and "Jump to latest" must
-// land there.
+// reader rests, so no other scene grows a row under a moving hand near the end. This scene grows the
+// conversation's last row itself while the reader reads up. The list lays out from its start, so a
+// row that grows below the reader moves nothing above it: the held row must stay, the list must
+// write no scroll while the hand moves, a read down must reach the end the grown row makes, and
+// "Jump to latest" must land there.
 
 import { HISTORY, openHistory, readsReport } from "./earlier";
 import { nextPaint, type Report, rounded, waitFor } from "./page";
-import { fromEndOf, pastEndOf, read, strayCount } from "./reading";
+import { fromEndOf, read, strayCount } from "./reading";
 import { countWrites, type Writes } from "./writes";
 
 /** How far the reader leaves the live end before the row grows, in steps of the wheel. */
@@ -30,8 +29,8 @@ const STUCK_STEPS = 10;
 const AT_END_PX = 1;
 /** The frames "Jump to latest" may take to land. */
 const JUMP_FRAMES = 60;
-/** The conversation's last row: the list counts its rows from its end. */
-const LAST_ROW = '[data-index="0"]';
+/** The list's placed rows, counted from its start; the conversation's last row is the last of them. */
+const ROWS = "[data-index]";
 /** The English text of "conversation.jumpToLatest", the button a scene presses as a reader does. */
 const JUMP_TO_LATEST = "Jump to latest";
 
@@ -50,14 +49,13 @@ async function grow(row: HTMLElement, frames: number): Promise<number> {
 }
 
 /**
- * Reads down by the wheel, the hand never resting, until the view stands at the list's end, drawn
- * past it or not, or the scroll stops moving short of it.
+ * Reads down by the wheel, the hand never resting, until the view stands at the list's end or the
+ * scroll stops moving short of it.
  */
 async function downToEnd(log: HTMLElement, writes: Writes): Promise<Report> {
   const movingBefore = writes.moving();
   let steps = 0;
   let stuck = 0;
-  let pastEndMax = 0;
   for (; steps < DOWN_STEPS_MAX && fromEndOf(log) >= AT_END_PX && stuck < STUCK_STEPS; steps++) {
     const step = Math.min(DOWN_STEP_PX, Math.ceil(fromEndOf(log)));
     const before = log.scrollTop;
@@ -65,13 +63,10 @@ async function downToEnd(log: HTMLElement, writes: Writes): Promise<Report> {
     writes.own(() => (log.scrollTop += step));
     stuck = log.scrollTop === before ? stuck + 1 : 0;
     await nextPaint();
-    pastEndMax = Math.max(pastEndMax, pastEndOf(log));
   }
   return {
     endSteps: steps,
     endFromEndPx: rounded(fromEndOf(log)),
-    endPastEndPx: rounded(pastEndOf(log)),
-    endPastEndMaxPx: rounded(pastEndMax),
     endScrollTop: rounded(log.scrollTop),
     endMovingWrites: writes.moving() - movingBefore,
   };
@@ -85,7 +80,6 @@ async function jumpToLatest(log: HTMLElement): Promise<Report> {
         (found) => found.textContent.trim() === JUMP_TO_LATEST,
       ) ?? null,
   );
-  const pastEnd = pastEndOf(log);
   button.click();
   let frames = 0;
   while (frames < JUMP_FRAMES && Math.abs(fromEndOf(log)) >= AT_END_PX) {
@@ -93,7 +87,6 @@ async function jumpToLatest(log: HTMLElement): Promise<Report> {
     frames += 1;
   }
   return {
-    jumpPastEndPx: rounded(pastEnd),
     jumpFromEndPx: rounded(fromEndOf(log)),
     jumpScrollTop: rounded(log.scrollTop),
     jumpFrames: frames,
@@ -108,7 +101,9 @@ async function jumpToLatest(log: HTMLElement): Promise<Report> {
 export async function pastEnd(theme: "light" | "dark"): Promise<Report> {
   const log = await openHistory(theme);
   const writes = countWrites(log);
-  const row = await waitFor(() => log.querySelector<HTMLElement>(LAST_ROW));
+  const row = await waitFor(
+    () => Array.from(log.querySelectorAll<HTMLElement>(ROWS)).at(-1) ?? null,
+  );
   const leave = await read(log, writes, "leave", [-LEAVE_STEP_PX], LEAVE_STEPS);
   const [up, grewUpPx] = await Promise.all([
     read(log, writes, "grow up", [-UP_STEP_PX], GROW_FRAMES),

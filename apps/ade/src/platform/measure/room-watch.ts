@@ -6,7 +6,7 @@
 
 import { openHistory, readsReport } from "./earlier";
 import { nextPaint, type Report, rounded } from "./page";
-import { pageOf, read, strayCount } from "./reading";
+import { fromEndOf, pageOf, read, strayCount } from "./reading";
 import { countWrites } from "./writes";
 
 /** The pages the reader moves up from the live end with Page Up before resting. */
@@ -91,7 +91,7 @@ export async function roomWatch(
     restWrites: rest.writes,
     restLandings: rest.landings,
     grewPx: rounded(grewPx),
-    offEndPx: rounded(-log.scrollTop),
+    offEndPx: rounded(fromEndOf(log)),
     logBoxMoves: moved.moves,
     logBoxMaxPx: moved.maxPx,
     // Unknown, not zero, when the window had no sidebar to watch.

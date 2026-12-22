@@ -46,7 +46,7 @@ const growDock = (page) =>
       document.body.append(tick);
       const read = [];
       const observer = new ResizeObserver(() => {
-        const newest = log.querySelector('[data-index="0"]');
+        const newest = Array.from(log.querySelectorAll("[data-index]")).at(-1);
         read.push({
           room: dock.getBoundingClientRect().top - newest.getBoundingClientRect().bottom,
           held: held?.getBoundingClientRect().top ?? null,
@@ -85,7 +85,7 @@ const endGap = (page) =>
 /** Opens the long conversation at its live end. */
 const openAtEnd = async (page) => {
   await page.evaluate(() => globalThis.__layout.earlier());
-  await page.waitForSelector('[role="log"] [data-index="0"]');
+  await page.waitForSelector('[role="log"] [data-index]');
   await page.waitForTimeout(800);
 };
 
