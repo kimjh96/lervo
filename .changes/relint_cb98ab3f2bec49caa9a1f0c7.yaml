@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cb98ab3f2bec49caa9a1f0c7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge convergence keeps a Claude admission when the login shell PATH changes between lookups, instead of probing the same file again until the daily probe budget runs out."
