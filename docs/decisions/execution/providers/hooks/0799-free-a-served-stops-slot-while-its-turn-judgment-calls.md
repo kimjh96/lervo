@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-09
 Amended by: [ADR-0827](0827-print-nothing-when-a-hook-has-no-answer.md) (the launcher prints nothing when it stops waiting)
 Amends: [ADR-0734](0734-drain-abandoned-work-up-to-the-run-limit.md) (what the drain waits for), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md) (answers that wait for a judgment)
+Amended by: [ADR-0845](../../../knowledge/store/turn-judgment/0845-answer-a-served-stop-once-no-earlier-turn-is-left-to-hold.md)
 Related: [ADR-0784](../../../knowledge/store/turn-judgment/0784-give-a-served-stop-the-launchers-answer-wait-for-its-turn-judgment.md), [ADR-0772](0772-time-each-stop-operation-under-its-own-stage.md), [ADR-0773](../../../knowledge/store/turn-judgment/0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md)
 
 ## Context
