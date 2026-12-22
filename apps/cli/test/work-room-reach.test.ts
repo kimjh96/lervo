@@ -120,15 +120,16 @@ class Host {
       }),
     );
   }
-  end(name: Name, text: string): Promise<RoomDelivery[]> {
+  async end(name: Name, text: string): Promise<RoomDelivery[]> {
     this.running.delete(session(name));
-    return this.room.ended(context(name), session(name), {
+    await this.room.ended(context(name), session(name), {
       end: { kind: "normal" },
       text,
       said: text.includes("@") ? [text] : [],
       shown: [],
       background: this.background.has(session(name)),
     });
+    return this.room.due();
   }
   async deliver(turns: readonly RoomDelivery[]): Promise<void> {
     for (const turn of turns) {
@@ -158,7 +159,8 @@ describe("a call reaches a session whose end waits for its watch (pli_98646d07)"
     // The record the watch was for still waits with Haru, and nothing went up.
     expect(host.ledger.records.get(watched)).toMatchObject({ with: agent("haru"), again: false });
     host.background.clear();
-    const woken = await host.room.backgroundEnded(context("haru"), session("haru"));
+    await host.room.backgroundEnded(context("haru"), session("haru"));
+    const woken = await host.room.due();
     expect(items(woken)).toContain(watched);
     expect(host.ledger.records.get(watched)).toMatchObject({ with: agent("haru"), again: false });
   });
@@ -181,8 +183,7 @@ describe("a call reaches a session whose end waits for its watch (pli_98646d07)"
     expect(host.ledger.records.get(given)).toMatchObject({ with: agent("yuna") });
     // The command's end later judges nothing again.
     host.background.clear();
-    expect(items(await host.room.backgroundEnded(context("haru"), session("haru")))).toContain(
-      more,
-    );
+    await host.room.backgroundEnded(context("haru"), session("haru"));
+    expect(items(await host.room.due())).toContain(more);
   });
 });

@@ -171,9 +171,10 @@ const plusSeconds = (time: string, seconds: number): string =>
 
 /**
  * The earliest time a wait that holds is judged, or null: its deadline, or for a run wait the grace
- * after it, since its runner ends the program at the deadline and writes that end itself.
+ * after it, since its runner ends the program at the deadline and writes that end itself. With
+ * `after`, only times later than it count, so one that passed hides no other that is to come.
  */
-export function nextWaitEnd(ledger: WorkLedger): string | null {
+export function nextWaitEnd(ledger: WorkLedger, after: string | null = null): string | null {
   const deadlines = ledger.waits
     .indexed(HELD_WAITS)
     .map(([itemId]) => itemId)
@@ -182,7 +183,7 @@ export function nextWaitEnd(ledger: WorkLedger): string | null {
       if (wait === null) return [];
       return [wait.on === "run" ? plusSeconds(wait.until, RUN_WAIT_GRACE_SECONDS) : wait.until];
     });
-  return deadlines.toSorted()[0] ?? null;
+  return deadlines.filter((at) => after === null || at > after).toSorted()[0] ?? null;
 }
 
 const COMMIT = /^[a-f0-9]{40,64}$/u;

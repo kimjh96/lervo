@@ -13,6 +13,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   OWNER_RULE_REPORT_RETENTION_DAYS,
+  judgmentCostSection,
   ownerRuleActionCheckSection,
   ownerRuleDayReport,
   ownerRuleReportDay,
@@ -32,6 +33,8 @@ import {
 
 import { writeCommandError } from "./command-error-output.js";
 import { actionCheckLines } from "./knowledge-rule-action-check-lines.js";
+import { judgmentCostLines } from "./knowledge-rule-judgment-cost-lines.js";
+import { readSessionUsage } from "./session-usage-read.js";
 import {
   EnforcementUsageError,
   enforcementProfile,
@@ -301,6 +304,7 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
       ),
     );
   lines.push(...actionCheckLines(report.actionChecks));
+  lines.push(...judgmentCostLines(report.judgmentCost));
   return `${lines.join("\n")}\n`;
 }
 
@@ -332,6 +336,13 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
             entries,
             earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
             scan: (window) => readActionCheckRecords(root, window),
+          }),
+          judgmentCost: await judgmentCostSection({
+            root,
+            day,
+            entries,
+            earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
+            scan: (window) => readSessionUsage(root, window),
           }),
           now,
         })

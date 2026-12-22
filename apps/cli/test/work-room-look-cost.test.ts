@@ -126,16 +126,17 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     const host = new Host();
     host.given("/a");
     expect(await host.room.due()).toHaveLength(1);
-    // Nothing was owed, so settling read nothing; the look read both repositories.
+    // Nothing was owed, so settling read nothing; each of a repository's two parts read it.
     expect(host.looks).toEqual([
       {
-        tookMs: 2 * READ_MS,
+        tookMs: 4 * READ_MS,
         settleMs: 0,
+        longestMs: READ_MS,
         repositories: 2,
         held: 0,
         given: 1,
-        steps: steps({ read: 2 * READ_MS }),
-        slowestMs: READ_MS,
+        steps: steps({ read: 4 * READ_MS }),
+        slowestMs: 2 * READ_MS,
       },
     ]);
   });
@@ -147,17 +148,18 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     host.given("/b");
     host.locked.add("/b");
     expect(await host.room.due()).toHaveLength(1);
-    // "/b" did not read, so only "/a" looked for its call: its read and its call are its time.
-    // The failed read of "/b" counts as a read, and not toward "/a".
+    // "/b" did not read, so only "/a" looked for its call: its two reads and its call are its time.
+    // The failed read of "/b" counts as a read, not toward "/a", and is not tried in its second part.
     expect(host.looks).toEqual([
       {
-        tookMs: 2 * READ_MS + 300,
+        tookMs: 3 * READ_MS + 300,
         settleMs: 0,
+        longestMs: READ_MS + 300,
         repositories: 1,
         held: 0,
         given: 1,
-        steps: steps({ read: 2 * READ_MS, calls: 300 }),
-        slowestMs: READ_MS + 300,
+        steps: steps({ read: 3 * READ_MS, calls: 300 }),
+        slowestMs: 2 * READ_MS + 300,
       },
     ]);
   });
@@ -166,17 +168,19 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     const host = new Host();
     host.given("/a");
     host.locked.add("/b");
-    // The app came back: settling reads both; "/b" cannot be read, so the look skips it.
-    expect(await host.room.cutOff(NONE)).toHaveLength(1);
+    // The app came back: settling reads both; "/b" cannot be read, so the look only tries its time.
+    await host.room.cutOff(NONE);
+    expect(await host.room.due()).toHaveLength(1);
     expect(host.looks).toEqual([
       {
-        tookMs: 3 * READ_MS,
+        tookMs: 5 * READ_MS,
         settleMs: 2 * READ_MS,
+        longestMs: 2 * READ_MS,
         repositories: 1,
         held: 1,
         given: 1,
-        steps: steps({ read: READ_MS }),
-        slowestMs: READ_MS,
+        steps: steps({ read: 2 * READ_MS }),
+        slowestMs: 2 * READ_MS,
       },
     ]);
   });
@@ -185,12 +189,14 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     const host = new Host();
     host.given("/a");
     host.rootsFail = true;
-    expect(await host.room.cutOff(NONE)).toEqual([]);
+    await host.room.cutOff(NONE);
+    expect(await host.room.due()).toEqual([]);
     expect(host.lookFailures).toEqual([new Error("registry unreadable")]);
     expect(host.looks).toEqual([
       {
         tookMs: 0,
         settleMs: null,
+        longestMs: 0,
         repositories: 0,
         held: 0,
         given: 0,
@@ -229,10 +235,19 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
       () => undefined,
     );
     const read = { steps: steps({ read: 800, close_landed: 300, calls: 70 }), slowestMs: 900 };
-    ports.looked!({ tookMs: 1234, settleMs: 56, repositories: 7, held: 1, given: 2, ...read });
+    ports.looked!({
+      tookMs: 1234,
+      settleMs: 56,
+      longestMs: 400,
+      repositories: 7,
+      held: 1,
+      given: 2,
+      ...read,
+    });
     ports.looked!({
       tookMs: 9,
       settleMs: null,
+      longestMs: 9,
       repositories: 0,
       held: 0,
       given: 0,
@@ -241,16 +256,17 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     });
     const none = "read_ms=0 landed_waits_ms=0 waits_run_out_ms=0 handed_runs_ms=0 runners_ms=0";
     expect(lines).toEqual([
-      "work_look took_ms=1234 settle_ms=56 repositories=7 held=1 given=2 slowest_ms=900 " +
+      "work_look took_ms=1234 settle_ms=56 longest_ms=400 repositories=7 held=1 given=2 slowest_ms=900 " +
         "read_ms=800 landed_waits_ms=0 waits_run_out_ms=0 handed_runs_ms=0 runners_ms=0 " +
         "close_landed_ms=300 delegate_ms=0 calls_ms=70",
-      "work_look took_ms=9 settle_ms=failed repositories=0 held=0 given=0 slowest_ms=0 " +
+      "work_look took_ms=9 settle_ms=failed longest_ms=9 repositories=0 held=0 given=0 slowest_ms=0 " +
         `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0`,
     ]);
     expect(
       workLookLine({
         tookMs: 0,
         settleMs: 0,
+        longestMs: 0,
         repositories: 0,
         held: 0,
         given: 0,
@@ -258,7 +274,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         slowestMs: 0,
       }),
     ).toBe(
-      "work_look took_ms=0 settle_ms=0 repositories=0 held=0 given=0 slowest_ms=0 " +
+      "work_look took_ms=0 settle_ms=0 longest_ms=0 repositories=0 held=0 given=0 slowest_ms=0 " +
         `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0`,
     );
   });

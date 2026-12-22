@@ -64,13 +64,16 @@ const roomAboveLine = (page) =>
     // The list lays its rows out in their order, the newest last.
     const last = rows.at(-1);
     const box = last.querySelector("[data-row-room]") ?? last;
+    // The list's last row also holds the room the dock covers, which is no content of its own.
+    const dock = box === last ? parseFloat(getComputedStyle(last, "::after").height) || 0 : 0;
     const end =
-      box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom);
+      box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom) - dock;
     const room = parseFloat(getComputedStyle(last).getPropertyValue("--space-20"));
-    return {
-      room,
-      above: document.querySelector("[data-working-line]").getBoundingClientRect().top - end,
-    };
+    // A scroll rests on a whole pixel, so a list of fractional height ends a part of one off.
+    const view = last.closest('[role="log"]').getBoundingClientRect().bottom;
+    const rest = view - last.closest("[data-placed]").getBoundingClientRect().bottom;
+    const line = document.querySelector("[data-working-line]").getBoundingClientRect().top;
+    return { room, rest, above: line - end - rest };
   });
 
 /**
@@ -301,7 +304,11 @@ const checks = Object.fromEntries(
         // Each notice ending follows the one it grows from, on one page, as the core sends them.
         for (const ending of ENDINGS) {
           await show(page, ENDED, theme, ending);
-          const { room, above } = await roomAboveLine(page);
+          const { room, rest, above } = await roomAboveLine(page);
+          assert.ok(
+            Math.abs(rest) < 1,
+            `${theme}: the list ends ${rest.toFixed(2)} px off under ${ending}`,
+          );
           assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
           assert.ok(
             Math.abs(above - room) <= ROOM_TOLERANCE,

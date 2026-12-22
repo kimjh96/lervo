@@ -16,9 +16,11 @@ import {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
+import { judgmentCostSection } from "./judgment-cost-section.js";
 import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
 import {
+  readOwnerRuleDayReport,
   readReportedRules,
   runOwnerRuleDayReportCycle,
   type OwnerRuleDayReportCycleResult,
@@ -35,6 +37,7 @@ import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
 } from "./owner-rule-turn-rejudge-drain.js";
+import { scanSessionUsage } from "./session-usage-reads.js";
 
 export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
@@ -144,6 +147,14 @@ export async function runOwnerTurnCaptureWork(input: {
           forge: ghOwnerRuleCiForge(root),
         }),
       actionChecks: (window) => readActionCheckRecords(root, window),
+      judgmentCost: (day, entries) =>
+        judgmentCostSection({
+          root,
+          day,
+          entries,
+          earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
+          scan: async (window) => scanSessionUsage(input.storage, window),
+        }),
     });
   }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.

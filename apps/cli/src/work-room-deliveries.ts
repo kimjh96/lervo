@@ -15,11 +15,11 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { CallTexts, type CallAt } from "./work-call-made.js";
 import { WorkCallTraces, type WorkOfferOutcome } from "./work-call-traces.js";
 import { DeliverySenders, type DeliverySender } from "./work-delivery-senders.js";
-import { LookContexts } from "./work-look-contexts.js";
-import { LookSteps, type LookRead } from "./work-look-cost.js";
+import type { LookContexts } from "./work-look-contexts.js";
+import type { LookStep } from "./work-look-cost.js";
 import { closeLanded, endLandedWaits } from "./work-room-landing.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
-import { lastWorked, readable } from "./work-room-records.js";
+import { lastWorked } from "./work-room-records.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
 import type { TurnWords } from "./work-room-words.js";
 
@@ -44,11 +44,8 @@ function sessionsOf(context: RoomContext, agentId: string): readonly string[] {
   return last === undefined ? all : [...all.filter((id) => id !== last), last];
 }
 
-/** The calls one look gives out, how many repositories' records it read, and each step's time. */
-export interface DueCalls extends Pick<LookRead, "steps" | "slowestMs"> {
-  readonly calls: RoomDelivery[];
-  readonly repositories: number;
-}
+/** Runs a step of a look and counts its time. */
+type TimeStep = <T>(step: LookStep, run: () => Promise<T>) => Promise<T>;
 
 /**
  * The owner's delegate, read only while a record the owner holds has a call to make that it did
@@ -91,67 +88,35 @@ export class WorkDeliveries {
     this.texts = new CallTexts(ports, words);
   }
 
-  /**
-   * Every call that may go out now, one for each agent's conversation, once waits ran out; none of
-   * the repositories `held`, whose turns cut off before are not settled yet.
-   */
-  async due(held: ReadonlySet<string> = new Set()): Promise<DueCalls> {
-    const made: RoomDelivery[] = [];
-    let repositories = 0;
-    const contexts = new LookContexts((id) => this.ports.contextOf(id));
-    const steps = new LookSteps(() => this.ports.now());
-    // Each repository's read is the first of its steps (pli_48ffcee4).
-    const reads = {
-      roots: () => this.ports.roots(),
-      unreadable: (root: string, error: unknown) => this.ports.unreadable(root, error),
-      ledger: (root: string) => {
-        steps.nextRepository();
-        return steps.time("read", () => this.ports.ledger(root));
-      },
-    };
-    // What fails is said where it fails and stops only its own part of the look: a failure that
-    // ended the whole look would leave every later call unsaid (pli_14bd4574).
-    try {
-      for await (const [root, read] of readable(reads, held)) {
-        repositories += 1;
-        await this.dueIn(root, read, made, contexts, steps).catch((error: unknown) =>
-          this.ports.lookFailed?.(error),
-        );
-      }
-    } catch (error) {
-      this.ports.lookFailed?.(error);
-    }
-    return { calls: made, repositories, ...steps.read() };
-  }
-
-  /** The calls of one repository that may go out now, added to `made`, each step timed. */
-  private async dueIn(
-    root: string,
-    read: WorkLedger,
-    made: RoomDelivery[],
-    contexts: LookContexts,
-    steps: LookSteps,
-  ): Promise<void> {
+  /** Settles the waits of one repository that ended, before its calls are looked at. */
+  async settleWaits(root: string, read: WorkLedger, time: TimeStep): Promise<void> {
     // A commit that landed by the deadline meets its wait, even when the look comes after it.
-    const landed = await steps.time("landed_waits", () => endLandedWaits(this.ports, root, read));
-    const ranOut = await steps.time("waits_run_out", () =>
-      endWaitsRunOut(this.ports, root, landed),
-    );
-    let ledger = await steps.time("handed_runs", () => endHandedRunWaits(this.ports, root, ranOut));
-    await steps.time("runners", () => stopUnwaitedRunners(this.ports, root, ledger));
-    ledger = await steps.time("close_landed", () => closeLanded(this.ports, root, ledger));
-    const delegate = await steps.time("delegate", () => ownerDelegateOf(this.ports, root, ledger));
-    await steps.time("calls", () => this.callsIn(root, ledger, delegate, made, contexts));
+    const landed = await time("landed_waits", () => endLandedWaits(this.ports, root, read));
+    const ranOut = await time("waits_run_out", () => endWaitsRunOut(this.ports, root, landed));
+    const ledger = await time("handed_runs", () => endHandedRunWaits(this.ports, root, ranOut));
+    await time("runners", () => stopUnwaitedRunners(this.ports, root, ledger));
+    await time("close_landed", () => closeLanded(this.ports, root, ledger));
   }
 
-  /** Of the calls pending in one repository, those that go out now, one for each agent, in `made`. */
+  /** The calls of one repository that may go out now, one for each agent's conversation. */
+  async due(
+    root: string,
+    ledger: WorkLedger,
+    contexts: LookContexts,
+    time: TimeStep,
+  ): Promise<RoomDelivery[]> {
+    const delegate = await time("delegate", () => ownerDelegateOf(this.ports, root, ledger));
+    return time("calls", () => this.callsIn(root, ledger, delegate, contexts));
+  }
+
+  /** Of the calls pending in one repository, those that go out now, one for each agent. */
   private async callsIn(
     root: string,
     ledger: WorkLedger,
     delegate: Awaited<ReturnType<typeof ownerDelegateOf>>,
-    made: RoomDelivery[],
     contexts: LookContexts,
-  ): Promise<void> {
+  ): Promise<RoomDelivery[]> {
+    const made: RoomDelivery[] = [];
     // By the agent's conversation: the call that went out to it at this look.
     const taken = new Map<string, WorkCall>();
     const now = this.ports.now();
@@ -176,6 +141,7 @@ export class WorkDeliveries {
     }
     // A call an earlier look found that this one does not list is said with why (pli_85032d49).
     this.traces.looked(root, pending, (call) => whyNotCalled(ledger, call, now, delegate));
+    return made;
   }
 
   private async deliveryOf(
@@ -210,7 +176,7 @@ export class WorkDeliveries {
       return null;
     }
     // Its end is judged first, with its own words and on its own turn's calls (pli_3c0801e7); the
-    // step that judges it gives this call out.
+    // step that judges it asks for the look that gives this call out.
     const ending = sessions.find((id) => this.ports.judging(id));
     if (ending !== undefined) {
       await this.traces.note({ call, outcome: "end_unjudged", sessionId: ending, ...traced });

@@ -15,6 +15,7 @@ import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
 import { claudeTurnToolResultReader } from "./transcript-tool-results.js";
 import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
+import { claudeLineTime } from "./hosted-transcript-timed-lines.js";
 
 /**
  * Claude Code takes up to 10,000 characters of hook `additionalContext` into the model's context;
@@ -171,6 +172,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
+  lineTime: claudeLineTime,
   turnToolResultReader: claudeTurnToolResultReader,
   turnPrompt: claudeTurnPrompt,
   contextAnswer: (context) =>

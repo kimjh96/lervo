@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b78fc9b030619d4e54d1fcc6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the waiting provider_not_admitted finding when many provider candidates have a spent probe budget, instead of cutting it at the bound of 32 findings"
