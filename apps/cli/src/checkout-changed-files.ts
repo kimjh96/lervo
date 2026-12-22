@@ -1,10 +1,11 @@
 // The files a checkout shows as changed (ADR-0886): what a command wrote is read from the work
 // tree after it ran, never guessed from the program it ran. A read that fails is null, never an
 // empty list, so a caller cannot take an unfinished look for one that found nothing.
-import { execFile } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { porcelainPaths } from "./session-work-paths.js";
 
