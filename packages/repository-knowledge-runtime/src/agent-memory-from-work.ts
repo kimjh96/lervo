@@ -7,7 +7,7 @@ import {
   type AgentMemoryEntry,
   type AgentMemoryEvidence,
   type AgentMemoryKind,
-  type SentBackReview,
+  type SentBackWork,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -25,10 +25,10 @@ export interface WorkMemoryAgent {
 /** What a review's verdict or plan close says, as its entries are built from it. */
 export type WorkMemoryChange =
   | {
-      /** `lervo work done --problem`: the reason, for the author of the work it sends back. */
+      /** The reason of `lervo work done --problem` or `return --reason`, for the work's author. */
       kind: "sent_back";
       author: WorkMemoryAgent;
-      review: SentBackReview;
+      work: SentBackWork;
       /** The files the reason is about, within an entry's bound. */
       paths: readonly string[];
     }
@@ -85,14 +85,15 @@ export function workMemoryEntries(change: WorkMemoryChange, now: Date): AgentMem
         ];
   switch (change.kind) {
     case "sent_back": {
-      const { itemId, commit } = change.review;
-      // The review's record is evidence, not an anchor: an anchor would mark the lesson stale as
-      // soon as the review closes.
+      const { itemId, reviewed, commit } = change.work;
+      // Both records are evidence, not anchors: an anchor would mark the lesson stale as soon as
+      // its record closes. The reviewed one is what the effects of that work's entries read.
       const evidence: AgentMemoryEvidence[] = [
         { kind: "plan_item", itemId },
+        ...(reviewed === null ? [] : [{ kind: "plan_item" as const, itemId: reviewed }]),
         ...(commit === null ? [] : [{ kind: "commit" as const, sha: commit }]),
       ];
-      return sentBackLessons(change.review).flatMap(({ subject, text }) =>
+      return sentBackLessons(change.work).flatMap(({ subject, text }) =>
         entry(change.author, "feedback", subject, text, { evidence, paths: change.paths }),
       );
     }

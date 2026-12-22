@@ -33,8 +33,7 @@ export async function keepProblemReason(
   const missed = await keepMoveWords(
     problemRecords(input.move),
     input,
-    "reason",
-    reason,
+    { kind: "reason", text: reason, cause: "problem" },
     environment,
   );
   return missed === null

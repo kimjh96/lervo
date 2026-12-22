@@ -237,7 +237,8 @@ describe("on a host's own records and worktrees", () => {
   }, 60_000);
 
   it.each([
-    ["does not read", tear, { unowned: 2 }],
+    // The record that still read names its worktree again; the one cut off does not.
+    ["does not read", tear, { unowned: 1 }],
     ["is gone", () => rm(hostedLaunchRecordsPath()), { unowned: 2 }],
     [
       "has records of an unknown shape",

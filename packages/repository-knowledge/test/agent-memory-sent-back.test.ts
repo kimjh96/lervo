@@ -9,15 +9,15 @@ import {
 
 const itemId = `pli_${"c".repeat(24)}`;
 const commit = "e".repeat(40);
-const lessons = (reason: string) => sentBackLessons({ itemId, commit, reason });
-const words = (text: string) => text.replace(/^A review sent this back[^:]*: /u, "");
+const lessons = (reason: string) => sentBackLessons({ itemId, reviewed: null, commit, reason });
+const words = (text: string) => text.replace(/^Sent back[^:]*: /u, "");
 
 describe("what a review's reason becomes (ADR-0885)", () => {
   it("keeps a short reason as one lesson", () => {
     expect(lessons("Keep the last line.")).toEqual([
       {
         subject: expect.stringMatching(/^sent-back\/c{24}\/[0-9a-f]{8}$/u) as string,
-        text: "A review sent this back at eeeeeeeee: Keep the last line.",
+        text: "Sent back at eeeeeeeee: Keep the last line.",
       },
     ]);
   });

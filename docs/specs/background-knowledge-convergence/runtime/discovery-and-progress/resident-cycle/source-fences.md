@@ -7,7 +7,7 @@ A source fence compares a complete capture of the repository with the snapshot a
 - **Exact** (`assertSourceExact`, `ConvergenceSourceObservation.exact`): a complete capture taken now. It guards a durable write, the settlement claim, or verification evidence. No unrelated await separates the fence from the first write it guards.
 - **Current** (`assertSourceCurrent`, `ConvergenceSourceObservation.current`): a decision check. It decides whether work is worth doing, or binds a stage receipt that settlement fences again. A wrong "unchanged" answer can waste work, including a provider call, but it can never let a durable write through: the census below puts an exact fence before every write a later step trusts.
 
-Both kinds are complete captures today. A context without a `sourceObservation` captures every time. After its own repository effect, a stage calls `noteChange()`, so a later current check observes the repository again.
+Both kinds are complete captures today, and both run synchronously: they stop the resident's event loop until Git and the file reads finish. Only discovery's own capture awaits ([ADR-0894](../../../../../decisions/knowledge/maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md)). A context without a `sourceObservation` captures every time. After its own repository effect, a stage calls `noteChange()`, so a later current check observes the repository again.
 
 ## What an exact fence proves
 

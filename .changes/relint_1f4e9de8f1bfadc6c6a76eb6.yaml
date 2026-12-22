@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1f4e9de8f1bfadc6c6a76eb6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Health and the back-link planner now share one definition of an amendment that is not linked back, so the count reaches zero when every line is written and reads unknown when the relation web cannot refresh."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0998edb44e86b9de1a5669e2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the worktrees of open conversations when the launch-record file does not read or holds records another version wrote: such records are set aside or kept, never written over."

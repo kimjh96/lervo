@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -13,12 +14,14 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import type {
-  DurableInstructionCatalogInspection,
-  InstructionCaptureAssessment,
+import {
+  selectAgentMemoryAtStart,
+  type DurableInstructionCatalogInspection,
+  type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { scanGonePaths } from "../src/agent-memory-paths-gone.js";
 import { readAgentMemory } from "../src/agent-memory-store.js";
 import { routeOwnerFeedbackToAgent } from "../src/instruction-capture-agent-feedback.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
@@ -151,6 +154,78 @@ describe("owner feedback about one agent's work (ADR-0693 decision 2)", () => {
       targets: [agentId, itemId],
       undo: `lervo agent memory promote ${itemId}`,
     });
+  });
+
+  // ADR-0895: a correction on no file came back at no edit.
+  it("is on the files the owner names, else those the answered turn names", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    for (const name of ["parser.ts", "printer.ts"]) await writeFile(resolve(root, name), "");
+    execFileSync("git", ["add", "parser.ts", "printer.ts"], { cwd: root });
+    const as = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+    execFileSync("git", [...as, "commit", "-q", "-m", "files"], { cwd: root });
+    crossCheck.says("agree");
+    const paths = async (ownerTurn: string) => {
+      const said = input(storage, "this_agent");
+      const precedingAgentTurn = "I changed printer.ts.";
+      said.capture = { ...said.capture, ownerTurn, precedingAgentTurn };
+      expect(await routeOwnerFeedbackToAgent(said)).toEqual({ outcome: "agent_feedback" });
+      return (await readAgentMemory(storage, agentId)).entries.at(-1)!.entry.scope.paths;
+    };
+    expect(await paths("Leave parser.ts alone.")).toEqual(["parser.ts"]);
+    expect(await paths("That is a stopgap.")).toEqual(["printer.ts"]);
+  });
+
+  it("outlives the files of the answered turn, and rests with a file the owner named", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const as = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+    const git = (...args: string[]) => execFileSync("git", [...as, ...args], { cwd: root });
+    git("init", "-q", "-b", "main");
+    for (const name of ["parser.ts", "printer.ts"]) await writeFile(resolve(root, name), "");
+    git("add", "parser.ts", "printer.ts");
+    git("commit", "-q", "-m", "files");
+    crossCheck.says("agree");
+    const correct = async (subject: string, ownerTurn: string) => {
+      const said = input(storage, "this_agent");
+      const precedingAgentTurn = "Merged #888, which changed printer.ts.";
+      said.capture = { ...said.capture, ownerTurn, precedingAgentTurn };
+      said.assessment.agentFeedback!.subject = subject;
+      expect(await routeOwnerFeedbackToAgent(said)).toEqual({ outcome: "agent_feedback" });
+    };
+    await correct("merge/ask-first", "Ask me before you merge anything.");
+    await correct("parser/alone", "Leave parser.ts alone.");
+    git("rm", "-q", "parser.ts", "printer.ts");
+    git("commit", "-q", "-m", "drop both");
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({
+      status: "scanned",
+      dormant: 1,
+    });
+    const entries = (await readAgentMemory(storage, agentId)).entries;
+    const dormant = new Map(entries.map(({ entry }) => [entry.subject, entry.dormant ?? null]));
+    expect(dormant.get("merge/ask-first")).toBeNull();
+    expect(dormant.get("parser/alone")).toMatchObject({
+      reason: "paths_gone",
+      paths: ["parser.ts"],
+    });
+    const start = selectAgentMemoryAtStart({
+      entries,
+      states: new Map(),
+      conversationId: null,
+      characterLimit: 1_500,
+    });
+    expect(start.text).toContain("Ask the owner before merging.");
+    expect(start.text).toContain("merge/ask-first");
+    expect(start.text).not.toContain("parser/alone");
+  });
+
+  it("says in the notice when the repository's files could not be listed", async () => {
+    const storage = await project();
+    crossCheck.says("agree");
+    await routeOwnerFeedbackToAgent(input(storage, "this_agent"));
+    const notices = await readEffectNotices(storage.paths.repositoryRoot);
+    expect(notices.at(-1)!.reason).toContain("files could not be listed, so no edit brings it");
   });
 
   it("stays a rule when it applies to every agent, is unsure, names no agent, or fails the check", async () => {
