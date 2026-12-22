@@ -23,6 +23,8 @@ export interface Part {
   readonly to: number;
   /** The strip of the one row the part is about, when it is about one. */
   readonly row?: number;
+  /** When "Jump to latest" may show: in no frame, no longer at the part's end, or by then. */
+  readonly jump?: "never" | "leaves" | "shows";
   /** What the page saw when the part ended. */
   readonly saw?: Readonly<Record<string, number | string | boolean>>;
 }
@@ -43,6 +45,9 @@ const SAMPLE_FIELDS = [
   "rows",
   "listOpacity",
   "leaving",
+  "view",
+  "viewRise",
+  "listRise",
 ] as const;
 
 const JUMP = "Jump to latest";
@@ -52,7 +57,10 @@ export const epoch = () => performance.timeOrigin + performance.now();
 const tenth = (value: number) => Math.round(value * 10) / 10;
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export const log = () => document.querySelector<HTMLElement>(LOG);
+/** The conversation in use, never the still copy of one that leaves. */
+export const log = () =>
+  [...document.querySelectorAll<HTMLElement>(LOG)].find((at) => at.closest("[inert]") === null) ??
+  null;
 /** The dock floats over the log's end, as the log's next sibling. */
 const dock = () => log()?.nextElementSibling ?? null;
 export const jumpButton = () =>
@@ -67,12 +75,32 @@ export const rows = () =>
     (row) => row.offsetHeight > 0,
   );
 
-/** The opacity an element is painted with, its ancestors' included. */
+/** The opacity an element is painted with, its ancestors' included; a hidden one has none. */
 function opacity(element: Element | null): number {
-  let shown = element === null ? 0 : 1;
+  let shown = element === null || getComputedStyle(element).visibility === "hidden" ? 0 : 1;
   for (let at = element; at !== null; at = at.parentElement)
     shown *= Number(getComputedStyle(at).opacity);
   return shown;
+}
+
+/** How far an element and its ancestors are moved from their places, as while they arrive. */
+function rise(element: Element | null | undefined): number {
+  let moved = 0;
+  for (let at = element ?? null; at !== null; at = at.parentElement)
+    moved += new DOMMatrix(getComputedStyle(at).transform).m42;
+  return moved;
+}
+
+/** A number for each conversation shown, so the frames of one are told from the next one's. */
+const views = new WeakMap<Element, number>();
+let shownViews = 0;
+function viewNumber(view: Element | null): number {
+  if (view === null) return Number.NaN;
+  const known = views.get(view);
+  if (known !== undefined) return known;
+  shownViews += 1;
+  views.set(view, shownViews);
+  return shownViews;
 }
 
 /** The innermost element that shows the opening words, outside a leaving view's still copy. */
@@ -97,7 +125,9 @@ function sample(): Sample {
     box?.top ?? Number.NaN,
     box?.bottom ?? Number.NaN,
     card()?.getBoundingClientRect().top ?? Number.NaN,
-    mounted.at(-1)?.getBoundingClientRect().bottom ?? Number.NaN,
+    // What the row shows ends there; a row of 0.27.12 also holds the room the dock covers.
+    (mounted.at(-1)?.lastElementChild ?? mounted.at(-1))?.getBoundingClientRect().bottom ??
+      Number.NaN,
     opacity(jump),
     jumpBox === undefined || box === undefined
       ? Number.NaN
@@ -107,6 +137,9 @@ function sample(): Sample {
     // The rows' own container, so one row that fades in as it arrives does not count.
     mounted[0] === undefined ? Number.NaN : opacity(mounted[0].parentElement),
     leavingLists(),
+    viewNumber(view),
+    rise(view),
+    rise(view?.querySelector("[data-placed]")) - (view === null ? 0 : rise(view)),
   ].map(tenth);
 }
 
@@ -137,7 +170,7 @@ export class Recording {
     scene: number,
     part: string,
     owes: Owes,
-    run: () => Promise<Pick<Part, "row" | "saw"> | void>,
+    run: () => Promise<Pick<Part, "row" | "jump" | "saw"> | void>,
   ): Promise<void> {
     const from = epoch();
     const found = await run();

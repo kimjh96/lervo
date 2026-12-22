@@ -169,21 +169,24 @@ function laidOut(shot, samples) {
 /**
  * How the list came to be shown whole in `laid`: when it was so for good (`wholeAt`), how often it
  * stopped being whole, and how far its last row and the dock moved while it faded in, which the
- * shots cannot tell. A list that leaves for another one stops being whole once.
+ * shots cannot tell. The rise of the rows' view or list as it arrives is its entrance, not a wrong place;
+ * the dock does not rise with them.
+ * A list that leaves for another one stops being whole once, and its frames say nothing of the
+ * place of the next one's rows.
  */
 function arrival(laid) {
   const whole = laid.map((sample) => sample.rows !== 0 && !fades(sample));
   const left = whole.flatMap((now, at) => (!now && whole[at - 1] === true ? [at] : []));
   const from = whole.lastIndexOf(false) + 1;
-  const seen = laid
-    .slice(left.at(-1) ?? 0)
-    .filter((sample) => sample.rows > 0 && sample.listOpacity > 0);
+  const seen = laid.filter(
+    (sample) => sample.view === laid.at(-1)?.view && sample.rows > 0 && sample.listOpacity > 0,
+  );
   const spread = (values) => (values.length === 0 ? 0 : Math.max(...values) - Math.min(...values));
   return {
     wholeAt: laid[from]?.at ?? Number.POSITIVE_INFINITY,
     leaves: left.length,
     fadePx: Math.max(
-      spread(seen.map((sample) => sample.lastBottom)),
+      spread(seen.map((sample) => sample.lastBottom - sample.viewRise - sample.listRise)),
       spread(seen.map((sample) => sample.dockTop)),
     ),
   };
@@ -192,6 +195,14 @@ function arrival(laid) {
 /** How strongly the opening words and the rows showed at once; a crossing's halves are 0.5. */
 const wordsOverRows = (sample) =>
   sample.rows > 0 ? Math.min(sample.openingOpacity ?? 0, sample.listOpacity ?? 1) : 0;
+
+/** Whether "Jump to latest" showed when the part says it may not, or did not when it should. */
+function jumpAmiss(jump, laid, settled) {
+  const shows = (sample) => sample?.jumpOpacity > 0;
+  if (jump === "never") return shows(settled) || laid.some(shows);
+  if (jump === "leaves") return shows(settled);
+  return jump === "shows" && !shows(settled);
+}
 
 /** Where the list ends: at the dock, or at its last row while the list is shorter than its view. */
 function listEnd(sample) {
@@ -323,7 +334,8 @@ export function judge(part, allShots, samples, wheel) {
     if (numbers.coveredPx >= MOVE_PX) why.push(`the last row ends ${numbers.coveredPx} px covered`);
   }
   if (part.saw?.sentShows === false) why.push("the sent message does not show whole");
-  if (part.saw?.jumpAsDue === false) why.push("Jump to latest shows when it should not, or not");
+  if (jumpAmiss(part.jump, laid, settled))
+    why.push("Jump to latest shows when it should not, or not");
   if (numbers.jumpOffCenterPx >= MOVE_PX)
     why.push(`Jump to latest stood ${numbers.jumpOffCenterPx} px off center`);
   if (numbers.openingOverRows > 0) why.push("the opening text lay over rows");

@@ -178,7 +178,7 @@ async function opening(recording: Recording): Promise<void> {
   await recording.part(14, "first open", "opened", async () => {
     await open(HISTORY);
     await sleep(2_500);
-    return { saw: { atEnd: atEnd(), jumpAsDue: jumpButton() === null } };
+    return { jump: "never", saw: { atEnd: atEnd() } };
   });
   await openShort();
   await open(HISTORY);
@@ -191,21 +191,21 @@ async function opening(recording: Recording): Promise<void> {
       await recording.part(15, `to the ${length} one, ${String(time)}`, "opened", async () => {
         await open(title);
         await sleep(REST_MS);
-        return { saw: { atEnd: atEnd(), jumpAsDue: jumpButton() === null } };
+        return { jump: "never", saw: { atEnd: atEnd() } };
       });
   await recording.part(13, "absent at the end", "still", async () => {
     await sleep(REST_MS);
-    return { saw: { jumpAsDue: jumpButton() === null } };
+    return { jump: "never" };
   });
   await recording.part(13, "shows once above", "wheel", async () => {
     await scrollBy(recording, 20, 30);
     await sleep(REST_MS);
-    return { saw: { jumpAsDue: jumpButton() !== null } };
+    return { jump: "shows" };
   });
   await recording.part(13, "pressed", "arrive", async () => {
     jumpButton()?.click();
     await sleep(2_500);
-    return { saw: { atEnd: atEnd(), jumpAsDue: jumpButton() === null } };
+    return { jump: "leaves", saw: { atEnd: atEnd() } };
   });
   await startScreen();
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true, bubbles: true }));

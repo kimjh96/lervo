@@ -160,6 +160,9 @@ describe("scroll shots", () => {
       lastBottom: last(at),
       listOpacity: at < 100 || at >= 300 ? 1 : (at - 100) / 200,
       leaving: at < 100 || at >= 300 ? 0 : 1,
+      view: at < 100 ? 1 : 2,
+      viewRise: 0,
+      listRise: 0,
     }));
   /** Shots 20 ms apart: the old list, misread rows while the two cross, then the new list. */
   const crossed = (after: (at: number) => number) =>
@@ -183,6 +186,37 @@ describe("scroll shots", () => {
     expect(judge(opened, still, flickers, [])).toMatchObject({ verdict: "broken", listLeaves: 2 });
     // Nothing opens in this part, so its list has no reason to leave at all.
     expect(judge(part("still", { to: 600 }), still, crossing(), []).verdict).toBe("broken");
+  });
+
+  it("reads neither the list that left nor an entrance's rise as a move, but does read a jump", () => {
+    const still = crossed(() => 200);
+    const left = crossing((at) => (at < 100 ? 400 : 680));
+    expect(judge(opened, still, left, [])).toMatchObject({ verdict: "kept", fadePx: 0 });
+    const rises = crossing((at) => (at === 200 ? 688 : 680)).map((sample) =>
+      sample.at === 200 ? { ...sample, viewRise: 4, listRise: 4 } : sample,
+    );
+    expect(judge(opened, still, rises, [])).toMatchObject({ verdict: "kept", fadePx: 0 });
+    // Shown a moment out of place, then hidden, then right: the frames belong to one view.
+    const flash = { ...crossing()[2], at: 150, lastBottom: 580 };
+    const flashes = [...crossing().slice(0, 2), flash, ...crossing().slice(2)];
+    expect(judge(opened, still, flashes, [])).toMatchObject({ verdict: "broken", fadePx: 100 });
+  });
+
+  it("breaks a jump button that shows in a frame it may not, though it left again", () => {
+    const still = crossed(() => 200);
+    const says = (jump: string, ...opacities: number[]) =>
+      judge(
+        { ...opened, jump },
+        still,
+        crossing().map((sample, at) => ({ ...sample, jumpOpacity: opacities[at] ?? 0 })),
+        [],
+      ).verdict;
+    expect(says("never", 0, 0, 0, 0, 0)).toBe("kept");
+    expect(says("never", 0, 0, 0.6, 0, 0)).toBe("broken");
+    expect(says("leaves", 1, 0.6, 0, 0, 0)).toBe("kept");
+    expect(says("leaves", 1, 1, 1, 1, 1)).toBe("broken");
+    expect(says("shows", 0, 0, 0, 0, 0)).toBe("broken");
+    expect(says("shows", 0, 0, 0, 0.5, 1)).toBe("kept");
   });
 
   it("reads the one row of a list shorter than its view", () => {
