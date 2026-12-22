@@ -38,8 +38,9 @@ const named = (executionRoot: string, revision: string) =>
 
 /**
  * The repository-relative paths that differ from the last commit, untracked files included and
- * ignored ones not, or null when Git could not say in time. A renamed file has both its names. While a merge waits for its commit,
- * a file that is as the merged branch has it is that branch's work and is left out.
+ * ignored ones not, or null when Git could not say in time. A renamed file has both its names.
+ * While a merge waits for its commit, a file that is as the merged branch has it is that
+ * branch's work and is left out.
  */
 async function changedCheckoutPaths(executionRoot: string): Promise<string[] | null> {
   try {
