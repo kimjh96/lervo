@@ -76,12 +76,13 @@ const stop = (root: string, held = false) =>
     cwd: root,
   });
 
+const services = {
+  createTerminalStageObservation: () => new DisabledTerminalStageObservation(),
+};
 async function coverage(root: string, ...args: string[]) {
   const output = io(root);
   expect(
-    await runTerminalCommand(["coverage", ...args], output.value, {
-      createTerminalStageObservation: () => new DisabledTerminalStageObservation(),
-    }),
+    await runTerminalCommand(["coverage", ...args], output.value, services),
     output.stderr.join(""),
   ).toBe(0);
   return output.stdout.join("");
@@ -212,14 +213,32 @@ it("counts what a held turn received after its Stop, and leaves the next prompt'
   expect([first, second]).toEqual([[pathRule], [commitRule]]);
 });
 
+it.each(["compact", "resume"])(
+  "leaves the rules of a %s between turns out of the turn that ended",
+  async (source) => {
+    const root = await repository(32);
+    await sessionStart(root, "startup");
+    await prompt(root);
+    await stop(root);
+    await observe(root);
+    const ended = await use(root);
+    await sessionStart(root, source);
+    await observe(root);
+    expect(await use(root)).toEqual(ended);
+  },
+);
+
 it("reports a knowledge store that does not open by its code, with the rest of the report", async () => {
   const root = await repository(32);
   await prompt(root);
   await stop(root);
   vi.mocked(projectStorage.openReadOnlyKnowledgeStoreStorage).mockRejectedValueOnce(
-    new Error("store closed"),
+    Object.assign(new Error("store closed"), { code: "SQLITE_CANTOPEN" }),
   );
-  expect(await use(root)).toEqual({
+  const output = io(root);
+  expect(await runTerminalCommand(["coverage", "--json"], output.value, services)).toBe(0);
+  expect(output.stderr.join("")).toContain("SQLITE_CANTOPEN: store closed");
+  expect(JSON.parse(output.stdout.join("")).reports[0].knowledgeUse.rules).toEqual({
     injected: { status: "unknown", reason: "knowledge_store_unreadable" },
     used: { status: "unknown", reason: "knowledge_store_unreadable" },
   });

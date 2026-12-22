@@ -57,7 +57,11 @@ async function runCoverage(args: string[], io: CliIo): Promise<number> {
     ).evidenceRoot;
     storage = await openProjectStorage(root);
     // A store that does not open still leaves the rest of the report; its turns say so by code.
-    const rules = await openReadOnlyKnowledgeStoreStorage(root).catch(() => null);
+    const rules = await openReadOnlyKnowledgeStoreStorage(root).catch((error: unknown) => {
+      const { code, message } = error as NodeJS.ErrnoException;
+      io.stderr(`knowledge_store_unreadable: ${code ?? "unknown"}: ${message}\n`);
+      return null;
+    });
     knowledge = rules;
     const report = createTerminalCoverageReport({
       projectId: storage.manifest.projectId,

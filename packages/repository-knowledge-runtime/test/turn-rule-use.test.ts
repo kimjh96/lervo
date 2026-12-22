@@ -55,6 +55,7 @@ const turn = (fields: Partial<TurnRuleUseWindow> = {}): TurnRuleUseWindow => ({
   sessionDigest: "mine",
   afterSeq: 10,
   from: minute(10),
+  stoppedAt: minute(15),
   before: minute(20),
   ...fields,
 });
@@ -109,6 +110,49 @@ it("takes nothing of another session, of an earlier sequence, or of a time outsi
     appliedRuleIds: [],
     unsettledDeliveries: 1,
   });
+});
+
+it("counts no launch rules, which no turn's hook sent and no transcript shows", () => {
+  const { storage } = store([
+    delivered(11, 11, "launch", { trigger: "launch", loadedRuleIds: [rule("a")] }),
+    delivered(12, 12, "call", { trigger: "tool_call", loadedRuleIds: [rule("b")] }),
+    observed(13, "call", [rule("b")]),
+  ]);
+  expect(scanTurnRuleUse(storage, [turn()]).get("evt_turn")).toMatchObject({
+    deliveredRuleIds: [rule("b")],
+    unsettledDeliveries: 0,
+  });
+});
+
+const start = { trigger: "session_start", loadedRuleIds: [rule("a")] };
+const call = { trigger: "tool_call", loadedRuleIds: [rule("b")] };
+it.each([
+  { name: "inside the turn", events: [delivered(11, 14, "start", start)], counted: ["a"] },
+  { name: "after its last Stop", events: [delivered(11, 15, "start", start)], counted: [] },
+  {
+    name: "after a held Stop, with a call of the turn after it",
+    events: [delivered(11, 16, "start", start), delivered(12, 17, "call", call)],
+    counted: ["a", "b"],
+  },
+  {
+    name: "after a held Stop, with an acknowledgement after it",
+    events: [delivered(11, 16, "start", start), acknowledged(12, 17, [rule("a")])],
+    counted: ["a"],
+  },
+  {
+    name: "after the turn's last call",
+    events: [delivered(11, 16, "call", call), delivered(12, 17, "start", start)],
+    counted: ["b"],
+  },
+  {
+    name: "after its last Stop, with the next prompt's call after it",
+    events: [delivered(11, 16, "start", start), delivered(12, 21, "call", call)],
+    counted: [],
+  },
+])("places a session start $name", ({ events, counted }) => {
+  const found = scanTurnRuleUse(store(events).storage, [turn()]).get("evt_turn")!;
+  expect(found.deliveredRuleIds).toEqual(counted.map(rule));
+  expect(found.unsettledDeliveries).toBe(counted.length);
 });
 
 it("runs to the newest record when no prompt followed", () => {
