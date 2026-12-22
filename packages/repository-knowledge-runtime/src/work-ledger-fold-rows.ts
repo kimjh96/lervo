@@ -99,6 +99,8 @@ export class WorkLedgerFoldRows {
     private readonly code: string,
     private readonly superseded: boolean,
     private readonly now: () => number,
+    /** Whether these rows were opened for reading only, so no keep may write them. */
+    readonly readOnly: boolean,
   ) {
     const database = file.database;
     this.lookup = database.prepare(
@@ -137,7 +139,13 @@ export class WorkLedgerFoldRows {
       now: options.now,
     });
     if ("refused" in opened) return opened.refused;
-    return new WorkLedgerFoldRows(opened, known.code, known.superseded, options.now);
+    return new WorkLedgerFoldRows(
+      opened,
+      known.code,
+      known.superseded,
+      options.now,
+      options.readOnly,
+    );
   }
 
   /** Whether the file at the fold's path is still the one these rows read and keep. */
