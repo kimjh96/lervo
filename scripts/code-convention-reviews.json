@@ -207,7 +207,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:2eb06a25b3ea2d656e48bdabdfac861b7395d6c4824d536c3068d197683c4fd1",
+      "contentHash": "sha256:59d27738c2288666793de674346c52c75aaa257ea8c44a5081da9bd2c937e61a",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold. Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, and closed reviews are decided in their own work-record modules.",
       "disposition": "cohesive"
@@ -277,7 +277,7 @@
     },
     {
       "path": "packages/schemas/src/work-record-event.ts",
-      "contentHash": "sha256:8e74d8037d4541175ad5c7f00daad54439857db79274728bfac8b2c414070bb5",
+      "contentHash": "sha256:a16b95a268ebba5fe9d741ff5653d04bb445a648e70c8214242d650b2aad846b",
       "responsibility": "Declarative work record event payload schemas",
       "rationale": "The module declares the payload schema of each plan.work event type, one constant per type, over shared field fragments such as item, agent, revision, and commit. A new event type, such as plan.work.pushed (ADR-0789), adds one constant beside the others. Folding, deciding, persistence, and catalog registration remain in repository-knowledge and schema-catalog.ts.",
       "disposition": "cohesive"

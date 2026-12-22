@@ -132,6 +132,7 @@ const assign: Action = async (context, ledger) => {
       doneWhen,
       after: [...new Set(values.after ?? [])],
       reviews: values.reviews ?? null,
+      turnItemId: turnItemOf(context, latest),
       now: context.now.toISOString(),
     });
 };
