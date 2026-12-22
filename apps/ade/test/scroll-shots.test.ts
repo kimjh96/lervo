@@ -2,7 +2,7 @@
 // that frames which cannot tell are never read as kept.
 import { describe, expect, it } from "vitest";
 
-import { blank, judge, movement } from "../scripts/scroll-shots.mjs";
+import { blank, judge, movement, together } from "../scripts/scroll-shots.mjs";
 
 type Run = [number, number];
 const shot = (at: number, runs: Run[], h = 800) => ({ at, h, runs });
@@ -66,5 +66,41 @@ describe("scroll shots", () => {
   it("breaks a list that shows no rows", () => {
     const flash = [rows(0, 300), shot(16, [[-1, 0]]), rows(32, 300)];
     expect(judge(part("shown"), flash, SAMPLES, []).verdict).toBe("broken");
+  });
+
+  it("does not call a row that fades in a blank, but does call a flash before whole rows one", () => {
+    const before = shot(0, [[1, 300], [-1, 400], [-1, 700]]); // prettier-ignore
+    const fading = shot(16, [[1, 300], [0, 400], [-1, 700]]); // prettier-ignore
+    const whole = shot(16, [[1, 300], [2, 400], [-1, 700]]); // prettier-ignore
+    expect(blank(fading, 300, 700)).toBe(0);
+    expect(blank(before, 300, 700, [fading])).toBe(0);
+    expect(blank(before, 300, 700, [whole])).toBe(300);
+  });
+
+  it("holds an opened conversation to its first rows' place", () => {
+    const empty = shot(0, [[-1, 0]]);
+    const unlisted = [
+      { at: 0, logTop: Number.NaN },
+      { ...SAMPLES[0], at: 10 },
+    ];
+    const opens = (...tops: number[]) => [empty, ...tops.map((top, at) => rows(16 + at * 16, top))];
+    expect(judge(part("opened"), opens(300, 300), unlisted, []).verdict).toBe("kept");
+    expect(judge(part("opened"), opens(300, 280), unlisted, []).verdict).toBe("broken");
+  });
+
+  it("breaks a covered last row, an uncentered jump, and opening text over rows", () => {
+    const broken = (more: object) =>
+      judge(part("end"), shots(300, 300), [{ ...SAMPLES[0], ...more }], []).verdict;
+    expect(broken({ lastBottom: 680 })).toBe("kept");
+    expect(broken({ lastBottom: 710 })).toBe("broken");
+    expect(broken({ jumpOpacity: 0.5, jumpOffCenter: -8 })).toBe("broken");
+    expect(broken({ opening: 1, rows: 4 })).toBe("broken");
+  });
+
+  it("keeps a part only when a run could tell and none broke", () => {
+    const run = (verdict: string) => ({ scene: 1, part: "a", owes: "end", verdict });
+    expect(together([run("unknown"), run("kept")]).verdict).toBe("kept");
+    expect(together([run("kept"), run("broken")]).verdict).toBe("broken");
+    expect(together([run("unknown"), run("unknown")]).verdict).toBe("unknown");
   });
 });

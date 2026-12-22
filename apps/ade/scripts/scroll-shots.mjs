@@ -6,6 +6,8 @@
 const MOVE_PX = 1;
 /** Rows leave more room than this between them only when some are missing. */
 const BLANK_PX = 120;
+/** A row that enters is unseen in its first frames, then fades in at the same place within this. */
+const ENTRANCE_MS = 50;
 /** Two shots further apart than this skipped frames, so nothing is said about the time between. */
 const GAP_MS = 60;
 /** The last part of an arrival, in which nothing may move. */
@@ -53,14 +55,36 @@ export function movement(before, after, only) {
   return moves.length === 0 ? null : median(moves);
 }
 
-/** The tallest stretch of the list, from `top` to `bottom`, that names no row. */
-export function blank(shot, top, bottom) {
+/** The stretches from `top` to `bottom` whose runs `open` accepts, touching ones as one. */
+function stretches(shot, top, bottom, open) {
+  const found = [];
+  shot.runs.forEach(([id, start], at) => {
+    const from = Math.max(start, top);
+    const to = Math.min(shot.runs[at + 1]?.[1] ?? shot.h, bottom);
+    if (!open(id) || !(to > from)) return;
+    if (found.at(-1)?.to === from) found.at(-1).to = to;
+    else found.push({ from, to });
+  });
+  return found;
+}
+
+const tallest = (found) => Math.max(0, ...found.map(({ from, to }) => to - from));
+
+/**
+ * The tallest stretch of the list, from `top` to `bottom`, that shows no row. A row fading in
+ * (id 0) is one, and so is the place where one of the `next` shots shows it fading in: a list that
+ * went blank comes back whole, not through a fade.
+ */
+export function blank(shot, top, bottom, next = []) {
+  const empty = stretches(shot, top, bottom, (id) => id < 0);
   return Math.max(
     0,
-    ...shot.runs.map(([id, from], at) => {
-      const to = shot.runs[at + 1]?.[1] ?? shot.h;
-      return id > 0 ? 0 : Math.min(to, bottom) - Math.max(from, top);
-    }),
+    ...empty.map(({ from, to }) =>
+      Math.min(
+        to - from,
+        ...next.map((later) => tallest(stretches(later, from, to, (id) => id !== 0))),
+      ),
+    ),
   );
 }
 
@@ -103,6 +127,8 @@ export function judge(part, allShots, samples, wheel) {
     const after = shots[at];
     if (after.at - before.at > GAP_MS) gaps += 1;
     const px = movement(before, after, part.row);
+    // A conversation that opens has no rows before its first ones.
+    if (px === null && part.owes === "opened" && edges(before).size === 0) continue;
     if (px === null) lost += 1;
     else if (Math.abs(px) >= MOVE_PX) moves.push({ at: after.at, px });
   }
@@ -115,10 +141,20 @@ export function judge(part, allShots, samples, wheel) {
     place += move.px;
     drift = Math.max(drift, Math.abs(place));
   }
-  const blanks = shots.map((shot) => {
+  const blanks = shots.map((shot, at) => {
     const sample = sampleAt(samples, shot.at);
-    return blank(shot, sample?.logTop ?? 0, sample?.dockTop ?? shot.h);
+    // The opening text stands in for the rows; without a list there is nothing to be blank.
+    if (sample?.opening === 1 || Number.isNaN(sample?.logTop)) return 0;
+    const next = [];
+    for (let later = at + 1; shots[later]?.at - shot.at <= ENTRANCE_MS; later += 1)
+      next.push(shots[later]);
+    return blank(shot, sample?.logTop ?? 0, sample?.dockTop ?? shot.h, next);
   });
+  const laid = samples.filter((sample) => sample.at >= part.from && sample.at <= part.to);
+  const settled = sampleAt(samples, part.to);
+  const offCenter = laid
+    .filter((sample) => sample.jumpOpacity > 0 && !Number.isNaN(sample.jumpOffCenter))
+    .map((sample) => Math.abs(sample.jumpOffCenter));
   const numbers = {
     fps: tenth((shots.length - 1) / seconds),
     shots: shots.length,
@@ -131,11 +167,16 @@ export function judge(part, allShots, samples, wheel) {
     gaps,
     blankShots: blanks.filter((px) => px > BLANK_PX).length,
     maxBlankPx: tenth(Math.max(0, ...blanks)),
+    // Less than nothing is the room between the last row and the dock.
+    coveredPx: tenth((settled?.lastBottom ?? Number.NaN) - (settled?.dockTop ?? Number.NaN)),
+    jumpOffCenterPx: tenth(Math.max(0, ...offCenter)),
+    openingOverRows: laid.filter((sample) => sample.opening === 1 && sample.rows > 0).length,
   };
   const why = [];
   if (part.owes === "end" && downs.length > 0)
     why.push(`rows came back down ${String(downs.length)} times`);
-  if (part.owes === "still" && drift >= MOVE_PX) why.push(`the rows drifted ${tenth(drift)} px`);
+  if (["still", "shown", "opened"].includes(part.owes) && drift >= MOVE_PX)
+    why.push(`the rows drifted ${tenth(drift)} px`);
   if (part.owes === "wheel") {
     const sent = sentBy(wheel, part.to) - sentBy(wheel, part.from);
     const strays = moves.filter((move) => {
@@ -156,9 +197,16 @@ export function judge(part, allShots, samples, wheel) {
   if (part.owes === "arrive") {
     const late = moves.filter((move) => move.at > part.to - ARRIVED_MS);
     if (late.length > 0) why.push("still moved after it arrived");
-    if (part.saw?.atEnd === false) why.push("did not end at the end");
-    if (part.saw?.sentShows === false) why.push("the sent message does not show whole");
   }
+  if (["end", "arrive", "opened"].includes(part.owes)) {
+    if (part.saw?.atEnd === false) why.push("did not end at the end");
+    if (numbers.coveredPx >= MOVE_PX) why.push(`the last row ends ${numbers.coveredPx} px covered`);
+  }
+  if (part.saw?.sentShows === false) why.push("the sent message does not show whole");
+  if (part.saw?.jumpAsDue === false) why.push("Jump to latest shows when it should not, or not");
+  if (numbers.jumpOffCenterPx >= MOVE_PX)
+    why.push(`Jump to latest stood ${numbers.jumpOffCenterPx} px off center`);
+  if (numbers.openingOverRows > 0) why.push("the opening text lay over rows");
   if (part.owes !== "value" && numbers.blankShots > 0)
     why.push(`${String(numbers.blankShots)} shots show no rows for over ${String(BLANK_PX)} px`);
   // Shots that share no row, or are too far apart, leave part of the movement unseen.
@@ -166,6 +214,17 @@ export function judge(part, allShots, samples, wheel) {
   const verdict =
     why.length > 0 ? "broken" : unseen > 0 ? "unknown" : part.owes === "value" ? "written" : "kept";
   return { ...read, verdict, why, ...numbers };
+}
+
+/**
+ * One verdict for a part captured several times: broken when any run broke, unknown when no run
+ * could tell. The runs stay beside it.
+ */
+export function together(runs) {
+  const verdicts = runs.map((run) => run.verdict);
+  const verdict =
+    ["broken", "kept", "written"].find((name) => verdicts.includes(name)) ?? "unknown";
+  return { scene: runs[0].scene, part: runs[0].part, owes: runs[0].owes, verdict, runs };
 }
 
 /** Reads a scene's report: its parts, its layout samples by field, and its wheel. */

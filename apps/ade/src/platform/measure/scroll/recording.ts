@@ -8,10 +8,11 @@ import { markRows } from "./strips";
 /**
  * What the rows owe in a part. `end`: a row that was there only ever moves up, since what arrives
  * is under it. `still`: no row moves. `wheel`: the rows move by the wheel and nothing else.
- * `arrive`: the view goes to its end and stays. `shown`: nothing on screen goes away. `value`: the
- * movement is written down against a documented limit.
+ * `arrive`: the view goes to its end and stays. `opened`: the first rows shown are already at the
+ * end. `shown`: nothing on screen goes away or moves. `value`: the movement is written down against
+ * a documented limit.
  */
-export type Owes = "end" | "still" | "wheel" | "arrive" | "shown" | "value";
+export type Owes = "end" | "still" | "wheel" | "arrive" | "opened" | "shown" | "value";
 
 export interface Part {
   /** The scene's number in the owner's list (pli_9713a311). */

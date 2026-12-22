@@ -4,8 +4,9 @@
 // `capture-strips.swift`, the judgment `scroll-shots.mjs`.
 //
 // The window opens on the screen, so a run waits until nobody has touched the Mac for a while, and
-// closes at once when somebody does; that group then runs again later. A group already captured in
-// the directory is kept, so a stopped run goes on where it was.
+// closes at once when somebody does; that group then runs again later. A run already captured in
+// the directory is kept, so a stopped command goes on where it was. A group whose frames cannot tell
+// about some part is captured again, up to `RUNS` times; every run counts (`together`).
 //
 // Usage: node scripts/scroll-scenes.mjs --shell <path> --core <path> --out <directory>
 //          --revision <what the shell was built from> [--group scroll-read ...]
@@ -19,7 +20,7 @@ import { fileURLToPath } from "node:url";
 
 import { keepsStoreApart, PRIVATE_STORE, windowsOf } from "./real-window.mjs";
 import { environment, serveScriptedCore, sleep } from "./scripted-core.mjs";
-import { judge, readReport } from "./scroll-shots.mjs";
+import { judge, readReport, together } from "./scroll-shots.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GROUPS = [
@@ -39,6 +40,8 @@ const THEMES = ["light", "dark"];
 const GROUP_LIMIT_MS = 300_000;
 /** A group that fails this often is left unknown. */
 const ATTEMPTS = 3;
+/** How often a group is captured while some part of it is unknown. */
+const RUNS = 3;
 
 const { values: options } = parseArgs({
   options: {
@@ -178,30 +181,43 @@ mkdirSync(out, { recursive: true });
 const capturer = join(resolve(out), "capture-strips");
 execFileSync("swiftc", ["-O", "-o", capturer, join(here, "capture-strips.swift")]);
 
+/** Captures one run of a group, waiting for a quiet Mac. Returns why it could not, or null. */
+async function captured(group, theme, directory) {
+  let failures = 0;
+  let why = null;
+  while (!existsSync(join(directory, "report.json"))) {
+    if (failures === ATTEMPTS) return why;
+    while (idleFor() < idleSeconds) await sleep(5_000);
+    process.stderr.write(`${new Date().toISOString()} ${directory}\n`);
+    try {
+      await run(group, theme, directory, capturer);
+    } catch (error) {
+      why = error instanceof Touched ? "somebody used the Mac" : error.message;
+      process.stderr.write(`  stopped: ${why}\n`);
+      if (!(error instanceof Touched)) failures += 1;
+    }
+  }
+  return null;
+}
+
 const results = [];
 for (const theme of options.theme)
   for (const group of options.group) {
-    const directory = join(out, `${group}-${theme}`);
-    let failures = 0;
-    let why = null;
-    while (!existsSync(join(directory, "report.json")) && failures < ATTEMPTS) {
-      while (idleFor() < idleSeconds) await sleep(5_000);
-      process.stderr.write(`${new Date().toISOString()} ${group}-${theme}\n`);
-      try {
-        await run(group, theme, directory, capturer);
-      } catch (error) {
-        why = error instanceof Touched ? "somebody used the Mac" : error.message;
-        process.stderr.write(`  stopped: ${why}\n`);
-        if (!(error instanceof Touched)) failures += 1;
-      }
-    }
-    const captured = existsSync(join(directory, "report.json"));
-    const parts = captured ? judged(directory) : [];
-    results.push({ group, theme, ...(captured ? {} : { unknown: why }), parts });
+    const runs = [];
+    let parts = [];
+    let unknown;
+    do {
+      const directory = join(out, `${group}-${theme}-${String(runs.length + 1)}`);
+      unknown = await captured(group, theme, directory);
+      if (unknown !== null) break;
+      runs.push(judged(directory));
+      parts = runs[0].map((_, at) => together(runs.map((found) => found[at])));
+    } while (runs.length < RUNS && parts.some((part) => part.verdict === "unknown"));
+    results.push({ group, theme, ...(unknown === null ? {} : { unknown }), parts });
     writeFileSync(join(out, "result.json"), JSON.stringify({ revision, results }, null, 2));
     for (const part of parts)
       process.stdout.write(
-        `${theme} ${group} ${String(part.scene)} ${part.part}: ${part.verdict} ${JSON.stringify(part)}\n`,
+        `${theme} ${group} ${String(part.scene)} ${part.part}: ${part.verdict} ${JSON.stringify(part.runs)}\n`,
       );
-    if (!captured) process.stdout.write(`${theme} ${group}: unknown, ${why}\n`);
+    if (unknown !== null) process.stdout.write(`${theme} ${group}: unknown, ${unknown}\n`);
   }

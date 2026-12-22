@@ -5,7 +5,7 @@
 //
 // Usage: capture-strips <window number> <strip left> <strip width> <shots.jsonl> <pictures dir>
 // It writes one line per shot, {"at": Unix ms, "h": points, "runs": [[id, y], ...]}, where a run
-// starts at `y` and an id of -1 is no row, and stops when its standard input closes.
+// starts at `y`, an id of -1 is no row and 0 a row still fading in, and stops when its standard input closes.
 import AppKit
 
 let arguments = CommandLine.arguments
@@ -24,6 +24,8 @@ let pictureEveryMs = 500.0
 let tolerance = 0.24
 let levels = 6
 let step = 51.0
+/// Halves further apart than this belong to a row painted through its fade; the ground has one color.
+let ground = 4
 
 // The SDK marks this call obsolete, though the system still answers it, and its replacement cannot
 // read a window this often.
@@ -43,7 +45,8 @@ func bounds() -> CGRect? {
   return CGRect(dictionaryRepresentation: box)
 }
 
-/// The row a pixel pair names, or -1: the far half must hold the complement of the near half.
+/// The row a pixel pair names: the far half must hold the complement of the near half. A pair that
+/// names none is 0 when its halves differ, a row fading in, and -1 when they do not.
 func row(_ near: UnsafePointer<UInt8>, _ far: UnsafePointer<UInt8>) -> Int {
   var id = 0
   var place = 1
@@ -52,7 +55,10 @@ func row(_ near: UnsafePointer<UInt8>, _ far: UnsafePointer<UInt8>) -> Int {
     let other = Double(far[channel]) / step
     let level = one.rounded()
     guard abs(one - level) <= tolerance, abs(other - (Double(levels - 1) - level)) <= tolerance
-    else { return -1 }
+    else {
+      let differ = (0..<3).contains { abs(Int(near[$0]) - Int(far[$0])) > ground }
+      return differ ? 0 : -1
+    }
     id += Int(level) * place
     place *= levels
   }

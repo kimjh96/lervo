@@ -17,6 +17,8 @@ const FIRST_TURN = "play tools 1500";
 
 /** Longer than any motion, so what follows starts from rest. */
 const REST_MS = 900;
+/** Longer than the last second of an arrival, in which the capture allows no movement. */
+const SETTLED_MS = 2_000;
 /** How long each play runs after its lead (`plays.rs`), with room for its last row to settle. */
 const PLAY_MS = { arrivals: 5_500, tools: 5_000, growing: 6_000, burst: 2_500, many: 5_500 };
 type PlayName = keyof typeof PLAY_MS;
@@ -162,7 +164,7 @@ async function sent(recording: Recording, part: string): Promise<void> {
 
 /** 13 to 16: opening, switching, jumping, and a conversation that has just begun. */
 async function opening(recording: Recording): Promise<void> {
-  await recording.part(14, "first open", "arrive", async () => {
+  await recording.part(14, "first open", "opened", async () => {
     await open(HISTORY);
     await sleep(2_500);
     return { saw: { atEnd: atEnd() } };
@@ -183,17 +185,17 @@ async function opening(recording: Recording): Promise<void> {
   });
   await recording.part(13, "absent at the end", "still", async () => {
     await sleep(REST_MS);
-    return { saw: { jumpShows: jumpButton() !== null } };
+    return { saw: { jumpAsDue: jumpButton() === null } };
   });
   await recording.part(13, "shows once above", "wheel", async () => {
     await scrollBy(recording, 20, 30);
     await sleep(REST_MS);
-    return { saw: { jumpShows: jumpButton() !== null } };
+    return { saw: { jumpAsDue: jumpButton() !== null } };
   });
   await recording.part(13, "pressed", "arrive", async () => {
     jumpButton()?.click();
     await sleep(2_500);
-    return { saw: { atEnd: atEnd(), jumpShows: jumpButton() !== null } };
+    return { saw: { atEnd: atEnd(), jumpAsDue: jumpButton() === null } };
   });
   await startScreen();
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true, bubbles: true }));
@@ -237,7 +239,7 @@ async function reshaped(recording: Recording): Promise<void> {
       await write(lines);
       await sleep(REST_MS);
       await write("");
-      await sleep(REST_MS);
+      await sleep(SETTLED_MS);
       return { saw: { atEnd: atEnd() } };
     });
   const windowChanges = (part: string, owes: "value" | "arrive") =>
@@ -245,7 +247,7 @@ async function reshaped(recording: Recording): Promise<void> {
       await resize(...NARROW);
       await sleep(1_500);
       await resize(...WINDOW);
-      await sleep(1_500);
+      await sleep(SETTLED_MS);
       return { saw: { atEnd: atEnd() } };
     });
   await inputGrows("at the end", "arrive");
