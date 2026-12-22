@@ -43,7 +43,9 @@ it(
     expect(script).toContain(marker);
     await writeFile(f.executable, script.replace(marker, marker.replace("'approve'", "'reject'")));
     const refBefore = integrationRef(f);
-    const target = resolve(f.root, "docs/specs/runtime.md");
+    // ADR-0869: an observed change, not normalization debt alone, makes the source an obligation.
+    const target = resolve(f.root, "docs/specs/legacy.md");
+    await writeFile(target, "# Legacy\n\nThe legacy contract stays local.\n");
     const targetBefore = await readFile(target, "utf8");
     // A pre-ADR-0479 owner stopped the whole obligation at its first rejected review.
     const context = {
@@ -151,7 +153,7 @@ it(
       });
     for (let i = 0; i < 8 && (await parked()).length === 0; i++) await run();
     expect(await parked()).toEqual([
-      { stage: "canonical", path: "docs/specs/runtime.md", reason: "review_rejected", attempts: 2 },
+      { stage: "canonical", path: "docs/specs/legacy.md", reason: "review_rejected", attempts: 2 },
     ]);
     // The receipt names the retained artifact, so the requeued review settled from it rather than
     // from a new or cached review; that retained rejection is the first of two bounded attempts.
@@ -200,7 +202,7 @@ it(
       sources: [
         {
           stage: "canonical",
-          path: "docs/specs/runtime.md",
+          path: "docs/specs/legacy.md",
           reason: "review_rejected",
           attempts: 2,
         },
@@ -229,7 +231,7 @@ it(
 it("isolates one rejected canonical source by halving its workset and integrates the rest", async () => {
   const f = await fixture(true);
   fixtures.push(f);
-  for (const name of ["a", "b", "c"])
+  for (const name of ["a", "b", "c", "d"])
     await writeFile(
       resolve(f.root, `docs/specs/${name}.md`),
       `# ${name.toUpperCase()}\n\nThe ${name} contract stays local.\n`,
@@ -272,7 +274,7 @@ it("isolates one rejected canonical source by halving its workset and integrates
   );
   // Each isolation halves the rejected workset.
   expect(worksets).toEqual([
-    "docs/specs/a.md,docs/specs/b.md,docs/specs/c.md,docs/specs/runtime.md",
+    "docs/specs/a.md,docs/specs/b.md,docs/specs/c.md,docs/specs/d.md",
     "docs/specs/a.md,docs/specs/b.md",
     "docs/specs/b.md",
   ]);
@@ -379,7 +381,7 @@ it(
           .join(","),
       );
     expect(reviewed).toEqual([
-      "docs/specs/a.md,docs/specs/b.md,docs/specs/c.md,docs/specs/runtime.md",
+      "docs/specs/a.md,docs/specs/b.md,docs/specs/c.md",
       "docs/specs/b.md",
       "docs/specs/b.md",
     ]);
@@ -396,7 +398,7 @@ it(
     // The integration settles the decided sources and holds b.md at the cursor.
     expect(
       (integrated.stageData.canonicalCoverage as { path: string }[]).map((item) => item.path),
-    ).toEqual(["docs/specs/a.md", "docs/specs/c.md", "docs/specs/runtime.md"]);
+    ).toEqual(["docs/specs/a.md", "docs/specs/c.md"]);
     expect(integrated.stageData.canonicalOffset).toBe(1);
     expect(integrated.stageData.canonicalHeldSources).toEqual([
       { path: "docs/specs/b.md", contentHash: expect.stringMatching(/^sha256:/u) },

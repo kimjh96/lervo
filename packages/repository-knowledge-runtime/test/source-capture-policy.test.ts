@@ -58,6 +58,22 @@ it("keeps complete capture while assessing only paths with an exact source oblig
   ).toBe(true);
 });
 
+it("leaves committed normalization debt to its own stages instead of canonical assessment", async () => {
+  const f = await fixture();
+  fixtures.push(f);
+  const debt = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
+  expect(debt.normalizationPaths).toContain("docs/specs/runtime.md");
+  expect(debt.debtCounts.normalization).toBe(debt.normalizationPaths.length);
+  expect(debt.assessmentPaths).not.toContain("docs/specs/runtime.md");
+  await writeFile(
+    resolve(f.root, "docs/specs/runtime.md"),
+    "# Runtime\n\nThe runtime works locally and offline without a Hub.\n",
+  );
+  const changed = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
+  expect(changed.normalizationPaths).toContain("docs/specs/runtime.md");
+  expect(changed.assessmentPaths).toContain("docs/specs/runtime.md");
+});
+
 async function setCapturePolicy(
   f: Awaited<ReturnType<typeof fixture>>,
   sourceCapture: NonNullable<ConvergenceDelegation["sourceCapture"]>,

@@ -1,0 +1,30 @@
+# ADR-0869: Let normalization debt reach its own stages without canonical assessment
+
+Status: `accepted`
+Decision date: 2026-12-22
+Amends: [ADR-0445](../repository/canonicalization/0445-scope-baseline-assessment-to-observed-obligations.md)
+
+## Context
+
+ADR-0445 selects semantic assessment paths from observed obligations. One of them was every document still waiting for normalization. Canonical assessment then hands off to `normalization_generation` only after its cursor passes the whole selected scope.
+
+On the installed Mac, the `lervo` repository had a clean working tree and no open canonicalization candidates. Even so, all 1,291 of its assessment paths came from normalization debt (12-22 04:03Z baseline). A canonical workset holds at most three sources under the delegation ceilings. Each workset needs an assessment, an independent review, and an integration. One obligation moved its cursor from 0 to 8 between 04:11Z and 07:58Z on 12-21. Settled dispositions rose from 1 to 15 between 12-19 and 12-22, while normalization debt rose from 1,275 to 1,306.
+
+From the first recorded convergence event on 11-28 through 12-22, no obligation recorded a `normalization_generation`, `normalization_review`, `normalization_apply`, or `lifecycle_verification` stage. Debt never fell on any day. Provider calls went to unchanged, committed documents only because they had not been normalized yet. ADR-0445 itself says such files should consume no provider review.
+
+## Decision
+
+- A document that only waits for normalization is not a semantic assessment obligation. The baseline selects assessment paths from current Git changes, unresolved change events, historical obligations, and open canonicalization candidate bindings.
+- A pending document that also has one of those obligations stays in the assessment scope, so a changed document is still assessed before an obligation moves on to normalization.
+- Normalization debt is still counted in `debtCounts.normalization` and bound in the debt digest through `normalizationPaths`. The normalization stages take it with their own independent generator, reviewer, exact target hashes, and apply fences. Full currency still requires current normalization records.
+- Settled dispositions, carried progress, and the ADR-0435 handoff after a canonical rejection are unchanged.
+
+## Failure and privacy
+
+No event, field, or failure code changes. When the canonical scope is empty, assessment records its existing `empty_scope` proof with no provider call, and the obligation goes on to normalization through the existing stage chain.
+
+## Verification
+
+- A focused baseline test commits a document that waits for normalization and has no other obligation, and shows it is not an assessment path while it still counts as normalization debt. After an edit makes it a Git change, it becomes an assessment path.
+- The canonical rejection tests no longer expect the committed `docs/specs/runtime.md` in a canonical workset. Their rejected sources are new or edited documents, and the halving case writes four of them so the workset still halves from four to two to one.
+- Installed verification: on a build with this change, the `lervo` repository records a `normalization_generation` stage, and its normalization debt count falls over one measured day.
