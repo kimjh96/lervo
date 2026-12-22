@@ -1,10 +1,12 @@
-<!-- lervo-release package="@lervo/ade" version="0.27.11" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.27.12" schema="1" -->
 
-Needs the Lervo CLI 0.72.0 or later.
+Needs the Lervo CLI 0.105.2 or later.
 
 ## What's changed
 
-- A resident core that cannot be started now writes its cause to the session host's diagnostics log as core.not_started, and the sidebar's Lervo could not start detail names that code, such as core_program_not_found, instead of only core_unavailable.
-- A session host started without the login shell's PATH, as after a slow boot, is replaced once the shell answers, and a slow shell is asked again instead of leaving Lervo unable to find lervo.
-- Each unsaved-work line in the conversation now shows the failure's fixed code, or says that no code says why, instead of only the turn-end line doing so.
-- The unrecorded-turn notice shows the core's fixed code beside its words, or says that no code says why.
+- A reader resting at the top of the loaded conversation stays on their line when the agent adds a reply, instead of moving back by the reply's height.
+- Reading up a long conversation no longer jumps as rows and earlier pages load: the list keeps the row being read in place, and a tool line, a failed command, or a notice opens its details under it.
+- Removing a workspace now says when it may hold the only copy of something, such as another repository in an ignored folder, and removes nothing then.
+- The conversation list is built anew as a virtual list laid out from its top.
+- The conversation list keeps the reader's place the way the reference chat list does, with the virtualizer's own size adjustments and none of the list's earlier correction logic.
+- The shell's tests write their stand-in programs from a child process, so starting one on Linux no longer fails with Text file busy; the app itself is unchanged.

@@ -92,13 +92,16 @@ export class RoomLook implements PartedLook {
     this.room.cutOffs.among(roots);
     return roots.flatMap((root): Part[] => {
       let read = false;
+      // Both parts go by the time the first began, so a time that passes between them is not lost.
+      let since = "";
       return [
         async () => {
+          since = this.room.ports.now();
           read = await this.settleWaits(root);
           return [];
         },
         // Records that did not read a moment ago were reported then.
-        async () => (read ? this.calls(root) : this.timeOfOwed(root)),
+        async () => (read ? this.calls(root, since) : this.timeOfOwed(root, since)),
       ];
     });
   }
@@ -141,27 +144,27 @@ export class RoomLook implements PartedLook {
   }
 
   /** The second part: its calls due now, on the records as they are after what came between. */
-  private async calls(root: string): Promise<readonly RoomDelivery[]> {
-    if (!(await this.ready(root))) return this.timeOfOwed(root);
+  private async calls(root: string, since: string): Promise<readonly RoomDelivery[]> {
+    if (!(await this.ready(root))) return this.timeOfOwed(root, since);
     const ledger = await this.read(root);
     if (ledger === null) return [];
-    this.timed(ledger);
+    this.timed(ledger, since);
     return this.room.deliveries.due(root, ledger, this.contexts, (step, run) =>
       this.cost.time(root, step, run),
     );
   }
 
   /** A repository still owed gives out nothing, but its next time may be what settles it. */
-  private async timeOfOwed(root: string): Promise<readonly RoomDelivery[]> {
+  private async timeOfOwed(root: string, since: string): Promise<readonly RoomDelivery[]> {
     const ledger = this.owed.has(root)
       ? await this.room.ports.ledger(root).catch(() => null)
       : null;
-    if (ledger !== null) this.timed(ledger);
+    if (ledger !== null) this.timed(ledger, since);
     return [];
   }
 
-  private timed(ledger: WorkLedger): void {
-    const at = nextRecordTimeOf(ledger, this.room.ports.now());
+  private timed(ledger: WorkLedger, since: string): void {
+    const at = nextRecordTimeOf(ledger, since);
     if (at !== null && (this.nextAt === null || at < this.nextAt)) this.nextAt = at;
   }
 }

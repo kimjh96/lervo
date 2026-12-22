@@ -78,6 +78,7 @@ export function plainShape<V>(): LayerShape<V> {
 export const WORK_LEDGER_MAPS = [
   "records",
   "called",
+  "calledPlace",
   "sessions",
   "undelivered",
   "causedBy",
@@ -85,6 +86,7 @@ export const WORK_LEDGER_MAPS = [
   "notByWorker",
   "deliveredFrom",
   "causes",
+  "actedRevision",
   "changedAt",
   "resultsGiven",
   "resultOfVerdict",

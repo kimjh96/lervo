@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WorktreeState } from "../src/conversation-worktree-state.js";
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
+import { readLeftWorktrees } from "../src/hosted-workspace-left-worktrees.js";
 import {
   closeUnusedPlace,
   retireHostedWorkspace,
@@ -65,6 +66,8 @@ function effects(state: {
   carryFails?: boolean;
   /** Whether ending the conversation's claims fails. */
   releaseFails?: boolean;
+  /** Whether what was said on the open work cannot be kept. */
+  wordsFail?: boolean;
   /** Whether handing the work on fails. */
   leaveFails?: boolean;
 }) {
@@ -134,6 +137,10 @@ function effects(state: {
         return state.states?.shift() ?? REMOVE;
       },
       title: async () => "Fix the build",
+      keepWords: async () => {
+        if (state.wordsFail === true)
+          throw Object.assign(new Error("not kept"), { code: "conversation_not_recorded" });
+      },
       kept: async (_launch, { reason, closed, agentLeft }) =>
         void reports.push(
           `${closed ? "left" : "open"} ${reason}${agentLeft === true ? " by its agent" : ""}`,
@@ -149,7 +156,7 @@ function effects(state: {
           undo: async () => void changes.push(`forgot ${worktree}`),
         };
       },
-      leave: async (_root, workspaceId) => {
+      leave: async (_root, { workspaceId }) => {
         if (state.leaveFails === true) throw new Error("the store does not write");
         reports.push(`handed on ${workspaceId}`);
       },
@@ -459,6 +466,13 @@ describe("closing a finished conversation (ADR-0700)", () => {
     expect(reports).toEqual(["left not_removed", "not open", "handed on wsp_a"]);
   });
 
+  it("removes nothing when what was said on its work cannot be kept (ADR-0879)", async () => {
+    const { port, changes, reports } = effects({ finished: true, wordsFail: true });
+    await expect(close(port)).rejects.toMatchObject({ code: "conversation_not_recorded" });
+    expect(changes).toEqual([]);
+    expect(reports).toEqual(["open not_removed"]);
+  });
+
   it("changes nothing while work is open", async () => {
     const { port, changes, reports, checks } = effects({ finished: false });
     await expect(close(port)).rejects.toMatchObject({ code: "conversation_not_finished" });
@@ -663,5 +677,62 @@ describe("an owner's removal of a conversation with members (ADR-0884)", () => {
     ]);
     const { port: none } = effects({});
     expect(await retireHostedWorkspace("wsp_a", none)).not.toHaveProperty("leftWorktrees");
+  });
+
+  describe("names the folders it left when asked again", () => {
+    const elsewhere = {
+      [launch.branch]: ["/old/fix"],
+      "lervo/machining-fix-abc123": ["/old/member"],
+    };
+    const left = {
+      workspaceId: "wsp_a",
+      leftWorktrees: [
+        { workspaceId: "wsp_member", path: "/old/member" },
+        { workspaceId: "wsp_a", path: "/old/fix" },
+      ],
+    };
+
+    it("after the work could not be handed on", async () => {
+      const { port } = effects({ ...withMember, elsewhere, leaveFails: true });
+      await expect(retireHostedWorkspace("wsp_a", port)).rejects.toMatchObject({
+        code: "work_not_handed_on",
+      });
+      expect(await readLeftWorktrees("wsp_a", port)).toEqual(left);
+    });
+
+    it("after a removal that stopped part way", async () => {
+      const { port, changes } = effects({
+        ...withMember,
+        elsewhere,
+        states: [REMOVE, REMOVE, REMOVE, leave],
+      });
+      await expect(retireHostedWorkspace("wsp_a", port)).rejects.toMatchObject({
+        code: "workspace_partly_removed",
+      });
+      const before = [...changes];
+      expect(await readLeftWorktrees("wsp_a", port)).toEqual(left);
+      expect(changes).toEqual(before);
+    });
+
+    it("after a removal whose answer was lost", async () => {
+      const { port } = effects({ ...withMember, elsewhere });
+      const answer = await retireHostedWorkspace("wsp_a", port);
+      expect(await readLeftWorktrees("wsp_a", port)).toEqual({
+        workspaceId: "wsp_a",
+        leftWorktrees: answer.leftWorktrees,
+      });
+    });
+
+    it("and says that there is none, or that the workspace is unknown", async () => {
+      const { port } = effects({});
+      expect(await readLeftWorktrees("wsp_a", port)).toEqual({
+        workspaceId: "wsp_a",
+        leftWorktrees: [],
+      });
+      const unknown = { ...port, latestLaunch: async () => null };
+      await expect(readLeftWorktrees("wsp_a", unknown)).rejects.toMatchObject({
+        code: "workspace_not_found",
+      });
+    });
   });
 });

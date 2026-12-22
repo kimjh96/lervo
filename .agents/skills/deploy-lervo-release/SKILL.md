@@ -126,6 +126,8 @@ A writer-1 repository has no saved coordinate, so it cannot stay on 0.77.x with 
 3. Move the host's knowledge store directory aside.
 4. Lower the CLI last, as above. Then start the same unit again: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist` on macOS, because `bootout` removed its registration. On a local-only checkout, 0.76.0's resident then activates its own target, 16. A Node-served checkout's resident never activates a writer, so run `lervo upgrade` there, or resume the follower with `lervo host upgrade --follow --resume`, to reach 16.
 
+Rollback after 0.105.2: once any repository records a workstream revision with 0.105.2 or later, the rollback floor is 0.105.2. That release drops the snapshot's `notes` ([ADR-0866](../../../docs/decisions/execution/applications/0866-retire-workstream-notes.md)), and 0.105.1 refuses such a snapshot. Moving `current.json` aside does not help: 0.105.1 then also refuses to read, start, or update a workstream. Reading with 0.105.2 changes nothing. Agents record revisions during normal work, so expect the floor to apply soon after the install. Fix a fault in 0.105.2 or later with a new release, not with `--rollback`. The `events.sqlite` copies taken before the install are a last resort: no one has tested restoring them, and they lose every event recorded since.
+
 ## Order across hosts
 
 Readers update before writers, because `lervo upgrade` activates new event schema versions only after every configured reader supports them.

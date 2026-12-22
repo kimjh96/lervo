@@ -314,6 +314,19 @@ export const providerListResultSchema = {
   },
 } as const;
 
+/** Folders a removal leaves, each with the workspace whose branch it is of. */
+const leftWorktreesSchema = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["workspaceId", "path"],
+    properties: {
+      workspaceId: identifierSchema,
+      path: { type: "string", maxLength: 4096 },
+    },
+  },
+} as const;
+
 /**
  * `workspace.retire`: what retiring a workspace removed. The core removes a clean worktree, and
  * the branch only when its commits are already on the default branch; it keeps everything else.
@@ -346,18 +359,20 @@ export const workspaceRetireResultSchema = {
      * name, but stand where Lervo makes no worktree. Lervo never removes them. Absent when there
      * is none.
      */
-    leftWorktrees: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["workspaceId", "path"],
-        properties: {
-          workspaceId: identifierSchema,
-          path: { type: "string", maxLength: 4096 },
-        },
-      },
-    },
+    leftWorktrees: leftWorktreesSchema,
   },
+} as const;
+
+/**
+ * `workspace.left`: the folders `workspace.retire` names as `leftWorktrees`, read again without
+ * changing anything. A failed or unanswered removal names none, so the interface asks here, also
+ * once the workspace has left the list (ADR-0884). Empty when there is none.
+ */
+export const workspaceLeftResultSchema = {
+  title: "WorkspaceLeftResult",
+  type: "object",
+  required: ["workspaceId", "leftWorktrees"],
+  properties: { workspaceId: identifierSchema, leftWorktrees: leftWorktreesSchema },
 } as const;
 
 export type WorkspaceSummary = FromSchema<typeof workspaceSummarySchema>;
@@ -370,5 +385,6 @@ export type ProviderCapabilities = FromSchema<typeof providerCapabilitiesSchema>
 export type ProviderSummary = FromSchema<typeof providerSummarySchema>;
 export type ProviderListResult = FromSchema<typeof providerListResultSchema>;
 export type WorkspaceRetireResult = FromSchema<typeof workspaceRetireResultSchema>;
+export type WorkspaceLeftResult = FromSchema<typeof workspaceLeftResultSchema>;
 export type WorkspaceRenameResult = FromSchema<typeof workspaceRenameResultSchema>;
 export type WorkspacePinResult = FromSchema<typeof workspacePinResultSchema>;

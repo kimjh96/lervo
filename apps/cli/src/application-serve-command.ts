@@ -18,6 +18,7 @@ import { WorkspaceTranscripts } from "./workspace-transcript-service.js";
 import { recordHostedTurnUsage } from "./hosted-turn-usage-events.js";
 import { reconcileExitedSession } from "./conversation-turn-reconciliation.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
+import { readLeftWorktrees } from "./hosted-workspace-left-worktrees.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
 import { hostLeftWorktreeRetry, retryLeftWorktrees } from "./left-worktree-retry.js";
@@ -81,6 +82,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   readTranscript: (workspaceId, read) => transcripts.read(workspaceId, read),
   retireWorkspace: (workspaceId, options) =>
     retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), options),
+  leftWorktrees: (workspaceId) => readLeftWorktrees(workspaceId, hostedWorkspaceRetireEffects()),
   restoreWorkspace: (workspaceId) =>
     restoreRetiredWorkspace(workspaceId, workspaceRestoreEffects()),
   recordSessionExit: async (sessionId, exitCode) => {
