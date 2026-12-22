@@ -152,6 +152,8 @@ export function workCallText(input: {
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each answer kept for this record since its last call that no question below holds. */
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
+  /** ADR-0882: the owner's words the record and its shown results come from, as lines. */
+  readonly ownerWords?: string | null;
   /** Each question it waited for that ended since its last call, in the order they ended. */
   readonly questions?: readonly QuestionTold[];
 }): string {
@@ -173,6 +175,7 @@ export function workCallText(input: {
       why(ledger, record, shown, nameOf, input.waitOutput ?? null),
     ].join("\n"),
   ];
+  if (input.ownerWords != null) lines.push(input.ownerWords);
   if (shown.length > 0)
     lines.push(
       `${MARK} Results:\n${shown.map((item) => result(ledger, item, landed, nameOf)).join("\n")}`,

@@ -110,6 +110,7 @@ export async function enqueueInstructionCapture(input: {
           turn: input.ownerTurn,
           precedingAgentTurn,
           messageId: input.messageId,
+          ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
           ...(input.saidAt === undefined ? {} : { saidAt: input.saidAt }),
           now: input.now,
         })
