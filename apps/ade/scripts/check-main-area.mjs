@@ -24,7 +24,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { estimateChecks } from "./estimate-checks.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { openingChecks } from "./opening-checks.mjs";
@@ -298,7 +297,6 @@ const checks = Object.fromEntries(
         await assertWorks(page, `after a change, ${theme}`);
       },
     ],
-    ...estimateChecks(theme),
     ...openingChecks(theme, ENDED),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
     [

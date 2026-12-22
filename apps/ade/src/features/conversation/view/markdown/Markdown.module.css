@@ -38,11 +38,6 @@
   background: var(--color-surface-code);
 }
 
-/* The browser gives `code` a face of its own, and two faces make a line taller than its token. */
-.code code {
-  font: inherit;
-}
-
 .inlineCode {
   padding-inline: var(--space-4);
   border-radius: calc(var(--radius-sm) / 2);

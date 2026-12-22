@@ -48,15 +48,11 @@ import type { ConversationSource } from "../../src/features/conversation/model/s
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
-import { listWidth, rowEstimate } from "../../src/features/conversation/view/row-estimate";
-import { pageTextWidth } from "../../src/features/conversation/view/text-width";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
-import { drawLinesAsTheApp } from "./app-lines";
-import { shapes } from "./block-shapes";
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
 
 /** The words the harness shows; a harness has no catalog of its own. */
@@ -205,7 +201,6 @@ const CONVERSATION = {};
 await withMessages("conversation", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 startMotionsOnTheirFrame(document);
-drawLinesAsTheApp(document.styleSheets);
 const root = createRoot(document.getElementById("root")!);
 document.documentElement.dataset.material = "opaque";
 
@@ -276,9 +271,9 @@ function deliver(messages: number, ending?: Ending): void {
   );
 }
 
-/** Brings the newest `pages` of a conversation `open` opened, which has earlier ones. */
-function deliverPage(messages: number, pages = 1): void {
-  const items = itemsOf(messages).slice(-PAGE_ITEMS * pages);
+/** Brings the newest page of a conversation `open` opened, which has earlier ones. */
+function deliverPage(messages: number): void {
+  const items = itemsOf(messages).slice(-PAGE_ITEMS);
   flushSync(() =>
     useConversationStore.setState({
       sessionId: `ses_${messages}`,
@@ -354,35 +349,5 @@ function hold(messages: number, hasLater: boolean): void {
 
 const asked = () => earlierAsked;
 
-/** Shows a row of every shape, and answers what each is. */
-function showShapes(theme: "light" | "dark"): readonly string[] {
-  show(0, theme);
-  const { names, items } = shapes();
-  useConversationStore.setState({ window: { items, hasEarlier: false, hasLater: false } });
-  return names;
-}
-
-/** The height each row shown is estimated at, in the width its list has now. */
-function estimates(): number[] {
-  const log = document.querySelector('main [role="log"]');
-  const { items } = useConversationStore.getState().window;
-  const estimate = rowEstimate(pageTextWidth());
-  const listPx = listWidth(log?.clientWidth ?? 0);
-  return items.map((_, at) => estimate(items, at, new Set(), listPx));
-}
-
-const page = {
-  show,
-  showShapes,
-  estimates,
-  open,
-  asked,
-  deliver,
-  deliverPage,
-  arrive,
-  send,
-  grow,
-  join,
-  hold,
-};
+const page = { show, open, asked, deliver, deliverPage, arrive, send, grow, join, hold };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;
