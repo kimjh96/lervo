@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f986aa709ed30c6746410555"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The daily owner rule report counts, per agent, the consequential actions no check finished in time, by cause, and whether a late check allowed or held them."

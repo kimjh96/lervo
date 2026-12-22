@@ -7,7 +7,8 @@
 // It lets the launch view and the sidebar's moved and unfolded rows end on their own fades, and sets a working
 // row's marks in the middle of their ring (`layout-marks.mjs`),
 // plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
-// and closes mention suggestions every way a person does (`layout-mentions.mjs`).
+// closes mention suggestions every way a person does (`layout-mentions.mjs`),
+// and keeps the header still under every refusal to remove a workspace (`layout-removal.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -19,6 +20,7 @@ import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { marksChecks } from "./layout-marks.mjs";
 import { mentionChecks } from "./layout-mentions.mjs";
+import { removalChecks } from "./layout-removal.mjs";
 import { runLayoutChecks } from "./layout-runner.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
@@ -34,4 +36,5 @@ await runLayoutChecks({
   ...marksChecks,
   ...arrivalChecks,
   ...mentionChecks,
+  ...removalChecks,
 });

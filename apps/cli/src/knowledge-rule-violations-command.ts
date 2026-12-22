@@ -13,6 +13,7 @@ import {
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RETENTION_MS,
   type TurnJudgmentEntry,
+  type TurnJudgmentViolation,
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
@@ -62,7 +63,7 @@ export interface RuleViolationsReport {
     at: string;
     agentId: string | null;
     ruleId: string;
-    kind: "message" | "action";
+    kind: TurnJudgmentViolation["kind"];
     index: number;
     quote: string;
     /** `first_stop` for what the first `Stop` judged; `after_hold` for what the turn wrote after. */
@@ -196,8 +197,7 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
   else {
     lines.push("Confirmed violations:");
     for (const item of report.violations) {
-      const what =
-        item.kind === "message" ? `message ${item.index + 1}` : `action ${item.index + 1}`;
+      const what = `${item.kind} ${item.index + 1}`;
       const outcome =
         item.found === "after_hold"
           ? item.held
