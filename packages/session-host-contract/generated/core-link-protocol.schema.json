@@ -777,6 +777,25 @@
               "maxLength": 4096
             }
           }
+        },
+        "leftWorktrees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "workspaceId",
+              "path"
+            ],
+            "properties": {
+              "workspaceId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          }
         }
       }
     },

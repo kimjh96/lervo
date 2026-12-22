@@ -43,3 +43,22 @@ export async function madeWorktreeOf(root: string, branch: string): Promise<stri
     if (listing.paths.has(path) || registered.has(await real(path))) return path;
   return null;
 }
+
+/**
+ * The folders on disk that have `branch` checked out, or bear its name, where Lervo makes no
+ * worktree: somebody's own, or one made before the workspaces home moved. Lervo removes none of
+ * them, so a removal names them.
+ */
+export async function worktreesElsewhere(root: string, branch: string): Promise<string[]> {
+  const listing = await listWorktrees(root);
+  const made = await Promise.all(madePaths(root, branch).map(real));
+  const name = basename(workspacePathFor(root, branch));
+  const elsewhere: string[] = [];
+  for (const path of listing.paths) {
+    if (listing.byBranch.get(branch) !== path && basename(path) !== name) continue;
+    // One whose folder is gone only waits for Git to prune it.
+    const worktree = await realpath(path).catch(() => null);
+    if (worktree !== null && !made.includes(worktree)) elsewhere.push(worktree);
+  }
+  return elsewhere;
+}

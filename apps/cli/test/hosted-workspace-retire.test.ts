@@ -55,8 +55,12 @@ function effects(state: {
   finished?: boolean | boolean[];
   /** What each look at a worktree finds, one after the other; it may go once they run out. */
   states?: WorktreeState[];
-  /** Whether Git refuses to remove the worktree. */
-  removeFails?: boolean;
+  /** Whether Git refuses to remove the worktree, or only the one at that path. */
+  removeFails?: boolean | string;
+  /** The worktree of a member's branch, when it is not the conversation's own. */
+  memberWorktree?: string;
+  /** The folders of each branch that stand where Lervo makes none. */
+  elsewhere?: Record<string, string[]>;
   /** Whether Lervo's own files do not move out of the worktree. */
   carryFails?: boolean;
   /** Whether ending the conversation's claims fails. */
@@ -79,7 +83,13 @@ function effects(state: {
     sessionsOf: async () => ["session-a", "session-b"],
     membersOf: async (workspaceId) => state.members?.[workspaceId] ?? [],
     repositoryRoot: async (projectId) => (projectId === "prj_1" ? "/repo" : null),
-    worktreeOf: async () => (state.worktree === undefined ? "/repo-wt/fix" : state.worktree),
+    worktreeOf: async (_root, branch) =>
+      branch !== launch.branch && state.memberWorktree !== undefined
+        ? state.memberWorktree
+        : state.worktree === undefined
+          ? "/repo-wt/fix"
+          : state.worktree,
+    worktreesElsewhere: async (_root, branch) => state.elsewhere?.[branch] ?? [],
     inUse: async () =>
       (state.inUse ?? false) || (kept && state.usedAfterKeep === true) || leaving-- > 0,
     hasChanges: async () => state.changes ?? false,
@@ -91,7 +101,8 @@ function effects(state: {
       return { ref: `refs/lervo/retired-changes/${workspaceId}`, restore: "git worktree add" };
     },
     removeWorktree: async (_root, worktree, force) => {
-      if (state.removeFails === true) throw new Error("git refused");
+      if (state.removeFails === true || state.removeFails === worktree)
+        throw new Error("git refused");
       changes.push(`worktree ${worktree}${force ? " --force" : ""}`);
     },
     branchExists: async () => state.branch ?? true,
@@ -589,5 +600,68 @@ describe("closing one place its agent left (ADR-0869)", () => {
     });
     expect(changes).toEqual([]);
     expect(reports).toEqual([]);
+  });
+});
+
+describe("an owner's removal of a conversation with members (ADR-0884)", () => {
+  const withMember = {
+    members: { [launch.workspaceId]: ["wsp_member"] },
+    memberWorktree: "/repo-wt/member",
+  };
+
+  it.each([
+    ["holds the only copy of something", { states: [REMOVE, leave] }, "workspace_holds_only_copy"],
+    [
+      "stands where Lervo did not make it",
+      { worktree: null, conversationWorktree: "/own/fix" },
+      "workspace_worktree_unresolved",
+    ],
+  ])("removes no member when the conversation's own folder %s", async (_what, state, code) => {
+    const { port, changes } = effects({ ...withMember, ...state });
+    await expect(retireHostedWorkspace("wsp_a", port)).rejects.toMatchObject({ code });
+    expect(changes).toEqual([]);
+  });
+
+  it("looks at each worktree first, and again right before it goes", async () => {
+    const { port, checks } = effects(withMember);
+    await retireHostedWorkspace("wsp_a", port);
+    const each = ["/repo-wt/member", "/repo-wt/fix"];
+    expect(checks).toEqual([...each, ...each]);
+  });
+
+  it("says what went when something stops it after a member's folder is gone", async () => {
+    const { port } = effects({ ...withMember, states: [REMOVE, REMOVE, REMOVE, leave] });
+    const error: unknown = await retireHostedWorkspace("wsp_a", port).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "workspace_partly_removed",
+      details: {
+        workspaceId: "wsp_a",
+        reason: "workspace_holds_only_copy",
+        removed: ["/repo-wt/member"],
+        path: "/repo-wt/fix",
+      },
+    });
+    expect((error as Error).message).toContain("removed /repo-wt/member");
+  });
+
+  it("keeps the plain failure when no folder had gone", async () => {
+    const { port } = effects({ ...withMember, removeFails: "/repo-wt/member" });
+    await expect(retireHostedWorkspace("wsp_a", port)).rejects.toThrow("git refused");
+  });
+
+  it("names every folder it left because Lervo did not make it there", async () => {
+    const { port } = effects({
+      ...withMember,
+      elsewhere: {
+        [launch.branch]: ["/old/fix"],
+        "lervo/machining-fix-abc123": ["/old/member"],
+      },
+    });
+    expect((await retireHostedWorkspace("wsp_a", port)).leftWorktrees).toEqual([
+      { workspaceId: "wsp_member", path: "/old/member" },
+      { workspaceId: "wsp_a", path: "/old/fix" },
+    ]);
+    const { port: none } = effects({});
+    expect(await retireHostedWorkspace("wsp_a", none)).not.toHaveProperty("leftWorktrees");
   });
 });

@@ -103,9 +103,11 @@ describe("a folder of somebody's own that has a workspace's branch checked out",
       vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "workspaces"));
       vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "..", "state"));
       const effects = effectsFor(root, branch);
-      expect(await retireHostedWorkspace(`wsp_${"3".repeat(24)}`, effects, options)).toMatchObject({
+      const workspaceId = `wsp_${"3".repeat(24)}`;
+      expect(await retireHostedWorkspace(workspaceId, effects, options)).toMatchObject({
         worktree: "absent",
         branch: "kept",
+        leftWorktrees: [{ workspaceId, path: own }],
       });
       expect(await readFile(join(own, "README.md"), "utf8")).toBe("hello\n");
       expect(git(own, "branch", "--show-current")).toBe(branch);
@@ -125,6 +127,27 @@ describe("a folder of somebody's own that has a workspace's branch checked out",
     expect(await worktreeOf(root, branch)).toBe(made);
     git(root, "worktree", "remove", made);
     expect(await worktreeOf(root, branch)).toBeNull();
+  });
+});
+
+describe("a worktree made before the workspaces home moved", () => {
+  it("is named by the branch it has or by its folder's name, and Lervo's own is not", async () => {
+    const { root, worktree: other, branch } = await repository();
+    const elsewhere = () => hostedWorkspaceRetireEffects().worktreesElsewhere(root, branch);
+    git(root, "worktree", "remove", other);
+    vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "before"));
+    const made = workspacePathFor(root, branch);
+    git(root, "worktree", "add", "-q", made, branch);
+    expect(await elsewhere()).toEqual([]);
+
+    vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "after"));
+    expect(await elsewhere()).toEqual([made]);
+    git(made, "switch", "-q", "--detach");
+    expect(await elsewhere()).toEqual([made]);
+
+    // Git still lists it, but there is no folder left to name.
+    await rm(made, { recursive: true });
+    expect(await elsewhere()).toEqual([]);
   });
 });
 

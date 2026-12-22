@@ -22,7 +22,7 @@ import { hostedSessionsOfWorkspace, memberWorkspacesOf } from "./hosted-launch-c
 import { hostedSessionSettingsDirectory } from "./hosted-session-settings.js";
 import type { WorkspaceRetireEffects } from "./hosted-workspace-retire.js";
 import { branchMergedIntoDefault } from "./hosted-branch-merged.js";
-import { madeWorktreeOf } from "./made-worktrees.js";
+import { madeWorktreeOf, worktreesElsewhere } from "./made-worktrees.js";
 import { keepRetiredChanges } from "./retired-workspace-changes.js";
 import { worktreeOfBranch } from "./workspace-start-effects.js";
 
@@ -94,6 +94,7 @@ export function hostedWorkspaceRetireEffects(): WorkspaceRetireEffects {
       return registrations.find((entry) => entry.projectId === projectId)?.repositoryRoot ?? null;
     },
     worktreeOf: madeWorktreeOf,
+    worktreesElsewhere,
     async inUse(worktree) {
       const target = await realpath(worktree).catch(() => resolve(worktree));
       return (await processDirectories()).some(

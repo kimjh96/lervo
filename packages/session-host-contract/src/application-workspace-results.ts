@@ -326,7 +326,7 @@ export const workspaceRetireResultSchema = {
     workspaceId: identifierSchema,
     /** `absent` when it was already gone, `kept` when its conversation closed and it was left. */
     worktree: { type: "string", enum: ["removed", "absent", "kept"] },
-    /** `kept` when the branch holds commits the default branch lacks. */
+    /** `kept` when the branch holds commits the default branch lacks, or a folder has it checked out. */
     branch: { type: "string", enum: ["deleted", "kept", "absent"] },
     /**
      * The copy of the changes a workspace removed with them had: its ref, such as
@@ -339,6 +339,22 @@ export const workspaceRetireResultSchema = {
       properties: {
         ref: { type: "string", maxLength: 128 },
         restore: { type: "string", maxLength: 4096 },
+      },
+    },
+    /**
+     * Folders that have the branch of the conversation or of a member checked out, or bear its
+     * name, but stand where Lervo makes no worktree. Lervo never removes them. Absent when there
+     * is none.
+     */
+    leftWorktrees: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["workspaceId", "path"],
+        properties: {
+          workspaceId: identifierSchema,
+          path: { type: "string", maxLength: 4096 },
+        },
       },
     },
   },

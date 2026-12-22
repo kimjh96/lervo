@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_37aa8f48af49776c8b1cee4b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Look at every folder of a conversation before the owner's removal takes the first, say what went when it stops later, and name folders Lervo leaves"

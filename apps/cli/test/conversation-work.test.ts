@@ -158,6 +158,7 @@ async function setup() {
     membersOf: async () => [],
     repositoryRoot: async () => root,
     worktreeOf: async (_root, branch) => (branch === "lervo/sub-abcdef" ? worktree : null),
+    worktreesElsewhere: async () => [],
     inUse: async () => false,
     hasChanges: async (path) => git(path, "status", "--porcelain") !== "",
     keepChanges: async () => {
