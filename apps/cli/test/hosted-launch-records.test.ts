@@ -377,6 +377,67 @@ describe("the records of a file that does not read as a whole", () => {
     expect(await sessions(path)).toHaveLength(HOSTED_LAUNCH_RECORD_LIMIT - 1);
   });
 
+  it("leave out one joined from the front of a record and the back of another", async () => {
+    const ended = { ...record(2), retiredAt: "2026-12-01" };
+    const path = await tornFile([lead, ended, record(3), record(5)], (text) => {
+      const front = text.indexOf('"argumentDigest"');
+      return cutLast(text.slice(0, front) + text.slice(text.indexOf('"provider"', front)));
+    });
+    expect(await sessions(path)).toEqual(["session-3"]);
+    await recordHostedLaunch(path, record(4));
+    expect(await sessions(path)).toEqual(["session-3", "session-4"]);
+  });
+
+  it("keep one whose nested object and strings hold colons", async () => {
+    const based = {
+      ...lead,
+      branch: "lervo/a: b",
+      terminalHooks: { events: ["Stop: {x}"], via: "cli" as const },
+    };
+    const path = await tornFile([based, record(2)], cutLast);
+    expect(await sessions(path)).toEqual(["session-1"]);
+  });
+
+  it("list a continued session again when the session that took its place is lost", async () => {
+    const own = (index: number, extra: Partial<HostedLaunchRecord> = {}) => ({
+      ...record(index, lead.workspaceId),
+      agentId: "agt_sena",
+      ...extra,
+    });
+    const path = await tornFile([own(1, { continuedBy: "session-2" }), own(2)], cutLast);
+    expect(await sessions(path)).toEqual(["session-1"]);
+    await recordHostedLaunch(path, record(4));
+    expect(await sessions(path)).toEqual(["session-1", "session-4"]);
+  });
+
+  it("keep a continued session hidden only while a later session of the agent there came back", async () => {
+    const own = (index: number, extra: Partial<HostedLaunchRecord> = {}) => ({
+      ...record(index, lead.workspaceId),
+      agentId: "agt_sena",
+      ...extra,
+    });
+    const chain = [
+      own(1, { continuedBy: "session-2" }),
+      own(2, { continuedBy: "session-3" }),
+      own(3),
+    ];
+    const last = await tornFile([...chain, record(4)], cutLast);
+    expect(await sessions(last)).toEqual(["session-3"]);
+    const middle = await tornFile([...chain, record(4)], (text) =>
+      text.replace('"session-2",\n      "provider"', '"session-2,\n      "provider"'),
+    );
+    expect(await sessions(middle)).toEqual(["session-3", "session-4"]);
+    // An earlier session of the agent took no one's place either.
+    const earlier = await tornFile([own(1), own(2, { continuedBy: "session-3" }), own(3)], cutLast);
+    expect(await sessions(earlier)).toEqual(["session-1", "session-2"]);
+    // Another agent's later session in the workspace takes no one's place.
+    const other = await tornFile(
+      [own(1, { continuedBy: "session-2" }), own(3, { agentId: "agt_mira" }), own(2)],
+      cutLast,
+    );
+    expect(await sessions(other)).toEqual(["session-1", "session-3"]);
+  });
+
   it("are in both places until the write replaces them, so a process may end in between", async () => {
     const path = await tornFile([lead, member], cutLast);
     const torn = await readFile(path, "utf8");
