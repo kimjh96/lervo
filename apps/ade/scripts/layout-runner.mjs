@@ -40,7 +40,6 @@ const standing = (page) => {
         clientHeight: scroller?.clientHeight ?? null,
         live: scroller?.dataset.live ?? null,
         rows: log.querySelectorAll("[data-index]").length,
-        last: log.querySelector("[data-last]") !== null,
       });
     })
     .catch((error) => `unknown (${String(error)})`);

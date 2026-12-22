@@ -2,7 +2,6 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { useMemo, useState } from "react";
 
 import { itemsOver } from "../model/items-over";
-import { showsNothing } from "../model/shown-items";
 
 /**
  * The items a window shows. A row depends on the items before it: its spacing and speaker line on
@@ -41,20 +40,3 @@ export function useOver(items: readonly ConversationItem[]): ReadonlySet<string>
 
 /** No item over. */
 const NONE_OVER: ReadonlySet<string> = new Set();
-
-/**
- * The item of the row that ends the conversation, or null while later items are still to load: its
- * last row that shows something. A turn's end mark or the core's backed names after a reply draw
- * nothing, so the reply before them is the end; marking the mark left the reply's 14 px below it
- * and the line 34 px under the reply (Orin on #1394).
- */
-export function useEndRow(
-  shown: readonly ConversationItem[],
-  over: ReadonlySet<string>,
-  hasLater: boolean,
-): string | null {
-  return useMemo(
-    () => (hasLater ? null : (shown.findLast((item) => !showsNothing(item, over))?.itemId ?? null)),
-    [shown, over, hasLater],
-  );
-}

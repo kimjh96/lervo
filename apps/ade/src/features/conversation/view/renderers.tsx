@@ -192,7 +192,7 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
   return (
     <Presence enterOnMount={false}>
       {over ? null : (
-        <div className={styles.ending} data-row-room="">
+        <div className={styles.ending}>
           <NoticeLine item={item} />
         </div>
       )}
