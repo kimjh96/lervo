@@ -123,13 +123,15 @@ export async function lintDocumentDrift(input: {
     git: gitDocumentStalenessPort(input.root),
     now: input.now ?? new Date(),
   });
+  const { stale: verificationDue, ...counts } = report.counts;
   return {
     issues: [...issues, ...documentStalenessLintIssues(report, record)],
     documentStaleness: {
       coverage: report.coverage,
       status: report.status,
       currentRevision: report.currentRevision,
-      ...report.counts,
+      ...counts,
+      verificationDue,
     },
   };
 }

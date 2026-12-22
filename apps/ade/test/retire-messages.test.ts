@@ -39,6 +39,9 @@ describe("what removing a workspace says when the core refuses", () => {
     expect(say("workspace.retire.failed.workspace_integration_pending")).toBe(
       "A change from this workspace is waiting to be integrated. Remove it after it integrates.",
     );
+    expect(say("workspace.retire.failed.workspace_partly_removed")).toBe(
+      "Lervo removed some of this workspace&#x27;s folders and could not remove the rest. Try again. (workspace_partly_removed)",
+    );
     expect(say("workspace.retire.failed.workspace_worktree_unresolved")).toBe(
       "This workspace&#x27;s folder was moved or switched to another branch. Remove that folder, then try again.",
     );

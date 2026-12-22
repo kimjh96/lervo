@@ -38,6 +38,7 @@ export function healthyProjection(): RepositoryHealthProjectionV1 {
     }),
     freshness: healthyMeasure({
       stale: 0,
+      verificationDue: 0,
       evaluated: 10,
       unevaluated: 0,
       unknown: 0,

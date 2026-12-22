@@ -1,0 +1,323 @@
+{
+  "about": "The pushes that merged #2011 and #2030 on 2026-12-22: `git diff --name-only`, and the changed entries of each list with their neighbours from the real files. `open` holds pull requests open at each push with the paths they changed as read later that day.",
+  "pushes": [
+    {
+      "merged": 2011,
+      "push": {
+        "before": "da361e5bcaeb0608cb1308f810bc97440193ace4",
+        "after": "531b43b47140592b331d975b51b773d0ee3ebc18"
+      },
+      "changed": [
+        ".changes/relint_8a498f4ffbf8069b3d5fbc13.yaml",
+        ".lervo/knowledge/document-layout.yaml",
+        ".prettierignore",
+        "docs/decisions/coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md",
+        "docs/decisions/coordination/sync/knowledge-ownership/seeding-a-missing-host.md",
+        "docs/decisions/knowledge/repository/0185-profiled-provider-instruction-bridge.md",
+        "docs/decisions/knowledge/repository/entrypoints/0872-plan-the-instruction-bridge-after-migration-creates-agents.md",
+        "docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/lifecycle-ordering-and-settlement.md",
+        "docs/specs/repository-knowledge-entrypoints-and-continuation/entrypoints-and-bridges.md",
+        "packages/repository-knowledge-runtime/src/delegation-seeding.ts",
+        "packages/repository-knowledge-runtime/src/lifecycle-final.ts",
+        "packages/repository-knowledge-runtime/src/lifecycle-next-plan.ts",
+        "packages/repository-knowledge-runtime/test/lifecycle-missing-canonical.test.ts",
+        "packages/repository-knowledge/src/instruction-bridge.ts",
+        "packages/repository-knowledge/src/knowledge-currency.ts",
+        "packages/repository-knowledge/test/instruction-bridge-missing-canonical.test.ts",
+        "scripts/code-convention-reviews.json",
+        "scripts/quality/function-length-baseline.json"
+      ],
+      "lists": {
+        ".prettierignore": {
+          "before": "node_modules/\n\n# lervo:begin knowledge-format-frozen schema=2\n# Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.\n# sha256:b9c37b16d1b4b554f85e142f6843b13af4819ffb23900fa6a6ea84b99047f128\n/docs/decisions/coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md\n# sha256:db0df0666edae9cf32d2f744a9daa7ed718d86b769211fcb7ae7876eae7e6ce3\n/docs/decisions/coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md\n# sha256:837be91ca016d9a74559ec0d304451f6df7f7dee6d4bbfa380860563ea4f7b9e\n/docs/decisions/coordination/sync/0477-carry-delegation-bound-definitions-across-hosts.md\n# sha256:2f43189c5a9410e6ee0e59c4f07c237d0feba6b32f8bb92336d47d74faaca85f\n/docs/decisions/knowledge/repository/0179-bounded-parser-grade-css-symbol-units.md\n# sha256:ac4b3b1c0d6b6cfd115d7ba2d30936953941556d691537f4ccc4a556fa12ea47\n/docs/decisions/knowledge/repository/0185-profiled-provider-instruction-bridge.md\n# sha256:126e8e6b1f32c7b32e062b1d3ec8391b7348b894715c3605d2d857ac58434e65\n/docs/decisions/knowledge/repository/0188-command-driven-repository-layout-migration.md\n# sha256:c715a4b9597fefafaa29bea0eb6c99627be1c38c1c8c607e0e2ae87dbd13e7d8\n/docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/integration-preflight.md\n# sha256:613ab4ac3789e135d5972e755170d30f024f448ad37245b7d6c1c059cfe127da\n/docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/lifecycle-ordering-and-settlement.md\n# sha256:ce76cf6eb60d643feeee13118e3b995b8613b32dab311d6af2fe7c27292583b6\n/docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/output-selection-and-git-mutation.md\n# lervo:end knowledge-format-frozen\n",
+          "after": "node_modules/\n\n# lervo:begin knowledge-format-frozen schema=2\n# Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.\n# sha256:b9c37b16d1b4b554f85e142f6843b13af4819ffb23900fa6a6ea84b99047f128\n/docs/decisions/coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md\n# sha256:837be91ca016d9a74559ec0d304451f6df7f7dee6d4bbfa380860563ea4f7b9e\n/docs/decisions/coordination/sync/0477-carry-delegation-bound-definitions-across-hosts.md\n# sha256:2f43189c5a9410e6ee0e59c4f07c237d0feba6b32f8bb92336d47d74faaca85f\n/docs/decisions/knowledge/repository/0179-bounded-parser-grade-css-symbol-units.md\n# sha256:126e8e6b1f32c7b32e062b1d3ec8391b7348b894715c3605d2d857ac58434e65\n/docs/decisions/knowledge/repository/0188-command-driven-repository-layout-migration.md\n# sha256:c715a4b9597fefafaa29bea0eb6c99627be1c38c1c8c607e0e2ae87dbd13e7d8\n/docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/integration-preflight.md\n# sha256:ce76cf6eb60d643feeee13118e3b995b8613b32dab311d6af2fe7c27292583b6\n/docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/output-selection-and-git-mutation.md\n# lervo:end knowledge-format-frozen\n"
+        },
+        "scripts/quality/function-length-baseline.json": {
+          "before": "{\n  \"schemaVersion\": 1,\n  \"limit\": 150,\n  \"functions\": {\n    \"packages/repository-knowledge-runtime/src/full-cycle-admission.ts:acquireFullCycleAdmission\": 162,\n    \"packages/repository-knowledge-runtime/src/lifecycle-final.ts:verifyConvergenceLifecycle\": 310,\n    \"packages/repository-knowledge-runtime/src/lifecycle-prefix.ts:prepareConvergenceLifecycle\": 204\n  }\n}\n",
+          "after": "{\n  \"schemaVersion\": 1,\n  \"limit\": 150,\n  \"functions\": {\n    \"packages/repository-knowledge-runtime/src/full-cycle-admission.ts:acquireFullCycleAdmission\": 162,\n    \"packages/repository-knowledge-runtime/src/lifecycle-final.ts:verifyConvergenceLifecycle\": 293,\n    \"packages/repository-knowledge-runtime/src/lifecycle-prefix.ts:prepareConvergenceLifecycle\": 204\n  }\n}\n"
+        }
+      },
+      "open": [
+        {
+          "number": 2032,
+          "files": [
+            ".changes/ade/relint_72403295a2700ce6e0b29113.yaml",
+            ".changes/relint_37aa8f48af49776c8b1cee4b.yaml",
+            ".lervo/knowledge/document-layout.yaml",
+            "apps/ade/src/features/workspace-header/view/RemovalRefusal.tsx",
+            "apps/ade/src/i18n/generated/en/workspace-header.json",
+            "apps/ade/src/i18n/messages.en.json",
+            "apps/ade/test/retire-messages.test.ts",
+            "apps/cli/src/application-serve-command.ts",
+            "apps/cli/src/conversation-closing.ts",
+            "apps/cli/src/conversation-finished.ts",
+            "apps/cli/src/core-link-commands.ts",
+            "apps/cli/src/core-link-handlers.ts",
+            "apps/cli/src/hosted-launch-conversations.ts",
+            "apps/cli/src/hosted-launch-records.ts",
+            "apps/cli/src/hosted-launch-retention.ts",
+            "apps/cli/src/hosted-workspace-close-removal.ts",
+            "apps/cli/src/hosted-workspace-left-worktrees.ts",
+            "apps/cli/src/hosted-workspace-location.ts",
+            "apps/cli/src/hosted-workspace-owner-removal.ts",
+            "apps/cli/src/hosted-workspace-retire-effects.ts",
+            "apps/cli/src/hosted-workspace-retire.ts",
+            "apps/cli/src/made-worktrees.ts",
+            "apps/cli/src/workspace-list-service.ts",
+            "apps/cli/src/workspace-retire-command.ts",
+            "apps/cli/src/workspace-start-effects.ts",
+            "apps/cli/src/workspace-worktree.ts",
+            "apps/cli/test/conversation-work.test.ts",
+            "apps/cli/test/core-link-server.test.ts",
+            "apps/cli/test/hosted-launch-retention.test.ts",
+            "apps/cli/test/hosted-workspace-retire-effects.test.ts",
+            "apps/cli/test/hosted-workspace-retire.test.ts",
+            "docs/decisions/coordination/work-records/0867-look-at-a-worktree-its-owner-removes-as-at-a-finished-one.md",
+            "docs/decisions/coordination/work-records/workspace-folders/0884-look-at-every-folder-before-an-owners-removal-takes-the-first.md",
+            "docs/specifications/execution/product-surfaces/ade-coordination.md",
+            "docs/specifications/execution/product-surfaces/ade-core-link.md",
+            "docs/specifications/execution/product-surfaces/ade-sessions.md",
+            "packages/session-host-contract/generated/core-link-protocol.schema.json",
+            "packages/session-host-contract/generated/core-link-request-validator.js",
+            "packages/session-host-contract/src/application-results.ts",
+            "packages/session-host-contract/src/application-workspace-results.ts",
+            "packages/session-host-contract/src/protocol-document.ts"
+          ]
+        },
+        {
+          "number": 2031,
+          "files": [
+            ".changes/relint_aa0c0bbc6b765dc434fd5a78.yaml",
+            "apps/cli/src/work-answer-words.ts",
+            "apps/cli/src/work-call-text.ts",
+            "apps/cli/test/work-closed-words.test.ts",
+            "docs/specifications/knowledge/work-records/reach.md"
+          ]
+        },
+        {
+          "number": 2041,
+          "files": [
+            ".changes/relint_a1c9de6210ea3e3e3af90b0b.yaml",
+            ".prettierignore",
+            "apps/cli/src/workstream-repository-head.ts",
+            "apps/cli/test/workstream-repository-head.test.ts",
+            "docs/specifications/execution/stage-observation-and-performance/terminal-preparation-and-snapshots.md",
+            "docs/specs/background-knowledge-convergence/runtime/cli-wrappers/watch-and-cleanup.md",
+            "packages/orchestrator/src/repository-snapshot-git-ignored.ts",
+            "packages/orchestrator/src/repository-snapshot-git-run.ts",
+            "packages/orchestrator/src/repository-snapshot-git.ts",
+            "packages/orchestrator/src/repository-snapshot.ts",
+            "packages/orchestrator/test/repository-snapshot-git-head-answer.test.ts",
+            "packages/orchestrator/test/repository-snapshot-git-ignored.test.ts",
+            "packages/orchestrator/test/repository-snapshot-git-run.test.ts",
+            "scripts/quality/function-length-baseline.json"
+          ]
+        },
+        {
+          "number": 2026,
+          "files": [
+            ".changes/relint_8033846a05427f6e16f5665a.yaml",
+            "apps/cli/src/event-contract-command.ts",
+            "apps/cli/src/work-call-made.ts",
+            "apps/cli/src/work-call-text.ts",
+            "apps/cli/src/work-command-moves.ts",
+            "apps/cli/src/work-origin-words-text.ts",
+            "apps/cli/src/work-origin-words.ts",
+            "apps/cli/src/work-room-port-contract.ts",
+            "apps/cli/src/work-room-ports.ts",
+            "apps/cli/test/cli.test.ts",
+            "apps/cli/test/event-contract-command.test.ts",
+            "apps/cli/test/work-origin-words.test.ts",
+            "apps/cli/test/work-room.test.ts",
+            "apps/node-runtime/test/health.test.ts",
+            "docs/decisions/coordination/work-records/0882-carry-the-owners-words-with-handed-work.md",
+            "docs/distribution/event-contract-command.md",
+            "docs/specifications/execution/events-and-privacy/event-envelope-compatibility.md",
+            "docs/specifications/knowledge/instruction-capture/runtime.md",
+            "docs/specifications/knowledge/work-records.md",
+            "packages/diagnostics/test/trace-capabilities-report.test.ts",
+            "packages/event-contract/src/event-chain.ts",
+            "packages/event-contract/src/event-schema-versions.ts",
+            "packages/event-contract/test/event-reader-capabilities.test.ts",
+            "packages/event-contract/test/event-reader.test.ts",
+            "packages/repository-knowledge-runtime/src/index.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-owner-turn.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-queue.ts",
+            "packages/repository-knowledge-runtime/src/work-record-store.ts",
+            "packages/repository-knowledge-runtime/test/owner-words-to.test.ts",
+            "packages/repository-knowledge-runtime/test/work-record-store.test.ts",
+            "packages/repository-knowledge/src/work-record-moves.ts",
+            "packages/repository-knowledge/src/work-record-owner-acts.ts",
+            "packages/repository-knowledge/src/work-record.ts",
+            "packages/repository-knowledge/test/work-record-origin.test.ts",
+            "packages/schemas/src/event-writer-coordinate.ts",
+            "packages/schemas/src/event.ts",
+            "packages/schemas/src/work-record-event.ts",
+            "packages/schemas/test/event-compatibility.test.ts",
+            "packages/schemas/test/event-envelope-factoring.test.ts",
+            "scripts/code-convention-reviews.json",
+            "scripts/distribution/test/coordinate-data-validators.test.mjs",
+            "scripts/shared/schema-validator-contract.mjs"
+          ]
+        }
+      ]
+    },
+    {
+      "merged": 2030,
+      "push": {
+        "before": "531b43b47140592b331d975b51b773d0ee3ebc18",
+        "after": "9d2c36f62117966a93ac3676f4e506d6499ca288"
+      },
+      "changed": [
+        ".changes/relint_87e869e00a040fd5cb786cf2.yaml",
+        ".changes/relint_ae539ebed28706aad9d014c7.yaml",
+        ".prettierignore",
+        "apps/cli/src/terminal-repository-change.ts",
+        "apps/cli/src/terminal-stop-observation.ts",
+        "apps/cli/src/terminal-turn-authored-files.ts",
+        "apps/cli/test/terminal-repository-change.test.ts",
+        "apps/cli/test/terminal-turn-authored-files.test.ts",
+        "apps/cli/test/terminal-turn-end-deadline-steps.test.ts",
+        "apps/cli/test/terminal-turn-knowledge-use.test.ts",
+        "docs/decisions/execution/grounding/0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md",
+        "docs/specifications/execution/events-and-privacy/terminal-observations/context-reference-and-turn-evidence.md",
+        "docs/specifications/execution/repository-change-adapter-boundaries/terminal-turns.md",
+        "scripts/quality/function-length-baseline.json"
+      ],
+      "lists": {
+        ".prettierignore": {
+          "before": "node_modules/\n\n# lervo:begin knowledge-format-frozen schema=2\n# Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.\n# sha256:c0965835fc37f7163965d6f2fc28a228ec6396b9ea85879e6aa71ce3961c99ea\n/docs/specifications/execution/repository-change-adapter-boundaries/managed-runs.md\n# sha256:047243e99809233f88587b602c39b123e55a10633963e4278c0ebf706445ef2d\n/docs/specifications/execution/repository-change-adapter-boundaries/terminal-turns.md\n# sha256:3b4d45e80cc963be02056dd8c9986aae2722579d68fc5d6d72ad95c0eb723484\n# lervo:end knowledge-format-frozen\n",
+          "after": "node_modules/\n\n# lervo:begin knowledge-format-frozen schema=2\n# Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.\n# sha256:c0965835fc37f7163965d6f2fc28a228ec6396b9ea85879e6aa71ce3961c99ea\n/docs/specifications/execution/repository-change-adapter-boundaries/managed-runs.md\n# sha256:72bcb4bdfe3b11da049062e1b5309a84f2fcf6298a2feb8a59f4a83a8431ff06\n/docs/specifications/execution/repository-change-adapter-boundaries/terminal-turns.md\n# sha256:3b4d45e80cc963be02056dd8c9986aae2722579d68fc5d6d72ad95c0eb723484\n# lervo:end knowledge-format-frozen\n"
+        },
+        "scripts/quality/function-length-baseline.json": {
+          "before": "{\n  \"schemaVersion\": 1,\n  \"limit\": 150,\n  \"functions\": {\n    \"apps/cli/src/terminal-lifecycle-inspection.ts:inspectTerminalLifecycle\": 178,\n    \"apps/cli/src/terminal-stop-observation.ts:recordObservedTerminalTurn\": 168,\n    \"apps/cli/src/upgrade-apply.ts:applyRepositoryUpgrade\": 152\n  }\n}\n",
+          "after": "{\n  \"schemaVersion\": 1,\n  \"limit\": 150,\n  \"functions\": {\n    \"apps/cli/src/terminal-lifecycle-inspection.ts:inspectTerminalLifecycle\": 178,\n    \"apps/cli/src/terminal-stop-observation.ts:recordObservedTerminalTurn\": 167,\n    \"apps/cli/src/upgrade-apply.ts:applyRepositoryUpgrade\": 152\n  }\n}\n"
+        }
+      },
+      "open": [
+        {
+          "number": 2032,
+          "files": [
+            ".changes/ade/relint_72403295a2700ce6e0b29113.yaml",
+            ".changes/relint_37aa8f48af49776c8b1cee4b.yaml",
+            ".lervo/knowledge/document-layout.yaml",
+            "apps/ade/src/features/workspace-header/view/RemovalRefusal.tsx",
+            "apps/ade/src/i18n/generated/en/workspace-header.json",
+            "apps/ade/src/i18n/messages.en.json",
+            "apps/ade/test/retire-messages.test.ts",
+            "apps/cli/src/application-serve-command.ts",
+            "apps/cli/src/conversation-closing.ts",
+            "apps/cli/src/conversation-finished.ts",
+            "apps/cli/src/core-link-commands.ts",
+            "apps/cli/src/core-link-handlers.ts",
+            "apps/cli/src/hosted-launch-conversations.ts",
+            "apps/cli/src/hosted-launch-records.ts",
+            "apps/cli/src/hosted-launch-retention.ts",
+            "apps/cli/src/hosted-workspace-close-removal.ts",
+            "apps/cli/src/hosted-workspace-left-worktrees.ts",
+            "apps/cli/src/hosted-workspace-location.ts",
+            "apps/cli/src/hosted-workspace-owner-removal.ts",
+            "apps/cli/src/hosted-workspace-retire-effects.ts",
+            "apps/cli/src/hosted-workspace-retire.ts",
+            "apps/cli/src/made-worktrees.ts",
+            "apps/cli/src/workspace-list-service.ts",
+            "apps/cli/src/workspace-retire-command.ts",
+            "apps/cli/src/workspace-start-effects.ts",
+            "apps/cli/src/workspace-worktree.ts",
+            "apps/cli/test/conversation-work.test.ts",
+            "apps/cli/test/core-link-server.test.ts",
+            "apps/cli/test/hosted-launch-retention.test.ts",
+            "apps/cli/test/hosted-workspace-retire-effects.test.ts",
+            "apps/cli/test/hosted-workspace-retire.test.ts",
+            "docs/decisions/coordination/work-records/0867-look-at-a-worktree-its-owner-removes-as-at-a-finished-one.md",
+            "docs/decisions/coordination/work-records/workspace-folders/0884-look-at-every-folder-before-an-owners-removal-takes-the-first.md",
+            "docs/specifications/execution/product-surfaces/ade-coordination.md",
+            "docs/specifications/execution/product-surfaces/ade-core-link.md",
+            "docs/specifications/execution/product-surfaces/ade-sessions.md",
+            "packages/session-host-contract/generated/core-link-protocol.schema.json",
+            "packages/session-host-contract/generated/core-link-request-validator.js",
+            "packages/session-host-contract/src/application-results.ts",
+            "packages/session-host-contract/src/application-workspace-results.ts",
+            "packages/session-host-contract/src/protocol-document.ts"
+          ]
+        },
+        {
+          "number": 2031,
+          "files": [
+            ".changes/relint_aa0c0bbc6b765dc434fd5a78.yaml",
+            "apps/cli/src/work-answer-words.ts",
+            "apps/cli/src/work-call-text.ts",
+            "apps/cli/test/work-closed-words.test.ts",
+            "docs/specifications/knowledge/work-records/reach.md"
+          ]
+        },
+        {
+          "number": 2041,
+          "files": [
+            ".changes/relint_a1c9de6210ea3e3e3af90b0b.yaml",
+            ".prettierignore",
+            "apps/cli/src/workstream-repository-head.ts",
+            "apps/cli/test/workstream-repository-head.test.ts",
+            "docs/specifications/execution/stage-observation-and-performance/terminal-preparation-and-snapshots.md",
+            "docs/specs/background-knowledge-convergence/runtime/cli-wrappers/watch-and-cleanup.md",
+            "packages/orchestrator/src/repository-snapshot-git-ignored.ts",
+            "packages/orchestrator/src/repository-snapshot-git-run.ts",
+            "packages/orchestrator/src/repository-snapshot-git.ts",
+            "packages/orchestrator/src/repository-snapshot.ts",
+            "packages/orchestrator/test/repository-snapshot-git-head-answer.test.ts",
+            "packages/orchestrator/test/repository-snapshot-git-ignored.test.ts",
+            "packages/orchestrator/test/repository-snapshot-git-run.test.ts",
+            "scripts/quality/function-length-baseline.json"
+          ]
+        },
+        {
+          "number": 2026,
+          "files": [
+            ".changes/relint_8033846a05427f6e16f5665a.yaml",
+            "apps/cli/src/event-contract-command.ts",
+            "apps/cli/src/work-call-made.ts",
+            "apps/cli/src/work-call-text.ts",
+            "apps/cli/src/work-command-moves.ts",
+            "apps/cli/src/work-origin-words-text.ts",
+            "apps/cli/src/work-origin-words.ts",
+            "apps/cli/src/work-room-port-contract.ts",
+            "apps/cli/src/work-room-ports.ts",
+            "apps/cli/test/cli.test.ts",
+            "apps/cli/test/event-contract-command.test.ts",
+            "apps/cli/test/work-origin-words.test.ts",
+            "apps/cli/test/work-room.test.ts",
+            "apps/node-runtime/test/health.test.ts",
+            "docs/decisions/coordination/work-records/0882-carry-the-owners-words-with-handed-work.md",
+            "docs/distribution/event-contract-command.md",
+            "docs/specifications/execution/events-and-privacy/event-envelope-compatibility.md",
+            "docs/specifications/knowledge/instruction-capture/runtime.md",
+            "docs/specifications/knowledge/work-records.md",
+            "packages/diagnostics/test/trace-capabilities-report.test.ts",
+            "packages/event-contract/src/event-chain.ts",
+            "packages/event-contract/src/event-schema-versions.ts",
+            "packages/event-contract/test/event-reader-capabilities.test.ts",
+            "packages/event-contract/test/event-reader.test.ts",
+            "packages/repository-knowledge-runtime/src/index.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-owner-turn.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-queue.ts",
+            "packages/repository-knowledge-runtime/src/work-record-store.ts",
+            "packages/repository-knowledge-runtime/test/owner-words-to.test.ts",
+            "packages/repository-knowledge-runtime/test/work-record-store.test.ts",
+            "packages/repository-knowledge/src/work-record-moves.ts",
+            "packages/repository-knowledge/src/work-record-owner-acts.ts",
+            "packages/repository-knowledge/src/work-record.ts",
+            "packages/repository-knowledge/test/work-record-origin.test.ts",
+            "packages/schemas/src/event-writer-coordinate.ts",
+            "packages/schemas/src/event.ts",
+            "packages/schemas/src/work-record-event.ts",
+            "packages/schemas/test/event-compatibility.test.ts",
+            "packages/schemas/test/event-envelope-factoring.test.ts",
+            "scripts/code-convention-reviews.json",
+            "scripts/distribution/test/coordinate-data-validators.test.mjs",
+            "scripts/shared/schema-validator-contract.mjs"
+          ]
+        }
+      ]
+    }
+  ]
+}
