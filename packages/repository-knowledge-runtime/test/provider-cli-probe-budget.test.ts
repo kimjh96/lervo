@@ -228,7 +228,7 @@ console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:10,output_
         expect.objectContaining({ provider: "claude", reason, resetAt: null }),
       );
     expect(result.projection.providers).toContainEqual(
-      expect.objectContaining({ provider: "claude", admitted: false, reason: null }),
+      expect.objectContaining({ provider: "claude", admitted: false, reason: "provider_paused" }),
     );
     const runner = await createNoCapabilityProviderJsonRunner(
       backgroundProviderOptions({
