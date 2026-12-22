@@ -15,7 +15,7 @@ Each command that changes a record notes it in the conversation's profile, and t
 
 ## What happens to it
 
-Closing a conversation and removing its worktree are two things.
+Closing a conversation and removing its worktree are two things. A close removes only a worktree at a path Lervo makes for the branch, never a folder that only has the branch checked out.
 
 | State                                                               | Conversation            | Worktree             |
 | ------------------------------------------------------------------- | ----------------------- | -------------------- |
