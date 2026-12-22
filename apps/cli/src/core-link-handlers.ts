@@ -19,7 +19,11 @@ import type { RoomJoinKnowledge } from "./room-session-choice.js";
 import type { RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { RelationOf } from "./room-crossed-relation.js";
-import type { RoomAnswersResult, WorkReadResult } from "@lervo/session-host-contract";
+import type {
+  RoomAnswersResult,
+  WorkReadResult,
+  WorkspaceLeftResult,
+} from "@lervo/session-host-contract";
 
 import type { ListChange, ListChangeWatch } from "./core-link-list-changes.js";
 import type { TurnCheckRetryPorts } from "./turn-check-retry.js";
@@ -44,6 +48,8 @@ export interface CoreLinkHandlers {
     workspaceId: string,
     options: { discardChanges: boolean; finished: boolean },
   ): Promise<object>;
+  /** Names the folders a removal of the workspace leaves, and changes nothing (ADR-0884). */
+  leftWorktrees?(workspaceId: string): Promise<WorkspaceLeftResult>;
   /**
    * Opens a new workspace with a retired workspace's kept changes (Lervo ADE sessions, "Restoring
    * a removed workspace").

@@ -1,5 +1,3 @@
-import { convergenceStopShownEventSchemaVersion } from "@lervo/event-contract";
-
 import {
   HEALTH_ACTIVITY_WINDOW_MS,
   recordedConvergenceStops,
@@ -45,8 +43,9 @@ export function longestRecentStop(
 /**
  * A stop counts as shown from the first turn prepared during it whose context carried a
  * convergence stop line. The line names knowledge as stopped, so it is about every stop open then.
- * The stream cannot say, so the result is null, when the stop began before the retained turns or
- * a turn before the first shown one was written below schema 27, which records no line.
+ * The stream cannot say, so the result is null, when the window's turns were not all read, the
+ * stop began before the retained turns, or a turn before the first shown one was written below
+ * schema 27, which records no line.
  */
 export function stopReporting(
   history: HealthEventHistory,
@@ -54,17 +53,17 @@ export function stopReporting(
   endMilliseconds: number,
   now: Date,
 ): StopReporting | null {
+  if (!history.activityComplete) return null;
   const since = Date.parse(stop.since);
   if (since < now.getTime() - HEALTH_ACTIVITY_WINDOW_MS) return null;
-  const turns = history.events
-    .filter((event) => event.type === "terminal.context.prepared")
-    .map((event) => ({ event, at: Date.parse(event.occurredAt) }))
+  const turns = history.activity
+    .filter((turn) => turn.type === "terminal.context.prepared")
+    .map((turn) => ({ turn, at: Date.parse(turn.occurredAt) }))
     .filter(({ at }) => at >= since && at <= endMilliseconds)
     .sort((left, right) => left.at - right.at);
-  for (const { event, at } of turns) {
-    if (event.schemaVersion < convergenceStopShownEventSchemaVersion) return null;
-    if ((event.payload as { convergenceStopShown?: unknown }).convergenceStopShown !== undefined)
-      return { reportedAt: event.occurredAt, unreportedMilliseconds: at - since };
+  for (const { turn, at } of turns) {
+    if (turn.stopShown === null) return null;
+    if (turn.stopShown) return { reportedAt: turn.occurredAt, unreportedMilliseconds: at - since };
   }
   return { reportedAt: null, unreportedMilliseconds: endMilliseconds - since };
 }
