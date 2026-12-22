@@ -1,6 +1,6 @@
-// A removal the core refuses, in the conversation's header (ADE craft rules, 17). The scripted core
-// refuses every removal with `workspace_holds_only_copy`, whose sentence is the header's longest,
-// so this scene shows whether it reads whole and whether the title and the marks beside it stay.
+// A removal the core refuses, under the conversation's header (ADE craft rules, 17). The scripted
+// core refuses every removal with `workspace_holds_only_copy`, the longest refusal, so this scene
+// shows whether it reads whole and whether the header's title and trash button stay.
 
 import {
   HISTORY,
@@ -50,7 +50,7 @@ export async function removalRefused(size: "opened" | "smallest"): Promise<Repor
       ) ?? null,
   );
   confirm.click();
-  const alert = await waitFor(() => document.querySelector<HTMLElement>('main [role="alert"]'));
+  const alert = await waitFor(() => document.querySelector<HTMLElement>('[role="alert"]'));
   await rest();
   return {
     windowWidth: innerWidth,

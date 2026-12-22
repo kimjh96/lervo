@@ -1,6 +1,6 @@
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useCallback, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
-import { Button, InlineAlert, Presence, TrashIcon, Waiting } from "@lervo/ui";
+import { Button, Presence, TrashIcon, Waiting } from "@lervo/ui";
 
 import {
   RequestFailure,
@@ -9,6 +9,7 @@ import {
   useSessionHost,
 } from "../../../ports";
 import { type RetireStep, retireWorkspace } from "../../workspaces";
+import { type Refusal, RemovalRefusal } from "./RemovalRefusal";
 import styles from "./WorkspaceControls.module.css";
 
 type Step =
@@ -16,7 +17,7 @@ type Step =
   /** `discard` asks to remove the workspace with the changes the core refused it for. */
   | { kind: "asking"; discard: boolean }
   | { kind: "waiting"; step: RetireStep }
-  | { kind: "failed"; code: string };
+  | { kind: "failed"; refusal: Refusal };
 
 /** What Lervo is doing at each step, in place of the question once it is answered. */
 const stepMessages: Readonly<Record<RetireStep, MessageDescriptor>> = {
@@ -24,35 +25,26 @@ const stepMessages: Readonly<Record<RetireStep, MessageDescriptor>> = {
   removing: { id: "workspace.retire.removing" },
 };
 
-/** The refusals a person can act on; any other code shows the generic text with the code. */
-const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
-  workspace_in_use: { id: "workspace.retire.failed.workspace_in_use" },
-  workspace_has_changes: { id: "workspace.retire.failed.workspace_has_changes" },
-  workspace_changes_not_kept: { id: "workspace.retire.failed.workspace_changes_not_kept" },
-  workspace_nested_repository: { id: "workspace.retire.failed.workspace_nested_repository" },
-  workspace_holds_only_copy: { id: "workspace.retire.failed.workspace_holds_only_copy" },
-  session_stop_timeout: { id: "workspace.retire.failed.session_stop_timeout" },
-  workspace_integration_pending: { id: "workspace.retire.failed.workspace_integration_pending" },
-  workspace_worktree_unresolved: { id: "workspace.retire.failed.workspace_worktree_unresolved" },
-  application_timeout: { id: "workspace.retire.failed.application_timeout" },
-  application_unavailable: { id: "workspace.retire.failed.application_unavailable" },
-};
-
 /** The core's code for a refusal the session host passed on, or the session host's own code. */
-function refusal(failure: unknown): string {
+function codeOf(failure: unknown): string {
   if (!(failure instanceof RequestFailure)) return "session_host_unavailable";
   const core = failure.parameters.coreCode;
   return typeof core === "string" ? core : failure.code;
 }
+
+const refusalOf = (failure: unknown): Refusal => ({
+  code: codeOf(failure),
+  focusLost: document.activeElement === null || document.activeElement === document.body,
+});
 
 /**
  * The header's controls (Lervo ADE sessions, "Retiring a workspace"): when the core answers
  * `workspace.retire`, a quiet trash button. Pressing the trash button turns the
  * whole group into the question in place, with Cancel focused and Escape cancelling, and once
  * answered into what Lervo is doing, step by step. The group keeps its right edge while it changes,
- * so nothing beside it moves (ADE motion, "Changing in place"). The core refuses a workspace with
- * changes; the refusal offers to remove it with them, after asking again, and the core keeps a copy
- * of them first.
+ * so nothing beside it moves (ADE motion, "Changing in place"). A refusal brings the trash button
+ * back and says why in a popover under it (`RemovalRefusal`). For a workspace with changes it offers
+ * to remove it with them, after asking again, and the core keeps a copy of them first.
  */
 export function WorkspaceControls(props: { workspaceId: string; retirable: boolean }) {
   const intl = useIntl();
@@ -60,6 +52,13 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
   const commands = useApplicationCommands();
   const lists = useListCache();
   const [step, setStep] = useState<Step>({ kind: "idle" });
+  // The group at rest, which a refusal hangs from. While two groups cross in place, the one that
+  // leaves never takes the new one's place here.
+  const [resting, setResting] = useState<HTMLElement | null>(null);
+  const restingRef = useCallback((group: HTMLSpanElement) => {
+    setResting(group);
+    return () => setResting((current) => (current === group ? null : current));
+  }, []);
 
   const retire = (discardChanges: boolean) => {
     setStep({ kind: "waiting", step: "removing" });
@@ -70,7 +69,7 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
       workspaceId: props.workspaceId,
       discardChanges,
       onStep: (step) => setStep({ kind: "waiting", step }),
-    }).catch((failure: unknown) => setStep({ kind: "failed", code: refusal(failure) }));
+    }).catch((failure: unknown) => setStep({ kind: "failed", refusal: refusalOf(failure) }));
   };
   const cancelOnEscape = (event: KeyboardEvent) => {
     if (event.key === "Escape") setStep({ kind: "idle" });
@@ -78,67 +77,55 @@ export function WorkspaceControls(props: { workspaceId: string; retirable: boole
 
   const key = step.kind === "failed" ? "idle" : step.kind;
   return (
-    <Presence as="span" contentKey={key} justify="end">
-      {step.kind === "waiting" ? (
-        <Waiting label={intl.formatMessage(stepMessages[step.step])} justify="end" />
-      ) : step.kind === "asking" ? (
-        // The question's answers are buttons; Escape on either cancels.
-        // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-        <span className={styles.group} onKeyDown={cancelOnEscape}>
-          <span className={styles.text}>
-            {step.discard
-              ? intl.formatMessage({ id: "workspace.retire.questionWithChanges" })
-              : intl.formatMessage({ id: "workspace.retire.question" })}
+    <>
+      <Presence as="span" contentKey={key} justify="end">
+        {step.kind === "waiting" ? (
+          <Waiting label={intl.formatMessage(stepMessages[step.step])} justify="end" />
+        ) : step.kind === "asking" ? (
+          // The question's answers are buttons; Escape on either cancels.
+          // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+          <span className={styles.group} onKeyDown={cancelOnEscape}>
+            <span className={styles.text}>
+              {step.discard
+                ? intl.formatMessage({ id: "workspace.retire.questionWithChanges" })
+                : intl.formatMessage({ id: "workspace.retire.question" })}
+            </span>
+            <Button variant="secondary" onClick={() => retire(step.discard)}>
+              <FormattedMessage id="workspace.retire.confirm" />
+            </Button>
+            <Button
+              variant="quiet"
+              // The safe answer holds the focus, so Return never removes by accident.
+              takesFocus
+              onClick={() => setStep({ kind: "idle" })}
+            >
+              <FormattedMessage id="workspace.retire.cancel" />
+            </Button>
           </span>
-          <Button variant="secondary" onClick={() => retire(step.discard)}>
-            <FormattedMessage id="workspace.retire.confirm" />
-          </Button>
-          <Button
-            variant="quiet"
-            // The safe answer holds the focus, so Return never removes by accident.
-            takesFocus
-            onClick={() => setStep({ kind: "idle" })}
-          >
-            <FormattedMessage id="workspace.retire.cancel" />
-          </Button>
-        </span>
-      ) : (
-        <span className={styles.group}>
-          <Presence as="span">
-            {step.kind === "failed" ? (
-              <span className={styles.group}>
-                <InlineAlert size="meta">
-                  <FormattedMessage
-                    {...(failureMessages[step.code] ?? { id: "workspace.retire.failed.other" })}
-                    values={{ code: step.code }}
-                  />
-                </InlineAlert>
-                {/* The owner may remove it anyway; the core keeps a copy of the changes first. */}
-                {/* motion: Inline errors */}
-                {step.code === "workspace_has_changes" ? (
-                  <Button
-                    variant="quiet"
-                    onClick={() => setStep({ kind: "asking", discard: true })}
-                  >
-                    <FormattedMessage id="workspace.retire.withChanges" />
-                  </Button>
-                ) : null}
-              </span>
-            ) : null}
-          </Presence>
-          <Presence as="span">
-            {props.retirable ? (
-              <Button
-                variant="quiet"
-                label={intl.formatMessage({ id: "workspace.retire.action" })}
-                onClick={() => setStep({ kind: "asking", discard: false })}
-              >
-                <TrashIcon size="lg" />
-              </Button>
-            ) : null}
-          </Presence>
-        </span>
-      )}
-    </Presence>
+        ) : (
+          <span ref={restingRef} className={styles.group}>
+            <Presence as="span">
+              {props.retirable ? (
+                <Button
+                  variant="quiet"
+                  label={intl.formatMessage({ id: "workspace.retire.action" })}
+                  onClick={() => setStep({ kind: "asking", discard: false })}
+                >
+                  <TrashIcon size="lg" />
+                </Button>
+              ) : null}
+            </Presence>
+          </span>
+        )}
+      </Presence>
+      <RemovalRefusal
+        refusal={step.kind === "failed" ? step.refusal : null}
+        controls={resting}
+        onDismiss={() =>
+          setStep((current) => (current.kind === "failed" ? { kind: "idle" } : current))
+        }
+        onRemoveWithChanges={() => setStep({ kind: "asking", discard: true })}
+      />
+    </>
   );
 }
