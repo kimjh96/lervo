@@ -1,6 +1,7 @@
 // The layout check's folders a removal left (Lervo ADE sessions, "Retiring a workspace"): the note
 // says why they stay, names each one inside its place with the whole path as its tooltip, opens the
-// pressed one, and goes when the person dismisses it.
+// pressed one, and goes when the person dismisses it. When what a removal left could not be read, a
+// note says so with the code, and offers another read only where one can answer.
 /* global document -- handed to the page */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,8 +21,15 @@ const MANY = [
   "/Volumes/work/web-docs",
 ];
 
-const show = async (page, paths) => {
-  await page.evaluate((paths) => globalThis.__layout.leftFolders(paths), paths);
+const AGAIN = MESSAGES["start.unreadFolders.again"].defaultMessage;
+const CHECKING = MESSAGES["start.unreadFolders.checking"].defaultMessage;
+const unknown = (code) => [{ workspaceId: "wks_a", code }];
+
+const show = async (page, paths, unread = []) => {
+  await page.evaluate(
+    ([paths, unread]) => globalThis.__layout.leftFolders(paths, unread),
+    [paths, unread],
+  );
   await page.waitForTimeout(SETTLED_MS);
 };
 
@@ -73,6 +81,35 @@ export const leftFoldersChecks = {
     await show(page, MANY);
     await page.click(`[title="${MANY[2]}"]`);
     assert.deepEqual(await page.evaluate(() => globalThis.__layout.openedFolders), [MANY[2]]);
+    await page.getByRole("button", { name: DISMISS, exact: true }).click();
+    await page.waitForSelector('[role="status"]', { state: "detached", timeout: 1500 });
+  },
+  "folders a removal may have left are said to be unknown, with the code, whole": async (page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 700 });
+      for (const [code, buttons] of [
+        ["application_unavailable", [AGAIN, DISMISS]],
+        ["workspace_not_found", [DISMISS]],
+      ]) {
+        await show(page, [], unknown(code));
+        const seen = await note(page);
+        const where = `${code} at ${String(width)} px`;
+        const words = MESSAGES["start.unreadFolders"].defaultMessage.replace("{code}", code);
+        assert.equal(seen.sentence, words, where);
+        assert.equal(seen.cut, false, `${where}: the sentence is cut`);
+        assert.equal(seen.outside, 0, `${where}: a button stands outside the note`);
+        assert.deepEqual(await page.locator('[role="status"] button').allInnerTexts(), buttons);
+      }
+    }
+  },
+  "checking again names its wait, and an unknown note goes when dismissed": async (page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await show(page, [], unknown("application_timeout"));
+    await page.getByRole("button", { name: AGAIN, exact: true }).click();
+    await page.getByText(CHECKING).first().waitFor({ timeout: 1500 });
+    await page.getByRole("button", { name: AGAIN, exact: true }).waitFor({ state: "detached" });
+    await show(page, [], unknown("workspace_not_found"));
     await page.getByRole("button", { name: DISMISS, exact: true }).click();
     await page.waitForSelector('[role="status"]', { state: "detached", timeout: 1500 });
   },

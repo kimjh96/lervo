@@ -94,7 +94,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     // A store's server snapshot is its initial state, so the notes' readers stand in for it:
     // whether there is something to say is all the loader reads.
     const kept = { restore: null as string | null, uncertain: false, failure: null };
-    const left = { paths: [] as string[] };
+    const left = { paths: [] as string[], unread: [] as object[] };
     vi.doMock("../src/features/workspaces", () => ({
       useLeftFolders: <T>(select: (state: typeof left) => T) => select(left),
       useKeptChanges: <T>(select: (state: typeof kept) => T) => select(kept),
@@ -109,6 +109,9 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     kept.restore = "git stash apply kept";
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
     kept.restore = null;
+    left.unread = [{}];
+    expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
+    left.unread = [];
     left.paths = ["/work/web-fix"];
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
   });

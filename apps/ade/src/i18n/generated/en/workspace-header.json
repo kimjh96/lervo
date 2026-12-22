@@ -49,6 +49,12 @@
       "value": "The session did not stop in time. Try again."
     }
   ],
+  "workspace.retire.failed.work_not_handed_on": [
+    {
+      "type": 0,
+      "value": "Lervo removed this workspace but could not hand its work on. Remove it again to retry. (work_not_handed_on)"
+    }
+  ],
   "workspace.retire.failed.workspace_changes_not_kept": [
     {
       "type": 0,

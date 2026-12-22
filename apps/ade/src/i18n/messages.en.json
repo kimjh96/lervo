@@ -2133,7 +2133,19 @@
   },
   "start.leftFolders.dismiss": {
     "defaultMessage": "Dismiss",
-    "description": "Closes the note that names the folders Lervo left."
+    "description": "Closes the note that names the folders Lervo left, or the one that says they are not known."
+  },
+  "start.unreadFolders": {
+    "defaultMessage": "Lervo could not check whether a removal left folders on disk ({code}).",
+    "description": "Under the start card after a removal that failed or whose answer was lost, when reading the folders it left failed too; code is the core's or the transport's, such as application_timeout."
+  },
+  "start.unreadFolders.again": {
+    "defaultMessage": "Check again",
+    "description": "Asks once more which folders the removal left; shown only when asking again can succeed."
+  },
+  "start.unreadFolders.checking": {
+    "defaultMessage": "Checking for left folders",
+    "description": "While Lervo reads which folders a removal left."
   },
   "start.question": {
     "defaultMessage": "What should Lervo do?",
@@ -2198,6 +2210,10 @@
   "workspace.retire.failed.workspace_in_use": {
     "defaultMessage": "A process still runs in this workspace. Stop it and try again.",
     "description": "Removing refused because a process works in the workspace's folder."
+  },
+  "workspace.retire.failed.work_not_handed_on": {
+    "defaultMessage": "Lervo removed this workspace but could not hand its work on. Remove it again to retry. (work_not_handed_on)",
+    "description": "The workspace's folder is gone, but passing the conversation's open work to where it goes next failed. Removing it again tries that once more. The code in parentheses stays as it is."
   },
   "workspace.retire.failed.workspace_partly_removed": {
     "defaultMessage": "Lervo removed some of this workspace's folders and could not remove the rest. Try again. (workspace_partly_removed)",

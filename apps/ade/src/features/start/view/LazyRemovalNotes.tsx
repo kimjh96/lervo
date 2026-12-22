@@ -24,7 +24,7 @@ export function preloadRemovalNotes(): void {
  */
 export function RemovalNotes() {
   const kept = useKeptChanges((state) => keptNotice(state) !== null);
-  const left = useLeftFolders((state) => state.paths.length > 0);
+  const left = useLeftFolders((state) => state.paths.length + state.unread.length > 0);
   const shown = kept || left;
   const state = useViewChunk(chunk, shown);
   if (state.kind === "failed")

@@ -7,7 +7,7 @@ import {
 
 import { reloadWorkspaces } from "./controller";
 import { useKeptChanges } from "./kept-changes";
-import { noteLeftFolders } from "./left-folders";
+import { noteLeftFolders, readLeftFolders } from "./left-folders";
 import { useWorkspaceStore } from "./store";
 
 /** How long a stopped session may take to end: the session host's 8 s grace, with room. */
@@ -53,6 +53,17 @@ async function stopSession(host: SessionHost, sessionId: string): Promise<void> 
 
 /** Codes of a core that did not answer, which may still have done what it was asked. */
 const UNANSWERED = new Set(["application_timeout", "application_unavailable"]);
+
+/** Refusals that come after a folder went, whose answer names none of the folders it left. */
+const AFTER_REMOVING = new Set(["workspace_partly_removed", "work_not_handed_on"]);
+
+/** Whether a failed removal may have left folders that its failure cannot name (ADR-0884). */
+function mayHaveLeft(failure: unknown): boolean {
+  return (
+    failure instanceof RequestFailure &&
+    (UNANSWERED.has(failure.code) || AFTER_REMOVING.has(String(failure.parameters.coreCode)))
+  );
+}
 
 /**
  * Asks the core to remove the workspace, and answers what it kept, or null when the core did not
@@ -120,8 +131,13 @@ export async function retireWorkspace(input: {
     input.onStep?.("stopping");
   await Promise.all(sessionIds.map((sessionId) => stopSession(input.host, sessionId)));
   input.onStep?.("removing");
-  const result = await removed(input);
-  noteLeftFolders(result?.leftWorktrees ?? []);
+  // The read is not waited for: a loaded core may take long, and the outcome is known already.
+  const result = await removed(input).catch((failure: unknown) => {
+    if (mayHaveLeft(failure)) void readLeftFolders(input.commands, input.workspaceId);
+    throw failure;
+  });
+  if (result === null) void readLeftFolders(input.commands, input.workspaceId);
+  else noteLeftFolders(input.workspaceId, result.leftWorktrees ?? []);
   // Only a removal the person made keeps changes, so a finished sub-conversation's close, which
   // comes by itself, leaves what the last one kept on offer.
   if (input.finished !== true) {

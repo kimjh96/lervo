@@ -20,7 +20,7 @@ export {
   restoreRetryable,
   useKeptChanges,
 } from "./kept-changes";
-export { useLeftFolders } from "./left-folders";
+export { checkLeftFoldersAgain, unreadNotice, useLeftFolders } from "./left-folders";
 export { coalescedReload } from "./reloading";
 export { type RetireStep, retireWorkspace } from "./retire";
 export { finishedSubConversations, useClosesFinishedSubConversations } from "./finished";

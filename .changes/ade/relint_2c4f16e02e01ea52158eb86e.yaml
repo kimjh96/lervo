@@ -2,4 +2,4 @@
 "intentId": "relint_2c4f16e02e01ea52158eb86e"
 "package": "@lervo/ade"
 "impact": "patch"
-"summary": "The ADE names each folder Lervo left on disk after removing a workspace and opens it in Finder, and a finished sub-conversation closing by itself no longer takes away the offer to restore your changes."
+"summary": "The ADE names each folder Lervo left on disk after removing a workspace and opens it in Finder, says so when it could not check for such folders, and a finished sub-conversation closing by itself no longer takes away the offer to restore your changes."

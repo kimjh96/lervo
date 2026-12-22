@@ -275,7 +275,7 @@ function notice(): void {
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
       refuse: () => void;
-      leftFolders: (paths: readonly string[]) => void;
+      leftFolders: (paths: readonly string[], unread?: Parameters<typeof leftFolders>[3]) => void;
       openedFolders: string[];
     };
   }
@@ -297,9 +297,9 @@ function notice(): void {
   mentions: () => mentions(root, intl),
   removal: (code, held) => removal(root, intl, code, held),
   refuse,
-  leftFolders: (paths) => {
+  leftFolders: (paths, unread = []) => {
     openedFolders.length = 0;
-    leftFolders(root, intl, paths, (path) => openedFolders.push(path));
+    leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
   },
   openedFolders,
 };

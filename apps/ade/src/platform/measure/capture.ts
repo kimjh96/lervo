@@ -6,6 +6,7 @@
 import { startScreen, type Report } from "./page";
 import {
   folderLeft,
+  foldersUnread,
   HOLDS_ONLY_COPY,
   PARTLY_REMOVED,
   removalRefused,
@@ -49,4 +50,5 @@ export const captureScenes: Record<string, () => Promise<Report>> = {
   ...everyWindow("removal-refused", (size) => removalRefused(HOLDS_ONLY_COPY, size)),
   ...everyWindow("partly-removed", (size) => removalRefused(PARTLY_REMOVED, size)),
   ...everyWindow("folder-left", folderLeft),
+  ...everyWindow("folders-unread", foldersUnread),
 };

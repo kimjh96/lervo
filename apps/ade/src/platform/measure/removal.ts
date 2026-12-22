@@ -16,6 +16,8 @@ import {
 /** The header's words, as a person reads them ("workspace.retire.action", "…confirm"). */
 const REMOVE = '[aria-label="Remove workspace"]';
 const CONFIRM = "Remove";
+/** The sidebar's way to the start screen. */
+const NEW_WORK = "New work";
 
 const header = () => document.querySelector<HTMLElement>("main header");
 
@@ -37,6 +39,8 @@ export type WindowSize = "opened" | "smallest";
 interface Removed {
   readonly title: string;
   readonly project?: string;
+  /** It opens in the terminal, which has no reply field to wait for. */
+  readonly terminal?: true;
 }
 
 /** Refused with `workspace_holds_only_copy`, the longest refusal. */
@@ -46,6 +50,9 @@ export const PARTLY_REMOVED: Removed = { title: "Stream a long reply" };
 /** Removed, with a folder left. */
 const LEAVES_A_FOLDER: Removed = { title: "Tidy the deploy checks", project: "shiflo" };
 
+/** Removed without its work handed on, and the read of what it left fails. */
+const LEAVES_UNKNOWN: Removed = { title: "Echo in the terminal", terminal: true };
+
 /** Opens `workspace` in a window of `size`, and answers its trash button at rest. */
 async function opened(workspace: Removed, size: WindowSize): Promise<HTMLElement> {
   await startScreen();
@@ -54,7 +61,7 @@ async function opened(workspace: Removed, size: WindowSize): Promise<HTMLElement
     await invoke("measure_smallest");
   }
   await openWorkspace(workspace.title, workspace.project);
-  await replyField();
+  if (workspace.terminal !== true) await replyField();
   const remove = await waitFor(() => header()?.querySelector<HTMLElement>(REMOVE) ?? null);
   await rest();
   return remove;
@@ -104,5 +111,28 @@ export async function folderLeft(size: WindowSize): Promise<Report> {
     folder: edges(note),
     path: note.title,
     said: notice?.textContent ?? "",
+  };
+}
+
+/** Removes a workspace of which nothing says what it left, and reports the start screen's note. */
+export async function foldersUnread(size: WindowSize): Promise<Report> {
+  await confirmed(await opened(LEAVES_UNKNOWN, size));
+  const alert = await waitFor(() => document.querySelector<HTMLElement>('[role="alert"]'));
+  await rest();
+  const refusal = { refusal: edges(alert), refused: alert.textContent ?? "" };
+  const start = await waitFor(
+    () =>
+      [...document.querySelectorAll<HTMLElement>("nav button")].find((button) =>
+        (button.textContent ?? "").includes(NEW_WORK),
+      ) ?? null,
+  );
+  start.click();
+  const notice = await waitFor(() => document.querySelector<HTMLElement>('main [role="status"]'));
+  await rest();
+  return {
+    ...refusal,
+    windowWidth: innerWidth,
+    notice: edges(notice),
+    said: notice.textContent ?? "",
   };
 }

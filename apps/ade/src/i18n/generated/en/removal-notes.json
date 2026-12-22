@@ -120,5 +120,31 @@
       "type": 0,
       "value": "Dismiss"
     }
+  ],
+  "start.unreadFolders": [
+    {
+      "type": 0,
+      "value": "Lervo could not check whether a removal left folders on disk ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.unreadFolders.again": [
+    {
+      "type": 0,
+      "value": "Check again"
+    }
+  ],
+  "start.unreadFolders.checking": [
+    {
+      "type": 0,
+      "value": "Checking for left folders"
+    }
   ]
 }
