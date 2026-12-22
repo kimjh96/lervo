@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amends: [ADR-0785](../0785-count-review-ci-and-work-record-results-in-the-daily-owner-rule-report.md) ("review: a verdict names the rules it judged"), [work commands](../../../../specifications/knowledge/work-records/commands.md) (a verdict's rules), [approvals](../../../../specifications/knowledge/work-records/approvals.md) (what the requester's call says), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (review results, the daily report), [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (deriving scope: confidence and the check)
+Amends: [ADR-0785](../0785-count-review-ci-and-work-record-results-in-the-daily-owner-rule-report.md) ("review: a verdict names the rules it judged"), [work commands](../../../../specifications/knowledge/work-records/commands.md) (a verdict's rules), [approvals](../../../../specifications/knowledge/work-records/approvals.md) (what the requester's call says), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (review results, the daily report)
 Related: [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md), owner rules `rule_9936d27281e12b4a2528e9f9`, `rule_26281f8c0532b97305b79591`, `rule_aef224f32b419f422573acf9`, and `rule_71ba2fb394f82b0827829cd2`
 
 ## Context
@@ -35,16 +35,6 @@ Rules that do not read refuse it with `work_rule_unreadable`, and a change or fi
 
 Each answer is recorded once the verdict is written, as a `review` result of ADR-0785 with the new outcomes `untouched` and `unknown`, where given `evidence` of at most 1,000 characters, and for `unknown` its `reason`. The call that brings the verdict back names each kept and violated rule with its line, counts the rules not touched, and names each unknown rule with its reason; or it says "none recorded", or "unknown" when the day's record does not read. The daily report counts `untouched` and `unknown` beside `kept` and `violated`. The work record's own schema does not change.
 
-### A rule about one surface gets its scope
-
-A rule without a path scope reaches every change, so a reviewer of a CLI change was asked about the interface. Twelve rules about how Lervo shows things had no scope because their derivation stayed unsure. Asked why, it named three causes in its own instructions, and each is fixed there:
-
-- The proposal lowered its confidence when a second area might also be governed. Now such an area is decided by whether the rule's words describe work it does, and confidence stays about the rule's main work.
-- The check refused documents that specify the governed work, which the proposal is told to list as paths.
-- The check asked for an action next to paths, which the proposal is told never to give.
-
-No rule is listed in code and no scope is written by hand. The changed instructions are new inputs, so each unsure rule is derived again once 7 days have passed since its last attempt.
-
 ## What was measured
 
 A model judged past changes from their diff against the rules' text, as a stand-in for a reviewer who must answer each rule. Two reviewers labelled the changes separately, and the 33 on which they agreed were used: 20 patches and 13 sound changes. Each setting ran once, on 2026-12-22.
@@ -76,23 +66,9 @@ No model judges a verdict in this decision: these results do not support one.
 - **Have a model give the verdict on each rule.** It missed half the patches and flagged 4 to 7 of 13 sound changes.
 - **Store the answers on the work record.** It needs a new event schema and repeats what the point results hold.
 
-### Deriving the scopes again
-
-The twelve rules were derived with the old instructions once and with the new ones twice on 2026-12-22, by the background model of this host, without writing any result.
-
-| Instructions    | Derived | Unsure |
-| --------------- | ------- | ------ |
-| Old             | 1 of 12 | 11     |
-| New, first run  | 6 of 12 | 6      |
-| New, second run | 5 of 12 | 7      |
-
-Four rules were derived in both new runs and seven in at least one. No derived scope of the twelve reached a file of #2051. Five stayed unsure in both runs because their words leave open which surface they govern, such as whether a rule about failures also covers the CLI. They keep reaching every change.
-
-Two rules that already had a scope were derived again for comparison: one was derived in one of two runs, the other in neither. They were not run with the old instructions, so whether the new ones caused it is unknown. A derived scope is not derived again when the instructions change, so neither loses the scope it has.
-
 ## Consequences
 
-- A reviewer answers about 38 rules for a change outside the ADE, because interface rules without a path scope reach every change. The changed instructions narrow some of them once the resident derives them again; until then the count stays.
+- A reviewer answers about 38 rules for a change outside the ADE, because interface rules without a path scope reach every change. Narrowing them is the work of the derivation that sets a rule's scope, not of this check, and it goes first.
 - Many answers at once invite empty ones. The requester's call groups kept rules by their line, so one line given for many rules shows. The daily report shows `untouched` per rule, so a rule always answered that way can be seen.
 - An approval with 38 answers writes about 19 KB, so the day's 4 MiB record holds about 200 of them. Past that, results are not recorded and the answer to the move says how many.
 - Only `main` is read as the default branch, and only as last fetched. A stale copy makes the change look larger, so more rules may be asked for.
