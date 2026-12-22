@@ -213,6 +213,39 @@ const wheelUpWhileGrowing = async (page, step) => {
 /** How far above the end a reader reads back, in px. */
 const READING_BACK = 900;
 
+/** A conversation longer than the window keeps (`MAX_WINDOW_ITEMS`), so what is read back fills it. */
+const FULL = 900;
+const PAGES_UP_PX = 600;
+const PAGES_UP = 12;
+
+/**
+ * Reads several pages up a full window, then sends a message.
+ * Answers whether it shows above the dock, and how far above the end the view rests.
+ */
+const sendFromAbove = async (page, theme) => {
+  await page.evaluate(([items, shown]) => globalThis.__mainArea.show(items, shown), [FULL, theme]);
+  const list = page.locator('[role="log"]');
+  const { x, y, width, height } = await list.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  for (let sent = 0; sent < PAGES_UP; sent += 1) {
+    await page.mouse.wheel(0, -PAGES_UP_PX);
+    await page.waitForTimeout(40);
+  }
+  await page.waitForTimeout(FOLLOWED_MS);
+  const above = () => list.evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+  const read = await above();
+  await page.evaluate((at) => globalThis.__mainArea.send(at), 10_000);
+  await page.waitForTimeout(FOLLOWED_MS);
+  const shows = await page.evaluate((rows) => {
+    const sent = [...document.querySelectorAll(rows)].find((row) =>
+      row.textContent.includes("Message 10000"),
+    );
+    const dock = document.querySelector("textarea").getBoundingClientRect().top;
+    return sent !== undefined && sent.getBoundingClientRect().bottom <= dock;
+  }, ROWS);
+  return { read, rest: await above(), shows };
+};
+
 /** Each check by its name; `open` shows the conversation of `count` items at rest at its end. */
 export const liveEndChecks = (theme, count, open) => [
   ...Object.entries(PACES).map(([pace, everyMs]) => [
@@ -253,6 +286,15 @@ export const liveEndChecks = (theme, count, open) => [
       assert.ok(above >= wheeled, `${theme}: ${above} px above the end after ${wheeled} px up`);
     },
   ]),
+  [
+    `a message sent from several pages up a full window shows at the end, in ${theme}`,
+    async (page) => {
+      const { read, rest, shows } = await sendFromAbove(page, theme);
+      assert.ok(read > 3_000, `${theme}: the reader stood ${read} px above the end`);
+      assert.ok(shows, `${theme}: the sent message is out of view, ${rest} px above the end`);
+      assert.ok(rest < 1, `${theme}: the view rests ${rest} px above the end`);
+    },
+  ],
   [
     `another agent's reply that joins below a reader leaves the row they read, in ${theme}`,
     async (page) => {

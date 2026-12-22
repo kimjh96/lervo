@@ -122,7 +122,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   useEffect(() => {
     if (live === readBack) standsAt(live);
   }, [live, readBack]);
-  const follow = useJump(virtualizer, window.hasLater);
+  const follow = useJump(virtualizer, window.hasLater, setAtEnd);
   const placed = usePlacement(virtualizer, count > 0, input.continues, input.arriving);
   useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom);
   return { shown, behind, virtualizer, live, placed, follow };
@@ -240,10 +240,15 @@ const NO_ITEMS: readonly ConversationItem[] = [];
  * The jump to the latest, which the reader asks for: it waits for `read` of the newest page, and
  * goes to the end in the commit that shows a window reaching the live end. A read that fails ends
  * the jump where the reader is.
+ *
+ * The reader stands at the end from that commit, and the jump says so there. Heard only at the
+ * scroll's own event, a frame later, a window full of what they had read back took no message that
+ * came between, so the one they had just sent stayed out of view (pli_9713a311).
  */
 function useJump(
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   hasLater: boolean,
+  onAtEnd: (atEnd: boolean) => void,
 ): (read: Promise<boolean>) => void {
   const [jumps, setJumps] = useState(0);
   const waiting = useRef(false);
@@ -251,7 +256,8 @@ function useJump(
     if (!waiting.current || hasLater) return;
     waiting.current = false;
     virtualizer.scrollToEnd();
-  }, [virtualizer, jumps, hasLater]);
+    onAtEnd(true);
+  }, [virtualizer, jumps, hasLater, onAtEnd]);
   return useCallback((read: Promise<boolean>) => {
     waiting.current = true;
     setJumps((jumped) => jumped + 1);
