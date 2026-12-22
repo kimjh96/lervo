@@ -388,8 +388,11 @@ export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
+  ownerWordsFrom,
+  ownerWordsTo,
   recordOwnerTurn,
   type OwnerTurn,
+  type OwnerWordsReading,
 } from "./instruction-capture-owner-turn.js";
 export {
   citingRuleSources,
