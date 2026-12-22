@@ -29,7 +29,7 @@ import {
   type WorkLedgerEvent,
   type WorkMove,
 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readWorkLedgerFoldNote } from "../src/work-ledger-fold-file.js";
 import { KEPT_HEAD_READABLE_MS, WorkLedgerFoldRows } from "../src/work-ledger-fold-rows.js";
@@ -584,6 +584,43 @@ it("keeps through a read that began on a store it could only read (pli_dfa45aad)
   expect(contents(earlier)).toEqual(
     contents(foldWorkLedger(events.slice(0, 200), EMPTY_WORK_LEDGER)),
   );
+});
+
+it.each([
+  { start: "rows open for reading", kept: true },
+  { start: "no rows to open", kept: false },
+])("opens the rows once for writing over many keeps, from $start (pli_ab4d59f6)", ({ kept }) => {
+  const data = dataDirectory();
+  const events = history(21, 1_500);
+  if (kept) new WorkLedgerRead().keep(store(data, events.slice(0, 200)));
+  const opened = vi.spyOn(WorkLedgerFoldRows, "open");
+  try {
+    const read = new WorkLedgerRead();
+    read.of({ ...store(data, events.slice(0, 200)), readOnly: true });
+    for (let count = 201; count <= 220; count++)
+      expect(read.keep(store(data, events.slice(0, count))).fold).toBe("kept");
+    expect(opened.mock.calls.map(([, options]) => options.readOnly)).toEqual([true, false]);
+  } finally {
+    opened.mockRestore();
+  }
+});
+
+it("opens no more rows for keeps through a handle that may only read (pli_ab4d59f6)", () => {
+  const data = dataDirectory();
+  const events = history(21, 1_500);
+  new WorkLedgerRead().keep(store(data, events.slice(0, 200)));
+  const opened = vi.spyOn(WorkLedgerFoldRows, "open");
+  try {
+    const read = new WorkLedgerRead();
+    for (let count = 201; count <= 220; count++)
+      expect(
+        read.keep({ ...store(data, events.slice(0, count)), readOnly: true }).fold,
+      ).toMatchObject({ reason: "unwritable", code: "SQLITE_READONLY" });
+    expect(opened).toHaveBeenCalledTimes(1);
+  } finally {
+    opened.mockRestore();
+  }
+  expect(keptHead(data)?.seq).toBe(200);
 });
 
 it("reads on from the rows it had when they may not be opened for writing", () => {

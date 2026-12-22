@@ -103,8 +103,10 @@ describe("link web projection", () => {
     const { mkdir, mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
+    const { DatabaseSync } = await import("node:sqlite");
     const { serializeDecisionTaxonomy } = await import("@lervo/project");
-    const { RELATION_WEB_STATE_PATH } = await import("@lervo/repository-knowledge");
+    const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
+      await import("@lervo/repository-knowledge");
     const { readLinkWeb, refreshLinkWeb } = await import("../src/link-web-projection.js");
     const root = await mkdtemp(join(tmpdir(), "lervo-link-web-"));
     execFileSync("git", ["-C", root, "init", "-q"]);
@@ -132,9 +134,32 @@ describe("link web projection", () => {
     const stored = JSON.parse(await readFile(state, "utf8")) as Record<string, unknown>;
     await writeFile(state, JSON.stringify({ ...stored, schemaVersion: 1 }), { mode: 0o600 });
     expect(await readLinkWeb(root)).toBeNull();
-    // A store that cannot be written makes the refresh stale: unknown, not zero.
-    await rm(join(root, RELATION_WEB_STATE_PATH), { force: true });
-    await mkdir(join(root, RELATION_WEB_STATE_PATH));
+    // A store whose write fails rolls back and still holds the web of before this change, whose one
+    // missing line is not this repository's count: unknown (pli_ab4d59f6).
+    const webStore = join(root, RELATION_WEB_STATE_PATH);
+    await writeFile(
+      join(decisions, "0003-newer.md"),
+      "# ADR-0003: Newer\n\nStatus: `accepted`\nAmends: [ADR-0001](0001-old.md)\n",
+    );
+    const refuseWrites = new DatabaseSync(webStore);
+    refuseWrites.exec(
+      "CREATE TRIGGER refused BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    refuseWrites.close();
+    expect(await refreshLinkWeb(root, now)).toMatchObject({
+      missingBacklinkCount: null,
+      missingBacklinks: [],
+    });
+    expect(readRelationWebStore(webStore)?.documents.size).toBe(2);
+    // The same documents are counted again once the store can be written.
+    const allowWrites = new DatabaseSync(webStore);
+    allowWrites.exec("DROP TRIGGER refused");
+    allowWrites.close();
+    expect(await refreshLinkWeb(root, now)).toMatchObject({ missingBacklinkCount: 2 });
+    // A store that cannot be opened at all is as unknown, not zero.
+    await rm(webStore, { force: true });
+    await mkdir(webStore);
+    await rm(join(decisions, "0003-newer.md"));
     const stale = await refreshLinkWeb(root, now);
     expect(stale).toMatchObject({ missingBacklinkCount: null, missingBacklinks: [] });
     expect(await readLinkWeb(root)).toEqual(stale);
