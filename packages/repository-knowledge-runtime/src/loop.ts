@@ -1,12 +1,12 @@
 import { measureProcessCost } from "@lervo/repository-knowledge";
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { residentContinuityTurns } from "./resident-continuity-turns.js";
-import { runAutonomousKnowledgeWorker } from "./worker.js";
 import { coalescedRefresh } from "./resident-projection-refresh.js";
 import { residentProgress, type ResidentStep } from "./resident-progress.js";
 import { residentCycleHealth } from "./resident-cycle-health.js";
 import type { KnowledgeResidentState } from "./resident-health.js";
-import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
+import { residentFullCycle } from "./resident-full-cycle.js";
+import { residentActivity } from "./resident-activity.js";
 import { residentFingerprint } from "./resident-fingerprint.js";
 import { residentLocalWakeAt } from "./resident-local-wake.js";
 import { startResidentRetention } from "./resident-retention.js";
@@ -64,6 +64,7 @@ export function startAutonomousKnowledgeWorker(
   input: AutonomousKnowledgeWorkerInput,
 ): () => Promise<void> {
   const { base, ceiling } = residentCadence(input);
+  const activity = input.activity ?? residentActivity();
   const root = input.storage.paths.repositoryRoot;
   const wakeOffset = residentWakeOffset(input.storage.manifest.projectId);
   const controller = new AbortController();
@@ -75,8 +76,6 @@ export function startAutonomousKnowledgeWorker(
   let previous: ResidentCycleState | null | undefined;
   let failureStreak = 0;
   let verdict: ConvergenceOwnerVerdict | null = null;
-  // Aborts an in-flight full cycle when an observation proves this host no longer owns convergence.
-  let ownedCycle: AbortController | null = null;
   const health = residentHealthWriter({
     repositoryRoot: root,
     workerId: input.workerId,
@@ -109,42 +108,10 @@ export function startAutonomousKnowledgeWorker(
     // turns at once instead of polling while it waits for an owner.
     if (verdict.role === "owner" && was !== null && was !== "owner")
       void continuityTurns.run({ force: true });
-    if (verdict.role !== "owner") ownedCycle?.abort();
+    if (verdict.role !== "owner") fullCycle.abandon();
     return verdict;
   };
-  const runFull = async (step: ResidentStep) => {
-    step.moved();
-    report("running", null);
-    const observed = verdict;
-    const owned = new AbortController();
-    ownedCycle = owned;
-    const cycleSignal = AbortSignal.any([signal, owned.signal]);
-    const admission = await acquireFullCycleAdmission({
-      repositoryRoot: root,
-      signal: cycleSignal,
-      ...(input.admissionDirectory === undefined ? {} : { directory: input.admissionDirectory }),
-      onWait: () => {
-        step.waiting();
-        report("busy", "knowledge_cycle_admission_wait");
-      },
-    });
-    try {
-      step.moved();
-      if (health.state() !== "running") report("running", null);
-      return await runAutonomousKnowledgeWorker({
-        ...input,
-        maximumProviderCallsPerTurn: 1,
-        shouldYield: () => admission.contended(),
-        yieldToUpgrade: () => admission.preempted(),
-        onBoundary: step.moved,
-        signal: cycleSignal,
-        ...(observed === null ? {} : { owner: async () => observed }),
-      });
-    } finally {
-      ownedCycle = null;
-      await admission.release();
-    }
-  };
+  const fullCycle = residentFullCycle(input, { signal, activity, health, verdict: () => verdict });
   // ADR-0561: while the owner holds the repository, the resident applies nothing there: the cycle
   // returns before any stage, and continuity and publication, which commit, push, and renew, wait.
   const repositoryHeld = async () => (await readRepositoryHold(root)) !== null;
@@ -198,7 +165,7 @@ export function startAutonomousKnowledgeWorker(
         previous: observedPrevious,
         now: Date.now,
         ...residentObservers(input.storage, wakeOffset, observedOwner),
-        runFull: () => runFull(step),
+        runFull: () => fullCycle.run(step),
       }),
     );
     step.moved();
@@ -270,7 +237,7 @@ export function startAutonomousKnowledgeWorker(
   const trigger = residentCycleTrigger({
     signal,
     debounceMilliseconds: input.wakeDebounceMilliseconds ?? 30_000,
-    run: runCycle,
+    run: () => activity.cycle(runCycle),
     onWake: () => {
       woken = true;
       failureStreak = 0;

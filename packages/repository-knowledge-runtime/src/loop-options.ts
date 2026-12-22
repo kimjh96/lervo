@@ -3,6 +3,7 @@ import type { ProcessCostMeasurement } from "@lervo/repository-knowledge";
 
 import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
+import type { ResidentActivity } from "./resident-activity.js";
 import type { runAutonomousKnowledgeWorker } from "./worker.js";
 
 export type AutonomousKnowledgeWorkerResult = Awaited<
@@ -41,6 +42,8 @@ export interface AutonomousKnowledgeWorkerInput {
   projectionMaximumAgeMilliseconds?: number;
   /** An absent subject is `convergence`. */
   onFailure: (error: unknown, subject?: ResidentFailureSubject) => void;
+  /** Counts this resident's cycles with those of every resident that shares it; own by default. */
+  activity?: ResidentActivity;
   intervalMilliseconds?: number;
   reconcileCeilingMilliseconds?: number;
   /** ADR-0466 owner fence; absent keeps the legacy single-host resident. */

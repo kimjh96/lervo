@@ -6,7 +6,9 @@ import { join } from "node:path";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { defaultRepositoryHoldPath, readRepositoryHold } from "@lervo/repository-registry";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
+import { residentActivity } from "../src/resident-activity.js";
 import { runResidentCycle } from "../src/resident-cycle.js";
 import { recordKnowledgeResidentHealth } from "../src/resident-health.js";
 import { readResidentCycleState, writeResidentCycleState } from "../src/resident-cycle-state.js";
@@ -173,6 +175,49 @@ it("reports a failed health refresh apart from a failed cycle", async () => {
   } finally {
     await stop();
   }
+});
+
+it("counts its cycle as running, and as waiting while another repository holds the admission", async () => {
+  const activity = residentActivity();
+  const holder = await acquireFullCycleAdmission({
+    repositoryRoot: "/other",
+    signal: new AbortController().signal,
+    directory: admissionDirectory(),
+  });
+  const seen: unknown[] = [];
+  let ended: Promise<unknown> = Promise.resolve();
+  vi.mocked(runResidentCycle).mockImplementationOnce(async (cycle) => {
+    seen.push(activity.read());
+    ended = cycle.runFull();
+    await ended;
+    throw new Error("The admission was not refused.");
+  });
+  const stop = startAutonomousKnowledgeWorker({
+    storage: {
+      paths: { repositoryRoot: "/fixture" },
+      manifest: { projectId: "prj_fixture" },
+    } as unknown as ProjectStorage,
+    workerId: "resident",
+    provider: "codex",
+    admissionDirectory: admissionDirectory(),
+    activity,
+    subscribe: () => () => undefined,
+    onFailure: () => undefined,
+  });
+  try {
+    await vi.waitFor(() =>
+      expect(recordKnowledgeResidentHealth).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "knowledge_cycle_admission_wait" }),
+      ),
+    );
+    expect(seen).toEqual([{ running: 1, waiting: 0 }]);
+    expect(activity.read()).toEqual({ running: 0, waiting: 1 });
+  } finally {
+    await stop();
+    await holder.release();
+  }
+  await expect(ended).rejects.toMatchObject({ code: "knowledge_cancelled" });
+  expect(activity.read()).toEqual({ running: 0, waiting: 0 });
 });
 
 it("refreshes health by its age bound while a long cycle runs, one refresh at a time", async () => {

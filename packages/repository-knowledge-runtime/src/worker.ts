@@ -53,6 +53,7 @@ import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withLintFailureStatus } from "./stage-lint-failure.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
+import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
 import { convergenceStageTurn } from "./convergence-stage-turn.js";
 import { convergenceStageAdmitted } from "./stage-admission-wait.js";
 
@@ -156,6 +157,25 @@ async function documentUpkeep(
   return { backLinks, freshness };
 }
 
+/** One retention slice; it stops between items for live work or a waiting repository. */
+async function artifactRetention(
+  input: KnowledgeWorkerCycleInput,
+  liveWorkPending: () => Promise<boolean>,
+  signal: AbortSignal,
+  at: ReturnType<typeof workerCycleBoundaries>["at"],
+): Promise<void> {
+  await withProcessCostScope("artifact_retention", () =>
+    runCasRetentionSlice({
+      storage: input.storage,
+      directory: fullCycleAdmissionDirectory(input.admissionDirectory),
+      shouldYield: at(
+        async () =>
+          signal.aborted || (await liveWorkPending()) || ((await input.shouldYield?.()) ?? false),
+      ),
+    }),
+  ).catch((error: unknown) => recordCasRetentionFailure(input.storage, error));
+}
+
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
@@ -167,6 +187,8 @@ async function runKnowledgeWorkerCycle(
   if (!(await observeTerminalSkillsUnlessUpgradeWaits(input))) return yieldedToUpgrade;
   const signal = input.signal ?? new AbortController().signal;
   const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
+  const boundaries = workerCycleBoundaries(input);
+  const { upgradeWaiting } = boundaries;
   const callsPerTurn = input.maximumProviderCallsPerTurn ?? Number.MAX_SAFE_INTEGER;
   // ADR-0881: owner-turn work runs before convergence in every turn and nearly always has a call to
   // make, so it holds a quantum of its own and cannot spend the one convergence needs.
@@ -202,22 +224,7 @@ async function runKnowledgeWorkerCycle(
   // ADR-0610: an older repository still tracks its host-local delegation; untrack it once.
   await keepConvergenceDelegationHostLocal(root).catch(() => undefined);
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
-  await withProcessCostScope("artifact_retention", () =>
-    runCasRetentionSlice({
-      storage: input.storage,
-      directory: fullCycleAdmissionDirectory(input.admissionDirectory),
-      shouldYield: async () => {
-        input.onBoundary?.();
-        return (
-          signal.aborted || (await liveWorkPending()) || ((await input.shouldYield?.()) ?? false)
-        );
-      },
-    }),
-  ).catch((error: unknown) => recordCasRetentionFailure(input.storage, error));
-  const upgradeWaiting = async () => {
-    input.onBoundary?.();
-    return (await input.yieldToUpgrade?.()) ?? false;
-  };
+  await artifactRetention(input, liveWorkPending, signal, boundaries.at);
   const owner = input.owner === undefined ? null : await input.owner();
   if (owner !== null && owner.role !== "owner")
     return runNonOwnerCycle({
@@ -325,10 +332,7 @@ async function runKnowledgeWorkerCycle(
           ),
           ...convergenceStageTurn({
             now: Date.now,
-            admitted: () => {
-              input.onBoundary?.();
-              return convergenceStageAdmitted(context, input.storage.events);
-            },
+            admitted: boundaries.at(() => convergenceStageAdmitted(context, input.storage.events)),
             contended: input.shouldYield,
           }),
         }),
