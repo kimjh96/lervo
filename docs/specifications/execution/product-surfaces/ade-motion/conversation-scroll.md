@@ -111,6 +111,16 @@ Estimates against drawn rows, in Playwright's WebKit with line heights rounded d
 
 Each miss is one line, in a section with a 71-character hash that breaks inside. Estimating the 389 replies took 9 to 11 ms. A macOS web view gave the same counts at all three widths.
 
+An estimate is kept by the item it was made for, so an item that did not change has to stay the same object. In a room it did not: `roomView` gave each member's item its room ID in a new object for every streamed word, and every member's reply was wrapped again. The timeline now keeps the named items (`MemberItems`). One streamed word, median of 60 in Playwright's WebKit, with 100 long replies in each session:
+
+| Members | Before | After |
+| ------- | ------ | ----- |
+| 3       | 23 ms  | 0 ms  |
+| 5       | 38 ms  | 1 ms  |
+| 9       | 66 ms  | 1 ms  |
+
+That browser's clock counts whole milliseconds, so 0 means under one. The installed app was not measured.
+
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, moved to where the first of them starts, inside a box as tall as every row.

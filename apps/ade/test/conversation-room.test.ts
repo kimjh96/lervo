@@ -1,7 +1,13 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { roomView } from "../src/features/conversation/model/room";
+import {
+  type MemberItems,
+  recordedSender,
+  roomView,
+} from "../src/features/conversation/model/room";
+import { applyDelta } from "../src/features/conversation/model/window";
+import { FULL_LIST_PX, rowEstimate } from "../src/features/conversation/view/row-estimate";
 
 function item(itemId: string, at: number, content: Partial<ConversationItem>): ConversationItem {
   return { itemId, createdAtMs: at, state: "complete", ...content } as ConversationItem;
@@ -258,5 +264,48 @@ describe("a conversation of several agents' sessions", () => {
     );
     expect(view.speakers.get("p1")).toBe("agt_arin");
     expect([...view.changes]).toEqual(["p1"]);
+  });
+
+  it("keeps a member's items that did not change, so a streamed word wraps only its own row", () => {
+    const window = (...items: ConversationItem[]) => ({
+      items,
+      hasEarlier: false,
+      hasLater: false,
+    });
+    const lead = window(said("i1", 1000, "Asked."), said("i2", 9000, "Growing"));
+    const lane = (agent: string) => ({
+      agentId: `agt_${agent}`,
+      sessionId: `ses_${agent}`,
+      window: window(said("i1", 2000, `${agent} read it.`), said("i2", 3000, `${agent} grows`)),
+    });
+    const [arin, bora] = [lane("arin"), lane("bora")];
+    const known: MemberItems = new WeakMap();
+    const wrapped: string[] = [];
+    const estimate = rowEstimate((text) => {
+      wrapped.push(text);
+      return text.length;
+    });
+    const rows = (...view: Parameters<typeof roomView>) => {
+      const { items } = roomView(...view).window;
+      wrapped.length = 0;
+      items.forEach((_, index) => estimate(items, index, new Set(), FULL_LIST_PX));
+      return items;
+    };
+    const before = rows(lead, "agt_lead", [arin, bora], recordedSender, known);
+    expect(wrapped.join(" ")).toContain("bora");
+
+    // The lead's reply grows: no member's row is worked out again.
+    const grown = applyDelta(lead, "i2", " more");
+    const after = rows(grown, "agt_lead", [arin, bora], recordedSender, known);
+    expect(after.slice(0, -1).every((entry, at) => entry === before[at])).toBe(true);
+    expect(wrapped.join("")).not.toMatch(/arin|bora|Asked/u);
+
+    // A member's reply grows: its row alone is new, with its new words.
+    const more = { ...arin, window: applyDelta(arin.window, "i2", " more") };
+    const last = rows(grown, "agt_lead", [more, bora], recordedSender, known);
+    expect(last.filter((entry, at) => entry !== after[at])).toEqual([
+      said("ses_arin:i2", 3000, "arin grows more"),
+    ]);
+    expect(wrapped.join("")).not.toContain("bora");
   });
 });

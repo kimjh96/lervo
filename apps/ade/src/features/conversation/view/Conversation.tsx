@@ -13,7 +13,7 @@ import { Arriving, FloatingButton, Presence } from "@lervo/ui";
 
 import { questionThreads } from "../model/question-fates";
 import { mentionJudgments } from "../model/mention-judgments";
-import { type RoomView, roomView } from "../model/room";
+import { type MemberItems, recordedSender, type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
@@ -41,14 +41,15 @@ function useTimeline() {
   const lead = useConversationStore((store) => store.window);
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const members = useRoomStore((store) => store.members);
+  const [memberItems] = useState<MemberItems>(() => new WeakMap());
   return useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members));
+    const view = roomView(lead, leadAgentId, Object.values(members), recordedSender, memberItems);
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
     const senderOf = (itemId: string) => view.speakers.get(itemId) ?? leadAgentId;
     const judgments = mentionJudgments(view.window.items, senderOf);
     return { ...view, judgments };
-  }, [lead, leadAgentId, members]);
+  }, [lead, leadAgentId, members, memberItems]);
 }
 
 /**

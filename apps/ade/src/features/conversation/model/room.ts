@@ -37,6 +37,24 @@ function spokenByAgent(item: ConversationItem): boolean {
   return item.kind === "agent_message" || item.kind === "tool_activity" || item.kind === "question";
 }
 
+/**
+ * Each member's item under the ID the room gives it, by the item its session holds. One timeline
+ * keeps it across its views, so an item that did not change stays the same object, and what is
+ * worked out from it once, such as its row's height, is not worked out again for each streamed
+ * word (Orin, pli_286368c8).
+ */
+export type MemberItems = WeakMap<ConversationItem, ConversationItem>;
+
+/** `item` under an ID no other session's item has. */
+function memberItem(sessionId: string, item: ConversationItem, known: MemberItems) {
+  const itemId = `${sessionId}:${item.itemId}`;
+  const kept = known.get(item);
+  if (kept?.itemId === itemId) return kept;
+  const named = { ...item, itemId };
+  known.set(item, named);
+  return named;
+}
+
 type PeerMessage = Extract<ConversationItem, { kind: "peer_message" }>;
 
 /**
@@ -56,12 +74,14 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
  * (ADR-0670). The owner's turn sent to several agents shows once, however late the last one
  * joined. A member's items older than the lead's window wait until that window reaches them, so
  * earlier pages stay in order. A conversation without members keeps the lead's window as it is.
+ * `memberItems` holds the members' items an earlier view of the same timeline named.
  */
 export function roomView(
   lead: ConversationWindow,
   leadAgentId: string | null,
   members: readonly MemberLane[],
   senderOf: SenderOf = recordedSender,
+  memberItems: MemberItems = new WeakMap(),
 ): RoomView {
   if (members.length === 0) {
     const { speakers, changes } = speakersOf(
@@ -78,7 +98,7 @@ export function roomView(
     member.window.items.forEach((item, order) => {
       if (item.createdAtMs < start) return;
       tagged.push({
-        item: { ...item, itemId: `${member.sessionId}:${item.itemId}` },
+        item: memberItem(member.sessionId, item, memberItems),
         agentId: member.agentId,
         order: lead.items.length + order,
       });
