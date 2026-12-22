@@ -1,5 +1,5 @@
-// ADR-0852, section 5: the files a closing turn read through the provider's own file tools.
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+// ADR-0852, section 5, as ADR-0874 amends it: what a closing turn read and wrote, in order.
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -69,7 +69,7 @@ const selected = [
 ];
 
 describe("the turn's file steps at Stop", () => {
-  it("reads file tool reads and writes in order, and never a shell command's reads", async () => {
+  it("reads file tool reads and writes in order, and no read from output that shows no source", async () => {
     const checkout = "/work/repo";
     const { start, end } = await transcript(
       called("msg_0", "Read", { file_path: "/work/repo/docs/earlier.md" }),
@@ -89,12 +89,13 @@ describe("the turn's file steps at Stop", () => {
       start,
       end,
       workingDirectory: checkout,
+      sources: [],
     });
     expect(steps).toEqual({
       status: "observed",
+      unjudged: [],
       steps: [
         { kind: "read", paths: ["/work/repo/docs/release.md"] },
-        { kind: "unobserved" },
         { kind: "write", paths: ["/work/repo/docs/storage.md"] },
         { kind: "read", paths: ["/work/repo/docs/storage.md"] },
       ],
@@ -129,8 +130,9 @@ describe("the turn's file steps at Stop", () => {
       start,
       end,
       workingDirectory: checkout,
+      sources: [],
     });
-    expect(steps).toEqual({ status: "observed", steps: [] });
+    expect(steps).toEqual({ status: "observed", unjudged: [], steps: [] });
     expect(turnLoaded(steps, selected, checkout)).toEqual({
       origin: "agent_read",
       status: "observed",
@@ -182,8 +184,9 @@ describe("the turn's file steps at Stop", () => {
       start,
       end,
       workingDirectory: checkout,
+      sources: [],
     });
-    expect(steps).toEqual({ status: "observed", steps: [] });
+    expect(steps).toEqual({ status: "observed", unjudged: [], steps: [] });
     expect(turnLoaded(steps, selected, checkout)).toMatchObject({ documentIds: [], readCount: 0 });
   });
 
@@ -208,9 +211,16 @@ describe("the turn's file steps at Stop", () => {
       ].join(""),
     );
     expect(
-      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: "/work/repo",
+        sources: [],
+      }),
     ).toEqual({
       status: "observed",
+      unjudged: [],
       steps: [
         { kind: "read", paths: ["/work/repo/docs/storage.md"] },
         { kind: "write", paths: [storage] },
@@ -249,9 +259,16 @@ describe("the turn's file steps at Stop", () => {
       ].join(""),
     );
     expect(
-      await turnFileSteps({ provider: "codex", start, end, workingDirectory: "/work/repo" }),
+      await turnFileSteps({
+        provider: "codex",
+        start,
+        end,
+        workingDirectory: "/work/repo",
+        sources: [],
+      }),
     ).toEqual({
       status: "observed",
+      unjudged: [],
       steps: [
         { kind: "unproven_write", paths: ["/work/repo/unmarked.ts"] },
         { kind: "write", paths: ["/work/repo/written.ts"] },
@@ -260,7 +277,8 @@ describe("the turn's file steps at Stop", () => {
   });
 
   it("counts a refused shell command as no step, and keeps one that ran and failed", async () => {
-    // The failed command still ran: it may have read anything, and may have written anything.
+    // The failed command still ran: it may have written anything. Its output shows no selected
+    // source, so it read nothing the turn is judged on.
     const { start, end } = await transcript(
       "",
       [
@@ -279,10 +297,17 @@ describe("the turn's file steps at Stop", () => {
       ].join(""),
     );
     expect(
-      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: "/work/repo",
+        sources: [],
+      }),
     ).toEqual({
       status: "observed",
-      steps: [{ kind: "unobserved" }, { kind: "unbounded_write" }],
+      unjudged: [],
+      steps: [{ kind: "unbounded_write" }],
     });
   });
 
@@ -295,10 +320,17 @@ describe("the turn's file steps at Stop", () => {
       called("msg_1", "Bash", { command: "git log -- docs/a.md" }, { content: "commit 1" }),
     );
     expect(
-      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: "/work/repo",
+        sources: [],
+      }),
     ).toEqual({
       status: "observed",
-      steps: [{ kind: "unobserved" }, { kind: "unbounded_write" }],
+      unjudged: [],
+      steps: [{ kind: "unbounded_write" }],
     });
   });
 
@@ -324,22 +356,31 @@ describe("the turn's file steps at Stop", () => {
         ].join(""),
       );
       expect(
-        await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/work/repo" }),
+        await turnFileSteps({
+          provider: "claude",
+          start,
+          end,
+          workingDirectory: "/work/repo",
+          sources: [],
+        }),
         command,
       ).toEqual({
         status: "observed",
-        steps: [
-          { kind: "unobserved" },
-          { kind: "unbounded_write" },
-          { kind: "read", paths: ["/work/repo/docs/rules.md"] },
-        ],
+        unjudged: [],
+        steps: [{ kind: "unbounded_write" }, { kind: "read", paths: ["/work/repo/docs/rules.md"] }],
       });
     }
   });
 
   it("observes a turn that read nothing as zero reads, not as unknown", async () => {
     const { start, end } = await transcript("", called("msg_1", "Bash", { command: "ls" }));
-    const steps = await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" });
+    const steps = await turnFileSteps({
+      provider: "claude",
+      start,
+      end,
+      workingDirectory: "/w",
+      sources: [],
+    });
     expect(turnLoaded(steps, selected, "/w")).toEqual({
       origin: "agent_read",
       status: "observed",
@@ -351,7 +392,14 @@ describe("the turn's file steps at Stop", () => {
   it("names why the reads are unknown instead of reporting none", async () => {
     const { root, start, end } = await transcript("", called("msg_1", "Read", { file_path: "/a" }));
     const steps = (input: Partial<Parameters<typeof turnFileSteps>[0]>) =>
-      turnFileSteps({ provider: "claude", start, end, workingDirectory: root, ...input });
+      turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: root,
+        sources: [],
+        ...input,
+      });
     expect(await steps({ start: null })).toEqual({
       status: "unknown",
       reason: "turn_start_unknown",
@@ -375,8 +423,8 @@ describe("the turn's file steps at Stop", () => {
   });
 
   it("reads every call of a turn longer than one chunk, from its first line", async () => {
-    // A call longer than a chunk to a tool that is not a file tool: an unobserved step that names
-    // no path, so the chunks alone decide the steps (a shell command's words may be writes).
+    // A call longer than a chunk to a tool that is not a file tool and shows no source: no step, so
+    // the chunks alone decide the steps (a shell command's words may be writes).
     const filler = called("msg_f", "WebFetch", {
       url: "https://example.com",
       prompt: "x".repeat(2 * 1024 * 1024),
@@ -389,16 +437,16 @@ describe("the turn's file steps at Stop", () => {
         called("msg_2", "Write", { file_path: "/w/docs/storage.md", content: "b" }),
       ].join(""),
     );
-    expect(await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" })).toEqual(
-      {
-        status: "observed",
-        steps: [
-          { kind: "read", paths: ["/w/docs/release.md"] },
-          { kind: "unobserved" },
-          { kind: "write", paths: ["/w/docs/storage.md"] },
-        ],
-      },
-    );
+    expect(
+      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w", sources: [] }),
+    ).toEqual({
+      status: "observed",
+      unjudged: [],
+      steps: [
+        { kind: "read", paths: ["/w/docs/release.md"] },
+        { kind: "write", paths: ["/w/docs/storage.md"] },
+      ],
+    });
   });
 
   it("pairs a call with a result the next chunk records", async () => {
@@ -412,9 +460,13 @@ describe("the turn's file steps at Stop", () => {
         { content: `1\t${"x".repeat(2 * 1024 * 1024)}` },
       ),
     );
-    expect(await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" })).toEqual(
-      { status: "observed", steps: [{ kind: "read", paths: ["/w/docs/release.md"] }] },
-    );
+    expect(
+      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w", sources: [] }),
+    ).toEqual({
+      status: "observed",
+      unjudged: [],
+      steps: [{ kind: "read", paths: ["/w/docs/release.md"] }],
+    });
   });
 
   it("names a turn whose line was too long to read as truncated, not as fewer steps", async () => {
@@ -424,8 +476,199 @@ describe("the turn's file steps at Stop", () => {
       "",
       `${called("msg_1", "Read", { file_path: "/w/docs/release.md" })}${long}`,
     );
-    expect(await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w" })).toEqual(
-      { status: "unknown", reason: "transcript_truncated" },
+    expect(
+      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w", sources: [] }),
+    ).toEqual({ status: "unknown", reason: "transcript_truncated" });
+  });
+});
+
+describe("a selected source a call showed the model (ADR-0874)", () => {
+  const storageText = [
+    "# Storage",
+    "",
+    "The store keeps one writer per project and versions every change it accepts.",
+    "A reader opens the store read-only and never takes the writer lease.",
+    "A damaged record reads as unknown, never as absent or as held.",
+  ].join("\n");
+
+  async function checkout() {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-shown-"));
+    roots.push(root);
+    await mkdir(resolve(root, "docs"));
+    await writeFile(resolve(root, "docs/storage.md"), storageText);
+    await writeFile(resolve(root, "docs/short.md"), "# Short\n\nTiny.\n");
+    return {
+      root,
+      storage: resolve(root, "docs/storage.md"),
+      short: resolve(root, "docs/short.md"),
+      gone: resolve(root, "docs/gone.md"),
+    };
+  }
+
+  it("reads a source whatever call showed its lines, and not one a call only named", async () => {
+    const repo = await checkout();
+    const numbered = storageText
+      .split("\n")
+      .map((line, at) => `${at + 1}\t${line}`)
+      .join("\n");
+    const { start, end } = await transcript(
+      "",
+      [
+        // A search hit shows one line: not read.
+        called(
+          "msg_1",
+          "Bash",
+          { command: "grep -n writer docs/storage.md" },
+          { content: `3:${storageText.split("\n")[2]}` },
+        ),
+        // A command that failed still showed the model its output.
+        called(
+          "msg_2",
+          "Bash",
+          { command: "cat -n docs/storage.md; false" },
+          { content: `${numbered}\nExit code 1`, is_error: true },
+        ),
+      ].join(""),
     );
+    const steps = await turnFileSteps({
+      provider: "claude",
+      start,
+      end,
+      workingDirectory: repo.root,
+      sources: [repo.storage],
+    });
+    expect(steps).toEqual({
+      status: "observed",
+      steps: [{ kind: "unbounded_write" }, { kind: "read", paths: [repo.storage] }],
+      unjudged: [],
+    });
+    expect(
+      turnLoaded(steps, [{ path: "docs/storage.md", documentId: "doc_storage" }], repo.root),
+    ).toEqual({
+      origin: "agent_read",
+      status: "observed",
+      documentIds: ["doc_storage"],
+      readCount: 1,
+    });
+  });
+
+  it("keeps a source shown only inside other text apart from a read, and out of loaded", async () => {
+    const repo = await checkout();
+    const lease = [
+      "The lease names its holder and the time it ends.",
+      ...storageText.split("\n").slice(2),
+    ];
+    const leasePath = resolve(repo.root, "docs/lease.md");
+    await writeFile(leasePath, lease.join("\n"));
+    // The lines after the first follow another counted line: a copy inside another document, or
+    // the source after a file name; the text cannot tell which.
+    const { start, end } = await transcript(
+      "",
+      called(
+        "msg_1",
+        "Bash",
+        { command: "cat docs/notes.md" },
+        {
+          content: ["The notes quote the lease decision below.", ...lease.slice(1)].join("\n"),
+        },
+      ),
+    );
+    const steps = await turnFileSteps({
+      provider: "claude",
+      start,
+      end,
+      workingDirectory: repo.root,
+      sources: [leasePath],
+    });
+    expect(steps).toEqual({
+      status: "observed",
+      steps: [{ kind: "possible_read", paths: [leasePath] }],
+      unjudged: [],
+    });
+    expect(
+      turnLoaded(steps, [{ path: "docs/lease.md", documentId: "doc_lease" }], repo.root),
+    ).toEqual({ origin: "agent_read", status: "observed", documentIds: [], readCount: 0 });
+  });
+
+  it("puts a call's shown read after its own writes", async () => {
+    // The output came after the command ran, so whatever it wrote came first.
+    const repo = await checkout();
+    const { start, end } = await transcript(
+      "",
+      called(
+        "msg_1",
+        "Bash",
+        { command: "sed -i '' s/a/b/ src/x.ts && cat docs/storage.md" },
+        { content: storageText },
+      ),
+    );
+    expect(
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: repo.root,
+        sources: [repo.storage],
+      }),
+    ).toEqual({
+      status: "observed",
+      steps: [
+        { kind: "unbounded_write" },
+        { kind: "write", paths: [resolve(repo.root, "src/x.ts")] },
+        { kind: "read", paths: [repo.storage] },
+      ],
+      unjudged: [],
+    });
+  });
+
+  it("names a source it cannot read, or that has no line long enough, as unjudged", async () => {
+    const repo = await checkout();
+    const { start, end } = await transcript(
+      "",
+      called("msg_1", "Read", { file_path: repo.short }, { content: "1\t# Short" }),
+    );
+    expect(
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: repo.root,
+        sources: [repo.storage, repo.short, repo.gone, repo.storage],
+      }),
+    ).toEqual({
+      status: "observed",
+      steps: [{ kind: "read", paths: [repo.short] }],
+      unjudged: [repo.gone, repo.short].sort(),
+    });
+  });
+
+  it("reads a Codex shell command's output the same way", async () => {
+    const repo = await checkout();
+    const item = (payload: Record<string, unknown>) =>
+      `${JSON.stringify({ timestamp: "2026-12-08T10:00:01.000Z", type: "response_item", payload })}\n`;
+    const { start, end } = await transcript(
+      "",
+      [
+        item({
+          type: "function_call",
+          call_id: "c1",
+          name: "exec_command",
+          arguments: JSON.stringify({ cmd: "sed -n 1,20p docs/storage.md" }),
+        }),
+        item({ type: "function_call_output", call_id: "c1", output: storageText }),
+      ].join(""),
+    );
+    const steps = await turnFileSteps({
+      provider: "codex",
+      start,
+      end,
+      workingDirectory: repo.root,
+      sources: [repo.storage],
+    });
+    expect(steps).toMatchObject({ status: "observed", unjudged: [] });
+    expect(steps.status === "observed" && steps.steps.at(-1)).toEqual({
+      kind: "read",
+      paths: [repo.storage],
+    });
   });
 });

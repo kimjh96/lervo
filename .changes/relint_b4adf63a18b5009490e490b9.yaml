@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b4adf63a18b5009490e490b9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Retire workstream notes: updates that add notes or appendNotes are refused with notes_retired, the next revision drops them, and compact context no longer replays them (ADR-0866)."

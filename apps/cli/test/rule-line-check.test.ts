@@ -1,15 +1,16 @@
-import { appendFile, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
+import { sha256 } from "@lervo/repository-knowledge";
 import { readSendBackRecord, type OwnerRuleTurnAsk } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { checkRuleLine, type RuleLineCheckPorts } from "../src/rule-line-check.js";
 import { LINE_CHECK_BYTES, lineWordsSince } from "../src/rule-line-words.js";
 
-import { assistant, englishJudge, now, RULE } from "./turn-judgment-fixture.js";
+import { assistant, englishJudge, now, recordJudge, RULE } from "./turn-judgment-fixture.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -95,6 +96,11 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
           return { judge: { provider: "claude", model: "haiku" }, ask: ask ?? englishJudge(calls) };
         },
         rules: async () => [RULE],
+        agent: async () => ({
+          status: "agent",
+          agent: { agentId: "agt_noel", conversationId: "wsp_1" },
+        }),
+        writtenRecords: async () => [],
         now: () => now,
         clock: () => 1_000,
         ...rest,
@@ -137,6 +143,35 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     expect(fake.opened).toHaveLength(1);
   });
 
+  it("records each provider call it made, with where the words it judged end (ADR-0875)", async () => {
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "Now the diffs.")]);
+    await checkRuleLine(input(root, path), ports().ports);
+    const day = now.toISOString().slice(0, 10);
+    const lines = (
+      await readFile(resolve(root, `.lervo/state/knowledge/judgment-calls/${day}.jsonl`), "utf8")
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind: string });
+    const call = {
+      source: "line_check",
+      provider: "claude",
+      model: "haiku",
+      sessionDigest: sha256("session-1"),
+      turnKey: null,
+      wordsEnd: (await stat(path)).size,
+    };
+    expect(lines.filter((line) => line.kind === "start")).toMatchObject([
+      { ...call, stage: "judge" },
+      { ...call, stage: "check" },
+    ]);
+    // The fake reports no usage, so its tokens stay unknown.
+    expect(lines.filter((line) => line.kind === "end")).toMatchObject([
+      { status: "answered", tokens: null },
+      { status: "answered", tokens: null },
+    ]);
+  });
+
   it("makes no call for words with no message of the agent, and moves on past them", async () => {
     const { root, path } = await transcript([prompt("p1"), toolUse]);
     const fake = ports();
@@ -145,6 +180,82 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     expect(await readSendBackRecord(root, session)).toMatchObject({
       checkedTo: (await stat(path)).size,
       unchecked: { stretches: 0, bytes: 0 },
+      sendBacks: [],
+    });
+  });
+
+  it("sends back a break in a work record the agent wrote, at the record's own place (ADR-0877)", async () => {
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "맡겼어요.")]);
+    const record = { title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 7 };
+    const read: unknown[] = [];
+    const fake = ports({
+      ask: recordJudge,
+      writtenRecords: async ({ root: from, agent }) => {
+        read.push([from, agent]);
+        return [record];
+      },
+    });
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(read).toEqual([[root, { agentId: "agt_noel", conversationId: "wsp_1" }]]);
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 0, bytes: 0 },
+      sendBacks: [{ ruleId: RULE.ruleId, quote: record.doneWhen, at: 7, outcome: "pending" }],
+    });
+  });
+
+  it("judges a record written in a stretch with no message, in one judgment (ADR-0877)", async () => {
+    const { root, path } = await transcript([prompt("p1"), toolUse]);
+    const record = { title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 7 };
+    const fake = ports({ ask: recordJudge, writtenRecords: async () => [record] });
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(fake.opened).toHaveLength(1);
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 0, bytes: 0 },
+      sendBacks: [{ quote: record.doneWhen, at: 7 }],
+    });
+  });
+
+  it("counts a stretch with no message unchecked, without a call, when its records cannot be read", async () => {
+    const { root, path } = await transcript([prompt("p1"), toolUse]);
+    const fake = ports({
+      writtenRecords: async () => {
+        throw new Error("store");
+      },
+    });
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(fake.opened).toEqual([]);
+    expect(await readSendBackRecord(root, session)).toMatchObject({ unchecked: { stretches: 1 } });
+  });
+
+  it("still sends the words back but counts them unchecked when the records cannot be read", async () => {
+    const unreadable = async () => {
+      throw new Error("store");
+    };
+    for (const fields of [
+      { writtenRecords: unreadable },
+      { agent: unreadable },
+      { agent: async () => ({ status: "unreadable" as const }) },
+    ]) {
+      const { root, path } = await transcript([prompt("p1"), assistant("m1", "Now the diffs.")]);
+      expect(await checkRuleLine(input(root, path), ports(fields).ports)).toBe("finished");
+      expect(await readSendBackRecord(root, session)).toMatchObject({
+        unchecked: { stretches: 1 },
+        sendBacks: [{ quote: "Now the diffs." }],
+      });
+    }
+  });
+
+  it("judges only the words of a session that is no agent's", async () => {
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "맡겼어요.")]);
+    const fake = ports({
+      agent: async () => ({ status: "none" }),
+      writtenRecords: async () => {
+        throw new Error("read");
+      },
+    });
+    await checkRuleLine(input(root, path), fake.ports);
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 0 },
       sendBacks: [],
     });
   });

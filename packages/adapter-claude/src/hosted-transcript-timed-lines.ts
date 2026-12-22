@@ -20,9 +20,9 @@ export interface TimedLine {
 }
 
 /** When a transcript line was recorded, or null when it says no time or is no whole line. */
-function recordedAt(line: Buffer): number | null {
+export function claudeLineTime(line: string): number | null {
   try {
-    const value: unknown = JSON.parse(line.toString("utf8"));
+    const value: unknown = JSON.parse(line);
     if (typeof value !== "object" || value === null) return null;
     const { timestamp } = value as { timestamp?: unknown };
     if (typeof timestamp !== "string") return null;
@@ -54,7 +54,8 @@ export async function* linesBackward(
       if (step[index] !== NEWLINE) continue;
       const piece = step.subarray(index + 1, lineEnd);
       const line = rest === null ? null : Buffer.concat([piece, rest]);
-      const at = line === null || line.length > maxLineBytes ? null : recordedAt(line);
+      const at =
+        line === null || line.length > maxLineBytes ? null : claudeLineTime(line.toString("utf8"));
       yield { start: start + index + 1, at };
       rest = Buffer.alloc(0);
       lineEnd = index;
@@ -99,7 +100,10 @@ export async function* linesForward(
           held === null || held.length + piece.length > maxLineBytes
             ? null
             : Buffer.concat([held, piece]);
-        yield { start: lineStart, at: line === null ? null : recordedAt(line) };
+        yield {
+          start: lineStart,
+          at: line === null ? null : claudeLineTime(line.toString("utf8")),
+        };
       }
       lineStart = position + index + 1;
       held = Buffer.alloc(0);

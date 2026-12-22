@@ -459,6 +459,7 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
     actionsCut: [],
     actionsNotShown: 0,
     earlierTurnNotRead: false,
+    records: [],
     openWork: [],
   };
 
@@ -552,6 +553,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
       lastMessage: "Done.",
       executionRoot: "/repo",
       openWork: [],
+      records: [],
     });
     expect(evidence.messages).toEqual(["Reading.", "Done."]);
     expect(evidence.actions.every((action) => action.length <= 300)).toBe(true);
@@ -579,6 +581,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
       lastMessage: "Done.",
       executionRoot: "/repo",
       openWork: [],
+      records: [],
     });
     expect(evidence.actions[0]).toHaveLength(300);
     expect(evidence.actions[0]).not.toContain("/reviews");
@@ -607,6 +610,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
       lastMessage: "Done.",
       executionRoot: "/repo",
       openWork: [],
+      records: [],
     });
     expect(evidence.actions).toEqual([
       `Bash ${JSON.stringify({ command: curl })}`,
@@ -639,6 +643,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
         lastMessage: "마쳤어요.",
         executionRoot: "/repo",
         openWork: [],
+        records: [],
       }),
     ).toMatchObject({ basis: "last_message", messages: ["마쳤어요."], actions: [] });
   });

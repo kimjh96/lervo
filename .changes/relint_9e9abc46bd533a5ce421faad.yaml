@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9e9abc46bd533a5ce421faad"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An upgrade that waits for full-cycle admission behind another waiter now stays alive until it is admitted or its 15-minute deadline ends, instead of exiting without a receipt."

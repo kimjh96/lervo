@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_49fbab8acb48b69bb0adf639"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name why provider admission skipped each unprobed CLI, so a spent probe budget, a pause, or cached observation shows its code in provider-clis.json and in the provider_not_admitted finding"

@@ -7,6 +7,7 @@ import {
   afterHoldOf,
   heldRuleIds,
   judgedTurnEntry,
+  recordedJudgmentAsk,
   violatedRuleIds,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -236,6 +237,18 @@ async function judgeAfterHold(
   }
   const { judged, openWork, openWhenEnded } = afterHoldRules(first, namedRules, rules, work);
   const bound = await ports.openAsk(input.provider, deadline);
+  const ask = recordedJudgmentAsk({
+    root: input.evidenceRoot,
+    ask: bound.ask,
+    call: {
+      source: "turn_after_hold",
+      ...bound.judge,
+      sessionDigest: first.sessionDigest,
+      turnKey: first.turnKey,
+      wordsEnd: null,
+    },
+    now: ports.now,
+  });
   // The stretch after the hold ends with the message the provider just reported; the stretch the
   // first `Stop` read ended before it.
   const judge = (
@@ -255,7 +268,7 @@ async function judgeAfterHold(
       input.provider,
       input.executionRoot,
       ports,
-      bound.ask,
+      ask,
     );
   const since = judge(transcript.end, end, input.lastAssistantMessage);
   // A later judgment reads the same stretch, so a position names the same message in each. What
