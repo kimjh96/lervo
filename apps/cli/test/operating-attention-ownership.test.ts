@@ -659,7 +659,7 @@ describe("attention authority at consequential effects", () => {
           path: "/state/hosted-launches.unread-0123456789abcdef.json",
           setAsideAt: healthNow.toISOString(),
           restored: 2,
-          lost: 0,
+          maybeLost: 0,
           named: [],
           mayMissMore: true,
         },
