@@ -93,6 +93,11 @@ export interface HostedLaunchRecord {
    */
   retiredAt?: string;
   /**
+   * The host dropped the last record of a member's workspace in this conversation to stay within
+   * its bound, so the members its records name may not be all (ADR-0884). `retainRecords` sets it.
+   */
+  membersForgotten?: true;
+  /**
    * The session this one continues (ADR-0821): the agent's earlier session, whose provider record
    * reached `HOSTED_TRANSCRIPT_BOUND_BYTES` while it rested. Lervo removes that record once this
    * session is resumed after resting, and then drops the field.
@@ -139,6 +144,7 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
     (record.parent === undefined || typeof record.parent === "string") &&
     (record.questions === undefined || record.questions === true) &&
     (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
+    (record.membersForgotten === undefined || record.membersForgotten === true) &&
     (record.continues === undefined || typeof record.continues === "string") &&
     (record.continuedBy === undefined || typeof record.continuedBy === "string")
   );
@@ -413,26 +419,6 @@ export function leadsItsWorkspace(record: HostedLaunchRecord): boolean {
 /** Whether `record` is the lead's session of the conversation `workspaceId`. */
 export function isConversationLead(record: HostedLaunchRecord, workspaceId: string): boolean {
   return record.workspaceId === workspaceId && leadsItsWorkspace(record);
-}
-
-/**
- * The nearest open conversation above a sub-conversation (ADR-0666), passing the ones that were
- * removed. Null when there is none, or when the host no longer keeps the record that says so.
- */
-export function openConversationAbove(
-  records: readonly HostedLaunchRecord[],
-  { workspaceId, parent }: Pick<HostedLaunchRecord, "workspaceId" | "parent">,
-): string | null {
-  const seen = new Set([workspaceId]);
-  for (let above = parent; above !== undefined && !seen.has(above);) {
-    seen.add(above);
-    const id = above;
-    const lead = records.findLast((record) => isConversationLead(record, id));
-    if (lead === undefined) return null;
-    if (lead.retiredAt === undefined) return id;
-    above = lead.parent;
-  }
-  return null;
 }
 
 /** The conversation a session takes part in: its member workspace's conversation, or its own. */

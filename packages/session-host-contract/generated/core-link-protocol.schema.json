@@ -777,6 +777,57 @@
               "maxLength": 4096
             }
           }
+        },
+        "leftWorktrees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "workspaceId",
+              "path"
+            ],
+            "properties": {
+              "workspaceId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          }
+        }
+      }
+    },
+    "WorkspaceLeftResult": {
+      "title": "WorkspaceLeftResult",
+      "type": "object",
+      "required": [
+        "workspaceId",
+        "leftWorktrees"
+      ],
+      "properties": {
+        "workspaceId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "leftWorktrees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "workspaceId",
+              "path"
+            ],
+            "properties": {
+              "workspaceId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          }
         }
       }
     },
@@ -1926,6 +1977,7 @@
             "repository.list",
             "provider.list",
             "workspace.retire",
+            "workspace.left",
             "workspace.restore",
             "workspace.rename",
             "workspace.pin",

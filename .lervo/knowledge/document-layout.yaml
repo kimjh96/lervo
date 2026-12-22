@@ -141,6 +141,10 @@ routes:
     path: coordination/deliberation
     priority: 84
     description: "Scope carried from the legacy title terms: deliberation."
+  - id: coordination.work-records.workspace-folders
+    path: coordination/work-records/workspace-folders
+    priority: 86
+    description: "What becomes of the folders Lervo makes for conversations: what an owner's removal looks at, takes, and leaves, and what is bounded while a folder rests."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85
