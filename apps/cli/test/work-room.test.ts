@@ -2917,6 +2917,41 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     expect(new Set(asked)).toEqual(new Set([root]));
   });
 
+  it("shows those only a result it gives back comes from, where the called work names none", async () => {
+    const host = new Host();
+    host.ownerWords = async (_root, origin) => {
+      const turn = { messageId: message(origin), saidAt: at, words, cut: 0 };
+      return { origin, reading: { turns: [turn], beyondBound: 0, unreadable: 0, unaddressed: 0 } };
+    };
+    host.restart();
+    const [own, step] = [id(900), id(901)];
+    const given = { doneWhen: "it is finished", after: [], now: at };
+    host.apply(
+      assignWork(host.ledger, {
+        ...{ itemId: own, by: agent("yuna"), to: agent("juno"), title: "alone", ...given },
+      }),
+    );
+    // In a turn on the owner's message, Juno hands Orin a step of the work no message started.
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()].at(-1)!;
+    host.apply(
+      assignWork(host.ledger, {
+        ...{ itemId: step, by: agent("juno"), to: agent("orin"), title: "step", ...given },
+        ...{ parentId: own, turnItemId: root },
+      }),
+    );
+    expect(host.ledger.records.get(own)!.origin).toBeUndefined();
+    expect(host.ledger.records.get(step)!.origin).toBe(root);
+    // The end calls Orin to the step and Juno to its own work; Juno rests from that turn too.
+    await host.deliver(await host.end("juno"));
+    await host.deliver(await host.end("juno"));
+    host.done("orin", step);
+    const back = await host.end("orin");
+    expect(of(back)).toEqual(["juno"]);
+    expect(back[0]!.text).toContain(own);
+    expect(back[0]!.text).toContain(`- ${message(root)}, said ${at}:\n${words}`);
+  });
+
   it("says it could not show them, with its code, where no reader is wired", async () => {
     const host = new Host();
     await host.owner("yuna");

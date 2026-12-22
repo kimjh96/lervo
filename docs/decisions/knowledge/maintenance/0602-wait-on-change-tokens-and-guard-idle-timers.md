@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-20
 Amends: [ADR-0461](../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md) (the event head poll behind a directory watch), [ADR-0597](0597-keep-idle-and-non-owner-residents-off-the-repository.md) (the watched poll interval), [ADR-0598](0598-keep-an-owner-resident-from-waking-itself.md) (the wake path every watcher shares)
+Amended by: [ADR-0606](0606-close-the-adr-0598-and-0599-follow-ups.md), [ADR-0611](../../operations/diagnostics/0611-judge-a-settled-node-by-its-process-not-its-snapshot-age.md), [ADR-0660](../../operations/storage/0660-keep-cas-retention-due-until-the-store-settles.md), [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md)
 Related: [ADR-0599](0599-read-health-history-incrementally-and-fence-non-owners-without-git.md), [ADR-0601](0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
 
 ## Context
