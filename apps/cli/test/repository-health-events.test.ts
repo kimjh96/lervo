@@ -312,6 +312,13 @@ describe("incremental health history (ADR-0599)", () => {
     expect(events.pages[0]).toBe(249_999);
     expect([bounded.stagesComplete, bounded.activityComplete]).toEqual([true, false]);
     expect(grow(250_001).activity).toHaveLength(250_000);
+    // A cached read that passes the bound in one step keeps no more than a full read does.
+    const jump = "/repository/bound-jump";
+    readHealthEventHistoryIncrementally(jump, store(turns(0, 249_000)), now);
+    events.pages.length = 0;
+    const jumped = readHealthEventHistoryIncrementally(jump, events, now);
+    expect(events.pages[0]).toBe(249_000);
+    expect([jumped.activityComplete, jumped.activity.length]).toEqual([false, 250_000]);
   }, 60_000);
 
   it("calls the ledger partial once resumed reads close as many stops as the bound", () => {
