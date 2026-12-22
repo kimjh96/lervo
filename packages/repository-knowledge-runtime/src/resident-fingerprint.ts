@@ -20,11 +20,11 @@ export function residentFingerprint(input: {
   paths?: ProjectStorage["paths"];
   wakeOffsetMilliseconds: number;
   owner: ConvergenceOwnerVerdict | null;
-}): ConvergenceSourceFingerprint {
-  return withProcessCostScope("fingerprint", () =>
+}): Promise<ConvergenceSourceFingerprint> {
+  return withProcessCostScope("fingerprint", async () =>
     evaluationFingerprint(
       ownershipFingerprint(
-        convergenceSourceFingerprint({
+        await convergenceSourceFingerprint({
           repositoryRoot: input.repositoryRoot,
           events: input.events,
           ...(input.paths === undefined ? {} : { paths: input.paths }),

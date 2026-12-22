@@ -79,11 +79,13 @@ A session receives each of its open pieces of work as one current state, folded 
 
 `lervo work done --problem <reason>` also keeps the reason as a lesson of the work's author ([ADR-0885](../../../decisions/knowledge/store/agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md)), with `origin: observed` and kind `feedback`:
 
+`lervo work return --reason <text>` keeps its reason the same way, for the worker whose result goes back ([ADR-0895](../../../decisions/knowledge/store/agent-memory/0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md)). A return of a result needs `--reason` unless it names a `--commit`, which asks for another look at a fix.
+
 - **Whose:** the worker of the record the review names, or the agent that asked for the review when it names none. A reviewer never gets one of its own, and an owner has no memory.
 - **Text:** the reviewer's words, after the commit judged. A reason over one entry's bound becomes up to four entries, split at sentence ends, each with its place; the last says how many characters were not kept.
-- **Subject:** `sent-back/<review>/<reason digest>`, then `/2` and on for later parts, so a second reason of the same review is a new lesson and the same one again is not.
+- **Subject:** `sent-back/<review or returned record>/<reason digest>`, then `/2` and on for later parts, so a second reason of the same review is a new lesson and the same one again is not.
 - **Files:** those the reason names by path or by the end of one, looked for in the change from the default branch to the judged commit, then in the repository at that commit. Outside the change a name counts only when it has a slash or a dot and is a file's whole path or an end only one file has. Every changed file counts when the reason names none. When the default branch already holds the commit, the commit's own files are the change; when Git cannot compare them, the same files count and the command says so.
-- **Evidence:** the review's record and the commit; no anchor.
+- **Evidence:** the review's record, the record it reviews, and the commit; for a return, the returned record and its result's commit. No anchor.
 
 Before an edit, these lessons come ahead of other memory on the same file, the newest review first and its parts in order. A session start names one only when the session's work touches its files. When the lesson cannot be written, or no file is known, the verdict stands and the command says so.
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   agentMemoryEntryProblem,
+  agentMemoryHoldsByItsPaths,
   agentMemoryItemId,
   parseAgentMemoryEntry,
   serializeAgentMemoryEntry,
@@ -45,6 +46,18 @@ describe("agent memory entries (ADR-0693)", () => {
     expect(
       parseAgentMemoryEntry(new TextEncoder().encode(JSON.stringify(withoutAnchors))),
     ).toBeNull();
+  });
+
+  it("keeps pathsFrom only as answered_turn, and holds by its paths only without it", () => {
+    const hinted = entry({ pathsFrom: "answered_turn" });
+    expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(hinted))).toEqual(hinted);
+    expect(
+      agentMemoryEntryProblem(entry({ pathsFrom: "owner" as unknown as "answered_turn" })),
+    ).toMatch(/pathsFrom/u);
+    expect(agentMemoryHoldsByItsPaths(entry())).toBe(true);
+    expect(agentMemoryHoldsByItsPaths(hinted)).toBe(false);
+    expect(agentMemoryHoldsByItsPaths(entry({ scope: { paths: [], actions: [] } }))).toBe(false);
+    expect(agentMemoryHoldsByItsPaths(entry({ kind: "commitment" }))).toBe(false);
   });
 
   it("bounds the text and the subject, and keeps scope repository-relative", () => {

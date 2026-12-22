@@ -48,9 +48,9 @@ export interface TurnGovernanceRecord {
   namedPathCount?: number;
 }
 
-/** A provider session's newest turn's check, until that session's next owner turn shows it. */
+/** A provider session's newest check, until one of that session's later owner turns shows it. */
 interface PendingTurnGovernance {
-  /** The provider session whose Stop recorded it; only that session's next prompt shows it. */
+  /** The digest of the turn's provider session (ADR-0669); only that session is shown it. */
   session: string;
   turnKey: string;
   at: string;
@@ -67,7 +67,7 @@ interface PendingTurnGovernance {
 export interface TurnGovernanceState {
   schemaVersion: 3;
   turns: TurnGovernanceRecord[];
-  /** One entry per provider session at most, so one session's Stop never shows or clears another's. */
+  /** One entry per provider session at most, so one session's turn never shows or clears another's. */
   pending: PendingTurnGovernance[];
 }
 
@@ -132,13 +132,14 @@ function unnamedCodePaths(
 }
 
 /**
- * At Stop, the turn's check over the canon it selected (ADR-0852, section 5; ADR-0552 before it).
+ * As a turn ends, at its Stop or when it is settled without one, the turn's check over the canon it
+ * selected (ADR-0852, section 5; ADR-0552 before it).
  * ADR-0862: changed code paths no canonical document names are counted and shown with it. A missing
  * index records nothing, so absence never reads as zero.
  */
 export async function recordTurnGovernance(input: {
   root: string;
-  /** The provider session of the turn; its next prompt, and only that, is shown the check. */
+  /** The digest of the turn's provider session; only that session is shown the check. */
   session: string;
   turnKey: string;
   changedPaths: readonly string[];
@@ -165,13 +166,15 @@ export async function recordTurnGovernance(input: {
           (path) =>
             !/\.mdx?$/iu.test(path) && knowledgeIntakeDisposition(path, intake) === "reviewable",
         );
-  const namedInTurn = await codePathsNamedByEditedCanon({
-    checkoutRoot: input.checkout,
-    changedPaths: input.changedPaths,
-    codePaths,
-  });
+  const namedByEdits = (paths: readonly string[]) =>
+    codePathsNamedByEditedCanon({
+      checkoutRoot: input.checkout,
+      changedPaths: input.changedPaths,
+      codePaths: paths,
+    });
+  const namedInTurn = await namedByEdits(codePaths);
   const { unnamed, nameIn } = unnamedCodePaths(index, codePaths, input.selectedPaths, namedInTurn);
-  await updateTurnGovernance(input.root, (previous) => {
+  await updateTurnGovernance(input.root, async (previous) => {
     // A retried Stop may have lost its turn selection, so only the first record of a turn counts.
     if (previous?.turns.some((turn) => turn.turnKey === input.turnKey)) return null;
     const start = Date.parse(input.at) - WINDOW_MS;
@@ -191,12 +194,22 @@ export async function recordTurnGovernance(input: {
       },
     ].slice(-MAXIMUM_TURNS);
     // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
-    // unshown checks stay until their own next prompt or until they age out.
+    // unshown checks stay until their own next prompt or until they age out. A turn settled after a
+    // later turn of its session was checked leaves that newer check.
+    const kept = (previous?.pending ?? []).filter((entry) => Date.parse(entry.at) >= start);
+    const newer = kept.some(
+      (entry) => entry.session === input.session && Date.parse(entry.at) > Date.parse(input.at),
+    );
+    // A check recorded after the session's next prompt was prepared is not shown before this turn's
+    // replaces it, so the paths it asked to name, and nothing names yet, are asked with this one.
+    const waiting = kept.find((entry) => entry.session === input.session && entry.shownAt === null);
+    const asked = waiting?.unnamed ?? [];
+    const still = unnamedCodePaths(index, asked, [], await namedByEdits(asked)).unnamed;
+    const toName = [...new Set([...unnamed, ...still])];
+    const suggested = new Set([...nameIn, ...(still.length > 0 ? (waiting?.nameIn ?? []) : [])]);
     const pending = [
-      ...(previous?.pending ?? []).filter(
-        (entry) => entry.session !== input.session && Date.parse(entry.at) >= start,
-      ),
-      ...(missed.length === 0 && !noQuery && unnamed.length === 0
+      ...kept.filter((entry) => newer || entry.session !== input.session),
+      ...(newer || (missed.length === 0 && !noQuery && toName.length === 0)
         ? []
         : [
             {
@@ -214,8 +227,8 @@ export async function recordTurnGovernance(input: {
                     changed: verdict.governedChanges.slice(0, MAXIMUM_SHOWN_CHANGES),
                     missed: missed.slice(0, MAXIMUM_SHOWN_DOCUMENTS),
                   }),
-              unnamed: unnamed.slice(0, MAXIMUM_SHOWN_CHANGES),
-              nameIn: nameIn.slice(0, MAXIMUM_SHOWN_CHANGES),
+              unnamed: toName.slice(0, MAXIMUM_SHOWN_CHANGES),
+              nameIn: [...suggested].slice(0, MAXIMUM_SHOWN_CHANGES),
               shownAt: null,
             },
           ]),
@@ -234,10 +247,12 @@ export async function recordTurnGovernance(input: {
  */
 async function updateTurnGovernance(
   root: string,
-  change: (state: TurnGovernanceState | null) => TurnGovernanceState | null,
+  change: (
+    state: TurnGovernanceState | null,
+  ) => TurnGovernanceState | null | Promise<TurnGovernanceState | null>,
 ): Promise<void> {
   await withPrivateFileLock(resolve(root, PRIVATE_STATE_DIRECTORY, STATE), async () => {
-    const next = change(await readTurnGovernance(root));
+    const next = await change(await readTurnGovernance(root));
     if (next !== null) await writePrivateStateJson(root, STATE, next);
   });
 }
@@ -252,17 +267,17 @@ export function pendingTurnGovernance(
   const sentences: string[] = [];
   if (pending.kind === "no_query")
     sentences.push(
-      `this session's last turn changed ${pending.changed.join(", ")}, which canon names, without a knowledge query. Run lervo knowledge query for the change before building on it.`,
+      `an earlier turn of this session changed ${pending.changed.join(", ")}, which canon names, without a knowledge query. Run lervo knowledge query for the change before building on it.`,
     );
   else if (pending.missed.length > 0)
     sentences.push(
-      `this session's last turn changed ${pending.changed.join(", ")} without first reading the selected canon that names it: ${pending.missed.join(", ")}. Verify the change against these sources before building on it.`,
+      `an earlier turn of this session changed ${pending.changed.join(", ")} without first reading the selected canon that names it: ${pending.missed.join(", ")}. Verify the change against these sources before building on it.`,
     );
   const unnamed = pending.unnamed ?? [];
   if (unnamed.length > 0) {
     const nameIn = pending.nameIn ?? [];
     sentences.push(
-      `No canonical document names ${unnamed.join(", ")}, which this session's last turn changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out${nameIn.length === 0 ? "" : `, such as ${nameIn.join(", ")}`}; a file no rule is about needs no name.`,
+      `No canonical document names ${unnamed.join(", ")}, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out${nameIn.length === 0 ? "" : `, such as ${nameIn.join(", ")}`}; a file no rule is about needs no name.`,
     );
   }
   return { session, pendingAt: pending.at, line: `Lervo check: ${sentences.join(" ")}` };

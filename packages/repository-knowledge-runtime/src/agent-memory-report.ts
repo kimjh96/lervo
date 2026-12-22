@@ -72,6 +72,8 @@ function readWorks(storage: Pick<ProjectStorage, "events">, until: string): Map<
       if (record.revision !== seen.revision + 1) continue;
       seen.revision = record.revision;
       seen.agentId = record.worker.agentId;
+      // Only a review is given a verdict, also one that names no reviewed record (`--reviews`).
+      seen.review ||= record.verdicts.length > 0;
       const commit = record.result?.commit ?? null;
       if (commit !== null) {
         seen.resultAt ??= change.occurredAt;

@@ -1,3 +1,4 @@
+import { CONCEPT_PUBLICATION_MISSING } from "./concept-publication-lint.js";
 import { requireCompleteRepositoryKnowledgeCoverage } from "./scan-completeness.js";
 import {
   RepositoryKnowledgeError,
@@ -11,7 +12,7 @@ export const structuralKnowledgeLintCodes = new Set([
   "invalid_concept",
   "invalid_generation_manifest",
   "publication_language_mismatch",
-  "publication_missing",
+  CONCEPT_PUBLICATION_MISSING,
   "publication_outside_repository",
   "publication_path_conflict",
   "publication_size_exceeded",
@@ -70,6 +71,20 @@ function newlyBrokenLinks(input: {
       issue.code === "markdown_link_target_missing" &&
       written.has(issue.path) &&
       !before.has(linkCoordinate(issue)),
+  );
+}
+
+/**
+ * Publications an operation removed while their concepts still name them. Between generations lint
+ * only warns about a deleted document, because its author may delete it at any time; an operation
+ * that removed one without its concept lost it. `isOwnLoss` tells the operation's own paths.
+ */
+export function lostPublications(
+  after: KnowledgeLintResult,
+  isOwnLoss: (issue: KnowledgeLintIssue) => boolean,
+): KnowledgeLintIssue[] {
+  return after.issues.filter(
+    (issue) => issue.code === CONCEPT_PUBLICATION_MISSING && isOwnLoss(issue),
   );
 }
 
@@ -137,10 +152,14 @@ export function validateKnowledgeStage(input: {
       .filter((issue) => issue.severity === "error")
       .map((issue) => issueCoordinate(issue)),
   );
+  const beforeFindings = new Set(input.before.issues.map((issue) => issueCoordinate(issue)));
+  const lost = new Set(
+    lostPublications(input.after, (issue) => !beforeFindings.has(issueCoordinate(issue))),
+  );
   const expectedTransitions = input.expectedTransitionCodes ?? new Set<string>();
   const blocking = input.after.issues.filter(
     (issue) =>
-      issue.severity === "error" &&
+      (issue.severity === "error" || lost.has(issue)) &&
       !expectedTransitions.has(issue.code) &&
       (!beforeErrors.has(issueCoordinate(issue)) ||
         (input.ownedErrorCodes.has(issue.code) && input.writtenPaths?.has(issue.path) !== false)),

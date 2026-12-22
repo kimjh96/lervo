@@ -115,7 +115,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       "target at most half the rate before (none); fewer than 30 works with a lesson, so not judged.",
     );
     expect(lines).toContain(
-      "target at most half the baseline's none (none), from 0 of 0 in 2026-12-03T00:00:00.000Z to 2026-12-05T10:15:00.000Z; fewer than 30 corrected works, so not judged.",
+      "target at most half the baseline's none (none), from 0 corrected works in 2026-12-15T14:19:00.000Z to 2026-12-22T14:19:00.000Z; fewer than 30 corrected works, so not judged.",
     );
     expect(lines).toContain(
       "Lessons used: 0 of 0 texts delivered (none); a text in a session that never acknowledged counts as not used; target at least 25.0%; fewer than 30 texts delivered, so not judged.",
@@ -139,16 +139,16 @@ describe("lervo agent memory report (ADR-0726)", () => {
         withLesson: rate(30, 12),
         beforeLesson,
         withoutLesson: rate(1, 0),
-        repeated: { corrected: 0, repeated: 0 },
+        repeated: { corrected: 40, repeated: 30, fileShare: 0.05 },
       };
-      const baseline = { corrected: 121, repeated: 82 };
+      const baseline = { corrected: 110, repeated: 53, fileShare: 0.2 };
       const report: AgentMemoryReport = {
         since: "2026-12-06T00:00:00.000Z",
         until: "2026-12-07T00:00:00.000Z",
         corrections,
         baseline: {
-          since: "2026-12-03T00:00:00.000Z",
-          until: "2026-12-05T10:15:00.000Z",
+          since: "2026-12-15T14:19:00.000Z",
+          until: "2026-12-22T14:19:00.000Z",
           repeated: baseline,
         },
         use: { byAgent: {}, bySubject: {}, byReceiver: {} },
