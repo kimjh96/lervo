@@ -45,6 +45,7 @@ function reading(
   return {
     projectId: "prj_1",
     records,
+    recordsSince: null,
     evicted: new Set(),
     checkouts: [],
     worktreeOf: new Map(stands.map(({ branch, workspaceId }) => [branch, path(workspaceId)])),
@@ -121,7 +122,9 @@ describe("a member's place its agent left (ADR-0869)", () => {
 
 describe("a worktree no launch record names (ADR-0869)", () => {
   const made = new Map([["/w/lost", "lervo/lost"]]);
-  const checkouts = [{ conversationId: "lost", path: "/w/lost", updatedAt: LONG_AGO }];
+  const checkouts = [
+    { conversationId: "lost", path: "/w/lost", updatedAt: LONG_AGO, startedAt: LONG_AGO },
+  ];
 
   it("is unused when its coordination record says whose it was", () => {
     expect(unusedPlaces(reading([lead], { made, checkouts }))).toEqual({
@@ -146,6 +149,33 @@ describe("a worktree no launch record names (ADR-0869)", () => {
     stays({}, [lead, member("someone", { room: "lost" })]);
     stays({}, [lead, record("child", { parent: "lost" })]);
     stays({ checkouts: [...checkouts, { ...checkouts[0]!, updatedAt: JUST_NOW }] });
+  });
+
+  it("is only counted when it began before the records did, however lately it changed", () => {
+    const recordsSince = "2026-12-01T00:00:00.001Z";
+    const later = { ...checkouts[0]!, updatedAt: "2026-12-10T00:00:00.000Z" };
+    expect(unusedPlaces(reading([lead], { made, checkouts: [later], recordsSince }))).toEqual({
+      unused: [],
+      unowned: ["/w/lost"],
+    });
+    const after = { ...later, startedAt: recordsSince };
+    expect(closes(reading([lead], { made, checkouts: [after], recordsSince }))).toEqual([
+      "/w/lost",
+    ]);
+  });
+
+  it("is only counted when any session in it began before the records did", () => {
+    const recordsSince = "2026-12-01T00:00:00.001Z";
+    const before = checkouts[0]!;
+    const after = { ...before, startedAt: recordsSince };
+    const counted = { unused: [], unowned: ["/w/lost"] };
+    for (const both of [
+      [before, after],
+      [after, before],
+    ])
+      expect(unusedPlaces(reading([lead], { made, checkouts: both, recordsSince }))).toEqual(
+        counted,
+      );
   });
 
   it("is only counted when nothing, or more than one conversation, says whose it was", () => {

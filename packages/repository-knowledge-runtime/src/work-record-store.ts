@@ -1,4 +1,8 @@
-import { workRecordEventSchemaVersion, type EventDraftV22 } from "@lervo/event-contract";
+import {
+  workOriginEventSchemaVersion,
+  workRecordEventSchemaVersion,
+  type EventDraftV22,
+} from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   OWNER,
@@ -36,9 +40,29 @@ export const LERVO_PARTY_EVENT_SCHEMA_VERSION = 24;
  * owner, as every change of Lervo's own looks was before pli_28645ebe. Only the change's author is
  * so written; a record Lervo requests or holds waits for those readers (ADR-0726 decision 4).
  */
-function asReadersKnow(event: WorkLedgerEvent): WorkLedgerEvent {
+function asLervoPartyReadersKnow(event: WorkLedgerEvent): WorkLedgerEvent {
   if (event.type !== "plan.work.changed" || event.payload.by.kind !== "lervo") return event;
   return { ...event, payload: { ...event.payload, by: OWNER } };
+}
+
+/**
+ * A changed record as a repository whose writers may not know a record's origin writes it: without
+ * that origin. A release that reads 29 or less validates a record against a schema with no origin,
+ * and its every move rewrites the whole record, so it could move none of these records (ADR-0882).
+ */
+function asOriginReadersKnow(event: WorkLedgerEvent): WorkLedgerEvent {
+  if (event.type !== "plan.work.changed" || event.payload.record.origin === undefined) return event;
+  const { origin: _origin, ...record } = event.payload.record;
+  return { ...event, payload: { ...event.payload, record } };
+}
+
+/** The move's events as the repository's writer version lets them be written. */
+function asReadersKnow(events: readonly WorkLedgerEvent[], writable: number): WorkLedgerEvent[] {
+  return events.map((event) => {
+    const party =
+      writable >= LERVO_PARTY_EVENT_SCHEMA_VERSION ? event : asLervoPartyReadersKnow(event);
+    return writable >= workOriginEventSchemaVersion ? party : asOriginReadersKnow(party);
+  });
 }
 
 export class WorkRecordsInactiveError extends Error {
@@ -148,10 +172,10 @@ export function moveWork(
     const ledger = read.ofUnderLock(storage);
     const decided = decide(ledger);
     if (!decided.ok) return decided;
-    const move =
-      (storage.writableEventSchemaVersion ?? 1) >= LERVO_PARTY_EVENT_SCHEMA_VERSION
-        ? decided
-        : { ...decided, events: decided.events.map(asReadersKnow) };
+    const move = {
+      ...decided,
+      events: asReadersKnow(decided.events, storage.writableEventSchemaVersion ?? 1),
+    };
     for (const { type, payload } of move.events) {
       const called =
         type === "plan.work.called"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a999bd7c68edea07b0c7d4a8"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query records everything it reads even when one stored entry cannot be read"

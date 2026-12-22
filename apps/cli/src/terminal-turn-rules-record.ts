@@ -11,7 +11,6 @@ import { basename, resolve } from "node:path";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   type KnowledgeDeliveryTrigger,
   type KnowledgeRuleProfile,
   type TerminalIntegrationProvider,
@@ -25,6 +24,7 @@ import {
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
+  emptiedKnowledgeSession,
   knowledgeDeliveryStateDirectory,
   knowledgeSessionKey,
   writeTerminalKnowledgeSession,
@@ -203,14 +203,13 @@ export async function startPromptTurn(input: {
   now: Date;
 }): Promise<void> {
   await endTurnRuleChecks({ ...input, endedBy: "next_prompt" }).catch(() => undefined);
-  const { writtenPaths, ...next } = input.current;
-  if (writtenPaths === undefined && !(input.reset && Object.keys(next.delivered).length > 0))
-    return;
+  const { writtenPaths, everyReplyRecorded, ...next } = input.current;
+  if (writtenPaths === undefined && everyReplyRecorded === undefined && !input.reset) return;
   await writeTerminalKnowledgeSession(
     input.evidenceRoot,
     input.provider,
     input.providerSessionId,
-    input.reset ? { ...next, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION } : next,
+    input.reset ? emptiedKnowledgeSession(next, input.now) : next,
   );
 }
 

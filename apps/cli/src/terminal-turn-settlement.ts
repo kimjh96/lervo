@@ -19,7 +19,8 @@ import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-
 
 const MAXIMUM_REQUESTS = 128;
 const MAXIMUM_AGE_MS = 6 * 60 * 60 * 1000;
-const MAXIMUM_REQUEST_BYTES = 16 * 1024;
+/** Holds the changed paths of an owed check: about 50,000 of them, beyond a whole branch switch. */
+const MAXIMUM_REQUEST_BYTES = 4 * 1024 * 1024;
 const EVENT = /^evt_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const OBSERVATION = /^tobs_[a-f0-9]{32}$/u;
@@ -45,6 +46,18 @@ export interface TerminalTurnSettlementRequest {
   requestedAt: string;
   /** Worker attempts that failed so far. */
   attempts: number;
+  /**
+   * The governance check the turn still owes (ADR-0862), kept from before the turn is recorded until
+   * the check is. A recorded turn whose request has none owes nothing: another settlement or its own
+   * Stop recorded it, and a later session start or prompt only asked again.
+   */
+  owedCheck?: OwedTurnCheck;
+}
+
+/** What a settled turn's check needs that the checkout and its snapshots may no longer hold. */
+export interface OwedTurnCheck {
+  /** The turn's own changed paths, as it ended. */
+  changedPaths: readonly string[];
 }
 
 /** The event that records a settled turn: one per turn, so two settlements record once. */
@@ -79,6 +92,12 @@ export async function terminalTurnSettlementDirectory(
   return directory;
 }
 
+function isOwedCheck(value: unknown): value is OwedTurnCheck {
+  if (value === null || typeof value !== "object") return false;
+  const { changedPaths } = value as { changedPaths?: unknown };
+  return Array.isArray(changedPaths) && changedPaths.every((path) => typeof path === "string");
+}
+
 function isRequest(value: unknown): value is TerminalTurnSettlementRequest {
   if (value === null || typeof value !== "object") return false;
   const item = value as TerminalTurnSettlementRequest;
@@ -99,7 +118,8 @@ function isRequest(value: unknown): value is TerminalTurnSettlementRequest {
     Number.isFinite(Date.parse(item.requestedAt)) &&
     Number.isSafeInteger(item.attempts) &&
     item.attempts >= 0 &&
-    item.attempts < MAXIMUM_SETTLEMENT_ATTEMPTS
+    item.attempts < MAXIMUM_SETTLEMENT_ATTEMPTS &&
+    (item.owedCheck === undefined || isOwedCheck(item.owedCheck))
   );
 }
 
@@ -122,12 +142,10 @@ export async function listTerminalTurnSettlements(
       const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       let value: unknown;
       try {
-        const bytes = Buffer.alloc(MAXIMUM_REQUEST_BYTES + 1);
-        const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
         value =
-          bytesRead > MAXIMUM_REQUEST_BYTES
+          (await handle.stat()).size > MAXIMUM_REQUEST_BYTES
             ? null
-            : JSON.parse(bytes.subarray(0, bytesRead).toString("utf8"));
+            : JSON.parse(await handle.readFile("utf8"));
       } catch {
         value = null;
       } finally {
@@ -261,12 +279,17 @@ export async function requestOpenTerminalTurnSettlement(input: {
   });
 }
 
-/** Replaces the stored request for the same turn, as a failed attempt does. */
+/**
+ * Replaces the stored request for the same turn, as a failed attempt and an owed check do. Throws
+ * when it cannot, and when a later read would refuse what it wrote.
+ */
 export async function rewriteTerminalTurnSettlement(
   root: string,
   request: TerminalTurnSettlementRequest,
 ): Promise<void> {
-  if (!isRequest(request)) return;
+  const content = `${JSON.stringify(request)}\n`;
+  if (!isRequest(request) || Buffer.byteLength(content) > MAXIMUM_REQUEST_BYTES)
+    throw new Error("The turn settlement request cannot be kept.");
   let temporary: string | undefined;
   try {
     const directory = await terminalTurnSettlementDirectory(root, false);
@@ -277,14 +300,12 @@ export async function rewriteTerminalTurnSettlement(
       0o600,
     );
     try {
-      await handle.writeFile(`${JSON.stringify(request)}\n`);
+      await handle.writeFile(content);
     } finally {
       await handle.close();
     }
     await rename(temporary, resolve(directory, requestName(request.contextEventId)));
     temporary = undefined;
-  } catch {
-    /* The request stays as it was; it still expires. */
   } finally {
     if (temporary !== undefined) await rm(temporary, { force: true }).catch(() => undefined);
   }

@@ -16,12 +16,12 @@ import {
   hostedConversationProfilesPath,
   readHostedConversationProfiles,
 } from "./hosted-conversation-profiles.js";
+import { openConversationAbove } from "./hosted-launch-conversations.js";
 import {
   type HostedLaunchRecord,
   hostedLaunchRecordsPath,
   hostedWorkspaceIds,
   isConversationLead,
-  openConversationAbove,
   readHostedLaunchRecords,
 } from "./hosted-launch-records.js";
 

@@ -1,9 +1,8 @@
 // The host resident opens a checkout whose history a newer Lervo moved on through the real project
 // storage, as after an upgrade while this release still runs (pli_5ab7aaeb).
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { readableEventSchemaVersions } from "@lervo/event-contract";
 import { registerRepository } from "@lervo/repository-registry";
@@ -22,6 +21,7 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
 }));
 
 const { startHostKnowledgeResidents } = await import("../src/knowledge-host-residents.js");
+const { inspectKnowledgeResidentHealth } = await import("@lervo/repository-knowledge-runtime");
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
@@ -31,26 +31,18 @@ afterEach(async () => {
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-async function until(condition: () => boolean) {
+async function until(condition: () => boolean | Promise<boolean>) {
   const deadline = Date.now() + 10_000;
-  while (!condition()) {
+  while (!(await condition())) {
     if (Date.now() > deadline) throw new Error("Timed out waiting for the host resident.");
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
   }
 }
 
 /** The reason the checkout's resident heartbeat reports, or null without one. */
-function healthReason(root: string): string | null {
-  const path = resolve(root, ".lervo/state/knowledge/resident-health.sqlite");
-  if (!existsSync(path)) return null;
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const row = db.prepare("SELECT reason FROM residents WHERE state = 'attention'").get() as
-      { reason: string | null } | undefined;
-    return row?.reason ?? null;
-  } finally {
-    db.close();
-  }
+async function healthReason(root: string): Promise<string | null> {
+  const health = await inspectKnowledgeResidentHealth(root);
+  return health.state === "attention" ? health.reason : null;
 }
 
 function hostRepositories(state: string): Array<Record<string, unknown>> {
@@ -128,8 +120,8 @@ it("holds a checkout a newer Lervo moved on, without activating or failing, unti
     };
     await until(() => hostRepositories(state).some((entry) => entry.state === "held"));
     expect(hostRepositories(state)).toEqual([held]);
-    await until(() => healthReason(root) !== null);
-    expect(healthReason(root)).toBe("event_schema_newer");
+    await until(async () => (await healthReason(root)) !== null);
+    expect(await healthReason(root)).toBe("event_schema_newer");
 
     // A rescan another input starts opens it again, holds it again, and reports no failure.
     const scanned = scanCompletedAt(state);
@@ -154,7 +146,7 @@ it("holds a checkout a newer Lervo moved on, without activating or failing, unti
       },
     ]);
     expect(activate).toHaveBeenCalledWith(root);
-    await until(() => healthReason(root) === "event_schema_outdated");
+    await until(async () => (await healthReason(root)) === "event_schema_outdated");
     expect(failures.filter((failure) => failure.root === root)).toEqual([]);
   } finally {
     await stop();

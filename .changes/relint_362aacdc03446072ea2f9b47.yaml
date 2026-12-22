@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_362aacdc03446072ea2f9b47"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge maintenance no longer fails its assessment in a repository whose verification suite is not committed, such as one using Lervo's default knowledge suite"

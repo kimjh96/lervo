@@ -119,6 +119,34 @@ it(
 );
 
 it(
+  "stops the convergence stages after the one in progress when another repository waits (ADR-0893)",
+  { timeout: 120_000 },
+  async () => {
+    // No upgrade waits: only the full-cycle waiter can end the stages before their budget does.
+    const stagesOfOneTurn = async (repositoryWaits: boolean) => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const stages = () =>
+        f.events
+          .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
+          .filter((event) => event.payload.state !== "queued").length;
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        shouldYield: async () => repositoryWaits && stages() > 0,
+      });
+      expect(result.status).toBe("processed");
+      return stages();
+    };
+    expect(await stagesOfOneTurn(false)).toBeGreaterThan(1);
+    expect(await stagesOfOneTurn(true)).toBe(1);
+  },
+);
+
+it(
   "stops a non-owner's read-only cycle at its next boundary for a waiting upgrade (ADR-0574)",
   { timeout: 120_000 },
   async () => {

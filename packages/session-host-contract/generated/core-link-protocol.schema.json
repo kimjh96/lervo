@@ -777,6 +777,57 @@
               "maxLength": 4096
             }
           }
+        },
+        "leftWorktrees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "workspaceId",
+              "path"
+            ],
+            "properties": {
+              "workspaceId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          }
+        }
+      }
+    },
+    "WorkspaceLeftResult": {
+      "title": "WorkspaceLeftResult",
+      "type": "object",
+      "required": [
+        "workspaceId",
+        "leftWorktrees"
+      ],
+      "properties": {
+        "workspaceId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "leftWorktrees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "workspaceId",
+              "path"
+            ],
+            "properties": {
+              "workspaceId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          }
         }
       }
     },
@@ -1897,6 +1948,92 @@
         }
       }
     },
+    "AttentionReadResult": {
+      "title": "AttentionReadResult",
+      "type": "object",
+      "required": [
+        "items",
+        "unread"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "code",
+              "path",
+              "name",
+              "command",
+              "reason"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Code"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "unread": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Code"
+          }
+        }
+      }
+    },
     "CoreCommandRequest": {
       "title": "CoreCommandRequest",
       "type": "object",
@@ -1926,6 +2063,7 @@
             "repository.list",
             "provider.list",
             "workspace.retire",
+            "workspace.left",
             "workspace.restore",
             "workspace.rename",
             "workspace.pin",
@@ -1952,7 +2090,8 @@
             "room.join",
             "room.route",
             "room.answers",
-            "work.read"
+            "work.read",
+            "attention.read"
           ]
         },
         "arguments": {

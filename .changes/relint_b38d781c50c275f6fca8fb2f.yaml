@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b38d781c50c275f6fca8fb2f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Count a selected canonical source as read when a tool call's output showed a run of its lines, so turns that read canon through shell commands are judged instead of unknown"

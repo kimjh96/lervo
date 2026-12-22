@@ -208,13 +208,14 @@ export class WorkLedgerRead {
   /**
    * The rows a keep writes: opened again when opening them was refused before, or when they were
    * opened for a handle that may only read. The handles of one store share this read, so the first
-   * one's access must not decide what a later one may keep (pli_dfa45aad). Rows open for reading
-   * stay when they may not be opened for writing. Replaced ones are not closed here: a ledger given
+   * one's access must not decide what a later one may keep (pli_dfa45aad). A handle that may only
+   * read would open the same rows for reading once more on every keep, so it takes the open ones.
+   * Rows open for reading stay when they may not be opened for writing. Replaced ones are not closed here: a ledger given
    * before still looks its values up there, and they go with the last such ledger.
    */
   private keptRowsOf(storage: ReadStorage): WorkLedgerFoldRows | KeptFoldWrite {
     const open = this.rows instanceof WorkLedgerFoldRows ? this.rows : null;
-    if (open !== null && !open.readOnly) return open;
+    if (open !== null && (!open.readOnly || storage.readOnly === true)) return open;
     const opened = this.openRows(storage);
     if (open === null || opened instanceof WorkLedgerFoldRows) this.rows = opened;
     return opened;

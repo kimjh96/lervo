@@ -12,7 +12,7 @@ export const workUsage = [
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--rule-kept <rule-id>...] [--rule-violated <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
-  "  lervo work return <item-id> [--answer <text>] [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work return <item-id> [--answer <text> | --reason <text>] [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
   "  lervo work wait [<item-id>] --until <time> [--root <path>] [--json]",
@@ -35,6 +35,7 @@ export const workUsage = [
   "    tested runs the program after -- in your checkout and records the run, the commit HEAD names and whether the checkout stayed on it with no tracked file changed, as evidence for the tests check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from the latest unchanged run of the work's commit (ADR-0859). A checkout whose tracked files differ from HEAD, or a check the role does not name, runs nothing.",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
+  "    --reason <text> says why a result goes back, and a return of a result without --commit needs it: its worker reads it with the call, and keeps it as a lesson on the files it names (ADR-0895).",
   "    --rule-kept and --rule-violated name the owner rules with a review point that the verdict judged (ADR-0743); the day's rule report counts them. An approval names no violated rule.",
   "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson: a new one named from its files, or the one --learned-subject names, which it replaces; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
@@ -98,6 +99,7 @@ function parseOptions(args: string[]) {
       approve: { type: "boolean" },
       problem: { type: "string" },
       answer: { type: "string" },
+      reason: { type: "string" },
       aside: { type: "boolean" },
       run: { type: "boolean" },
       within: { type: "string" },
@@ -149,7 +151,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
     ...LEARNED,
   ],
   ask: ["to", "title", "done-when", "next", ...LEARNED],
-  return: ["answer", "commit", "branch", "next", ...LEARNED],
+  return: ["answer", "reason", "commit", "branch", "next", ...LEARNED],
   drop: ["aside", "next"],
   next: [],
   wait: ["run", "within", "until", "for", "landed"],
@@ -208,6 +210,9 @@ export function checkWorkArguments(
   checkLearned(action, values);
   if (values.problem !== undefined) problemReasonOf(values.problem);
   if (values.answer !== undefined) answerTextOf(values.answer);
+  if (values.reason !== undefined) returnReasonOf(values.reason);
+  if (values.answer !== undefined && values.reason !== undefined)
+    throw new WorkUsageError("Give one of --answer and --reason.");
 }
 
 /**
@@ -219,6 +224,16 @@ export function problemReasonOf(value: string): string {
   if (reason === "" || [...reason].length > EXCHANGE_CHARACTERS)
     throw new WorkUsageError(
       `--problem takes the reason, 1 to ${EXCHANGE_CHARACTERS} characters: what is wrong and what would fix it.`,
+    );
+  return reason;
+}
+
+/** The words of `--reason` (ADR-0895): what was wrong with the result, as its worker reads it. */
+export function returnReasonOf(value: string): string {
+  const reason = value.trim();
+  if (reason === "" || [...reason].length > EXCHANGE_CHARACTERS)
+    throw new WorkUsageError(
+      `--reason takes the reason, 1 to ${EXCHANGE_CHARACTERS} characters: what is wrong and what would fix it.`,
     );
   return reason;
 }

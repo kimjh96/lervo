@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9885dd7d1c5cc9126fa10c1d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the work-ledger fold when a process first read the store through a read-only handle, so a writable folder no longer leaves a work_ledger_fold_unkept notice"

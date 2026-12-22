@@ -18,6 +18,7 @@ import { WorkspaceTranscripts } from "./workspace-transcript-service.js";
 import { recordHostedTurnUsage } from "./hosted-turn-usage-events.js";
 import { reconcileExitedSession } from "./conversation-turn-reconciliation.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
+import { readLeftWorktrees } from "./hosted-workspace-left-worktrees.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
 import { hostLeftWorktreeRetry, retryLeftWorktrees } from "./left-worktree-retry.js";
@@ -30,6 +31,8 @@ import { loadRoomContext } from "./room-context.js";
 import { readCrossedRelations } from "./room-crossed-relation.js";
 import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
+import { readOwnerAttention } from "./owner-attention-read.js";
+import { RestingOutputPasses, startRestingOutputPass } from "./resting-output-passes.js";
 import { closeUnusedPlaces, hostUnusedPlaceClosing } from "./unused-agent-places-close.js";
 
 const transcripts = new WorkspaceTranscripts();
@@ -76,11 +79,13 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   routeRoom: routeRoomTurn,
   roomAnswers,
   readWork,
+  readAttention: readOwnerAttention,
   openWorkspace: (workspaceId, mode, carried) => openWorkspace(workspaceId, mode, carried),
   createDecoder: createHostedStreamDecoder,
   readTranscript: (workspaceId, read) => transcripts.read(workspaceId, read),
   retireWorkspace: (workspaceId, options) =>
     retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), options),
+  leftWorktrees: (workspaceId) => readLeftWorktrees(workspaceId, hostedWorkspaceRetireEffects()),
   restoreWorkspace: (workspaceId) =>
     restoreRetiredWorkspace(workspaceId, workspaceRestoreEffects()),
   recordSessionExit: async (sessionId, exitCode) => {
@@ -114,7 +119,22 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const report = (message: string) => {
     process.stderr.write(`${message}\n`);
   };
-  const handlers = residentCoreLinkHandlers(coreLinkHandlers, commands, report);
+  const restingOutput = new RestingOutputPasses(startRestingOutputPass, report);
+  const handlers = residentCoreLinkHandlers(
+    {
+      ...coreLinkHandlers,
+      recordSessionExit: async (sessionId, exitCode) => {
+        try {
+          return await coreLinkHandlers.recordSessionExit(sessionId, exitCode);
+        } finally {
+          // A place comes to rest when its session ends, and at no other time (ADR-0888).
+          restingOutput.sessionEnded();
+        }
+      },
+    },
+    commands,
+    report,
+  );
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);
   });

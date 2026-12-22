@@ -3,6 +3,8 @@ import { promisify } from "node:util";
 
 import { stopPastDeadline, WorkDeadlineExceededError } from "@lervo/repository-knowledge";
 
+import { pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
+
 const run = promisify(execFile);
 const MAXIMUM_TIPS = 16;
 
@@ -47,6 +49,20 @@ function movesHead(entry: string): boolean {
   return !carriesSubject && /: fast-forward(?: \(no commit created|$)/iu.test(entry.slice(end));
 }
 
+/**
+ * Where a turn that is judged after it ended had left the checkout. The live checkout may already
+ * hold the next turn's commits and edits, so only this and the end's file hashes describe the turn.
+ */
+export interface TurnEnd {
+  /** The commit the checkout was on when the turn ended; null when the end recorded none. */
+  head: string | null;
+  at: Date;
+}
+
+/** The end of the turn in the reflog's whole seconds; a turn judged as it ends has no bound. */
+const endSecond = (end: TurnEnd | undefined) =>
+  end === undefined ? Number.POSITIVE_INFINITY : Math.floor(end.at.getTime() / 1000);
+
 /** A commit this checkout created since the turn began, and the commit HEAD was on before it. */
 interface CreatedCommit {
   hash: string;
@@ -63,6 +79,7 @@ async function createdCommits(
   root: string,
   started: number,
   deadlineAt: number | undefined,
+  ended = Number.POSITIVE_INFINITY,
 ): Promise<CreatedCommit[] | null> {
   try {
     const entries = (
@@ -77,7 +94,7 @@ async function createdCommits(
     return entries.flatMap(([hash, selector, subject = ""], index) => {
       const time = Number(/@\{(\d+)\}$/u.exec(selector ?? "")?.[1]);
       const creates = CREATING_ENTRY.test(subject) && !movesHead(subject);
-      if (!hash || !Number.isFinite(time) || time < started || !creates) return [];
+      if (!hash || !Number.isFinite(time) || time < started || time > ended || !creates) return [];
       // Newest first, so the next entry is where HEAD was before this one.
       return [{ hash, previous: entries[index + 1]?.[0] || null, subject }];
     });
@@ -135,16 +152,18 @@ async function preTurnTips(
   started: number,
   created: ReadonlySet<string> | null,
   deadlineAt: number | undefined,
+  endHead: string | null,
 ): Promise<string[]> {
+  const head = endHead ?? (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
   const listing = await turnGit(
     root,
-    ["rev-list", "--format=%H %ct %P", "--no-commit-header", "HEAD", "--not", preparedHead],
+    ["rev-list", "--format=%H %ct %P", "--no-commit-header", head, "--not", preparedHead],
     deadlineAt,
   );
   // Commits no remote holds yet. Another agent's work merged to main during the turn is on
   // `origin/main`; a branch made elsewhere during the turn, such as a subagent's, is not.
   const unpublished = new Set(
-    (await turnGit(root, ["rev-list", "HEAD", "--not", preparedHead, "--remotes"], deadlineAt))
+    (await turnGit(root, ["rev-list", head, "--not", preparedHead, "--remotes"], deadlineAt))
       .split("\n")
       .filter((hash) => hash !== ""),
   );
@@ -163,13 +182,27 @@ async function preTurnTips(
       return { hash: hash!, made, parents };
     });
   const tips = new Set([preparedHead]);
-  const head = (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
   const madeHere = new Set(commits.filter((commit) => commit.made).map((commit) => commit.hash));
   if (!madeHere.has(head)) tips.add(head);
   for (const commit of commits)
     if (commit.made)
       for (const parent of commit.parents) if (!madeHere.has(parent)) tips.add(parent);
   return [...tips].slice(0, MAXIMUM_TIPS);
+}
+
+/** The live checkout's paths whose bytes differ from `tip`, with every untracked path. */
+async function livePathsDifferingFrom(
+  root: string,
+  tip: string,
+  untracked: readonly string[],
+  deadlineAt: number | undefined,
+): Promise<Set<string>> {
+  const differing = await turnGit(
+    root,
+    ["diff", "-z", "--name-only", "--no-renames", tip, "--"],
+    deadlineAt,
+  );
+  return new Set([...nulList(differing), ...untracked]);
 }
 
 /**
@@ -183,6 +216,9 @@ async function preTurnTips(
  * `git checkout main -- <path>`, and does not commit reads as unchanged and is not bound. A conflict
  * the turn resolved while rebasing is not bound once the rebased commit was merged and pulled back.
  *
+ * With `end`, the turn is judged as it ended, whatever the checkout holds now: commits made after it
+ * are ignored, and `afterFiles`, not the live files, is compared with those commits.
+ *
  * Past `deadlineAt` (`performance.now()`), it runs no further Git command and throws
  * `WorkDeadlineExceededError`; a deadline is never read as unreadable history.
  */
@@ -193,25 +229,32 @@ export async function turnAuthoredFiles(input: {
   turnStartedAt: Date;
   beforeFiles: Readonly<Record<string, string>>;
   afterFiles: Readonly<Record<string, string>>;
+  /** The turn's end, for a turn judged after it ended; absent for one judged as it ends. */
+  end?: TurnEnd;
   deadlineAt?: number;
 }): Promise<Record<string, string>> {
   const changed = [
     ...new Set([...Object.keys(input.beforeFiles), ...Object.keys(input.afterFiles)]),
   ].filter((path) => input.beforeFiles[path] !== input.afterFiles[path]);
-  if (changed.length === 0 || input.preparedHead === null) return { ...input.afterFiles };
+  const { end } = input;
+  if (changed.length === 0 || input.preparedHead === null || end?.head === null)
+    return { ...input.afterFiles };
   const preparedHead = input.preparedHead;
   let authored: Set<string>;
   try {
-    const untracked = nulList(
-      await turnGit(
-        input.root,
-        ["ls-files", "-z", "--others", "--exclude-standard"],
-        input.deadlineAt,
-      ),
-    );
+    const untracked =
+      end === undefined
+        ? nulList(
+            await turnGit(
+              input.root,
+              ["ls-files", "-z", "--others", "--exclude-standard"],
+              input.deadlineAt,
+            ),
+          )
+        : [];
     authored = new Set(changed);
     const started = Math.floor(input.turnStartedAt.getTime() / 1000);
-    const created = await createdCommits(input.root, started, input.deadlineAt);
+    const created = await createdCommits(input.root, started, input.deadlineAt, endSecond(end));
     const committed = new Set(await committedPaths(input.root, created ?? [], input.deadlineAt));
     const tips = await preTurnTips(
       input.root,
@@ -219,18 +262,19 @@ export async function turnAuthoredFiles(input: {
       started,
       created && new Set(created.map((commit) => commit.hash)),
       input.deadlineAt,
+      end?.head ?? null,
     );
     for (const tip of tips) {
-      const differs = new Set([
-        ...nulList(
-          await turnGit(
-            input.root,
-            ["diff", "-z", "--name-only", "--no-renames", tip, "--"],
-            input.deadlineAt,
-          ),
-        ),
-        ...untracked,
-      ]);
+      const differs =
+        end === undefined
+          ? await livePathsDifferingFrom(input.root, tip, untracked, input.deadlineAt)
+          : await pathsDifferingFromCommit({
+              root: input.root,
+              commit: tip,
+              paths: [...authored].filter((path) => !committed.has(path)),
+              files: input.afterFiles,
+              deadlineAt: input.deadlineAt,
+            });
       for (const path of authored)
         if (!differs.has(path) && !committed.has(path)) authored.delete(path);
     }

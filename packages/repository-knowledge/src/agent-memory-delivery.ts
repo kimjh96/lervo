@@ -15,6 +15,7 @@ import {
   heldAgainstCanon,
   type AgentMemoryAnchorView,
 } from "./agent-memory-marks.js";
+import { isSentBackLesson, sentBackFirst } from "./agent-memory-sent-back.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
@@ -121,15 +122,19 @@ export function selectAgentMemoryAtStart(input: {
   /** The files the session's work touches, such as its worktree's changes against `main`. */
   relevantPaths?: readonly string[];
 }): AgentMemorySelection {
-  const awake = input.entries.filter(
-    (stored) => !dormant(stored.entry) && !fromWorkRecordFields(stored.entry),
-  );
-  if (awake.length === 0) return EMPTY;
   const relevant = input.relevantPaths ?? [];
   const touches = (stored: DeliverableAgentMemory) =>
     stored.entry.scope.paths.some((glob) =>
       relevant.some((path) => knowledgeGlobMatch(glob, path) !== null),
     );
+  // A review's lesson is for its files: a start that touches none leaves it for the edit that does.
+  const awake = input.entries.filter(
+    (stored) =>
+      !dormant(stored.entry) &&
+      !fromWorkRecordFields(stored.entry) &&
+      (!isSentBackLesson(stored.entry) || touches(stored)),
+  );
+  if (awake.length === 0) return EMPTY;
   // A commitment that waits on nothing first, a waiting one next, then entries on the files the
   // session's work touches, then this conversation's, then the newest. An entry canon holds back
   // comes first, so its agent supersedes it.
@@ -240,7 +245,10 @@ function textSelection(
   };
 }
 
-/** Before a read or action: the text of entries whose scope matches, once per session. */
+/**
+ * Before a read or action: the text of entries whose scope matches, once per session. What a review
+ * sent back on these files comes first, since the room is short and that is what repeats (ADR-0885).
+ */
 export function selectAgentMemoryForAction(input: {
   entries: readonly DeliverableAgentMemory[];
   states: ReadonlyMap<string, AgentMemoryAnchorView>;
@@ -254,7 +262,7 @@ export function selectAgentMemoryForAction(input: {
       input.delivered[stored.itemId] !== stored.contentHash &&
       scopeMatches(stored.entry, input.trigger),
   );
-  return textSelection(chosen, input.states, input.characterLimit, input.delivered);
+  return textSelection(sentBackFirst(chosen), input.states, input.characterLimit, input.delivered);
 }
 
 /** Whether the prompt names `anchor`: the same pull request, a prefix of its plan item, its tag. */

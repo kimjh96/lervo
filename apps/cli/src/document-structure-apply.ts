@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   canonicalJson,
   lintRepositoryKnowledge,
+  lostPublications,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
 import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
@@ -62,6 +63,7 @@ export async function applyDocumentStructureOperation<
 }): Promise<number> {
   const { structure, repositoryRoot } = input;
   const { plan } = structure;
+  const changedPaths = lifecycleChangedPaths(plan);
   const storage = await openProjectStorage(repositoryRoot);
   try {
     if (
@@ -80,7 +82,7 @@ export async function applyDocumentStructureOperation<
       repositoryRoot,
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       plan,
-      paths: lifecycleChangedPaths(plan),
+      paths: changedPaths,
       notice: { effect: "document_structure", planId: plan.planId, reason: structure.reason },
       apply: async () => {
         return structure.apply({
@@ -94,7 +96,8 @@ export async function applyDocumentStructureOperation<
               allowTransactionPlanId: plan.planId,
               supplementalSources: input.supplementalSources,
             });
-            if (validation.coverage !== "complete" || !validation.valid)
+            const lost = lostPublications(validation, (issue) => changedPaths.includes(issue.path));
+            if (validation.coverage !== "complete" || !validation.valid || lost.length > 0)
               throw new Error(
                 `Deterministic lint failed after the document ${structure.operation}.`,
               );

@@ -52,6 +52,8 @@ export function assignWork(
     readonly after: readonly string[];
     /** The record this work reviews; its verdict holds for that record and no other. */
     readonly reviews?: string | null;
+    /** The record the caller's turn is for, whose owner's message the work comes from (ADR-0882). */
+    readonly turnItemId?: string | null;
     readonly now: string;
   },
 ): WorkMove {
@@ -102,6 +104,10 @@ export function assignWork(
       if (circle !== null) return refuseWork("work_circle", itemId, circle);
     }
   }
+  // ADR-0882: the owner's message goes on with the work, from the record it is a step of, else from
+  // the record the turn is for.
+  const turn = input.turnItemId == null ? undefined : ledger.records.get(input.turnItemId);
+  const origin = parent?.origin ?? turn?.origin;
   const draft = new WorkDraft(ledger, input.by);
   draft.create({
     itemId: input.itemId,
@@ -110,6 +116,7 @@ export function assignWork(
     requester: input.by,
     worker: input.to,
     with: input.to,
+    ...(origin === undefined ? {} : { origin }),
     parentId: parent?.itemId ?? null,
     after: input.after,
     state: "open",

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bcc657b5f12279a9162c6041"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge maintenance has a provider call of its own in every worker turn, so owner-turn work such as agent memory checks no longer keeps document normalization and assessment waiting."

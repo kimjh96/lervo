@@ -362,7 +362,11 @@ export interface KnowledgeLintResult {
     documents: number;
     evaluated: number;
     current: number;
-    stale: number;
+    /**
+     * Documents, records included, whose last verification no longer covers HEAD or whose review
+     * interval elapsed. Stale documents are the freshness stage's findings instead (ADR-0887).
+     */
+    verificationDue: number;
     unknown: number;
     unevaluated: number;
   };

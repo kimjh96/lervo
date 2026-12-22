@@ -44,7 +44,7 @@ interface UnshownStopsFile {
  * tell, or any window over an incomplete history, is left out: it is unknown, not unshown.
  */
 export function unshownEndedStops(history: HealthEventHistory, now: Date): UnshownStopWindow[] {
-  if (!history.complete) return [];
+  if (!history.stagesComplete) return [];
   const windows: { since: number; until: number | null }[] = [];
   const stops = recordedConvergenceStops(history, now)
     .map((stop) => ({

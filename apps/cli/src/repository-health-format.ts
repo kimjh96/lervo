@@ -168,9 +168,12 @@ export function formatRepositoryHealth(
   }
   if (m.brokenLinks.status === "gap" && m.brokenLinks.value !== null) {
     const v = m.brokenLinks.value;
-    const backlinks = v.missingBacklinkCount
-      ? `, ${v.missingBacklinkCount} amendments not linked back`
-      : "";
+    const backlinks =
+      m.brokenLinks.reason === "relation_web_stale"
+        ? ", amendments not linked back unknown (relation_web_stale)"
+        : v.missingBacklinkCount
+          ? `, ${v.missingBacklinkCount} amendments not linked back`
+          : "";
     const orphans = v.orphanCount ? `, ${v.orphanCount} canonical documents unlinked` : "";
     lines.push(`Lervo health: ${v.count} broken links${backlinks}${orphans}; freshness cycle.`);
   }

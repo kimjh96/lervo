@@ -1,10 +1,6 @@
 // Git's ignored paths for a snapshot, and why they could not be established (pli_5b554789).
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
 import { gitTimeout } from "./repository-snapshot-git.js";
-
-const execute = promisify(execFile);
+import { gitFoundNoRepository, runSnapshotGit } from "./repository-snapshot-git-run.js";
 
 /** The Git process an ignored-path miss happened in. */
 type IgnoredPathsGitCommand = "work_tree_probe" | "ignored_listing";
@@ -31,6 +27,9 @@ type IgnoredPathsMiss =
       signal: string | null;
       stderrBytes: number;
     }
+  /** Git exited 0, but with neither `true` nor `false`, so it said nothing about the root. */
+  | { cause: "unexpected_answer"; command: "work_tree_probe"; stdoutBytes: number }
+  /** Git answered `false`. */
   | { cause: "not_a_work_tree" };
 
 export type RepositorySnapshotIgnoredPaths =
@@ -57,7 +56,7 @@ function gitLimit(maximumMs: number, bytes: number, deadlineMs?: number): GitLim
 /** A Node system error code such as `ENOENT` or `EAGAIN`, never free text. */
 const SYSTEM_CODE = /^E[A-Z0-9]{1,30}$/u;
 
-/** What an `execFile` rejection says about why Git gave no answer. */
+/** What a rejected Git run says about why Git gave no answer. */
 function gitMiss(
   error: unknown,
   command: IgnoredPathsGitCommand,
@@ -72,7 +71,8 @@ function gitMiss(
   // Node kills a child whose output passes maxBuffer too, so this comes before the timeout.
   if (failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
     return { cause: "output_over_bound", command, limitBytes: limit.bytes };
-  if (failure.killed === true)
+  // A Git that ended with its own exit code before the stop reached it was not timed out.
+  if (failure.killed === true && typeof failure.code !== "number")
     return { cause: "timed_out", command, limitMs: limit.ms, limitedBy: limit.by };
   if (typeof failure.code === "string")
     return {
@@ -87,17 +87,6 @@ function gitMiss(
     signal: typeof failure.signal === "string" ? failure.signal : null,
     stderrBytes: typeof failure.stderr === "string" ? Buffer.byteLength(failure.stderr) : 0,
   };
-}
-
-function outsideRepository(error: unknown): boolean {
-  const failure = error as { code?: unknown; stderr?: unknown } | null;
-  return (
-    failure?.code === 128 &&
-    typeof failure.stderr === "string" &&
-    /^fatal: not a git repository \(or any of the parent directories\): \.git\r?\n?$/u.test(
-      failure.stderr,
-    )
-  );
 }
 
 const GIT_COMMANDS: Record<IgnoredPathsGitCommand, string> = {
@@ -119,6 +108,8 @@ export function ignoredPathsMissSentence(miss: IgnoredPathsMiss): string {
       return `${command} wrote more than its ${miss.limitBytes} byte bound`;
     case "unstartable":
       return `${command} could not start (${miss.code})`;
+    case "unexpected_answer":
+      return `${command} exited with 0 but answered neither true nor false (${miss.stdoutBytes} bytes)`;
     case "git_failed": {
       const end =
         miss.exitCode !== null
@@ -143,33 +134,37 @@ export async function repositorySnapshotGitIgnoredPaths(
   // A listing whose result will not be used is stopped, so it never outlives the snapshot.
   const unused = new AbortController();
   const listingLimit = gitLimit(LISTING_LIMIT_MS, LISTING_LIMIT_BYTES, deadlineMs);
-  const listing = execute(
-    "git",
+  const listing = runSnapshotGit(
     ["-C", root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
-    { timeout: listingLimit.ms, maxBuffer: listingLimit.bytes, signal: unused.signal },
+    { limitMs: listingLimit.ms, maxBuffer: listingLimit.bytes, signal: unused.signal },
   );
   listing.catch(() => undefined);
   const probeLimit = gitLimit(PROBE_LIMIT_MS, PROBE_LIMIT_BYTES, deadlineMs);
   let inside: string;
   try {
     // A plain directory is supported, but an unreadable Git repository must not look empty.
-    const probe = await execute("git", ["-C", root, "rev-parse", "--is-inside-work-tree"], {
-      timeout: probeLimit.ms,
+    const probe = await runSnapshotGit(["-C", root, "rev-parse", "--is-inside-work-tree"], {
+      limitMs: probeLimit.ms,
       maxBuffer: probeLimit.bytes,
       env: { ...process.env, LC_ALL: "C" },
     });
-    inside = probe.stdout.trim();
+    inside = probe.trim();
   } catch (error) {
     unused.abort();
-    if (outsideRepository(error)) return { status: "available", paths: new Set() };
+    if (gitFoundNoRepository(error)) return { status: "available", paths: new Set() };
     return { status: "unavailable", miss: gitMiss(error, "work_tree_probe", probeLimit) };
   }
   if (inside !== "true") {
     unused.abort();
-    return { status: "unavailable", miss: { cause: "not_a_work_tree" } };
+    if (inside === "false") return { status: "unavailable", miss: { cause: "not_a_work_tree" } };
+    const stdoutBytes = Buffer.byteLength(inside);
+    return {
+      status: "unavailable",
+      miss: { cause: "unexpected_answer", command: "work_tree_probe", stdoutBytes },
+    };
   }
   try {
-    const { stdout } = await listing;
+    const stdout = await listing;
     return {
       status: "available",
       paths: new Set(stdout.split("\0").filter((path) => path.length > 0)),

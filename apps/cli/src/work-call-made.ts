@@ -18,6 +18,8 @@ import { questionsTold } from "./work-answer-words.js";
 import type { LookContexts } from "./work-look-contexts.js";
 import { wordsBeforeClose } from "./work-closed-words.js";
 import { keptWordsFor } from "./work-move-words.js";
+import type { OriginWords } from "./work-origin-words.js";
+import { originsOf, originWordsText } from "./work-origin-words-text.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { resultCommits } from "./work-room-records.js";
 import type { TurnWords } from "./work-room-words.js";
@@ -56,10 +58,27 @@ function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string
 /** Says each call: it reads the record, the words kept for it, and whether their turn still runs. */
 export class CallTexts {
   constructor(
-    private readonly ports: Pick<WorkRoomPorts, "runs" | "reasons" | "lastMessage" | "landed">,
+    private readonly ports: Pick<
+      WorkRoomPorts,
+      "runs" | "reasons" | "lastMessage" | "landed" | "ownerWords"
+    >,
     /** The last words of the turns that made changes, as this process heard them end. */
     private readonly words: Pick<TurnWords, "of" | "writers">,
   ) {}
+
+  /** ADR-0882: the owner's words the records come from, as text; null when none names a message. */
+  private async ownerWordsOf(root: string, records: readonly WorkRecord[]): Promise<string | null> {
+    const { shown, left } = originsOf(records);
+    const read = this.ports.ownerWords;
+    const words = await Promise.all(
+      shown.map((origin): Promise<OriginWords> =>
+        read === undefined
+          ? Promise.resolve({ origin, unknown: "owner_words_unread", unreadable: 0 })
+          : read(root, origin),
+      ),
+    );
+    return originWordsText(words, left);
+  }
 
   /**
    * The text of the call, with who sent its words; the session still writing while the turn or
@@ -117,6 +136,7 @@ export class CallTexts {
       problems: reasons,
       ...told,
       waitOutput: runWaitOutput(root, ledger, call.itemId),
+      ownerWords: await this.ownerWordsOf(root, [record, ...shown]),
     });
     // As `callMessage` names it: a change of the owner or of the called agent is Lervo's own word.
     const sender = by?.kind === "agent" && !sameParty(by, call.agent) ? by.agentId : null;

@@ -17,6 +17,18 @@ import { conversationsLedBy } from "./hosted-launch-conversations.js";
 type LearnedEntry = AgentContextResult["entries"][number];
 
 /**
+ * The summary as the profile shows it: at most `MAXIMUM_LEARNED_SUMMARY_CHARACTERS` UTF-16 units,
+ * cut between characters, since half of a surrogate pair such as an emoji makes the core link
+ * refuse the whole line.
+ */
+function summaryShown(text: string): string {
+  if (text.length <= MAXIMUM_LEARNED_SUMMARY_CHARACTERS) return text;
+  const cut = text.slice(0, MAXIMUM_LEARNED_SUMMARY_CHARACTERS);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
+/**
  * The agent's promoted context entries that are still active and unexpired, newest first, with
  * each summary read from the project's artifact store. A restricted entry keeps its summary to
  * the agent's own sessions, and a summary that cannot be read shows as none rather than failing
@@ -58,9 +70,7 @@ export async function learnedEntries(
             ? null
             : await storage.artifacts
                 .get(`lervo-cas://sha256/${entry.summaryContentHash.slice("sha256:".length)}`)
-                .then((bytes) =>
-                  new TextDecoder().decode(bytes).slice(0, MAXIMUM_LEARNED_SUMMARY_CHARACTERS),
-                )
+                .then((bytes) => summaryShown(new TextDecoder().decode(bytes)))
                 .catch(() => null);
         return {
           entryId: entry.contextEntryId,

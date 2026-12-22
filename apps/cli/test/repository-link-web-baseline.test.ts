@@ -4,14 +4,20 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  archiveScopes,
+  buildRelationWeb,
+  missingAmendmentBacklinks,
+} from "@lervo/repository-knowledge";
+
 import { linkWebOf, readLinkWebInput } from "../src/link-web-projection.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BASELINE = "apps/cli/test/repository-link-web-baseline.json";
 
 /**
- * ADR-0852 section 7: the repository's own link web may not gain an `Amends:` header whose target
- * does not link back, or a canonical document that nothing links to. The baseline lists each entry
+ * ADR-0852 section 7: the repository's own link web may not gain an accepted amendment its target
+ * does not name back (ADR-0880), or a canonical document that nothing links to. The baseline lists each entry
  * on `main` when the check landed. An entry not in it fails, so a repair elsewhere cannot make room
  * for a new gap; an entry repaired fails until the same change removes it, so the list only
  * shrinks. `docs:check` runs this test, so a change of documentation alone is checked too.
@@ -32,10 +38,20 @@ describe("the repository's link web", () => {
     const baseline = JSON.parse(
       await readFile(resolve(repositoryRoot, BASELINE), "utf8"),
     ) as LinkWebBaseline;
-    const web = linkWebOf(await readLinkWebInput(repositoryRoot));
-    const missing = [
-      ...new Set(web.missingBacklinks.map((entry) => `${entry.path} -> ${entry.target}`)),
-    ];
+    const input = await readLinkWebInput(repositoryRoot);
+    const web = linkWebOf(input);
+    const relation = buildRelationWeb({
+      documents: input.documents.map((document) => ({ ...document, role: "canonical_documents" })),
+      trackedFiles: input.files,
+      packages: [],
+      commands: [],
+      lineage: [],
+      archiveScopes: archiveScopes(input.taxonomy),
+      observedRevision: null,
+    });
+    const missing = missingAmendmentBacklinks(relation.web).map(
+      (entry) => `${entry.path} -> ${entry.target}`,
+    );
     const added = difference(missing, baseline.missingBacklinks);
     expect(added, `Add the back link to each target:\n${added.join("\n")}`).toEqual([]);
     const orphaned = difference(web.orphans, baseline.orphans);

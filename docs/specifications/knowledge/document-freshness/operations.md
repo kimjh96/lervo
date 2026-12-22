@@ -12,7 +12,7 @@ Resolve ownership of every other document in this order:
 
 Classify each hunk by its byte range's ownership; candidates can mix ownership. A range touching a marker fails `commonmark_structure`.
 
-Under [ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), no hunk or archive needs owner or mandate authority. Lervo applies a Lervo-managed change once its required independent cross-checks agree. AGENTS.md invariant 5 still holds: Lervo never applies user-owned bytes, so a user-owned hunk, a user-owned archive, and an archive that rewrites links in other documents stay `suggested`, with no cross-check spent:
+Under [ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), no hunk or archive needs owner or mandate authority. Lervo applies a Lervo-managed change once its required independent cross-checks agree ([ADR-0557](../../../decisions/knowledge/documents/freshness/0557-cross-check-freshness-candidates-in-an-independent-no-capability-session.md)). AGENTS.md invariant 5 still holds: Lervo never applies user-owned bytes, so a user-owned hunk, a user-owned archive, and an archive that rewrites links in other documents stay `suggested`, with no cross-check spent:
 
 | Ownership     | `factual_reference`           | `statement`               | `safety_or_policy`        | `archive`                 |
 | ------------- | ----------------------------- | ------------------------- | ------------------------- | ------------------------- |

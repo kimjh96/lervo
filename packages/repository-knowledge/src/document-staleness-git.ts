@@ -1,5 +1,7 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 const executeFile = promisify(execFile);
 const objectName = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;

@@ -24,15 +24,16 @@
 //           of each open head names, once that run ended with the hold open, or fails the holds
 //           when GitHub will not run it again. A run whose pull request moved to another head is
 //           not rerun: the rerun would cancel the run of the current head.
+//           Neither is one beside another queued or running run of its head (ADR-0899).
 import { appendFileSync } from "node:fs";
 
 import {
   PULL_REQUEST_FILE_LIMIT,
   affectedPullRequests,
   changedPaths,
+  everyPullRequestReason,
   isRevision,
   settleDecision,
-  sharedInput,
 } from "./lib/ci-main-moved.mjs";
 import {
   BudgetSpentError,
@@ -44,6 +45,7 @@ import {
 import { holdBaseChanges } from "./lib/ci-main-moved-base-changes.mjs";
 import { holdOne, lazySettleSince } from "./lib/ci-main-moved-hold-one.mjs";
 import { completeHold, holdSummary, holdsOf, openHold } from "./lib/ci-main-moved-holds.mjs";
+import { changedListEntries } from "./lib/ci-main-moved-list-inputs.mjs";
 import { MAIN_MOVED_WORKFLOW, sweep } from "./lib/ci-main-moved-sweep.mjs";
 import { GITHUB_API_RELEASE_RESERVE, spendableGitHubApi } from "./lib/github-api-budget.mjs";
 
@@ -81,8 +83,9 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
     }
   }
   const open = await allPages(api, `repos/${repository}/pulls?state=open&base=main`);
+  const listed = await changedListEntries({ api, repository, before, after, changed, log });
   // A shared input or unknown change holds every pull request, so their files are not read.
-  const needFiles = changed !== null && !changed.some(sharedInput);
+  const needFiles = everyPullRequestReason({ changed, listed }) === null;
   const pullRequests = [];
   for (const pullRequest of open) {
     pullRequests.push({
@@ -91,7 +94,7 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
       files: needFiles ? await pullRequestFiles(api, repository, pullRequest.number) : [],
     });
   }
-  const affected = affectedPullRequests({ changed, pullRequests }).filter((pullRequest) =>
+  const affected = affectedPullRequests({ changed, listed, pullRequests }).filter((pullRequest) =>
     isRevision(pullRequest.head),
   );
   log(`${open.length} open pull requests; ${affected.length} affected by ${after}`);

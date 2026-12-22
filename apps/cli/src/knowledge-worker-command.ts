@@ -1,9 +1,12 @@
+import { loadavg } from "node:os";
+
 import { applyStoredInstructionCandidates } from "./durable-instruction-auto-apply.js";
 import {
   localBaseKeeper,
   runAutonomousKnowledgeWorker,
   createChangeReviewHost,
   admittedBackgroundContext,
+  residentActivity,
   startAutonomousKnowledgeWorker,
   type ConvergenceOwnerVerdict,
   noCapabilityJsonInvocationStrategy,
@@ -16,6 +19,7 @@ import {
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
+import { residentLogConditions } from "./resident-log-conditions.js";
 import {
   residentLogStamper,
   stampedTextLine,
@@ -102,6 +106,8 @@ export async function runKnowledgeWorkerCommand(
     refreshHealth?: (root: string) => Promise<void>;
     /** Who and when each watch line names; the process's own time, pid and CLI version by default. */
     stamp?: () => ResidentLogStamp;
+    /** The host's load averages each failure line reads; `os.loadavg` by default. */
+    readLoad?: () => readonly number[];
   } = {},
 ): Promise<number> {
   const provider = args.includes("--provider") ? args[args.indexOf("--provider") + 1] : undefined;
@@ -124,7 +130,11 @@ export async function runKnowledgeWorkerCommand(
   try {
     if (args.includes("--watch")) {
       const storage = await openProjectStorage(io.cwd);
+      const activity = residentActivity();
+      const conditions = () =>
+        residentLogConditions({ readLoad: options.readLoad ?? loadavg, readCycles: activity.read });
       const stop = startAutonomousKnowledgeWorker({
+        activity,
         storage,
         workerId: `cli-${process.pid}`,
         provider,
@@ -140,8 +150,16 @@ export async function runKnowledgeWorkerCommand(
           ? {}
           : { refreshHealth: () => options.refreshHealth!(storage.paths.repositoryRoot) }),
         onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
-        onFailure: (error) =>
-          io.stderr(knowledgeWorkerFailureLine(error, storage.paths.repositoryRoot, stamp())),
+        onFailure: (error, subject) =>
+          io.stderr(
+            knowledgeWorkerFailureLine(
+              error,
+              storage.paths.repositoryRoot,
+              stamp(),
+              conditions(),
+              subject,
+            ),
+          ),
       });
       try {
         await asCliResident("knowledge_worker", untilTerminated);

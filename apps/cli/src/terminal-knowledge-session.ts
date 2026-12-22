@@ -50,6 +50,17 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * kept beside. With `delivered`, the base of the session's next write on the item (ADR-0726).
    */
   memoryShown?: Record<string, string>;
+  /**
+   * The digest of the forms the rules for every reply were last recorded to end this session's
+   * tool answers in, so an answer that ends the same way is not recorded again (ADR-0853);
+   * forgotten at each prompt and session start.
+   */
+  everyReplyRecorded?: string;
+  /**
+   * When the provider's context was last emptied, as `emptiedKnowledgeSession` saw it. Every
+   * delivery record names it, so an emptying whose own record was lost is still known (ADR-0853).
+   */
+  contextStartedAt?: string;
 }
 
 export interface KnowledgeSessionBaseline {
@@ -97,6 +108,19 @@ export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
   ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   preToolHookObservedAt: null,
 };
+
+/** The state after the provider emptied its context at `now`: nothing delivered is still held. */
+export function emptiedKnowledgeSession(
+  session: TerminalKnowledgeSession,
+  now: Date,
+): TerminalKnowledgeSession {
+  const { everyReplyRecorded: _forgotten, ...kept } = session;
+  return {
+    ...kept,
+    ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+    contextStartedAt: now.toISOString(),
+  };
+}
 
 /** The 32 hex digits that name one provider session's host-private files. */
 export function knowledgeSessionKey(
@@ -163,7 +187,12 @@ function enforcementFields(
   parsed: Record<string, unknown>,
 ): Pick<
   TerminalKnowledgeSession,
-  "baseline" | "changeToldDigest" | "replayFailureTold" | "writtenPaths"
+  | "baseline"
+  | "changeToldDigest"
+  | "contextStartedAt"
+  | "everyReplyRecorded"
+  | "replayFailureTold"
+  | "writtenPaths"
 > {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
   const writtenPaths = Array.isArray(parsed.writtenPaths)
@@ -182,6 +211,13 @@ function enforcementFields(
       : {}),
     ...(typeof parsed.changeToldDigest === "string"
       ? { changeToldDigest: parsed.changeToldDigest }
+      : {}),
+    ...(typeof parsed.contextStartedAt === "string" &&
+    !Number.isNaN(Date.parse(parsed.contextStartedAt))
+      ? { contextStartedAt: parsed.contextStartedAt }
+      : {}),
+    ...(typeof parsed.everyReplyRecorded === "string"
+      ? { everyReplyRecorded: parsed.everyReplyRecorded }
       : {}),
     ...(typeof parsed.replayFailureTold === "string"
       ? { replayFailureTold: parsed.replayFailureTold }

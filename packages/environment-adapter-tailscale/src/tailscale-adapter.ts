@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import type {
   AdapterEnvironmentSnapshot,
   EnvironmentEndpoint,

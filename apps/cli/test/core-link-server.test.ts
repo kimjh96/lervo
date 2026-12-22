@@ -130,6 +130,11 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_has_changes", "changed");
       return { workspaceId, worktree: "removed", branch: "deleted" };
     },
+    async leftWorktrees(workspaceId) {
+      if (workspaceId !== started.workspaceId)
+        throw new CommandFailure("workspace_not_found", "missing");
+      return { workspaceId, leftWorktrees: [{ workspaceId, path: "/old/fix" }] };
+    },
     async restoreWorkspace(workspaceId) {
       if (workspaceId !== "wsp_retired")
         throw new CommandFailure("git_failed", "failed", { stage: "changes" });
@@ -260,6 +265,31 @@ describe("the core-link server", () => {
       code: "workspace_has_changes",
     });
     expect(written.find((response) => response.id === 3)).toMatchObject({
+      kind: "core.failed",
+      code: "workspace_not_found",
+    });
+  });
+
+  it("answers workspace.left with the folders a removal left", async () => {
+    const command = (id: number, workspaceId: string) => ({
+      kind: "core.command",
+      id,
+      command: "workspace.left",
+      arguments: { workspaceId },
+    });
+    const { written } = await serve([command(1, started.workspaceId), command(2, "../x")]);
+    const answered = written.find((response) => response.id === 1);
+    expect(answered).toEqual({
+      kind: "core.result",
+      id: 1,
+      result: {
+        workspaceId: started.workspaceId,
+        leftWorktrees: [{ workspaceId: started.workspaceId, path: "/old/fix" }],
+      },
+    });
+    const valid = validResult("workspace.left");
+    expect(valid(answered?.result), JSON.stringify(valid.errors)).toBe(true);
+    expect(written.find((response) => response.id === 2)).toMatchObject({
       kind: "core.failed",
       code: "workspace_not_found",
     });
@@ -397,6 +427,49 @@ describe("the core-link server", () => {
       const valid = validResult(command);
       expect(valid(response?.result), JSON.stringify(valid.errors)).toBe(true);
     }
+  });
+
+  it("answers what only a person can solve in the project it was asked about", async () => {
+    const asked: unknown[] = [];
+    const written: Record<string, unknown>[] = [];
+    const found = {
+      items: [
+        {
+          id: "git_index_lock_stale:1",
+          code: "git_index_lock_stale",
+          path: "/work/app/.git/index.lock",
+          name: null,
+          command: null,
+          reason: null,
+        },
+      ],
+      unread: ["session_block_unsupported"],
+    };
+    const read = { kind: "core.command", command: "attention.read", arguments: { projectId: "p" } };
+    await new CoreLinkServer(
+      {
+        ...handlers(),
+        async readAttention(arguments_) {
+          asked.push(arguments_);
+          if (asked.length > 1) throw new CommandFailure("repository_not_registered", "missing");
+          return found;
+        },
+      },
+      (line) => written.push(JSON.parse(line) as Record<string, unknown>),
+    ).serve(
+      input([
+        { ...read, id: 1 },
+        { ...read, id: 2 },
+      ]),
+    );
+    expect(asked).toEqual([{ projectId: "p" }, { projectId: "p" }]);
+    expect(written).toContainEqual({ kind: "core.result", id: 1, result: found });
+    const valid = validResult("attention.read");
+    expect(valid(found), JSON.stringify(valid.errors)).toBe(true);
+    // A read that fails is told as failed, never as nothing to solve.
+    expect(written).toContainEqual(
+      expect.objectContaining({ kind: "core.failed", id: 2, code: "repository_not_registered" }),
+    );
   });
 
   it("answers the session host's exit report", async () => {

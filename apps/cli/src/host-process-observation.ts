@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
 import { open, readdir, readlink } from "node:fs/promises";
+
+import { execFile } from "@lervo/bounded-process";
 
 /**
  * ADR-0665: one live process as install retention sees it. `files` are texts naming what it has

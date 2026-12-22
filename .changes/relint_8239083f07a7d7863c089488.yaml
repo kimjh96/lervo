@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8239083f07a7d7863c089488"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A Stop hold now asks the agent to take the actions it names and end without more words, so the answer stays the last message instead of a short line written after the hold (ADR-0878)."

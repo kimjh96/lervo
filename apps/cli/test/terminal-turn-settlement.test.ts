@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmod,
@@ -11,6 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openTurnJudgmentOffset, type OpenTerminalTurn } from "../src/terminal-open-turns.js";
 import {
   listTerminalTurnSettlements,
+  rewriteTerminalTurnSettlement,
   settledTerminalTurnEventId,
   type TerminalTurnSettlementRequest,
   writeTerminalTurnSettlement,
@@ -31,6 +34,8 @@ import {
   TERMINAL_TURN_SETTLEMENT_FAILURES,
   terminalTurnSettlementFailures,
 } from "../src/terminal-turn-settlement-failures.js";
+import { withPrivateFileLock } from "../src/private-file-lock.js";
+import { readTurnGovernance, writeGoverningIndex } from "../src/turn-governance.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import {
   terminalCachedBaseDirectory,
@@ -542,6 +547,233 @@ describe("turns that end without a Stop hook", () => {
       completionResult: "not_checked",
       repositoryChanged: false,
     });
+  }, 60_000);
+});
+
+describe("the governance check of a turn that ended without a Stop (ADR-0862)", () => {
+  const governance = ".lervo/state/turn-governance.json";
+  /** No canonical document names login.ts. */
+  const nameNothing = (root: string) =>
+    writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
+
+  it("records the turn's own paths and asks the same session to name them", async () => {
+    const root = await repository(12);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    const [first] = await events(root, ["terminal.context.prepared"]);
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await prompt(root, "turn-2", "Go on.");
+    // Before the worker runs, the next turn puts the file back and writes another; the settled turn
+    // still changed the first, and never the second.
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 64;\n");
+    await writeFile(resolve(root, "later.ts"), "export const later = 1;\n");
+    await nameNothing(root);
+    expect(await settleTerminalTurns(root)).toBe(1);
+
+    const state = await readTurnGovernance(root);
+    expect(state?.turns).toMatchObject([
+      { turnKey: first!.eventId, changedCount: 1, codePathCount: 1, namedPathCount: 0 },
+    ]);
+    expect(state?.pending).toMatchObject([{ unnamed: ["login.ts"], shownAt: null }]);
+    expect(await readFile(resolve(root, governance), "utf8")).not.toContain("settle-session");
+    expect(await prompt(root, "turn-3", "And this.")).toContain(
+      "No canonical document names login.ts, which an earlier turn of this session changed.",
+    );
+  }, 60_000);
+
+  it("shows the same session the check its Stop recorded", async () => {
+    const root = await repository(12);
+    await prompt(root, "turn-1");
+    await nameNothing(root);
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await hook(root, {
+      hook_event_name: "Stop",
+      session_id: "settle-session",
+      turn_id: "turn-1",
+      last_assistant_message: "Done.",
+    });
+    expect((await readTurnGovernance(root))?.turns).toHaveLength(1);
+    expect(await readFile(resolve(root, governance), "utf8")).not.toContain("settle-session");
+    expect(await prompt(root, "turn-2", "Go on.")).toContain(
+      "No canonical document names login.ts",
+    );
+  }, 60_000);
+
+  it("records a turn the session's restart ended", async () => {
+    const root = await repository(12);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await hook(root, {
+      hook_event_name: "SessionStart",
+      session_id: "settle-session",
+      source: "resume",
+    });
+    await nameNothing(root);
+    expect(await settleTerminalTurns(root)).toBe(1);
+    expect((await readTurnGovernance(root))?.turns).toMatchObject([
+      { changedCount: 1, codePathCount: 1, namedPathCount: 0 },
+    ]);
+  }, 60_000);
+
+  it("keeps a check it could not record as a failure and records it on the retry", async () => {
+    const root = await repository(12);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await prompt(root, "turn-2", "Go on.");
+    await nameNothing(root);
+    // A directory where the record belongs: it can be neither read nor replaced.
+    await rm(resolve(root, governance), { force: true });
+    await mkdir(resolve(root, governance));
+    await settleTerminalTurns(root);
+    expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
+    expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 1 }]);
+    expect(await keptFailures(root)).toMatchObject([{ step: "request" }]);
+
+    await rm(resolve(root, governance), { recursive: true });
+    await settleTerminalTurns(root);
+    expect((await readTurnGovernance(root))?.turns).toMatchObject([
+      { changedCount: 1, codePathCount: 1, namedPathCount: 0 },
+    ]);
+    expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
+    expect(await listTerminalTurnSettlements(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
+  }, 60_000);
+
+  it("retries a check whose snapshots are gone and whose file changed again", async () => {
+    const root = await repository(12);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await prompt(root, "turn-2", "Go on.");
+    await nameNothing(root);
+    await rm(resolve(root, governance), { force: true });
+    await mkdir(resolve(root, governance));
+    await settleTerminalTurns(root);
+    await rm(resolve(root, governance), { recursive: true });
+    const snapshots = resolve(root, ".lervo/state/terminal-integration/prepared-snapshots");
+    const names = (await readdir(snapshots)).filter((name) => name.endsWith(".json"));
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) await rm(resolve(snapshots, name));
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 64;\n");
+
+    await settleTerminalTurns(root);
+    expect((await readTurnGovernance(root))?.turns).toMatchObject([
+      { changedCount: 1, codePathCount: 1, namedPathCount: 0 },
+    ]);
+    expect(await listTerminalTurnSettlements(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
+  }, 60_000);
+
+  it("keeps the owed check on disk before the check runs, for a worker that dies in it", async () => {
+    const root = await repository(12);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await prompt(root, "turn-2", "Go on.");
+    await nameNothing(root);
+    let settling: Promise<number> | undefined;
+    // The check waits for this lock, so the worker stands between the turn's record and its check.
+    await withPrivateFileLock(resolve(root, governance), async () => {
+      settling = settleTerminalTurns(root);
+      await vi.waitFor(
+        async () => expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1),
+        { timeout: 20_000, interval: 50 },
+      );
+      expect(await listTerminalTurnSettlements(root)).toMatchObject([
+        { attempts: 0, owedCheck: { changedPaths: ["login.ts"] } },
+      ]);
+    });
+    expect(await settling).toBe(1);
+    expect(await listTerminalTurnSettlements(root)).toEqual([]);
+  }, 60_000);
+
+  // A session start leaves the turn open, so the next prompt asks to settle it again.
+  it.each([
+    { source: "resume", stops: false },
+    { source: "compact", stops: true },
+  ])(
+    "owes nothing when a turn settled at a $source is asked for again",
+    async ({ source, stops }) => {
+      const root = await repository(12);
+      await nameNothing(root);
+      await prompt(root, "turn-1");
+      const [first] = await events(root, ["terminal.context.prepared"]);
+      await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+      await hook(root, {
+        hook_event_name: "SessionStart",
+        session_id: "settle-session",
+        source,
+      });
+      await nameNothing(root);
+      expect(await settleTerminalTurns(root)).toBe(1);
+      await writeFile(resolve(root, "later.ts"), "export const later = 1;\n");
+      if (stops)
+        await hook(root, {
+          hook_event_name: "Stop",
+          session_id: "settle-session",
+          turn_id: "turn-1",
+          last_assistant_message: "Done.",
+        });
+      await prompt(root, "turn-2", "Go on.");
+      expect(await listTerminalTurnSettlements(root)).toMatchObject([
+        { contextEventId: first!.eventId, attempts: 0 },
+      ]);
+
+      expect(await settleTerminalTurns(root)).toBe(0);
+      expect(await listTerminalTurnSettlements(root)).toEqual([]);
+      expect(await keptFailures(root)).toEqual([]);
+      expect((await readTurnGovernance(root))?.turns).toMatchObject([
+        { turnKey: first!.eventId, changedCount: 1 },
+      ]);
+    },
+    60_000,
+  );
+
+  it("does not count what the next turn committed on a file a pull brought in", async () => {
+    const root = await repository(12);
+    const git = (args: string[], at?: Date) =>
+      promisify(execFile)("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        cwd: root,
+        env: {
+          ...process.env,
+          ...(at === undefined ? {} : { GIT_COMMITTER_DATE: at.toISOString() }),
+        },
+      });
+    await git(["checkout", "-qb", "upstream"]);
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 128;\n");
+    await git(["commit", "-qam", "upstream", "--no-verify"], new Date(Date.now() - 3_600_000));
+    await git(["checkout", "-q", "main"]);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    await git(["merge", "-q", "--ff-only", "upstream"]);
+    await writeFile(resolve(root, "own.ts"), "export const own = 1;\n");
+    await prompt(root, "turn-2", "Go on.");
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 256;\n");
+    await git(["commit", "-qam", "next", "--no-verify"], new Date(Date.now() + 30_000));
+    await nameNothing(root);
+
+    expect(await settleTerminalTurns(root, () => new Date(Date.now() + 60_000))).toBe(1);
+    expect((await readTurnGovernance(root))?.pending).toMatchObject([{ unnamed: ["own.ts"] }]);
+    expect((await readTurnGovernance(root))?.turns).toMatchObject([{ changedCount: 1 }]);
+  }, 60_000);
+
+  it("keeps and reads the owed check of a turn that changed hundreds of files", async () => {
+    const root = await repository(12);
+    await prompt(root, "turn-1");
+    const [context] = await events(root, ["terminal.context.prepared"]);
+    const first = request(context!.eventId, root);
+    expect(await writeTerminalTurnSettlement(root, first)).toBe(true);
+    const changedPaths = Array.from(
+      { length: 500 },
+      (_, index) => `packages/repository-knowledge/src/generated/changed-module-${index}.ts`,
+    );
+    const owed = { ...first, owedCheck: { changedPaths } };
+    // The bound was 16 KiB before a request kept its turn's paths.
+    expect(Buffer.byteLength(JSON.stringify(owed))).toBeGreaterThan(16 * 1024);
+    await rewriteTerminalTurnSettlement(root, owed);
+    expect(await listTerminalTurnSettlements(root)).toEqual([owed]);
   }, 60_000);
 });
 

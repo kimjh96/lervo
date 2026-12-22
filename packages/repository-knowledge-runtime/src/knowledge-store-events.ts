@@ -7,6 +7,7 @@ import type {
   EventDraftV23,
   EventDraftV24,
   EventDraftV29,
+  EventDraftV31,
 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
@@ -17,7 +18,7 @@ import { requireWritable, storeEventSchemaVersion } from "./knowledge-store-writ
 export type KnowledgeStoreEventType = Extract<EventDraftV24["type"], `knowledge.${string}`>;
 
 export type StoreDraft =
-  EventDraftV20 | EventDraftV21 | EventDraftV23 | EventDraftV24 | EventDraftV29;
+  EventDraftV20 | EventDraftV21 | EventDraftV23 | EventDraftV24 | EventDraftV29 | EventDraftV31;
 
 /** An event a write records in the same transaction as the version it publishes. */
 export interface KnowledgeVersionEvent {

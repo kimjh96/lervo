@@ -19,6 +19,8 @@ export interface PlacesReading {
   readonly projectId: string;
   /** The host's launch records, oldest first. */
   readonly records: readonly HostedLaunchRecord[];
+  /** When the records began without the ones before; null when none are known to be missing. */
+  readonly recordsSince: string | null;
   /** The workspaces and conversations whose launch records left only because the bound was full. */
   readonly evicted: ReadonlySet<string>;
   readonly checkouts: readonly ConversationCheckout[];
@@ -33,12 +35,19 @@ export interface PlacesReading {
 
 export interface UnusedPlaces {
   readonly unused: readonly UnusedPlace[];
-  /** Worktrees at a path of Lervo's that nothing says whose they were, so nothing closes them. */
+  /**
+   * Worktrees at a path of Lervo's that nothing says whose they were, or whose launch record may
+   * have been lost, so nothing closes them.
+   */
   readonly unowned: readonly string[];
 }
 
 const rested = (since: string, now: Date) =>
   now.getTime() - Date.parse(since) >= UNUSED_PLACE_REST_MS;
+
+/** Whether a conversation began while the records were kept, so a missing one is really gone. */
+const recordedFrom = (since: string | null, startedAt: string) =>
+  since === null || Date.parse(startedAt) >= Date.parse(since);
 
 const agentKey = (record: HostedLaunchRecord) =>
   JSON.stringify([conversationOf(record), record.agentId]);
@@ -93,6 +102,10 @@ function unrecorded(reading: PlacesReading): UnusedPlaces {
     // A conversation something still names is not over, whatever became of its own record.
     if (named.has(workspaceId) || evicted.has(workspaceId) || reading.holdsWork(workspaceId))
       continue;
+    if (!own.every(({ startedAt }) => recordedFrom(reading.recordsSince, startedAt))) {
+      unowned.push(worktree);
+      continue;
+    }
     if (own.every(({ updatedAt }) => rested(updatedAt, now)))
       unused.push({ place: { workspaceId, projectId, branch }, worktree });
   }

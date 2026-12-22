@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import type { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
@@ -73,10 +74,17 @@ export async function queuedLivingSuspicions(
   head: string,
   now: Date,
   recordRoots: readonly string[],
+  assembledCommit: string | null,
 ): Promise<DocumentFreshnessQueueReading> {
-  const resident = await recordResidentDocumentFreshnessSuspicions({ root, head, now }).catch(
-    (): ResidentFreshnessCheck => ({ status: "unchecked", reasonCode: "store_unavailable" }),
-  );
+  const resident = await recordResidentDocumentFreshnessSuspicions({
+    root,
+    head,
+    now,
+    assembledCommit,
+  }).catch((): ResidentFreshnessCheck => ({
+    status: "unchecked",
+    reasonCode: "store_unavailable",
+  }));
   const [store, unchecked] = await Promise.all([
     readDocumentFreshnessSuspicionStore(root),
     readDocumentFreshnessUncheckedStore(root),

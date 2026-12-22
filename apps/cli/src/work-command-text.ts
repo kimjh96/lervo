@@ -144,7 +144,7 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
     "The owner stopped you here. Your commands work again once the owner writes.",
   work_verdict_needed: "A review ends with its verdict: add --approve, or --problem <reason>.",
   work_take_has_no_verdict:
-    "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
+    "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id> --reason <text>`.",
   work_take_off_main:
     "This result names no commit, so taking it names the commit its review approved, and only once the project's main branch holds that commit. Merge it, fetch, and run the same command again.",
   work_lift_off_main:

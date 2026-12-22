@@ -1,10 +1,13 @@
-// ADR-0701: agent memory from work records, written by the command that changes them, with no AI
-// call. An entry's text is built only from the record's own fields, never from a turn's words.
+// ADR-0701 and ADR-0885: agent memory from work, written by the command that changes it, with no AI
+// call: a closed plan item's reason, and the reason a review sent work back for.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import type {
-  AgentMemoryEntry,
-  AgentMemoryEvidence,
-  AgentMemoryKind,
+import {
+  AGENT_MEMORY_TEXT_LIMIT,
+  sentBackLessons,
+  type AgentMemoryEntry,
+  type AgentMemoryEvidence,
+  type AgentMemoryKind,
+  type SentBackWork,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -13,30 +16,21 @@ import {
   type AgentMemoryEvidenceCheck,
 } from "./agent-memory-store.js";
 
-const TEXT_LIMIT = 600;
-
 /** The agent whose memory an entry is, in the conversation it came from. */
 export interface WorkMemoryAgent {
   agentId: string;
   workspaceId: string | null;
 }
 
-/** What a work record or plan close says, as the entry is built from it. */
+/** What a review's verdict or plan close says, as its entries are built from it. */
 export type WorkMemoryChange =
   | {
-      /** `lervo work done --commit` without a verdict: the worker's result. */
-      kind: "work_done";
-      worker: WorkMemoryAgent;
-      item: { itemId: string; title: string; doneWhen: string };
-      commit: string;
-    }
-  | {
-      /** `lervo work done --problem` on reviewed work: the worker's feedback. */
-      kind: "review_problem";
-      worker: WorkMemoryAgent;
-      reviewerAgentId: string;
-      item: { itemId: string; title: string };
-      commit: string | null;
+      /** The reason of `lervo work done --problem` or `return --reason`, for the work's author. */
+      kind: "sent_back";
+      author: WorkMemoryAgent;
+      work: SentBackWork;
+      /** The files the reason is about, within an entry's bound. */
+      paths: readonly string[];
     }
   | {
       /** `lervo plan done|cancel|supersede` in an agent's session. */
@@ -50,75 +44,92 @@ export type WorkMemoryChange =
     };
 
 const bounded = (text: string) =>
-  [...text.replace(/\s+/gu, " ").trim()].slice(0, TEXT_LIMIT).join("");
+  [...text.replace(/\s+/gu, " ").trim()].slice(0, AGENT_MEMORY_TEXT_LIMIT).join("");
 const short = (itemId: string) => itemId.slice("pli_".length);
 
-/** The entry `change` writes, or null when it writes none. */
-export function workMemoryEntry(change: WorkMemoryChange, now: Date): AgentMemoryEntry | null {
-  const planItem = { kind: "plan_item" as const, itemId: change.item.itemId };
+/** The entries `change` writes; none when it says nothing. */
+export function workMemoryEntries(change: WorkMemoryChange, now: Date): AgentMemoryEntry[] {
   const entry = (
     agent: WorkMemoryAgent,
     kind: AgentMemoryKind,
     subject: string,
     text: string,
-    evidence: AgentMemoryEvidence[],
-  ): AgentMemoryEntry | null => {
-    const bound = bounded(text);
-    if (bound === "") return null;
-    return {
-      schemaVersion: 1,
-      agentId: agent.agentId,
-      workspaceId: agent.workspaceId,
-      subject,
-      kind,
-      text: bound,
-      scope: { paths: [], actions: [] },
-      source: { origin: "observed", sessionDigest: null, workDigest: null, evidence },
-      anchors: [planItem],
-      closesOn: [],
-      level: "agent",
-      recordedAt: now.toISOString(),
-    };
-  };
+    from: {
+      evidence: AgentMemoryEvidence[];
+      paths?: readonly string[];
+      anchors?: AgentMemoryEntry["anchors"];
+    },
+  ): AgentMemoryEntry[] =>
+    text === ""
+      ? []
+      : [
+          {
+            schemaVersion: 1,
+            agentId: agent.agentId,
+            workspaceId: agent.workspaceId,
+            subject,
+            kind,
+            text,
+            scope: { paths: [...(from.paths ?? [])], actions: [] },
+            source: {
+              origin: "observed",
+              sessionDigest: null,
+              workDigest: null,
+              evidence: from.evidence,
+            },
+            anchors: from.anchors ?? [],
+            closesOn: [],
+            level: "agent",
+            recordedAt: now.toISOString(),
+          },
+        ];
   switch (change.kind) {
-    case "work_done":
-      return entry(
-        change.worker,
-        "result",
-        `plan/${short(change.item.itemId)}`,
-        `${change.item.title}. Finished when: ${change.item.doneWhen}`,
-        [{ kind: "commit", sha: change.commit }],
+    case "sent_back": {
+      const { itemId, reviewed, commit } = change.work;
+      // Both records are evidence, not anchors: an anchor would mark the lesson stale as soon as
+      // its record closes. The reviewed one is what the effects of that work's entries read.
+      const evidence: AgentMemoryEvidence[] = [
+        { kind: "plan_item", itemId },
+        ...(reviewed === null ? [] : [{ kind: "plan_item" as const, itemId: reviewed }]),
+        ...(commit === null ? [] : [{ kind: "commit" as const, sha: commit }]),
+      ];
+      return sentBackLessons(change.work).flatMap(({ subject, text }) =>
+        entry(change.author, "feedback", subject, text, { evidence, paths: change.paths }),
       );
-    case "review_problem":
-      // The verdict's words stay in the conversation; the entry says only that one was given.
-      return entry(
-        change.worker,
-        "feedback",
-        `review/${short(change.item.itemId)}`,
-        `${change.reviewerAgentId} found a problem with ${change.commit ?? "the result"} of "${change.item.title}".`,
-        change.commit === null ? [planItem] : [{ kind: "commit", sha: change.commit }],
-      );
+    }
     case "plan_closed": {
+      const planItem = { kind: "plan_item" as const, itemId: change.item.itemId };
       const subject = `plan/${short(change.item.itemId)}`;
       if (change.state !== "done")
         return entry(
           change.closer,
           "decision",
           subject,
-          `${change.state === "cancelled" ? "Cancelled" : "Superseded"} "${change.item.title}": ${change.reason}`,
-          [planItem],
+          bounded(
+            `${change.state === "cancelled" ? "Cancelled" : "Superseded"} "${change.item.title}": ${change.reason}`,
+          ),
+          { evidence: [planItem], anchors: [planItem] },
         );
-      return entry(change.closer, "result", subject, `${change.item.title}: ${change.reason}`, [
-        planItem,
-        ...change.commits.map((sha) => ({ kind: "commit" as const, sha })),
-        ...change.tags.map((name) => ({ kind: "tag" as const, name })),
-      ]);
+      return entry(
+        change.closer,
+        "result",
+        subject,
+        bounded(`${change.item.title}: ${change.reason}`),
+        {
+          evidence: [
+            planItem,
+            ...change.commits.map((sha) => ({ kind: "commit" as const, sha })),
+            ...change.tags.map((name) => ({ kind: "tag" as const, name })),
+          ],
+          anchors: [planItem],
+        },
+      );
     }
   }
 }
 
 /**
- * Writes the entry `change` makes. Returns why none was written, or null when one was; the
+ * Writes the entries `change` makes. Returns why one was not written, or null when all were; the
  * command's own change is already made, so a memory that cannot be written never undoes it.
  */
 export async function recordWorkMemory(
@@ -127,10 +138,10 @@ export async function recordWorkMemory(
   checkEvidence: AgentMemoryEvidenceCheck,
   now: Date,
 ): Promise<string | null> {
-  const built = workMemoryEntry(change, now);
-  if (built === null) return "no_text";
+  const built = workMemoryEntries(change, now);
+  if (built.length === 0) return "no_text";
   try {
-    await recordAgentMemory(storage, { entry: built, checkEvidence });
+    for (const entry of built) await recordAgentMemory(storage, { entry, checkEvidence });
     return null;
   } catch (error) {
     if (error instanceof AgentMemoryError) return error.code;

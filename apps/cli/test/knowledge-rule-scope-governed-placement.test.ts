@@ -47,7 +47,7 @@ vi.mock("@lervo/repository-knowledge-compiler", async (original) => ({
   createNoCapabilityProviderJsonRunner: vi.fn(async (options: { systemPrompt: string }) => ({
     resolve: async () =>
       options.systemPrompt === knowledgeRuleScopeCheckInstruction
-        ? { schemaVersion: 1, verdict: "agree", reasonIds: [] }
+        ? { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] }
         : {
             schemaVersion: 1,
             reach: "every_reply",

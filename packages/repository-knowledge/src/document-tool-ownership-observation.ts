@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { open, readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { loadDecisionTaxonomy, type RepositoryDocumentRole } from "@lervo/project";
 
 import {

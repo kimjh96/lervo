@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2df146a465705aec6d80f73f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Start the next look when a handed wait's deadline passes while the core reads the records, so the wait no longer stays held with no timer"

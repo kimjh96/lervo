@@ -99,6 +99,13 @@ export async function memberWorkspacesOf(path: string, workspaceId: string): Pro
   ];
 }
 
+/** Whether a member's records may be lost, so `memberWorkspacesOf` may not name them all. */
+export async function membersForgotten(path: string, workspaceId: string): Promise<boolean> {
+  return (await readHostedLaunchRecords(path)).some(
+    (record) => conversationOf(record) === workspaceId && record.membersForgotten === true,
+  );
+}
+
 /** Every session the kept records name for `workspaceId`, oldest first. */
 export async function hostedSessionsOfWorkspace(
   path: string,
@@ -126,4 +133,24 @@ export async function subConversationsOf(
     if (record.parent === workspaceId && leadsItsWorkspace(record))
       newest.set(record.workspaceId, record);
   return [...newest.values()].reverse();
+}
+
+/**
+ * The nearest open conversation above a sub-conversation (ADR-0666), passing the ones that were
+ * removed. Null when there is none, or when the host no longer keeps the record that says so.
+ */
+export function openConversationAbove(
+  records: readonly HostedLaunchRecord[],
+  { workspaceId, parent }: Pick<HostedLaunchRecord, "workspaceId" | "parent">,
+): string | null {
+  const seen = new Set([workspaceId]);
+  for (let above = parent; above !== undefined && !seen.has(above);) {
+    seen.add(above);
+    const id = above;
+    const lead = records.findLast((record) => isConversationLead(record, id));
+    if (lead === undefined) return null;
+    if (lead.retiredAt === undefined) return id;
+    above = lead.parent;
+  }
+  return null;
 }

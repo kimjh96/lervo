@@ -71,15 +71,32 @@ it("fences a non-owner on head, index and candidate shards without Git (ADR-0599
 it("keeps the full digest for an owner and for a host without an ownership verdict", async () => {
   const f = await fixture(true);
   fixtures.push(f);
-  const full = convergenceRepositoryDigest(f.root);
-  const sourceDigest = (owner?: boolean) =>
-    convergenceSourceFingerprint({
-      repositoryRoot: f.root,
-      events: f.events,
-      ...(owner === undefined ? {} : { owner }),
-    }).sourceDigest;
-  expect(sourceDigest()).toBe(full);
-  expect(sourceDigest(true)).toBe(full);
-  expect(sourceDigest(false)).toBe(nonOwnerRepositoryDigest(f.root));
-  expect(sourceDigest(false)).not.toBe(full);
+  const full = await convergenceRepositoryDigest(f.root);
+  const sourceDigest = async (owner?: boolean) =>
+    (
+      await convergenceSourceFingerprint({
+        repositoryRoot: f.root,
+        events: f.events,
+        ...(owner === undefined ? {} : { owner }),
+      })
+    ).sourceDigest;
+  expect(await sourceDigest()).toBe(full);
+  expect(await sourceDigest(true)).toBe(full);
+  expect(await sourceDigest(false)).toBe(nonOwnerRepositoryDigest(f.root));
+  expect(await sourceDigest(false)).not.toBe(full);
+});
+
+it("falls back to the full digest when a non-owner cannot read the Git metadata directly (ADR-0599)", async () => {
+  const f = await fixture(true);
+  fixtures.push(f);
+  // Git finds this directory from the parent; the direct read looks for it only in the root.
+  await rename(resolve(f.root, ".git"), resolve(f.directory, ".git"));
+  await execute("git", ["-C", f.root, "config", "core.worktree", f.root]);
+  expect(() => nonOwnerRepositoryDigest(f.root)).toThrow(/ENOENT/u);
+  const observed = await convergenceSourceFingerprint({
+    repositoryRoot: f.root,
+    events: f.events,
+    owner: false,
+  });
+  expect(observed.sourceDigest).toBe(await convergenceRepositoryDigest(f.root));
 });

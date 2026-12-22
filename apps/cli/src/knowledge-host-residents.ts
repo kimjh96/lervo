@@ -21,6 +21,8 @@ import {
   startAutonomousKnowledgeWorker,
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
+  type ResidentActivity,
+  type ResidentFailureSubject,
 } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -55,6 +57,33 @@ interface RunningResident {
   stop: () => Promise<void>;
 }
 
+/** What the host status says of each repository a scan found: served, held, or left to another. */
+function observedRepositories(
+  candidates: Awaited<ReturnType<typeof hostResidentCandidates>>,
+  held: ReadonlyMap<string, HeldResident>,
+): HostResidentRepository[] {
+  return [
+    ...[...candidates.wanted.keys()].map((root): HostResidentRepository => {
+      const hold = held.get(root);
+      return hold === undefined
+        ? { repositoryRoot: root, state: "serving", reason: null, detail: null }
+        : { repositoryRoot: root, state: "held", reason: hold.reason, detail: hold.detail };
+    }),
+    ...candidates.nodeServed.map((root): HostResidentRepository => ({
+      repositoryRoot: root,
+      state: "node_served",
+      reason: null,
+      detail: null,
+    })),
+    ...candidates.notEnrolled.map((root): HostResidentRepository => ({
+      repositoryRoot: root,
+      state: "not_enrolled",
+      reason: null,
+      detail: null,
+    })),
+  ].sort((left, right) => (left.repositoryRoot < right.repositoryRoot ? -1 : 1));
+}
+
 /**
  * ADR-0469 host resident, with ADR-0470 admission: one process keeps a knowledge resident for
  * every repository this host knows that is not served by its own Node. A checkout whose event
@@ -67,7 +96,9 @@ export function startHostKnowledgeResidents(input: {
   launch?: "service" | "manual";
   /** `cost` holds counts, scope names, and timings only; it carries no path or argument. */
   onCycle?: (root: string, result: unknown, cost: unknown) => void;
-  onFailure: (root: string, error: unknown) => void;
+  onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
+  /** Counts the cycles of every repository this process serves. */
+  activity?: ResidentActivity;
   scanMilliseconds?: number;
   activate?: (root: string) => Promise<LocalEventWriterActivation>;
   now?: () => Date;
@@ -129,8 +160,9 @@ export function startHostKnowledgeResidents(input: {
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
       refreshHealth: () => prefetchResidentProjections(root),
+      ...(input.activity === undefined ? {} : { activity: input.activity }),
       onCycle: (result, cost) => input.onCycle?.(root, result, cost),
-      onFailure: (error) => input.onFailure(root, error),
+      onFailure: (error, subject) => input.onFailure(root, error, subject),
     });
     residents.set(root, { storage, stop });
   };
@@ -178,26 +210,7 @@ export function startHostKnowledgeResidents(input: {
       scanProgress.repositoryRoot = root;
       await admission.serve(root, (storage) => startResident(root, storage, provider));
     }
-    observed = [
-      ...[...candidates.wanted.keys()].map((root): HostResidentRepository => {
-        const hold = held.get(root);
-        return hold === undefined
-          ? { repositoryRoot: root, state: "serving", reason: null, detail: null }
-          : { repositoryRoot: root, state: "held", reason: hold.reason, detail: hold.detail };
-      }),
-      ...candidates.nodeServed.map((root): HostResidentRepository => ({
-        repositoryRoot: root,
-        state: "node_served",
-        reason: null,
-        detail: null,
-      })),
-      ...candidates.notEnrolled.map((root): HostResidentRepository => ({
-        repositoryRoot: root,
-        state: "not_enrolled",
-        reason: null,
-        detail: null,
-      })),
-    ].sort((left, right) => (left.repositoryRoot < right.repositoryRoot ? -1 : 1));
+    observed = observedRepositories(candidates, held);
     scanProgress.completedAt = now().toISOString();
     scanProgress.repositoryRoot = null;
     await writeStatus();

@@ -1,10 +1,18 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  HOSTED_LAUNCH_RECORD_LIMIT,
+  type HostedLaunchRecord,
+  hostedLaunchRecordsPath,
+  markHostedWorkspaceRetired,
+  recordHostedLaunch,
+} from "../src/hosted-launch-records.js";
+import { readLeftWorktrees } from "../src/hosted-workspace-left-worktrees.js";
 import {
   retireHostedWorkspace,
   type WorkspaceRetireEffects,
@@ -109,9 +117,11 @@ describe("a folder of somebody's own that has a workspace's branch checked out",
       vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "workspaces"));
       vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "..", "state"));
       const effects = effectsFor(root, branch);
-      expect(await retireHostedWorkspace(`wsp_${"3".repeat(24)}`, effects, options)).toMatchObject({
+      const workspaceId = `wsp_${"3".repeat(24)}`;
+      expect(await retireHostedWorkspace(workspaceId, effects, options)).toMatchObject({
         worktree: "absent",
         branch: "kept",
+        leftWorktrees: [{ workspaceId, path: own }],
       });
       expect(await readFile(join(own, "README.md"), "utf8")).toBe("hello\n");
       expect(git(own, "branch", "--show-current")).toBe(branch);
@@ -131,6 +141,27 @@ describe("a folder of somebody's own that has a workspace's branch checked out",
     expect(await worktreeOf(root, branch)).toBe(made);
     git(root, "worktree", "remove", made);
     expect(await worktreeOf(root, branch)).toBeNull();
+  });
+});
+
+describe("a worktree made before the workspaces home moved", () => {
+  it("is named by the branch it has or by its folder's name, and Lervo's own is not", async () => {
+    const { root, worktree: other, branch } = await repository();
+    const elsewhere = () => hostedWorkspaceRetireEffects().worktreesElsewhere(root, branch);
+    git(root, "worktree", "remove", other);
+    vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "before"));
+    const made = workspacePathFor(root, branch);
+    git(root, "worktree", "add", "-q", made, branch);
+    expect(await elsewhere()).toEqual([]);
+
+    vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "after"));
+    expect(await elsewhere()).toEqual([made]);
+    git(made, "switch", "-q", "--detach");
+    expect(await elsewhere()).toEqual([made]);
+
+    // Git still lists it, but there is no folder left to name.
+    await rm(made, { recursive: true });
+    expect(await elsewhere()).toEqual([]);
   });
 });
 
@@ -415,5 +446,114 @@ describe("the copies retiring keeps", () => {
     expect(expiredRetiredChanges(copies, now, written)).toEqual([
       `${RETIRED_CHANGES_PREFIX}wsp_${RETIRED_CHANGES_KEPT - 1}`,
     ]);
+  });
+});
+
+describe("the folders left for a conversation and its member, read from Git and the records", () => {
+  const conversation = `wsp_${"a".repeat(24)}`;
+  const member = `wsp_${"b".repeat(24)}`;
+  const memberBranch = "lervo/machining-fix-2b3c4d";
+  const record = (workspaceId: string, branch: string, room?: string): HostedLaunchRecord => ({
+    schemaVersion: 1,
+    workspaceId,
+    sessionId: `session-${workspaceId}`,
+    provider: "claude",
+    projectId: "prj_own",
+    branch,
+    conversationMode: "native",
+    argumentDigest: `sha256:${"a".repeat(64)}`,
+    settingsDigest: null,
+    mcpConfigDigest: null,
+    preparedAt: "2026-12-22T12:00:00.000Z",
+    ...(room === undefined ? {} : { room }),
+  });
+
+  /** Both folders stand where Lervo makes none, and the records name both. */
+  async function leftBoth() {
+    const { root, worktree, branch } = await repository();
+    const memberWorktree = join(root, "..", "repo-wt", "member");
+    git(root, "worktree", "add", "-q", "-b", memberBranch, memberWorktree);
+    vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "workspaces"));
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "..", "state"));
+    await mkdir(join(root, "..", "state"), { mode: 0o700 });
+    const records = hostedLaunchRecordsPath();
+    await recordHostedLaunch(records, record(member, memberBranch, conversation));
+    await recordHostedLaunch(records, record(conversation, branch));
+    const effects = { ...hostedWorkspaceRetireEffects(), repositoryRoot: async () => root };
+    const paths = [
+      { workspaceId: member, path: memberWorktree },
+      { workspaceId: conversation, path: worktree },
+    ];
+    return { root, branch, records, effects, paths };
+  }
+
+  it("are both named, and one whose folder is gone is not", async () => {
+    const { effects, paths } = await leftBoth();
+    expect((await readLeftWorktrees(conversation, effects)).leftWorktrees).toEqual(paths);
+    await rm(paths[0]!.path, { recursive: true });
+    expect((await readLeftWorktrees(conversation, effects)).leftWorktrees).toEqual([paths[1]]);
+  });
+
+  it.each([
+    ["Git cannot read the repository", (root: string) => rm(join(root, ".git", "HEAD"))],
+    ["the repository moved", (root: string) => rename(root, `${root}-moved`)],
+  ])("are unknown, and nothing reads as gone, when %s", async (_when, damage) => {
+    const { root, branch, effects } = await leftBoth();
+    await damage(root);
+    const unreadable = { code: "worktrees_unreadable" };
+    await expect(readLeftWorktrees(conversation, effects)).rejects.toMatchObject(unreadable);
+    await expect(effects.worktreeOf(root, branch)).rejects.toMatchObject(unreadable);
+    await expect(effects.branchCheckedOut(root, branch)).rejects.toMatchObject(unreadable);
+  });
+
+  // Root reads every folder, whatever its mode.
+  it.skipIf(process.getuid?.() === 0)("are unknown when their folder cannot be read", async () => {
+    const { root, effects } = await leftBoth();
+    const parent = join(root, "..", "repo-wt");
+    await chmod(parent, 0o000);
+    try {
+      await expect(readLeftWorktrees(conversation, effects)).rejects.toMatchObject({
+        code: "worktrees_unreadable",
+      });
+    } finally {
+      await chmod(parent, 0o700);
+    }
+  });
+
+  it("are not all known once the records did not read as a whole", async () => {
+    const { records, effects, paths } = await leftBoth();
+    const text = await readFile(records, "utf8");
+    await writeFile(records, text.slice(0, text.lastIndexOf("]")));
+    const unknown = {
+      code: "workspace_members_unknown",
+      details: { workspaceId: conversation, leftWorktrees: paths },
+    };
+    await expect(readLeftWorktrees(conversation, effects)).rejects.toMatchObject(unknown);
+    await recordHostedLaunch(records, record("wsp_after", "lervo/after"));
+    await expect(readLeftWorktrees(conversation, effects)).rejects.toMatchObject(unknown);
+  });
+
+  it("are not all known once the bound dropped the member's record", async () => {
+    const { records, effects, paths } = await leftBoth();
+    const at = "2026-12-22T12:01:00.000Z";
+    await markHostedWorkspaceRetired(records, member, at);
+    await markHostedWorkspaceRetired(records, conversation, at);
+    const file = JSON.parse(await readFile(records, "utf8")) as { records: HostedLaunchRecord[] };
+    const others = Array.from({ length: HOSTED_LAUNCH_RECORD_LIMIT - 2 }, (_value, index) =>
+      record(`wsp_other${index}`, `lervo/other-${index}`),
+    );
+    await writeFile(records, JSON.stringify({ ...file, records: [...file.records, ...others] }));
+    expect((await readLeftWorktrees(conversation, effects)).leftWorktrees).toEqual(paths);
+
+    await recordHostedLaunch(records, record("wsp_one_more", "lervo/one-more"));
+    await expect(readLeftWorktrees(conversation, effects)).rejects.toMatchObject({
+      code: "workspace_members_unknown",
+      details: { workspaceId: conversation, leftWorktrees: [paths[1]] },
+    });
+
+    await recordHostedLaunch(records, record("wsp_two_more", "lervo/two-more"));
+    await expect(readLeftWorktrees(conversation, effects)).rejects.toMatchObject({
+      code: "workspace_not_found",
+    });
   });
 });

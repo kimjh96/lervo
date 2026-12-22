@@ -1,4 +1,4 @@
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import {
   conversationCleanupReportPath,
   readConversationCleanupReport,
 } from "../src/conversation-cleanup-report.js";
+import { hostedLaunchEvictionsPath } from "../src/hosted-launch-evictions.js";
 import { hostedLaunchRecordsPath, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import type { UnusedPlace } from "../src/hosted-workspace-retire.js";
 import { UNUSED_PLACE_REST_MS } from "../src/unused-agent-places.js";
@@ -195,4 +196,69 @@ describe("on a host's own records and worktrees", () => {
     expect(item?.instruction).toMatch(/^No agent worked in the folder of /u);
     expect(item?.instruction).not.toContain("is finished");
   }, 60_000);
+
+  const spoilRecords = async (spoil: (record: HostedLaunchRecord) => unknown) => {
+    const file = await launchRecords();
+    const records = file.records.map(spoil);
+    await writeFile(hostedLaunchRecordsPath(), JSON.stringify({ ...file, records }), {
+      mode: 0o600,
+    });
+  };
+  const tear = async () => {
+    const whole = await readFile(hostedLaunchRecordsPath(), "utf8");
+    await writeFile(hostedLaunchRecordsPath(), whole.slice(0, -20), { mode: 0o600 });
+  };
+
+  it("closes nothing while one launch record has a shape it does not know", async () => {
+    app = await claimFixture();
+    const { first, second } = app;
+    await spoilRecords((record) =>
+      record.workspaceId === second.workspaceId ? { ...record, access: "review" } : record,
+    );
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + UNUSED_PLACE_REST_MS });
+    expect(await start()).toEqual({ ...NONE, unread: 1 });
+    expect([await stands(first.worktree), await stands(second.worktree)]).toEqual([true, true]);
+  }, 60_000);
+
+  it("closes nothing while the launch-record file does not read", async () => {
+    app = await claimFixture();
+    const { first, second } = app;
+    await tear();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + UNUSED_PLACE_REST_MS });
+    expect(await start()).toEqual({ ...NONE, unread: 1 });
+    expect([await stands(first.worktree), await stands(second.worktree)]).toEqual([true, true]);
+  }, 60_000);
+
+  it("closes nothing while the notes of records that left do not read", async () => {
+    const { older } = await twoPlaces();
+    await writeFile(hostedLaunchEvictionsPath(hostedLaunchRecordsPath()), "{", { mode: 0o600 });
+    expect(await start()).toEqual({ ...NONE, unread: 1 });
+    expect(await stands(older.worktree)).toBe(true);
+  }, 60_000);
+
+  it.each([
+    // The record that still read names its worktree again; the one cut off does not.
+    ["does not read", tear, { unowned: 1 }],
+    ["is gone", () => rm(hostedLaunchRecordsPath()), { unowned: 2 }],
+    [
+      "has records of an unknown shape",
+      () => spoilRecords((record) => ({ ...record, access: "review" })),
+      { unread: 1 },
+    ],
+  ])(
+    "keeps every open conversation's worktree once a new one is recorded where the file %s",
+    async (_name, spoil, counted) => {
+      app = await claimFixture();
+      const { first, second } = app;
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + UNUSED_PLACE_REST_MS });
+      await spoil();
+      const third = await app.startConversation("Third", "Noel");
+      // Long after, too: no later start takes them for left.
+      vi.setSystemTime(Date.now() + 2 * UNUSED_PLACE_REST_MS);
+      expect(await start()).toEqual({ ...NONE, ...counted });
+      expect(await start()).toEqual({ ...NONE, ...counted });
+      for (const { worktree } of [first, second, third]) expect(await stands(worktree)).toBe(true);
+    },
+    90_000,
+  );
 });

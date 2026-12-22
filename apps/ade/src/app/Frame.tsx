@@ -25,7 +25,7 @@ import {
 } from "../features/projects";
 import {
   preloadFirstRunWelcome,
-  preloadKeptChangesNotice,
+  preloadRemovalNotes,
   StartScreen,
   type Surface,
   useFirstRun,
@@ -161,7 +161,7 @@ export function Frame() {
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
   // The workspace's chunks, its conversation and header, the sheets, the hire menu, and the start
-  // screen's welcome and kept-changes notice load once the start screen has painted.
+  // screen's welcome and removal notes load once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
       preloadConversation();
@@ -171,7 +171,7 @@ export function Frame() {
       preloadHireMenu();
       preloadProjectSheet();
       preloadFirstRunWelcome();
-      preloadKeptChangesNotice();
+      preloadRemovalNotes();
     }, 0);
     return () => clearTimeout(timer);
   }, []);

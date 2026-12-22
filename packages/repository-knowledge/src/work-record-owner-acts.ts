@@ -76,7 +76,7 @@ export function ownerWrote(
     (item) => item.requester.kind === "owner" && sameParty(item.worker, input.agent),
   );
   if (root !== undefined && stoppedSince) {
-    draft.change(root.itemId, "added", {}, false, message);
+    draft.change(root.itemId, "added", { origin: input.itemId }, false, message);
     return draft.move(root.itemId);
   }
   if (root === undefined)
@@ -98,6 +98,7 @@ export function ownerWrote(
         reviews: null,
         verdicts: [],
         createdAt: input.now,
+        origin: input.itemId,
       },
       message,
     );
@@ -105,7 +106,7 @@ export function ownerWrote(
     draft.change(
       root.itemId,
       "added",
-      { ...asNew, with: input.agent, urgent: !input.startsTurn },
+      { ...asNew, with: input.agent, urgent: !input.startsTurn, origin: input.itemId },
       true,
       message,
     );

@@ -1,5 +1,10 @@
 import type { DocumentLifecycleEvidence } from "./document-lifecycle-model.js";
-import { pathNode, relationNodeParts, type RelationDocument } from "./relation-web-model.js";
+import {
+  pathNode,
+  relationNodeParts,
+  type RelationDocument,
+  type RelationEdge,
+} from "./relation-web-model.js";
 import type { RelationSuspectEvidence } from "./relation-web-suspects.js";
 import { relationNodeDocument, type RelationWeb } from "./relation-web.js";
 
@@ -93,15 +98,29 @@ export function namesTouchedByChange(
   return [...touched].sort();
 }
 
-/** Whether a document names another document by link, path, header, or ADR number. */
-function documentNames(web: RelationWeb, document: RelationDocument, target: string): boolean {
+/** Whether an edge of the document that `counts` accepts leads to another document. */
+function documentNames(
+  web: RelationWeb,
+  document: RelationDocument,
+  target: string,
+  counts: (edge: RelationEdge) => boolean = () => true,
+): boolean {
   return document.edges.some((edge) => {
+    if (!counts(edge)) return false;
     const node =
       edge.to === pathNode(document.path) && edge.evidence.sourceDocument === document.path
         ? edge.from
         : edge.to;
     return relationNodeDocument(web, node) === target;
   });
+}
+
+/**
+ * Whether an edge names a document back: a Markdown link anywhere, or any header line. A number or
+ * path the text only mentions leads no reader to the declaring record as a change to this one.
+ */
+function namesBack(edge: RelationEdge): boolean {
+  return edge.kind === "links_to" || edge.evidence.strength === "header";
 }
 
 export interface LifecycleResolutionInput {
@@ -189,11 +208,13 @@ export function resolveLifecycleReason(
 
 /**
  * Reverse header lines another current declaration requires of this document: an amendment it
- * does not name back (`Amended by` or any link), a superseded part it does not name back, or a
- * full supersession its own `Status:` line does not declare. Each is a mechanical edit.
+ * does not name back (a header line or any Markdown link), a superseded part it does not name
+ * back, or a full supersession its own `Status:` line does not declare. Each is a mechanical edit.
  *
  * ADR-0716: a proposal declares nothing until its `Status:` becomes `accepted`, so a `proposed`
  * document requires no line back yet; naming it as `Amended by` would record a change not in force.
+ * An amendment by a historical document is no longer in force either (ADR-0551), while what a
+ * historical document superseded stays superseded.
  */
 export function missingReverseHeaders(
   web: RelationWeb,
@@ -206,7 +227,9 @@ export function missingReverseHeaders(
       continue;
     const declaring = edge.evidence.sourceDocument;
     if (declaring === document.path) continue;
-    if (web.documents.get(declaring)?.status === "proposed") continue;
+    const declarer = web.documents.get(declaring);
+    if (declarer?.status === "proposed") continue;
+    if (edge.kind === "amends" && declarer?.historical === true) continue;
     if (relationNodeDocument(web, edge.to) !== document.path) continue;
     const by = relationNodeDocument(web, edge.from);
     if (by === null || by === document.path) continue;
@@ -216,7 +239,7 @@ export function missingReverseHeaders(
         : edge.kind === "supersedes_part"
           ? "superseded_in_part"
           : "superseded_undeclared";
-    if (reason !== "superseded_undeclared" && documentNames(web, document, by)) continue;
+    if (reason !== "superseded_undeclared" && documentNames(web, document, by, namesBack)) continue;
     const key = `${reason}\u0000${by}`;
     if (!missing.has(key))
       missing.set(key, {

@@ -3,6 +3,7 @@
  * One item per agent and subject, so a later entry on a subject is a new version of the same item:
  * it merges, never adds. Text is bounded and lives in CAS; events carry only the item ID.
  */
+import type { AgentMemoryDormancy } from "./agent-memory-dormancy.js";
 import { agentMemorySubjectIsKey } from "./agent-memory-subject.js";
 import type { Anchor } from "./anchor-check.js";
 import { canonicalJson, sha256 } from "./integrity.js";
@@ -90,30 +91,6 @@ export interface AgentMemoryUnmergedText {
   recordedAt: string;
 }
 
-/** Why an entry went to rest; each is evidence, never age (ADR-0726 decision 4). */
-export type AgentMemoryDormancy =
-  | { reason: "reverted"; revertCommit: string; revertedCommits: string[]; at: string }
-  | { reason: "retired"; at: string }
-  | { reason: "superseded"; by: string; at: string }
-  | { reason: "paths_gone"; paths: string[]; at: string }
-  | { reason: "unused"; sessions: number; at: string };
-
-/** What a dormant entry's reason says, for its agent and the owner. */
-export function agentMemoryDormancyText(dormant: AgentMemoryDormancy): string {
-  switch (dormant.reason) {
-    case "reverted":
-      return `a revert (${dormant.revertCommit.slice(0, 9)}) undid the commit it rests on`;
-    case "retired":
-      return "it was retired";
-    case "superseded":
-      return `${dormant.by} reversed it`;
-    case "paths_gone":
-      return `the base branch no longer has ${dormant.paths.join(", ")}`;
-    case "unused":
-      return `its text reached ${dormant.sessions} sessions and none acknowledged it`;
-  }
-}
-
 export interface AgentMemoryEntry {
   schemaVersion: 1;
   agentId: string;
@@ -181,7 +158,20 @@ export interface AgentMemoryEntry {
    * an item no writer has said it of: written before the field, or captured rather than recorded.
    */
   subjectFrom?: "paths" | "agent";
+  /**
+   * `answered_turn` when the entry names no file itself and its `scope.paths` are those of the turn
+   * the owner answered: they bring it to an edit, and their absence says nothing about it. Absent
+   * when whoever wrote the entry named the paths.
+   */
+  pathsFrom?: "answered_turn";
   recordedAt: string;
+}
+
+/** Whether the entry stops holding once every path in its scope is gone (ADR-0726 decision 4). */
+export function agentMemoryHoldsByItsPaths(entry: AgentMemoryEntry): boolean {
+  return (
+    entry.kind !== "commitment" && entry.scope.paths.length > 0 && entry.pathsFrom === undefined
+  );
 }
 
 /**
@@ -251,6 +241,8 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     return "turnEndedAt is a time.";
   if (entry.subjectFrom !== undefined && !["paths", "agent"].includes(entry.subjectFrom))
     return "subjectFrom is paths or agent.";
+  if (entry.pathsFrom !== undefined && entry.pathsFrom !== "answered_turn")
+    return "pathsFrom is answered_turn or absent.";
   const waitProblem = agentMemoryWaitProblem(entry);
   if (waitProblem !== null) return waitProblem;
   const riseProblem = agentMemoryRiseProblem(entry);

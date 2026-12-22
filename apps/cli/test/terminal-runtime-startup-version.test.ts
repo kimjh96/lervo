@@ -17,7 +17,7 @@ const childProcess = vi.hoisted(() => ({
     ) => done(null, "lervo 1.2.3\n"),
   ),
 }));
-vi.mock("node:child_process", () => childProcess);
+vi.mock("@lervo/bounded-process", () => childProcess);
 
 const { ensureStartupHostTerminalRuntime } = await import("../src/terminal-runtime.js");
 

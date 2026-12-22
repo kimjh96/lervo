@@ -8,6 +8,7 @@ import { documentFreshnessPolicy } from "../src/document-freshness-policy.js";
 import { missingReverseHeaders } from "../src/document-lifecycle-resolution.js";
 import { reverseHeaderCandidate } from "../src/document-reverse-header-candidate.js";
 import {
+  missingAmendmentBacklinks,
   planReverseHeaderEdit,
   reverseHeaderDeclarations,
   type ReverseHeaderDeclaration,
@@ -68,6 +69,62 @@ function planned(path: string, content: string, declarations: ReverseHeaderDecla
   expect(plan.output.slice(0, at) + plan.output.slice(at + plan.replacement.length)).toBe(content);
   return plan.output;
 }
+
+describe("missing amendment back-links", () => {
+  const base = "docs/decisions/0002-split.md";
+  const by = "docs/decisions/0003-amend.md";
+  const far = "docs/decisions/sync/0007-far.md";
+  const missing = (overrides: Record<string, string> = {}) =>
+    missingAmendmentBacklinks(web(overrides)).map((entry) => `${entry.path} -> ${entry.target}`);
+  const record = (header: string, body = "") =>
+    `# ADR-0002: Split\n\nStatus: \`accepted\`\n${header}\n## Decision\n\n${body}\n`;
+
+  it("counts each amendment the planner would write, and no superseded part", () => {
+    expect(missing()).toEqual([`${by} -> ${base}`, `${far} -> ${base}`]);
+  });
+
+  it("takes a link anywhere or a plain number in the header as naming back", () => {
+    expect(missing({ [base]: record("Amended by: ADR-0003, ADR-0007\n") })).toEqual([]);
+    expect(
+      missing({ [base]: record("", "See [three](0003-amend.md) and [seven](sync/0007-far.md).") }),
+    ).toEqual([]);
+  });
+
+  it("still counts an amendment the body only mentions by number or path", () => {
+    expect(
+      missing({ [base]: record("", "ADR-0003 and `docs/decisions/sync/0007-far.md` differ.") }),
+    ).toEqual([`${by} -> ${base}`, `${far} -> ${base}`]);
+  });
+
+  it("leaves out an amendment that is proposed, superseded, or declared by no ADR", () => {
+    const amend = (title: string, status: string, key = "Amends") =>
+      `# ${title}\n\nStatus: ${status}\n${key}: [ADR-0002](../0002-split.md)\n`;
+    const only = (content: string) =>
+      missing({ [far]: content }).filter((entry) => !entry.startsWith(by));
+    expect(only(amend("ADR-0007: Far", "`accepted`"))).toEqual([`${far} -> ${base}`]);
+    expect(only(amend("ADR-0007: Far", "`proposed`"))).toEqual([]);
+    expect(only(amend("ADR-0007: Far", "superseded by [ADR-0001](../0001-base.md)"))).toEqual([]);
+    const report = "docs/evidence/report.md";
+    expect(
+      missing({
+        [report]:
+          "# Report\n\nStatus: recorded\nContract: [ADR-0002](../decisions/0002-split.md)\n",
+      }).filter((entry) => entry.startsWith(report)),
+    ).toEqual([]);
+  });
+
+  it("keeps a full supersession by a record that is itself superseded", () => {
+    const relation = web({
+      "docs/decisions/0005-new.md":
+        "# ADR-0005: New\n\nStatus: superseded by [ADR-0001](0001-base.md)\nSupersedes: [ADR-0006](0006-old.md)\n",
+    });
+    expect(
+      missingReverseHeaders(relation, relation.documents.get("docs/decisions/0006-old.md")!).map(
+        (evidence) => evidence.reason,
+      ),
+    ).toEqual(["superseded_undeclared"]);
+  });
+});
 
 describe("reverse header declarations", () => {
   it("lists amendment and named-part lines another ADR declares, never a full supersession", () => {

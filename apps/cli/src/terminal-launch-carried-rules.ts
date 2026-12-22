@@ -91,6 +91,7 @@ export async function applyLaunchCarriedRules(input: LaunchInput): Promise<Launc
       selectedRuleIds: ids,
       loadedRuleIds: ids,
       omittedRules: [],
+      ruleForms: ids.map((ruleId) => ({ ruleId, form: "full" as const })),
       outputCharacters: marked.reduce(
         (sum, rule) => sum + knowledgeRuleBlock(current.get(rule.ruleId)!).length,
         0,

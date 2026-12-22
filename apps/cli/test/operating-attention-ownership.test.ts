@@ -649,6 +649,15 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       lastSeenAt: healthNow.toISOString(),
     },
+    launch_records_set_aside: {
+      ...base,
+      kind: "launch_records_set_aside",
+      state: "action_required",
+      itemId: "launch_records_set_aside",
+      paths: ["/state/hosted-launches.unread-0123456789abcdef.json"],
+      limit: 8,
+      since: healthNow.toISOString(),
+    },
     knowledge_stop_unshown: {
       ...base,
       kind: "knowledge_stop_unshown",
@@ -770,6 +779,8 @@ describe("attention authority at consequential effects", () => {
     ["conversations_cleaned", "conversation cleanup", false],
     ["conversations_unrecoverable", "conversation cleanup", false],
     ["conversation_cleanup_degraded", "owner", true],
+    // ADR-0869: only the owner knows whether a conversation the kept file names is missing.
+    ["launch_records_set_aside", "owner", true],
     ["terminal_texts_unread", "knowledge resident", false],
     ["owner_words_dropped", "knowledge resident", false],
     ["owner_turns_too_long", "knowledge resident", false],

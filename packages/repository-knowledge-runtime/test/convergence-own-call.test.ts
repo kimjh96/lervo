@@ -2,6 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 
 import { afterEach, expect, it, vi } from "vitest";
 
+import { CONVERGENCE_STAGE_WORK_MILLISECONDS } from "../src/convergence-stage-turn.js";
 import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
@@ -64,5 +65,50 @@ it.each([
     // Each side keeps its bound: one call offered to owner-turn work, at most one to the rest.
     expect(new Set(offered)).toEqual(new Set([1]));
     expect(Math.max(...callsPerTurn)).toBe(1);
+  },
+);
+
+// Discovery alone took 110 seconds in the turns of 2026-12-22, so each ran one stage (pli_1d310a0f).
+it(
+  "runs several stages in one turn although the work before them spends their budget (ADR-0893)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    const realNow = Date.now.bind(Date);
+    let earlierWork = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + earlierWork);
+    ownerTurnWork.mockImplementation(async () => {
+      earlierWork += CONVERGENCE_STAGE_WORK_MILLISECONDS;
+      return {} as Awaited<ReturnType<typeof runOwnerTurnCaptureWork>>;
+    });
+    const settledStages = () =>
+      f.storage.events
+        .list({ limit: 1_000 })
+        .filter(
+          (event) =>
+            event.type === "repository.knowledge.stage.recorded" &&
+            event.payload.state !== "queued",
+        ).length;
+    const stagesPerTurn: number[] = [];
+    try {
+      for (let turn = 0; turn < 32; turn++) {
+        const before = settledStages();
+        const result = await runAutonomousKnowledgeWorker({
+          storage: f.storage,
+          workerId: `stage-clock-${turn}`,
+          provider: "claude",
+          executable: f.executable,
+          admissionDirectory: f.admissionDirectory,
+          maximumProviderCallsPerTurn: 1,
+          liveWorkPending: async () => false,
+        });
+        stagesPerTurn.push(settledStages() - before);
+        if (result.status === "processed" && result.convergence.state === "idle") break;
+      }
+    } finally {
+      clock.mockRestore();
+    }
+    expect(Math.max(...stagesPerTurn)).toBeGreaterThan(1);
   },
 );

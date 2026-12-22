@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import {
   assessWorkstreamFreshness,
   type WorkstreamFreshness,
@@ -64,7 +64,13 @@ export async function measureWorkstreamHeadDistance(
   const recorded = snapshot.repositoryHead?.commit;
   if (recorded === undefined) return { status: "not_recorded" };
   // HEAD's commit, read from Git's files when it can be; Git compares against that same commit.
-  const head = await repositorySnapshotGitHead(root);
+  let head: string | undefined;
+  try {
+    head = await repositorySnapshotGitHead(root);
+  } catch {
+    // Git gave no HEAD in time, so the distance is unknown, not zero.
+    return { status: "unresolvable" };
+  }
   const key = head === undefined ? undefined : `${root}\0${recorded}\0${head}`;
   const known = key === undefined ? undefined : measuredDistances.get(key);
   if (known !== undefined) return known;

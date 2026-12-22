@@ -234,7 +234,7 @@ describe("turn governance", () => {
     let state = await readTurnGovernance(root);
     expect(state!.pending).toMatchObject([{ session: "ses_a", kind: "no_query", missed: [] }]);
     expect(pendingTurnGovernance(state, "ses_a")?.line).toBe(
-      "Lervo check: this session's last turn changed apps/cli/src/upgrade.ts, which canon names, without a knowledge query. Run lervo knowledge query for the change before building on it.",
+      "Lervo check: an earlier turn of this session changed apps/cli/src/upgrade.ts, which canon names, without a knowledge query. Run lervo knowledge query for the change before building on it.",
     );
     // Query runs unknown and reads unknown: counted as unknown, and no check is shown.
     await stop({
@@ -258,7 +258,7 @@ describe("turn governance", () => {
     state = await readTurnGovernance(root);
     expect(pendingTurnGovernance(state, "ses_b")).toBeNull();
     expect(pendingTurnGovernance(state, "ses_c")?.line).toBe(
-      "Lervo check: No canonical document names packages/x/src/a.ts, which this session's last turn changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as docs/decisions/0001-upgrade.md, docs/specifications/cli.md; a file no rule is about needs no name.",
+      "Lervo check: No canonical document names packages/x/src/a.ts, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as docs/decisions/0001-upgrade.md, docs/specifications/cli.md; a file no rule is about needs no name.",
     );
     expect(state!.turns.find((turn) => turn.turnKey === "evt_unknown")).toMatchObject({
       missedCount: null,
@@ -305,7 +305,7 @@ describe("turn governance", () => {
     state = await readTurnGovernance(root);
     expect(pendingTurnGovernance(state, "ses_c")).toBeNull();
     expect(pendingTurnGovernance(state, "ses_a")?.line).toContain(
-      "this session's last turn changed apps/cli/src/upgrade.ts",
+      "an earlier turn of this session changed apps/cli/src/upgrade.ts",
     );
     expect(state!.turns.map((turn) => turn.turnKey)).toEqual(["evt_a", "evt_b", "evt_c"]);
   });
@@ -455,8 +455,59 @@ describe("turn governance", () => {
       },
     ]);
     expect(pendingTurnGovernance(state, "ses_a")?.line).toBe(
-      "Lervo check: No canonical document names apps/cli/src/other.ts, packages/x/src/a.ts, which this session's last turn changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as docs/specifications/cli.md, docs/decisions/0001-upgrade.md; a file no rule is about needs no name.",
+      "Lervo check: No canonical document names apps/cli/src/other.ts, packages/x/src/a.ts, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as docs/specifications/cli.md, docs/decisions/0001-upgrade.md; a file no rule is about needs no name.",
     );
+  });
+
+  it("asks an unshown unnamed path again with the session's next check, until canon names it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-governance-carried-"));
+    await writeGoverningIndex(root, index);
+    const turn = (turnKey: string, minute: string, changedPaths: string[]) =>
+      stop({
+        root,
+        session: "ses_a",
+        turnKey,
+        changedPaths,
+        selectedPaths: [],
+        at: `2026-11-01T01:${minute}:00.000Z`,
+        checkout: root,
+      });
+    await turn("evt_first", "00", ["packages/x/src/a.ts"]);
+    await turn("evt_second", "01", ["packages/x/src/b.ts"]);
+    let state = await readTurnGovernance(root);
+    expect(state!.pending.map((entry) => entry.unnamed)).toEqual([
+      ["packages/x/src/b.ts", "packages/x/src/a.ts"],
+    ]);
+    // Asking again counts the path in no other turn.
+    expect(state!.turns.map((entry) => entry.codePathCount)).toEqual([1, 1]);
+
+    await writeGoverningIndex(root, {
+      ...index,
+      entries: {
+        ...index.entries,
+        "packages/x/src/a.ts": [index.documents.indexOf("docs/specifications/cli.md")],
+      },
+    });
+    await turn("evt_third", "02", ["packages/x/src/c.ts"]);
+    state = await readTurnGovernance(root);
+    expect(state!.pending[0]!.unnamed).toEqual(["packages/x/src/c.ts", "packages/x/src/b.ts"]);
+
+    // Once shown, the author has been asked, so the next check asks only for its own turn.
+    const pendingAt = pendingTurnGovernance(state, "ses_a")!.pendingAt;
+    await markTurnGovernanceShown(root, "ses_a", pendingAt, "2026-11-01T01:03:00.000Z");
+    await turn("evt_fourth", "04", ["packages/x/src/d.ts"]);
+    state = await readTurnGovernance(root);
+    expect(state!.pending[0]!.unnamed).toEqual(["packages/x/src/d.ts"]);
+  });
+
+  it("keeps a session's newer check when an earlier turn is settled after it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-governance-late-"));
+    await writeGoverningIndex(root, index);
+    await stop({ root, session: "ses_a", turnKey: "evt_new", at: "2026-11-01T01:05:00.000Z" });
+    await stop({ root, session: "ses_a", turnKey: "evt_late", at: "2026-11-01T01:00:00.000Z" });
+    const state = await readTurnGovernance(root);
+    expect(state!.turns.map((entry) => entry.turnKey)).toEqual(["evt_new", "evt_late"]);
+    expect(state!.pending.map((entry) => entry.turnKey)).toEqual(["evt_new"]);
   });
 
   it("counts a name the turn itself wrote into canon before the index sees it (ADR-0862)", async () => {

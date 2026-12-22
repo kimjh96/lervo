@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { promisify } from "node:util";
-const execute = promisify(execFile);
+import { lstat, readFile, realpath } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+
+import { gitFoundNoRepository, runSnapshotGit } from "./repository-snapshot-git-run.js";
+import { RepositorySnapshotError } from "./repository-snapshot-policy.js";
 
 /** A Git child process timeout: its own limit, cut to what remains of the snapshot deadline. */
 export function gitTimeout(maximumMs: number, deadlineMs?: number): number {
@@ -14,29 +14,38 @@ const REF = /^refs\/[A-Za-z0-9._/-]+$/u;
 /** Variables that make Git resolve another repository or ref than its files at `root`. */
 const REPOSITORY_OVERRIDES = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE"];
 
-async function readSmall(path: string): Promise<string | undefined> {
+const isAbsent = (error: unknown) => (error as { code?: unknown } | null)?.code === "ENOENT";
+
+/** A small file's text: undefined when there is no such file, null when it is there but unread. */
+async function readSmall(path: string): Promise<string | undefined | null> {
   try {
     const content = await readFile(path, "utf8");
-    return content.length <= 64 * 1024 ? content : undefined;
-  } catch {
-    return undefined;
+    return content.length <= 64 * 1024 ? content : null;
+  } catch (error) {
+    return isAbsent(error) ? undefined : null;
   }
 }
 
-/** The checkout's Git directories and its HEAD file, or undefined when Git must answer. */
-async function headFromFiles(
-  root: string,
-): Promise<{ head: string; gitDirectory: string; commonDirectory: string } | undefined> {
+interface CheckoutHead {
+  head: string;
+  gitDirectory: string;
+  commonDirectory: string;
+}
+
+/** The checkout's HEAD file, or undefined when Git must answer, as for a reftable store. */
+async function headFromFiles(root: string): Promise<CheckoutHead | undefined> {
   if (REPOSITORY_OVERRIDES.some((name) => process.env[name] !== undefined)) return undefined;
   const dotGit = resolve(root, ".git");
   let gitDirectory = dotGit;
   const pointer = await readSmall(dotGit);
-  if (pointer !== undefined) {
+  // Null for a `.git` directory, which is no file to read.
+  if (typeof pointer === "string") {
     const match = /^gitdir: (.+)\n?$/u.exec(pointer);
     if (match === null) return undefined;
     gitDirectory = resolve(root, match[1]!);
   }
   const common = await readSmall(resolve(gitDirectory, "commondir"));
+  if (common === null) return undefined;
   const commonDirectory =
     common === undefined ? gitDirectory : resolve(gitDirectory, common.trim());
   if ((await readSmall(resolve(commonDirectory, "reftable", "tables.list"))) !== undefined)
@@ -81,8 +90,10 @@ export async function gitHeadFromFiles(root: string): Promise<string | undefined
   const ref = symbolicRef(head);
   if (ref === undefined) return undefined;
   for (const directory of [gitDirectory, commonDirectory]) {
-    const loose = (await readSmall(resolve(directory, ref)))?.trim();
-    if (loose !== undefined) return COMMIT.test(loose) ? loose : undefined;
+    const loose = await readSmall(resolve(directory, ref));
+    // An unread ref file may hold a newer commit than packed-refs, so Git answers for it.
+    if (loose === null) return undefined;
+    if (loose !== undefined) return COMMIT.test(loose.trim()) ? loose.trim() : undefined;
   }
   for (const line of ((await readSmall(resolve(commonDirectory, "packed-refs"))) ?? "").split(
     "\n",
@@ -93,21 +104,104 @@ export async function gitHeadFromFiles(root: string): Promise<string | undefined
   return undefined;
 }
 
-/** A snapshot pins the observed commit. Blob digest comparison still rejects dirty former bytes. */
+/** Git's own limits on the HEAD read, which prints one commit. */
+const HEAD_LIMIT_MS = 5_000;
+const HEAD_LIMIT_BYTES = 4096;
+
+/**
+ * The directory above a root that has its own `.git`, or undefined for any other root. Git walks up
+ * past a `.git` it cannot read, so without this ceiling a damaged repository would answer with the
+ * one around it.
+ */
+async function ownRepositoryCeiling(root: string): Promise<string | undefined> {
+  if (REPOSITORY_OVERRIDES.some((name) => process.env[name] !== undefined)) return undefined;
+  try {
+    await lstat(resolve(root, ".git"));
+    return dirname(await realpath(root));
+  } catch (error) {
+    if (isAbsent(error)) return undefined;
+    throw new RepositorySnapshotError("The root's .git entry could not be read.", { cause: error });
+  }
+}
+
+type HeadCommand = "rev-parse --verify HEAD" | "symbolic-ref --quiet HEAD";
+
+/**
+ * Why Git gave no answer, as the capture's typed failure, or undefined when Git ended with its own
+ * exit code. Git's own text stays out (ADR-0465).
+ */
+function headReadFailure(
+  error: unknown,
+  command: HeadCommand,
+  limitMs: number,
+): RepositorySnapshotError | undefined {
+  const failure = (error ?? {}) as { code?: unknown; killed?: unknown; signal?: unknown };
+  if (typeof failure.code === "number") return undefined;
+  if (failure.killed === true && typeof failure.code !== "string")
+    return limitMs < HEAD_LIMIT_MS
+      ? new RepositorySnapshotError(
+          `git ${command} was stopped when the snapshot deadline ran out, after ${limitMs} ms.`,
+          undefined,
+          "repository_snapshot_deadline_exceeded",
+        )
+      : new RepositorySnapshotError(`git ${command} was stopped at its own ${limitMs} ms limit.`);
+  const reason = [failure.code, failure.signal].find((value) => typeof value === "string");
+  return new RepositorySnapshotError(`git ${command} gave no answer (${reason ?? "unknown"}).`);
+}
+
+/** Git's answer about HEAD, or its rejection when it ended with its own exit code. */
+async function askGitHead(
+  root: string,
+  command: HeadCommand,
+  deadlineMs: number | undefined,
+  ceiling: string | undefined,
+): Promise<{ answer: string } | { refused: unknown }> {
+  const limitMs = gitTimeout(HEAD_LIMIT_MS, deadlineMs);
+  try {
+    const answer = await runSnapshotGit(["-C", root, ...command.split(" ")], {
+      limitMs,
+      maxBuffer: HEAD_LIMIT_BYTES,
+      env: {
+        ...process.env,
+        LC_ALL: "C",
+        ...(ceiling === undefined ? {} : { GIT_CEILING_DIRECTORIES: ceiling }),
+      },
+    });
+    return { answer: answer.trim() };
+  } catch (error) {
+    const failure = headReadFailure(error, command, limitMs);
+    if (failure !== undefined) throw failure;
+    return { refused: error };
+  }
+}
+
+/**
+ * A snapshot pins the observed commit. Blob digest comparison still rejects dirty former bytes.
+ * Undefined means there is no commit: a root in no repository, or a HEAD that names a branch
+ * without one. A read Git could not finish and a HEAD Git cannot read reject instead, so neither looks
+ * like a repository without a commit. A branch whose ref file was lost still does: Git answers
+ * the same for it and for an unborn branch.
+ */
 export async function repositorySnapshotGitHead(
   root: string,
   deadlineMs?: number,
 ): Promise<string | undefined> {
   const fromFiles = await gitHeadFromFiles(root);
   if (fromFiles !== undefined) return fromFiles;
-  try {
-    const { stdout } = await execute("git", ["-C", root, "rev-parse", "--verify", "HEAD"], {
-      timeout: gitTimeout(5_000, deadlineMs),
-      maxBuffer: 4096,
-    });
-    const head = stdout.trim();
-    return /^[a-f0-9]{40,64}$/u.test(head) ? head : undefined;
-  } catch {
-    return undefined;
+  const ceiling = await ownRepositoryCeiling(root);
+  const read = await askGitHead(root, "rev-parse --verify HEAD", deadlineMs, ceiling);
+  if ("answer" in read) {
+    if (COMMIT.test(read.answer)) return read.answer;
+    throw new RepositorySnapshotError(
+      `git rev-parse --verify HEAD exited with 0 but named no commit (${Buffer.byteLength(read.answer)} bytes).`,
+    );
   }
+  if (gitFoundNoRepository(read.refused)) {
+    if (ceiling === undefined) return undefined;
+    throw new RepositorySnapshotError("Git reads no repository at a root that has a .git entry.");
+  }
+  // Git names the branch of an unborn HEAD, and fails when it cannot read HEAD or its ref.
+  const branch = await askGitHead(root, "symbolic-ref --quiet HEAD", deadlineMs, ceiling);
+  if ("answer" in branch) return undefined;
+  throw new RepositorySnapshotError("Git could not read HEAD or the ref it names.");
 }

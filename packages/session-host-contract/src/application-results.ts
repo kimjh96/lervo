@@ -59,12 +59,17 @@ import {
   type RoomAnswersResult,
   type RoomRouteResult,
 } from "./application-room-results.js";
+import {
+  type AttentionReadResult,
+  attentionReadResultSchema,
+} from "./application-attention-results.js";
 import { type WorkReadResult, workReadResultSchema } from "./application-work-results.js";
 import {
   workspaceListResultSchema,
   repositoryListResultSchema,
   providerListResultSchema,
   workspaceRetireResultSchema,
+  workspaceLeftResultSchema,
   workspaceRestoreResultSchema,
   workspaceRenameResultSchema,
   workspacePinResultSchema,
@@ -73,6 +78,7 @@ import {
   type RepositoryListResult,
   type ProviderListResult,
   type WorkspaceRetireResult,
+  type WorkspaceLeftResult,
   type WorkspaceRestoreResult,
   type WorkspaceRenameResult,
   type WorkspacePinResult,
@@ -86,6 +92,7 @@ export const applicationCommandNames = [
   "repository.list",
   "provider.list",
   "workspace.retire",
+  "workspace.left",
   "workspace.restore",
   "workspace.rename",
   "workspace.pin",
@@ -113,6 +120,7 @@ export const applicationCommandNames = [
   "room.route",
   "room.answers",
   "work.read",
+  "attention.read",
 ] as const;
 
 /** Commands every core answers. Any other command is sent only to a core that advertises it. */
@@ -129,6 +137,7 @@ export const applicationResultSchemas = {
   "repository.list": repositoryListResultSchema,
   "provider.list": providerListResultSchema,
   "workspace.retire": workspaceRetireResultSchema,
+  "workspace.left": workspaceLeftResultSchema,
   "workspace.restore": workspaceRestoreResultSchema,
   "workspace.rename": workspaceRenameResultSchema,
   "workspace.pin": workspacePinResultSchema,
@@ -156,6 +165,7 @@ export const applicationResultSchemas = {
   "room.route": roomRouteResultSchema,
   "room.answers": roomAnswersResultSchema,
   "work.read": workReadResultSchema,
+  "attention.read": attentionReadResultSchema,
 } as const;
 
 export type ApplicationCommandName = (typeof applicationCommandNames)[number];
@@ -167,6 +177,7 @@ export interface ApplicationResults {
   "repository.list": RepositoryListResult;
   "provider.list": ProviderListResult;
   "workspace.retire": WorkspaceRetireResult;
+  "workspace.left": WorkspaceLeftResult;
   "workspace.restore": WorkspaceRestoreResult;
   "workspace.rename": WorkspaceRenameResult;
   "workspace.pin": WorkspacePinResult;
@@ -194,4 +205,5 @@ export interface ApplicationResults {
   "room.route": RoomRouteResult;
   "room.answers": RoomAnswersResult;
   "work.read": WorkReadResult;
+  "attention.read": AttentionReadResult;
 }

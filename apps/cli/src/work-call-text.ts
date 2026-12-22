@@ -78,11 +78,11 @@ function why(
 ): string {
   // ADR-0768: only the owner's delegate is called on what the owner holds.
   if (record.with.kind === "owner")
-    return `The owner holds this work (${ownerReason(record, ledger.causes.get(record.itemId))}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back with \`lervo work return ${record.itemId}\` (an answer adds \`--answer <text>\`), or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
+    return `The owner holds this work (${ownerReason(record, ledger.causes.get(record.itemId))}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back with \`lervo work return ${record.itemId} --reason <text>\` (an answer takes \`--answer <text>\` instead), or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
   if (record.result !== null && !leavingTakes(record))
-    return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return\`; leaving it sends it one step up.`;
+    return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return --reason <text>\`; leaving it sends it one step up.`;
   if (record.result !== null)
-    return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return`.";
+    return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return --reason <text>`.";
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return --answer <text>\`; they read it with the record at once.`;
   // ADR-0789: a push of this work reached the default branch, and the record names no result.
@@ -122,15 +122,16 @@ export function ownerLine(record: WorkRecord, cause: WorkCause | undefined): str
 }
 
 /**
- * Each question's answer, and under it what was asked when the called session never asked it. With
- * more than one, each answer first names its question, so it is not read as the answer to another.
+ * Each question's answer, and under it what was asked when the called session never asked it. An
+ * answer first names its question when the called agent did not ask it, as work that waits for
+ * another agent's question, or when there is more than one, so none is read as the answer to another.
  */
 function questionLines(questions: readonly QuestionTold[], nameOf: NameOf): string[] {
-  return questions.flatMap(({ itemId, title, answer, asked }) => [
+  return questions.flatMap(({ itemId, title, ownQuestion, answer, asked }) => [
     ...(answer === null
       ? []
       : [
-          `${MARK} Answer from ${nameOf(answer.by)}:\n${questions.length > 1 ? `To ${itemId} "${title}":\n` : ""}${answer.text.trim()}`,
+          `${MARK} Answer from ${nameOf(answer.by)}:\n${questions.length > 1 || !ownQuestion ? `To ${itemId} "${title}":\n` : ""}${answer.text.trim()}`,
         ]),
     ...(asked === null
       ? []
@@ -152,6 +153,8 @@ export function workCallText(input: {
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each answer kept for this record since its last call that no question below holds. */
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
+  /** ADR-0882: the owner's words the record and its shown results come from, as lines. */
+  readonly ownerWords?: string | null;
   /** Each question it waited for that ended since its last call, in the order they ended. */
   readonly questions?: readonly QuestionTold[];
 }): string {
@@ -173,6 +176,7 @@ export function workCallText(input: {
       why(ledger, record, shown, nameOf, input.waitOutput ?? null),
     ].join("\n"),
   ];
+  if (input.ownerWords != null) lines.push(input.ownerWords);
   if (shown.length > 0)
     lines.push(
       `${MARK} Results:\n${shown.map((item) => result(ledger, item, landed, nameOf)).join("\n")}`,

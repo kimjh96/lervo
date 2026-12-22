@@ -49,6 +49,12 @@
       "value": "The session did not stop in time. Try again."
     }
   ],
+  "workspace.retire.failed.work_not_handed_on": [
+    {
+      "type": 0,
+      "value": "Lervo removed this workspace but could not hand its work on. Remove it again to retry. (work_not_handed_on)"
+    }
+  ],
   "workspace.retire.failed.workspace_changes_not_kept": [
     {
       "type": 0,
@@ -85,10 +91,22 @@
       "value": "A nested repository or submodule here has work Lervo cannot keep. Commit and push it, or remove it, first."
     }
   ],
+  "workspace.retire.failed.workspace_partly_removed": [
+    {
+      "type": 0,
+      "value": "Lervo removed some of this workspace's folders and could not remove the rest. Try again. (workspace_partly_removed)"
+    }
+  ],
   "workspace.retire.failed.workspace_worktree_unresolved": [
     {
       "type": 0,
       "value": "This workspace's folder was moved or switched to another branch. Remove that folder, then try again."
+    }
+  ],
+  "workspace.retire.failed.worktrees_unreadable": [
+    {
+      "type": 0,
+      "value": "Lervo could not read this workspace's folders, so it removed nothing. Make sure the project's disk is connected and readable, then try again. (worktrees_unreadable)"
     }
   ],
   "workspace.retire.question": [

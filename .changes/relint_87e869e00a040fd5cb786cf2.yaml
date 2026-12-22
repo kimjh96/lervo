@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_87e869e00a040fd5cb786cf2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The files a turn changed include those of a commit whose title mentions a fast-forward or ends in (start) or (finish)"

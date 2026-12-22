@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c4a6266eb7b6841fe6744672"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Remove only the worktree Lervo made when a conversation closes or is removed, and never a folder of your own that has its branch checked out."

@@ -7,6 +7,7 @@ import {
   archiveScopes,
   buildDocumentLinkWeb,
   governingIndexFromRelationWeb,
+  missingAmendmentBacklinks,
   refreshRelationWeb,
   repositoryScanPriority,
   repositoryTrackedFiles,
@@ -22,7 +23,8 @@ const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
 const REOBSERVE_MS = 60 * 60_000;
 
 export interface LinkWebSummary {
-  schemaVersion: 1;
+  /** 2: missing back-links come from the relation web; version 1 is rebuilt, never read. */
+  schemaVersion: 2;
   observedAt: string;
   /** Digest of tracked Markdown paths, sizes, and modification times; unchanged means reusable. */
   inputDigest: string;
@@ -30,7 +32,8 @@ export interface LinkWebSummary {
   linkCount: number;
   brokenCount: number;
   orphanCount: number;
-  missingBacklinkCount: number;
+  /** Null when the relation web could not be refreshed: unknown, never zero. */
+  missingBacklinkCount: number | null;
   /** Documents whose links reached the extraction bound; counts may be low. */
   truncatedCount?: number;
   broken: { path: string; line: number; target: string }[];
@@ -134,8 +137,10 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
   if (relation.status === "current")
     await writeGoverningIndex(root, governingIndexFromRelationWeb(relation.web));
   const web = linkWebOf(input);
+  const missingBacklinks =
+    relation.status === "current" ? missingAmendmentBacklinks(relation.web) : null;
   const summary: LinkWebSummary = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     observedAt: now.toISOString(),
     // A governing index left behind by a failed web refresh must not look current: without the
     // digest the next call rebuilds instead of reusing.
@@ -144,11 +149,11 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
     linkCount: web.linkCount,
     brokenCount: web.broken.length,
     orphanCount: web.orphans.length,
-    missingBacklinkCount: web.missingBacklinks.length,
+    missingBacklinkCount: missingBacklinks?.length ?? null,
     truncatedCount: web.truncated.length,
     broken: web.broken.slice(0, SAMPLE),
     orphans: web.orphans.slice(0, SAMPLE),
-    missingBacklinks: web.missingBacklinks.slice(0, SAMPLE),
+    missingBacklinks: missingBacklinks?.slice(0, SAMPLE) ?? [],
   };
   await writePrivateStateJson(root, STATE, summary);
   return summary;
@@ -157,16 +162,11 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
 export async function readLinkWeb(root: string): Promise<LinkWebSummary | null> {
   const value = (await readPrivateStateJson(root, STATE, 256 * 1024)) as LinkWebSummary | null;
   const count = (item: unknown) => Number.isSafeInteger(item) && (item as number) >= 0;
-  return value?.schemaVersion === 1 &&
+  return value?.schemaVersion === 2 &&
     typeof value.inputDigest === "string" &&
     Number.isFinite(Date.parse(value.observedAt)) &&
-    [
-      value.documentCount,
-      value.linkCount,
-      value.brokenCount,
-      value.orphanCount,
-      value.missingBacklinkCount,
-    ].every(count) &&
+    [value.documentCount, value.linkCount, value.brokenCount, value.orphanCount].every(count) &&
+    (value.missingBacklinkCount === null || count(value.missingBacklinkCount)) &&
     Array.isArray(value.broken) &&
     Array.isArray(value.orphans) &&
     Array.isArray(value.missingBacklinks)

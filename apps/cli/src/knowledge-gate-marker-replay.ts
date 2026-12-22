@@ -1,5 +1,5 @@
 // What gates left in a checkout's Git directory for the next Lervo call to record, replayed before
-// that call checks its own action: actions a gate let run unchecked (knowledge-failed-open-marker.ts)
+// that call records its own check: actions a gate let run unchecked (knowledge-failed-open-marker.ts)
 // and checks a gate decided whose record the store refused (knowledge-unrecorded-check.ts). A replay
 // of past actions never decides the current one (pli_9d2785db).
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b08ca1a2b2d8c74c26b59b7a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Judge the title and done-when of the work records an agent wrote in its turn against the owner rules, whole, and send a break back at the next tool call without a new call per tool call"
