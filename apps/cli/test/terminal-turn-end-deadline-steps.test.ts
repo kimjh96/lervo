@@ -45,9 +45,12 @@ vi.mock("node:child_process", async (original) => {
       if (!git.on || file !== "git") return run(file, argv, options);
       git.started.push(git.finished);
       if (git.reads >= git.readBound) git.lateCommands.push(argv.join(" "));
-      return run(file, argv, options).finally(() => {
+      const running = run(file, argv, options);
+      const counted = running.finally(() => {
         git.finished += 1;
       });
+      // Like Node's own promise, it carries the child, whose input a step may write.
+      return Object.assign(counted, { child: running.child });
     },
   });
   return { ...real, execFile };

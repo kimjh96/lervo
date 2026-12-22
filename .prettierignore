@@ -266,8 +266,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md
 # sha256:b9c37b16d1b4b554f85e142f6843b13af4819ffb23900fa6a6ea84b99047f128
 /docs/decisions/coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md
-# sha256:db0df0666edae9cf32d2f744a9daa7ed718d86b769211fcb7ae7876eae7e6ce3
-/docs/decisions/coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md
 # sha256:837be91ca016d9a74559ec0d304451f6df7f7dee6d4bbfa380860563ea4f7b9e
 /docs/decisions/coordination/sync/0477-carry-delegation-bound-definitions-across-hosts.md
 # sha256:46e1c858643478296beade6d7907f92aaf8c227b995b7003b51849d6fff5983d
@@ -582,8 +580,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0175-bounded-git-head-revision-source.md
 # sha256:2f43189c5a9410e6ee0e59c4f07c237d0feba6b32f8bb92336d47d74faaca85f
 /docs/decisions/knowledge/repository/0179-bounded-parser-grade-css-symbol-units.md
-# sha256:ac4b3b1c0d6b6cfd115d7ba2d30936953941556d691537f4ccc4a556fa12ea47
-/docs/decisions/knowledge/repository/0185-profiled-provider-instruction-bridge.md
 # sha256:126e8e6b1f32c7b32e062b1d3ec8391b7348b894715c3605d2d857ac58434e65
 /docs/decisions/knowledge/repository/0188-command-driven-repository-layout-migration.md
 # sha256:80f1f50c17546ed09acc9b08bd816278e82aebc640b1b3f1e81a3a3dca510bd6
@@ -2625,7 +2621,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/repository-change-adapter-boundaries.md
 # sha256:c0965835fc37f7163965d6f2fc28a228ec6396b9ea85879e6aa71ce3961c99ea
 /docs/specifications/execution/repository-change-adapter-boundaries/managed-runs.md
-# sha256:047243e99809233f88587b602c39b123e55a10633963e4278c0ebf706445ef2d
+# sha256:72bcb4bdfe3b11da049062e1b5309a84f2fcf6298a2feb8a59f4a83a8431ff06
 /docs/specifications/execution/repository-change-adapter-boundaries/terminal-turns.md
 # sha256:3b4d45e80cc963be02056dd8c9986aae2722579d68fc5d6d72ad95c0eb723484
 /docs/specifications/execution/resource-and-performance-budgets.md
@@ -2655,8 +2651,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/prompt-assembly.md
 # sha256:2953d9b8e546bd62e6c07706353693242a7ee7cfe072516cb80146739287be57
 /docs/specifications/execution/stage-observation-and-performance/prompt-assembly/instructions.md
-# sha256:a4e14c96fd9f323e02726edac7cb8201289c385d0d582348962cf8a23bdc601c
-/docs/specifications/execution/stage-observation-and-performance/terminal-preparation-and-snapshots.md
 # sha256:b4f6d5ff0d379cf3fb7f31781fb6d31f9acf0db11ff8e07ccc50ea59c6843fe0
 /docs/specifications/knowledge/instruction-capture.md
 # sha256:025deaaab7c0a011b1c4b17e07c113bf0caa37ae34d8eee2d8b94afc65b06530
@@ -2772,8 +2766,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/integrated-draft-evidence.md
 # sha256:c715a4b9597fefafaa29bea0eb6c99627be1c38c1c8c607e0e2ae87dbd13e7d8
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/integration-preflight.md
-# sha256:613ab4ac3789e135d5972e755170d30f024f448ad37245b7d6c1c059cfe127da
-/docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/lifecycle-ordering-and-settlement.md
 # sha256:ce76cf6eb60d643feeee13118e3b995b8613b32dab311d6af2fe7c27292583b6
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/output-selection-and-git-mutation.md
 # sha256:9f449a8ebd317ca4e845f764dcc6606daa5b30b79f6e0a907ccb8d7f37aba052

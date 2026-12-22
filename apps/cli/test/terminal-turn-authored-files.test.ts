@@ -64,6 +64,9 @@ async function repository() {
   return { root, preparedHead, beforeFiles, turnStartedAt: new Date() };
 }
 
+const createdInTurn = (input: Awaited<ReturnType<typeof repository>>) =>
+  reflogCreated(input.root, Math.floor(input.turnStartedAt.getTime() / 1000));
+
 async function authored(input: Awaited<ReturnType<typeof repository>>, head: string | null) {
   const afterFiles = await files(input.root);
   const bound = await turnAuthoredFiles({
@@ -124,6 +127,41 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     const repo = await repository();
     await workElsewhere(repo, false);
     expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+  });
+
+  it.each([
+    "fix: allow a fast-forward merge",
+    "fix: name the turn (start)",
+    "fix: name the turn (finish): again",
+    "Fast-forward",
+  ])(
+    "binds a commit whose own subject reads like a move of HEAD: %s (pli_def3683f)",
+    async (title) => {
+      const repo = await repository();
+      await git(repo.root, ["checkout", "-q", "-b", "mine"]);
+      await writeFile(join(repo.root, "b.ts"), "export const b = 4;\n");
+      await git(repo.root, ["commit", "-q", "-am", title, `--date=${BEFORE_TURN}`]);
+      const committed = await git(repo.root, ["rev-parse", "HEAD"]);
+      expect(await createdInTurn(repo)).toEqual(new Set([committed]));
+      expect(await authored(repo, repo.preparedHead)).toEqual(["b.ts"]);
+      await git(repo.root, ["rebase", "-q", "--committer-date-is-author-date", "other"]);
+      expect(await authored(repo, repo.preparedHead)).toEqual(["b.ts"]);
+    },
+  );
+
+  it.each([
+    ["a merge", ["merge", "-q", "other"]],
+    ["a merge given a message", ["merge", "-q", "-m", "take other", "other"]],
+    ["a cherry-pick", ["cherry-pick", "--ff", "other"]],
+    ["a rebase", ["rebase", "-q", "other"]],
+    ["a pull", ["pull", "-q", "--ff-only", ".", "other"]],
+  ])("creates no commit by %s that fast-forwards", async (_name, args) => {
+    const repo = await repository();
+    await git(repo.root, args);
+    expect(await git(repo.root, ["rev-parse", "HEAD"])).toBe(
+      await git(repo.root, ["rev-parse", "other"]),
+    );
+    expect(await createdInTurn(repo)).toEqual(new Set());
   });
 
   it("binds a commit the turn rebased even when the rebase dates it before the turn", async () => {

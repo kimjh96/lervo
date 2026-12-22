@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_040f9a14accdfc711e9f3c66"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn's end no longer waits for a whole look at the work records: a look runs in parts, one repository's waits or calls at a time, and an end asks for a look instead of running one. The core log says how long each end took to save."
