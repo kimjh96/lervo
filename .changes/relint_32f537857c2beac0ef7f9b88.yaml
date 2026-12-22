@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_32f537857c2beac0ef7f9b88"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a session start's knowledge delivery working when an agent remembers more than 256 entries: one delivery selects at most 256, and a start whose record fails still empties the compaction's delivered set and says it could not deliver, with the failure's code."
