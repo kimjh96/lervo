@@ -282,6 +282,30 @@ describe("a write over launch records it cannot read or does not know", () => {
     expect(records).toHaveLength(HOSTED_LAUNCH_RECORD_LIMIT + 1);
   });
 
+  it("keeps a record the bound marked, beside an entry of an unknown shape", async () => {
+    const path = await recordsPath();
+    const at = "2026-12-22T12:00:00.000Z";
+    const lead = { ...record(1), retiredAt: at };
+    const member = { ...record(2), room: lead.workspaceId, retiredAt: at };
+    const unknown = { ...record(3), access: "review" };
+    const others = Array.from({ length: HOSTED_LAUNCH_RECORD_LIMIT - 2 }, (_value, index) =>
+      record(index + 10),
+    );
+    await writeFile(
+      path,
+      JSON.stringify({ schemaVersion: 1, records: [member, unknown, lead, ...others] }),
+      { mode: 0o600 },
+    );
+    const added = record(1_000);
+    await recordHostedLaunch(path, added);
+    expect((await written(path)).records).toEqual([
+      unknown,
+      { ...lead, membersForgotten: true },
+      ...others,
+      added,
+    ]);
+  });
+
   it("refuses with a code, and moves nothing, when the bytes cannot be read at all", async () => {
     const path = await recordsPath();
     await mkdir(path);

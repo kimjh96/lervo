@@ -250,15 +250,20 @@ async function rewriteRecords(
       ...entries.map((entry) => (isHostedLaunchRecord(entry) ? revise(entry) : entry)),
       ...added,
     ]);
-    const { kept, evicted } = retainRecords(
-      changed.filter(isHostedLaunchRecord),
+    const known = changed.flatMap((entry, index) =>
+      isHostedLaunchRecord(entry) ? [{ entry, index }] : [],
+    );
+    const { kept, keptAt, evicted } = retainRecords(
+      known.map(({ entry }) => entry),
       HOSTED_LAUNCH_RECORD_LIMIT,
     );
-    const stays = new Set<unknown>(kept);
+    const stays = new Map(kept.map((record, at) => [known[keptAt[at]!]!.index, record]));
     await writePrivateJsonFile(path, {
       schemaVersion: 1,
       ...(since === null ? {} : { since }),
-      records: changed.filter((entry) => stays.has(entry) || !isHostedLaunchRecord(entry)),
+      records: changed.flatMap((entry, index) =>
+        isHostedLaunchRecord(entry) ? (stays.get(index) ?? []) : [entry],
+      ),
     });
     await noteHostedLaunchEvictions(
       path,
