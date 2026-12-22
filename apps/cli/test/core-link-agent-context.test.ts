@@ -159,6 +159,8 @@ describe("what an agent has learned, for its profile", () => {
     });
     const [first, second] = await learnedEntries(root, agentId);
     expect(first?.summary).toBe("a".repeat(MAXIMUM_LEARNED_SUMMARY_CHARACTERS - 1));
+    // A lone surrogate is the one code point of category Cs a Unicode pattern can match.
+    for (const entry of [first, second]) expect(entry?.summary).not.toMatch(/\p{Cs}/u);
     expect(second?.summary).toBe(`${"b".repeat(MAXIMUM_LEARNED_SUMMARY_CHARACTERS - 2)}\u{1F600}`);
   });
 
