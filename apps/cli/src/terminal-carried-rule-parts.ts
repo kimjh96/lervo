@@ -54,6 +54,7 @@ export async function recordCarriedRuleParts(input: {
       const profile = current.get(rule.ruleId);
       return sum + (profile === undefined ? 0 : knowledgeRuleBlock(profile).length);
     }, 0),
+    ruleForms: printed.map((rule) => ({ ruleId: rule.ruleId, form: rule.named ? "id" : "full" })),
     transcriptOffset: offset,
   });
 }

@@ -235,21 +235,21 @@
     },
     {
       "path": "packages/schemas/src/event-writer-coordinate.ts",
-      "contentHash": "sha256:dc0b24e7fd7855596bb231101aef16c50042d49850a206149cbdd1199ce94a50",
+      "contentHash": "sha256:6cb228188b89ba326d67aac53fd46e9505ec019b0bf9c71bff67651e0673933b",
       "responsibility": "Event writer coordinate and activation evidence schemas",
       "rationale": "The module declares the persisted writer coordinate and the activation evidence it carries. The coordinate is one branch per selectable event schema version, each a frozen contract that a store already written at that version must keep validating, so a new version adds one branch rather than changing a shared one. Activation planning, reader inventory, persistence, and validation run elsewhere.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:25e12d3baa8e4ef74313e5efdee78dd3a03fe28b6b6f01217740262938af2c64",
+      "contentHash": "sha256:1969decc5fa02dd394e489eaa0c7f819b78a85b917995ff5795dbaa87d1ffb70",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:e0454ea370ccc5965c09c5a051be6f5c5da10a860663ea373876eb6184e73391",
+      "contentHash": "sha256:6974e2546e1c5930fb9a0f56d1133883e5daefd2907fe4fe53bfebf09a9babc7",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event payload schema (ADR-0687, ADR-0693), with the field invariants a payload declares, such as schema 29 action-check causes (ADR-0855), the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

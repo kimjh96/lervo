@@ -203,8 +203,12 @@ export async function startPromptTurn(input: {
   now: Date;
 }): Promise<void> {
   await endTurnRuleChecks({ ...input, endedBy: "next_prompt" }).catch(() => undefined);
-  const { writtenPaths, ...next } = input.current;
-  if (writtenPaths === undefined && !(input.reset && Object.keys(next.delivered).length > 0))
+  const { writtenPaths, everyReplyRecorded, ...next } = input.current;
+  if (
+    writtenPaths === undefined &&
+    everyReplyRecorded === undefined &&
+    !(input.reset && Object.keys(next.delivered).length > 0)
+  )
     return;
   await writeTerminalKnowledgeSession(
     input.evidenceRoot,

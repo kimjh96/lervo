@@ -3,7 +3,8 @@
 // never judgeable shows as one that reviews must keep; unchecked turns are counted, never kept,
 // and a turn sent back whose correction no judgment reached is named with the reason. A break of
 // the conversation language is counted and never awaits a hold (ADR-0770); each break of any owner
-// rule sent back to its session at a tool call is listed with what followed (ADR-0854).
+// rule sent back to its session at a tool call is listed with what followed (ADR-0854). Each
+// break shows how its rule had reached the session before the act (ADR-0853).
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -13,10 +14,14 @@ import {
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RETENTION_MS,
   type TurnJudgmentEntry,
+  type RuleDeliveryCounts,
+  type RuleReach,
   type TurnJudgmentViolation,
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import { ruleDeliveryCountLines } from "./knowledge-rule-delivery-lines.js";
+import { readRuleBreakReach, type RuleBreakReach } from "./rule-break-reach.js";
 import {
   formatSendBackSummary,
   sendBackSummary,
@@ -81,7 +86,14 @@ export interface RuleViolationsReport {
     putRight: boolean | null;
     /** Why no judgment reached the held turn's correction; null when one did or it was not held. */
     correctionUnchecked: UncheckedCorrectionReason | null;
+    /** How its rule had reached the session before the act (ADR-0853); absent where no one read it. */
+    reach?: RuleReach;
   }[];
+  /**
+   * The period's tool call deliveries by what their calls do (ADR-0853); null when the store could
+   * not be read, absent where no one read it.
+   */
+  deliveries?: RuleDeliveryCounts | null;
   /**
    * The breaks sent back to the sessions at tool calls; null with `--agent`, as records are per
    * session; absent where no one read them.
@@ -97,7 +109,10 @@ export function ruleViolationsReport(input: {
   now: Date;
   countedRules: readonly string[] | null;
   sendBacks?: SendBackSummary | null;
+  reach?: RuleBreakReach;
 }): RuleViolationsReport {
+  const reachOf = (violation: TurnJudgmentViolation) =>
+    input.reach === undefined ? {} : { reach: input.reach.of(violation) };
   const counted = new Set(input.countedRules ?? []);
   // A later turn of the session tells whether a held turn's second `Stop` passed, so it reads
   // every agent's and every time's entries.
@@ -144,6 +159,7 @@ export function ruleViolationsReport(input: {
             ? null
             : correctedRule(correction, violation.ruleId),
         correctionUnchecked: held ? (unjudgedCorrections.get(entry) ?? null) : null,
+        ...reachOf(violation),
       });
     }
     // An earlier turn's after-hold violations are the holding turn's, listed with its entry.
@@ -162,6 +178,7 @@ export function ruleViolationsReport(input: {
           afterHold!.heldBy === undefined && !counted.has(violation.ruleId) && awaited(entry),
         putRight: null,
         correctionUnchecked: null,
+        ...reachOf(violation),
       });
   }
   return {
@@ -174,8 +191,20 @@ export function ruleViolationsReport(input: {
       Object.entries(rules).sort(([left], [right]) => (left < right ? -1 : 1)),
     ),
     violations,
+    ...(input.reach === undefined ? {} : { deliveries: input.reach.deliveries }),
     ...(input.sendBacks === undefined ? {} : { sendBacks: input.sendBacks }),
   };
+}
+
+/** How the broken rule had reached the session before the act. */
+function reachText({ lastForm, heldInFull }: RuleReach): string {
+  const held =
+    heldInFull === null
+      ? "whether it was held in full is unknown"
+      : heldInFull
+        ? "held in full"
+        : "not held in full";
+  return `rule last arrived as ${lastForm}, ${held}`;
 }
 
 export function formatRuleViolations(report: RuleViolationsReport): string {
@@ -221,10 +250,19 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
                 ? "not held yet"
                 : "not held";
       lines.push(
-        `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome})`,
+        `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome}${item.reach === undefined ? "" : `; ${reachText(item.reach)}`})`,
       );
     }
   }
+  if (report.deliveries === null)
+    lines.push(
+      "Rule deliveries could not be read, so how each rule reached its session is unknown.",
+    );
+  else if (report.deliveries !== undefined)
+    lines.push(
+      "Rule deliveries (ADR-0853):",
+      ...ruleDeliveryCountLines(report.deliveries).map((line) => `  ${line}`),
+    );
   if (report.sendBacks !== undefined) lines.push(...formatSendBackSummary(report.sendBacks));
   return `${lines.join("\n")}\n`;
 }
@@ -263,6 +301,13 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
           )
         : Promise.resolve(null),
     ]);
+    const reach = await readRuleBreakReach({
+      root: roots.evidenceRoot,
+      entries,
+      since,
+      agentId,
+      now,
+    });
     const report = ruleViolationsReport({
       entries,
       unrecorded: unrecorded.filter((note) => agentId === null || note.agentId === agentId).length,
@@ -271,6 +316,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       now,
       countedRules,
       sendBacks,
+      reach,
     });
     io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
     return 0;

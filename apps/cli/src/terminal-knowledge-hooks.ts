@@ -149,7 +149,7 @@ async function knowledgeHookAnswer(
     budgetMs,
     reading,
     ending,
-    call: { calls, namedPaths, home },
+    call: { calls, classified, namedPaths, home },
   });
   if (answer?.decision === "deny") return deny(answer.text);
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
@@ -165,17 +165,18 @@ async function knowledgeHookAnswer(
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
   const knowledge = answer?.decision === "context" ? answer.text : null;
+  const endingText = (await ending)?.text ?? null;
   // pli_88758379: the work lines take only the room the provider's limit leaves, so a call they
   // tell is never one the provider cut to a preview.
   const room = contextRoom(
     reading.contextCharacterLimit,
     rewrite,
     present([knowledge, proposals.text, freshness]),
-    await ending,
+    endingText,
   );
   const work = await workChangeWithin(session, provider, input, now, room);
   const context = present([knowledge, proposals.text, work?.text, freshness]);
-  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, await ending);
+  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
   return context.length === 0
     ? only(answerText)
     : {

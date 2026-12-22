@@ -50,6 +50,12 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * kept beside. With `delivered`, the base of the session's next write on the item (ADR-0726).
    */
   memoryShown?: Record<string, string>;
+  /**
+   * The digest of the forms the rules for every reply were last recorded to end this session's
+   * tool answers in, so an answer that ends the same way is not recorded again (ADR-0853);
+   * forgotten at each prompt and session start.
+   */
+  everyReplyRecorded?: string;
 }
 
 export interface KnowledgeSessionBaseline {
@@ -163,7 +169,7 @@ function enforcementFields(
   parsed: Record<string, unknown>,
 ): Pick<
   TerminalKnowledgeSession,
-  "baseline" | "changeToldDigest" | "replayFailureTold" | "writtenPaths"
+  "baseline" | "changeToldDigest" | "everyReplyRecorded" | "replayFailureTold" | "writtenPaths"
 > {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
   const writtenPaths = Array.isArray(parsed.writtenPaths)
@@ -182,6 +188,9 @@ function enforcementFields(
       : {}),
     ...(typeof parsed.changeToldDigest === "string"
       ? { changeToldDigest: parsed.changeToldDigest }
+      : {}),
+    ...(typeof parsed.everyReplyRecorded === "string"
+      ? { everyReplyRecorded: parsed.everyReplyRecorded }
       : {}),
     ...(typeof parsed.replayFailureTold === "string"
       ? { replayFailureTold: parsed.replayFailureTold }

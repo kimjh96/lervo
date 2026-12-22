@@ -29,21 +29,33 @@ const narrower: RepositoryRuleSetRule = {
 
 describe("the ending of a prompt or tool answer", () => {
   it("carries each placed rule in full at a prompt", () => {
-    expect(everyReplyEnding({ rules: [language, narrower] }, "full")).toBe(
+    expect(everyReplyEnding({ rules: [language, narrower] }, "full")?.text).toBe(
       `${EVERY_REPLY_RULES_HEADING}\n\n${language.block}`,
     );
   });
 
   it("carries each placed rule by ID and title at a tool answer", () => {
-    expect(everyReplyEnding({ rules: [language, narrower] }, "titles")).toBe(
+    expect(everyReplyEnding({ rules: [language, narrower] }, "titles")?.text).toBe(
       `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${language.ruleId}: Conversation language is Korean`,
     );
   });
 
   it("carries a rule with no title line in full in either form", () => {
-    expect(everyReplyEnding({ rules: [language, untitled] }, "titles")).toBe(
+    expect(everyReplyEnding({ rules: [language, untitled] }, "titles")?.text).toBe(
       `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${language.ruleId}: Conversation language is Korean\n${untitled.block}`,
     );
+  });
+
+  it("says the form it carries each rule in, so its record can (ADR-0853)", () => {
+    const rules = [language, untitled, narrower];
+    expect(everyReplyEnding({ rules }, "full")?.ruleForms).toEqual([
+      { ruleId: language.ruleId, form: "full" },
+      { ruleId: untitled.ruleId, form: "full" },
+    ]);
+    expect(everyReplyEnding({ rules }, "titles")?.ruleForms).toEqual([
+      { ruleId: language.ruleId, form: "title" },
+      { ruleId: untitled.ruleId, form: "full" },
+    ]);
   });
 
   it("ends nothing when no rule is placed", () => {

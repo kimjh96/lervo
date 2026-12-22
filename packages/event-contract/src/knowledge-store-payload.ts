@@ -66,6 +66,8 @@ export const knowledgeStorePayloadAllowlists = {
     "omittedMemory",
     "memoryCharacters",
     "memorySelection",
+    "ruleForms",
+    "callKinds",
     "occurredAt",
   ],
   "knowledge.delivery.observed": [
