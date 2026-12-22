@@ -21,6 +21,7 @@ import type { RoomContext } from "./room-delivery.js";
 import type { RelationOf } from "./room-crossed-relation.js";
 import type {
   RoomAnswersResult,
+  AttentionReadResult,
   WorkReadResult,
   WorkspaceLeftResult,
 } from "@lervo/session-host-contract";
@@ -91,6 +92,8 @@ export interface CoreLinkHandlers {
   roomAnswers?(arguments_: Record<string, unknown>): Promise<RoomAnswersResult>;
   /** The work a backed `@Name` went with (`work.read`). */
   readWork?(arguments_: Record<string, unknown>): Promise<WorkReadResult>;
+  /** What only a person can solve in one project (`attention.read`). */
+  readAttention?(arguments_: Record<string, unknown>): Promise<AttentionReadResult>;
   /**
    * Watches what the interface's lists read and reports each list that changes outside the link,
    * until stopped (`changes.watch`).

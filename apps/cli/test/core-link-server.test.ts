@@ -429,6 +429,49 @@ describe("the core-link server", () => {
     }
   });
 
+  it("answers what only a person can solve in the project it was asked about", async () => {
+    const asked: unknown[] = [];
+    const written: Record<string, unknown>[] = [];
+    const found = {
+      items: [
+        {
+          id: "git_index_lock_stale:1",
+          code: "git_index_lock_stale",
+          path: "/work/app/.git/index.lock",
+          name: null,
+          command: null,
+          reason: null,
+        },
+      ],
+      unread: ["session_block_unsupported"],
+    };
+    const read = { kind: "core.command", command: "attention.read", arguments: { projectId: "p" } };
+    await new CoreLinkServer(
+      {
+        ...handlers(),
+        async readAttention(arguments_) {
+          asked.push(arguments_);
+          if (asked.length > 1) throw new CommandFailure("repository_not_registered", "missing");
+          return found;
+        },
+      },
+      (line) => written.push(JSON.parse(line) as Record<string, unknown>),
+    ).serve(
+      input([
+        { ...read, id: 1 },
+        { ...read, id: 2 },
+      ]),
+    );
+    expect(asked).toEqual([{ projectId: "p" }, { projectId: "p" }]);
+    expect(written).toContainEqual({ kind: "core.result", id: 1, result: found });
+    const valid = validResult("attention.read");
+    expect(valid(found), JSON.stringify(valid.errors)).toBe(true);
+    // A read that fails is told as failed, never as nothing to solve.
+    expect(written).toContainEqual(
+      expect.objectContaining({ kind: "core.failed", id: 2, code: "repository_not_registered" }),
+    );
+  });
+
   it("answers the session host's exit report", async () => {
     const { written } = await serve([
       { kind: "session.exited", id: 1, sessionId: started.sessionId, exitCode: null },

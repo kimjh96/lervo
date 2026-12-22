@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { ConvergenceOwnership } from "../src/convergence-owner.js";
 import {
+  convergenceOwnerFenceReading,
   knowledgeOutputCommitGrant,
   readConvergenceOwnerFence,
 } from "../src/convergence-owner-fence.js";
@@ -248,6 +249,10 @@ describe("convergence ownership on one host (ADR-0694)", () => {
       JSON.stringify({ ...legacy, verdict: { ...verdict, failureCode: null, httpStatus: 42 } }),
     );
     expect(await readConvergenceOwnerFence(mac.root)).toBeNull();
+    // A fence that is there and does not read is told apart from one that is not there.
+    expect(await convergenceOwnerFenceReading(mac.root)).toBe("unreadable");
+    await rm(path);
+    expect(await convergenceOwnerFenceReading(mac.root)).toBeNull();
   });
 
   it("fails closed on an invalid host configuration", { timeout: 120_000 }, async () => {

@@ -68,14 +68,22 @@ function validFence(value: unknown): value is ConvergenceOwnerFence {
 export async function readConvergenceOwnerFence(
   root: string,
 ): Promise<ConvergenceOwnerFence | null> {
+  const reading = await convergenceOwnerFenceReading(root);
+  return reading === "unreadable" ? null : reading;
+}
+
+/** The same fence, telling one that is there and does not read from one that is not there. */
+export async function convergenceOwnerFenceReading(
+  root: string,
+): Promise<ConvergenceOwnerFence | "unreadable" | null> {
   try {
     const path = resolve(root, CONVERGENCE_OWNER_FENCE_PATH);
     const stat = await lstat(path);
-    if (!stat.isFile() || stat.size > 8_192) return null;
+    if (!stat.isFile() || stat.size > 8_192) return "unreadable";
     const value: unknown = JSON.parse(await readFile(path, "utf8"));
-    return validFence(value) ? value : null;
-  } catch {
-    return null;
+    return validFence(value) ? value : "unreadable";
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : "unreadable";
   }
 }
 

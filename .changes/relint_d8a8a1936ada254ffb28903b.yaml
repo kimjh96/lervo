@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d8a8a1936ada254ffb28903b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Answer attention.read with what only a person can solve, so the application can show it"

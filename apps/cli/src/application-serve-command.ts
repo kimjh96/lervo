@@ -31,6 +31,7 @@ import { loadRoomContext } from "./room-context.js";
 import { readCrossedRelations } from "./room-crossed-relation.js";
 import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
+import { readOwnerAttention } from "./owner-attention-read.js";
 import { RestingOutputPasses, startRestingOutputPass } from "./resting-output-passes.js";
 import { closeUnusedPlaces, hostUnusedPlaceClosing } from "./unused-agent-places-close.js";
 
@@ -78,6 +79,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   routeRoom: routeRoomTurn,
   roomAnswers,
   readWork,
+  readAttention: readOwnerAttention,
   openWorkspace: (workspaceId, mode, carried) => openWorkspace(workspaceId, mode, carried),
   createDecoder: createHostedStreamDecoder,
   readTranscript: (workspaceId, read) => transcripts.read(workspaceId, read),

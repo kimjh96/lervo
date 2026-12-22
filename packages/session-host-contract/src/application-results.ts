@@ -59,6 +59,10 @@ import {
   type RoomAnswersResult,
   type RoomRouteResult,
 } from "./application-room-results.js";
+import {
+  type AttentionReadResult,
+  attentionReadResultSchema,
+} from "./application-attention-results.js";
 import { type WorkReadResult, workReadResultSchema } from "./application-work-results.js";
 import {
   workspaceListResultSchema,
@@ -116,6 +120,7 @@ export const applicationCommandNames = [
   "room.route",
   "room.answers",
   "work.read",
+  "attention.read",
 ] as const;
 
 /** Commands every core answers. Any other command is sent only to a core that advertises it. */
@@ -160,6 +165,7 @@ export const applicationResultSchemas = {
   "room.route": roomRouteResultSchema,
   "room.answers": roomAnswersResultSchema,
   "work.read": workReadResultSchema,
+  "attention.read": attentionReadResultSchema,
 } as const;
 
 export type ApplicationCommandName = (typeof applicationCommandNames)[number];
@@ -199,4 +205,5 @@ export interface ApplicationResults {
   "room.route": RoomRouteResult;
   "room.answers": RoomAnswersResult;
   "work.read": WorkReadResult;
+  "attention.read": AttentionReadResult;
 }

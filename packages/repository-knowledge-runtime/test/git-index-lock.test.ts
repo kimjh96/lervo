@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  observeStaleGitIndexLock,
   STALE_GIT_INDEX_LOCK_AGE_MS,
   staleGitIndexLock,
   staleGitIndexLockInstruction,
@@ -47,6 +48,15 @@ function observed(visible: boolean | null, local: boolean | null = true): GitLoc
 const old = STALE_GIT_INDEX_LOCK_AGE_MS * 2;
 
 describe("stale Git index lock", () => {
+  it("tells a checkout Git cannot read from one with no lock", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-index-lock-"));
+    roots.push(root);
+    await expect(observeStaleGitIndexLock(root)).rejects.toThrow();
+    expect(await staleGitIndexLock(root)).toBeNull();
+    await execute("git", ["init", "-q", root]);
+    expect(await observeStaleGitIndexLock(root)).toBeNull();
+  });
+
   it("names an empty old lock on local storage while no Git process is visible", async () => {
     const age = STALE_GIT_INDEX_LOCK_AGE_MS + 5 * 60_000;
     const { root, now, modified } = await repositoryWithLock("", age);

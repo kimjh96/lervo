@@ -26,21 +26,25 @@ export async function readForeignWorktrees(
   repositoryRoot: string,
   projectId: string,
 ): Promise<ForeignWorktree[]> {
-  try {
-    const branches = await projectWorkspaceBranches(hostedLaunchRecordsPath(), projectId);
-    if (branches.size === 0) return [];
-    const listing = await listWorktrees(repositoryRoot);
-    const foreign: ForeignWorktree[] = [];
-    for (const [workspaceId, branch] of [...branches].sort(([a], [b]) => a.localeCompare(b))) {
-      if (foreign.length >= MAXIMUM_FOREIGN_WORKTREES) break;
-      if ((await worktreeIn(listing, repositoryRoot, branch)) !== null) continue;
-      if ((await absentWorktree(repositoryRoot, { branch })) === "foreign")
-        foreign.push({ workspaceId, path: workspacePathFor(repositoryRoot, branch) });
-    }
-    return foreign;
-  } catch {
-    return [];
+  return foreignWorktrees(repositoryRoot, projectId).catch(() => []);
+}
+
+/** The same workspaces; rejects when the records or the repository's worktrees cannot be read. */
+export async function foreignWorktrees(
+  repositoryRoot: string,
+  projectId: string,
+): Promise<ForeignWorktree[]> {
+  const branches = await projectWorkspaceBranches(hostedLaunchRecordsPath(), projectId);
+  if (branches.size === 0) return [];
+  const listing = await listWorktrees(repositoryRoot);
+  const foreign: ForeignWorktree[] = [];
+  for (const [workspaceId, branch] of [...branches].sort(([a], [b]) => a.localeCompare(b))) {
+    if (foreign.length >= MAXIMUM_FOREIGN_WORKTREES) break;
+    if ((await worktreeIn(listing, repositoryRoot, branch)) !== null) continue;
+    if ((await absentWorktree(repositoryRoot, { branch })) === "foreign")
+      foreign.push({ workspaceId, path: workspacePathFor(repositoryRoot, branch) });
   }
+  return foreign;
 }
 
 /** One owner item per workspace: Lervo neither removes the directory nor works around it. */

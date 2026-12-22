@@ -446,6 +446,7 @@ export {
 } from "./instruction-capture-stage.js";
 export { ConvergenceOwnership } from "./convergence-owner.js";
 export {
+  convergenceOwnerFenceReading,
   readConvergenceOwnerFence,
   readRepositoryKnowledgeJobAdmission,
   repositoryKnowledgeJobAdmission,
@@ -619,6 +620,7 @@ export {
 } from "./knowledge-effect-guard.js";
 export {
   STALE_GIT_INDEX_LOCK_AGE_MS,
+  observeStaleGitIndexLock,
   staleGitIndexLock,
   staleGitIndexLockInstruction,
   type StaleGitIndexLock,
