@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ae539ebed28706aad9d014c7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Count only the paths a turn wrote itself in its governance check and context outcomes, so switching branches or merging older work no longer asks the next turn to name files it never changed"
