@@ -1,0 +1,62 @@
+/**
+ * The files a lesson is about, read from the words that teach it, and how many an entry holds.
+ * Pure: callers list the files.
+ */
+import { AGENT_MEMORY_LIST_LIMIT } from "./agent-memory-entry.js";
+
+/** The files a token names by their whole path or the end of it, such as a file name. */
+function filesByEnding(files: readonly string[]): Map<string, string[]> {
+  const byEnding = new Map<string, string[]>();
+  for (const file of files) {
+    const parts = file.split("/");
+    for (const from of parts.keys()) {
+      const ending = parts.slice(from).join("/");
+      const named = byEnding.get(ending);
+      if (named === undefined) byEnding.set(ending, [file]);
+      else named.push(file);
+    }
+  }
+  return byEnding;
+}
+
+/**
+ * The files the text names by their whole path or the end of it: those of the change first, else
+ * the repository's. Outside the change a name needs a slash or a dot, since a plain word may only
+ * happen to be a file's name, and an end that several files share, such as `index.ts`, names none.
+ */
+export function namedFiles(
+  text: string,
+  files: { readonly changed: readonly string[]; readonly repository: readonly string[] },
+): string[] {
+  const inChange = filesByEnding(files.changed);
+  const inRepository = filesByEnding(files.repository);
+  const outside = (name: string): readonly string[] => {
+    const named = /[./]/u.test(name) ? (inRepository.get(name) ?? []) : [];
+    if (named.includes(name)) return [name];
+    return named.length === 1 ? named : [];
+  };
+  const about = new Set<string>();
+  for (const token of text.match(/[\w@./-]+/gu) ?? []) {
+    const name = token.replace(/^\.?\/|[./]+$/gu, "");
+    for (const file of inChange.get(name) ?? outside(name)) about.add(file);
+  }
+  return [...about];
+}
+
+/** Paths a lesson is about, at most the entry's bound: a larger change names its directories. */
+export function lessonPaths(paths: readonly string[]): string[] {
+  let named = [...new Set(paths)];
+  while (named.length > AGENT_MEMORY_LIST_LIMIT) {
+    const up = [
+      ...new Set(
+        named.map((path) => {
+          const parts = path.replace(/\/+$/u, "").split("/");
+          return parts.length <= 1 ? "./" : `${parts.slice(0, -1).join("/")}/`;
+        }),
+      ),
+    ];
+    if (up.length === named.length && up.every((path, at) => path === named[at])) break;
+    named = up;
+  }
+  return named.slice(0, AGENT_MEMORY_LIST_LIMIT);
+}

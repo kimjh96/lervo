@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e0ce58f779f7150b7dfc4326"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge repeated corrections over the same 24 hours before and after, and keep why a result was sent back with lervo work return --reason as its worker's lesson."

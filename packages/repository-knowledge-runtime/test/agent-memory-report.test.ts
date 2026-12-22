@@ -294,7 +294,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       withLesson: { works: 1, corrected: 0, share: 0 },
       beforeLesson: { works: 1, corrected: 1, share: 1 },
       withoutLesson: { works: 1, corrected: 1, share: 1 },
-      repeated: { corrected: 1, repeated: 0 },
+      repeated: { corrected: 1, repeated: 0, fileShare: 0 },
     });
     expect(all.use.byAgent[juno.agentId]).toMatchObject({ loaded: 0, loadedUnacknowledged: 1 });
 
@@ -443,13 +443,55 @@ describe("lervo agent memory report (ADR-0726)", () => {
     });
   });
 
+  it("counts no review as corrected work, also one that names no reviewed record", async () => {
+    const storage = await project();
+    ownerMessage(storage, "2026-12-23T00:00:00.000Z");
+    const given = "2026-12-23T09:00:00.000Z";
+    const done = "2026-12-23T10:00:00.000Z";
+    committed(storage, { itemId: id(2), to: juno, commit: A1, given, done });
+    // Orin's review was assigned without `--reviews`: only its verdict says it is one.
+    for (const decide of [
+      (ledger: Parameters<typeof assignWork>[0]) =>
+        assignWork(ledger, {
+          itemId: id(3),
+          by: yuna,
+          to: orin,
+          parentId: id(1),
+          title: "review it",
+          doneWhen: "a verdict",
+          after: [],
+          reviews: null,
+          now: given,
+        }),
+      (ledger: Parameters<typeof finishWork>[0]) =>
+        finishWork(ledger, {
+          itemId: id(3),
+          by: orin,
+          turnItemId: id(3),
+          result: result(A1, "approve"),
+          now: done,
+        }),
+      (ledger: Parameters<typeof returnWork>[0]) => returnWork(ledger, { itemId: id(3), by: yuna }),
+    ])
+      expect(moveWork(storage, decide, { now: done })).toMatchObject({ ok: true });
+    const report = await reportAgentMemory({
+      project: storage,
+      knowledge: storage,
+      root: storage.paths.repositoryRoot,
+      changedPaths: async (commits) => new Map(commits.map((commit) => [commit, ["apps/a.ts"]])),
+      since: "2026-12-23T00:00:00.000Z",
+      until: "2026-12-24T00:00:00.000Z",
+    });
+    expect(report.corrections.all).toEqual({ works: 1, corrected: 0, share: 0 });
+  });
+
   it("measures the baseline window's repeated corrections for the repeated target", async () => {
     const storage = await project();
-    ownerMessage(storage, "2026-12-03T00:00:00.000Z");
+    ownerMessage(storage, "2026-12-16T00:00:00.000Z");
     // Juno is sent back twice on the same file inside the baseline window: the second repeats.
     for (const [n, commit, day] of [
-      [2, A1, "03"],
-      [3, B1, "04"],
+      [2, A1, "16"],
+      [3, B1, "17"],
     ] as const) {
       committed(storage, {
         itemId: id(n),
@@ -469,14 +511,14 @@ describe("lervo agent memory report (ADR-0726)", () => {
       knowledge: storage,
       root: storage.paths.repositoryRoot,
       changedPaths: async (commits) => new Map(commits.map((commit) => [commit, ["apps/a.ts"]])),
-      since: "2026-12-06T00:00:00.000Z",
-      until: "2026-12-07T00:00:00.000Z",
+      since: "2026-12-23T00:00:00.000Z",
+      until: "2026-12-24T00:00:00.000Z",
     });
     expect(report.corrections.all.works).toBe(0);
     expect(report.baseline).toEqual({
-      since: "2026-12-03T00:00:00.000Z",
-      until: "2026-12-05T10:15:00.000Z",
-      repeated: { corrected: 2, repeated: 1 },
+      since: "2026-12-15T14:19:00.000Z",
+      until: "2026-12-22T14:19:00.000Z",
+      repeated: { corrected: 2, repeated: 1, fileShare: 0.5 },
     });
     expect(report.targets.repeated).toMatchObject({ baselineShare: 0.5, verdict: "too_few" });
   });

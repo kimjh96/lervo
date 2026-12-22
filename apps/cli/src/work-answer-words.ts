@@ -72,7 +72,7 @@ export async function keepAnswerWords(
     event.type === "plan.work.changed" ? [event.payload.record.itemId] : [],
   );
   const records = [...new Set([input.move.itemId, ...changed])];
-  const missed = await keepMoveWords(records, input, "answer", answer, environment);
+  const missed = await keepMoveWords(records, input, { kind: "answer", text: answer }, environment);
   return missed === null
     ? ""
     : `The answer was written, but its words were not kept for the asker (${missed}). Tell them with an @mention: ${answer}`;
