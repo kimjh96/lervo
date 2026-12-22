@@ -819,6 +819,62 @@ describe("holding on a push", () => {
     assert.equal(posted("/check-runs")[0].body.output.text, holdText(501));
   });
 
+  it("does not rerun an ended run while a base-change run verifies the head (#2069)", async () => {
+    // 2026-12-22T21:48:02Z: the push of 36d83b244 reran 51143073043 while 51157959794, a base
+    // change of the same head, was running; the shared concurrency group cancelled it.
+    for (const status of ["queued", "in_progress"]) {
+      const { outcomes, posted } = await holdWith({
+        run: prRun({ id: 51143073043, conclusion: "cancelled" }),
+        baseChangeRuns: [prRun({ id: 51157959794, status, conclusion: null })],
+      });
+      assert.equal(outcomes[0].outcome, "sweep");
+      assert.deepEqual(posted("/rerun"), []);
+      assert.equal(posted("/check-runs")[0].body.output.text, holdText(51143073043));
+    }
+    const ended = await holdWith({
+      run: prRun({ id: 51143073043, conclusion: "cancelled" }),
+      baseChangeRuns: [prRun({ id: 51157959794, conclusion: "cancelled" })],
+    });
+    assert.equal(ended.outcomes[0].outcome, "rerun");
+    assert.equal(ended.posted("/rerun").length, 1);
+  });
+
+  it("holds every affected head when one head's other runs cannot be read", async () => {
+    // One failed read used to end the push's holds, and both heads' older passes admitted the
+    // merge (Orin, #2092).
+    for (const failure of [
+      new GitHubCallError("HTTP 502", 502),
+      new BudgetSpentError("github_budget_spent"),
+    ]) {
+      const { outcomes, posted } = await holdWith({
+        open: [
+          { number: 7, head: { sha: head1391 } },
+          { number: 8, head: { sha: otherHead } },
+        ],
+        routes: {
+          [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: ({
+            path,
+          }) => {
+            if (path.includes(head1391)) throw failure;
+            return { workflow_runs: [] };
+          },
+        },
+      });
+      assert.deepEqual(
+        outcomes.map(({ number, outcome }) => [number, outcome]),
+        [
+          [7, "sweep"],
+          [8, "rerun"],
+        ],
+      );
+      assert.equal(posted("/rerun").length, 1);
+      assert.deepEqual(
+        posted("/check-runs").map(({ body }) => body.head_sha),
+        [head1391, otherHead],
+      );
+    }
+  });
+
   it("leaves a refused rerun to the sweep", async () => {
     const { outcomes, posted } = await holdWith({
       routes: {
@@ -1183,6 +1239,7 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
           {
             head_sha: head1765,
             event: "pull_request",
+            status: "completed",
             conclusion: "skipped",
             created_at: "2026-12-17T22:10:00Z",
           },
@@ -1626,6 +1683,10 @@ describe("sweeping the open heads", () => {
       [`GET repos/${repository}/actions/runs/501`]: () => runs[Math.min(index++, runs.length - 1)],
       [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: holds },
       [`POST repos/${repository}/actions/runs/501/rerun`]: null,
+      [`GET repos/${repository}/actions/workflows/code-quality.yml/runs`]: { workflow_runs: [] },
+      [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: {
+        workflow_runs: [],
+      },
       ...routes,
     });
     const sleeps = [];
@@ -1702,6 +1763,29 @@ describe("sweeping the open heads", () => {
       },
     });
     assert.deepEqual(await gone.run(), [{ number: 7, outcome: "no_run" }]);
+  });
+
+  it("does not rerun a named run while the head's other verification goes on (#2069)", async () => {
+    // 2026-12-22T21:07:19Z: a sweep reran 51157959794 while 51143073043 ran on the same head, and
+    // the shared concurrency group cancelled 51143073043 before its verdict.
+    const workflows = ["code-quality.yml", "code-quality-base-change.yml"];
+    for (const [index, active] of workflows.entries()) {
+      const beside = (run) =>
+        sweepWith({
+          runs: [endedRun({ path: `.github/workflows/${workflows[1 - index]}` })],
+          routes: {
+            [`GET repos/${repository}/actions/workflows/${active}/runs`]: { workflow_runs: [run] },
+          },
+        });
+      for (const status of ["queued", "in_progress"]) {
+        const waits = beside(prRun({ id: 502, status, conclusion: null }));
+        assert.deepEqual(await waits.run(), [{ number: 7, outcome: "running" }]);
+        assert.deepEqual(posts(waits.calls), []);
+        assert.deepEqual(waits.sleeps, []);
+      }
+      const ended = beside(prRun({ id: 502, conclusion: "cancelled" }));
+      assert.deepEqual(await ended.run(), [{ number: 7, outcome: "rerun" }]);
+    }
   });
 
   it("finds the run of a hold opened before holds named their run", async () => {
