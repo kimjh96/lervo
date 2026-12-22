@@ -116,6 +116,21 @@ describe("reading the owner's words by the message's number", () => {
     });
   });
 
+  it("says unreadable, not not kept, where a kept file that did not read may be the message", async () => {
+    const root = await emptyRoot();
+    const turns = join(root, ".lervo/state/knowledge/instruction-capture/owner-turns");
+    await mkdir(turns, { recursive: true });
+    await writeFile(
+      join(turns, `${String(Date.parse(at)).padStart(15, "0")}-${"a".repeat(24)}.json`),
+      "{",
+    );
+    expect(await readOriginWords(root, item(1), new Date(at))).toEqual({
+      origin: item(1),
+      unknown: "owner_words_unreadable",
+      unreadable: 1,
+    });
+  });
+
   it("says unreadable, not none, where the store does not read", async () => {
     const root = await emptyRoot();
     const store = join(root, ".lervo/state/knowledge/instruction-capture");

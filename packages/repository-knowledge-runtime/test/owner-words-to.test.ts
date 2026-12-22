@@ -90,6 +90,36 @@ describe("the owner's words to one agent", () => {
     expect(reading.beyondBound).toBe(2);
   });
 
+  it("cuts between characters, never inside an emoji, at either bound", async () => {
+    const root = await repository();
+    // The per-turn bound falls between the two halves of the emoji.
+    const split = `${"가".repeat(MAXIMUM_OWNER_WORDS_PER_TURN - 1)}🙂 끝`;
+    await said(root, 1, split, "agt_yuna");
+    const one = await ownerWordsTo(root, { agentId: "agt_yuna", through: at(1), now: at(1) });
+    expect(one.turns[0]).toMatchObject({
+      words: "가".repeat(MAXIMUM_OWNER_WORDS_PER_TURN - 1),
+      cut: split.length - (MAXIMUM_OWNER_WORDS_PER_TURN - 1),
+    });
+    // Newest first, the later turns leave one unit of the total, which only half of the oldest
+    // turn's emoji would fill: none of that turn is given, and it is counted beyond the bound.
+    const other = await repository();
+    const whole = "가".repeat(MAXIMUM_OWNER_WORDS_PER_TURN);
+    const fill = MAXIMUM_OWNER_WORDS_TOTAL / MAXIMUM_OWNER_WORDS_PER_TURN;
+    await said(other, 1, "🙂 first", "agt_yuna");
+    for (let minute = 2; minute <= fill; minute += 1) await said(other, minute, whole, "agt_yuna");
+    await said(other, fill + 1, "가".repeat(MAXIMUM_OWNER_WORDS_PER_TURN - 1), "agt_yuna");
+    const reading = await ownerWordsTo(other, {
+      agentId: "agt_yuna",
+      through: at(fill + 1),
+      now: at(fill + 1),
+    });
+    expect(reading.turns).toHaveLength(fill);
+    expect(reading.turns.reduce((sum, { words }) => sum + words.length, 0)).toBe(
+      MAXIMUM_OWNER_WORDS_TOTAL - 1,
+    );
+    expect(reading.beyondBound).toBe(1);
+  });
+
   it("counts a kept file that does not read, and throws where the store cannot be listed", async () => {
     const root = await repository();
     await said(root, 1, "Yuna, first.", "agt_yuna");
@@ -146,6 +176,16 @@ describe("the owner's words a message starts", () => {
       [message(3), "Go on."],
       [message(1), "Build the release."],
     ]);
+  });
+
+  it("counts an earlier turn that names no agent, and does not give it", async () => {
+    const root = await repository();
+    await said(root, 1, "Kept before agents were kept.");
+    await said(root, 2, "Go on.", "agt_yuna");
+    expect(await ownerWordsFrom(root, { messageId: message(2), now: at(9) })).toMatchObject({
+      turns: [{ words: "Go on." }],
+      unaddressed: 1,
+    });
   });
 
   it("shows a message that names no agent alone", async () => {
