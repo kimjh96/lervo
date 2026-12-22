@@ -164,6 +164,20 @@ describe("a worktree no launch record names (ADR-0869)", () => {
     ]);
   });
 
+  it("is only counted when any session in it began before the records did", () => {
+    const recordsSince = "2026-12-01T00:00:00.001Z";
+    const before = checkouts[0]!;
+    const after = { ...before, startedAt: recordsSince };
+    const counted = { unused: [], unowned: ["/w/lost"] };
+    for (const both of [
+      [before, after],
+      [after, before],
+    ])
+      expect(unusedPlaces(reading([lead], { made, checkouts: both, recordsSince }))).toEqual(
+        counted,
+      );
+  });
+
   it("is only counted when nothing, or more than one conversation, says whose it was", () => {
     const counted = { unused: [], unowned: ["/w/lost"] };
     expect(unusedPlaces(reading([lead], { made }))).toEqual(counted);
