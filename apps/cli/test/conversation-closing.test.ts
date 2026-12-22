@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -18,9 +18,11 @@ vi.mock("../src/conversation-worktree-carry.js", async (original) => {
   const actual = await original<typeof import("../src/conversation-worktree-carry.js")>();
   return {
     ...actual,
-    carryFiles: (...arguments_: Parameters<typeof actual.carryFiles>) => {
-      if (carrying.fails) return Promise.reject(new actual.FilesNotCarried(false));
-      return actual.carryFiles(...arguments_);
+    carryFiles: async (...arguments_: Parameters<typeof actual.carryFiles>) => {
+      const carried = await actual.carryFiles(...arguments_);
+      // Everything moved, and nothing went back.
+      if (carrying.fails) throw new actual.FilesNotCarried(false);
+      return carried;
     },
   };
 });
@@ -79,19 +81,84 @@ const closing = (carry: string[] = [], commits: string[] = []) =>
     commits,
   });
 
+const report = async () => {
+  const reading = await readConversationCleanupReport(conversationCleanupReportPath(environment));
+  if (reading.status !== "read") throw new Error(reading.status);
+  return reading.report;
+};
+
+/** The only copy of a file Git ignores, and what every place that may hold it says. */
+const ignored = (text = "only") => writeFile(resolve(worktree, ".env"), text);
+const inWorktree = () => readFile(resolve(worktree, ".env"), "utf8").catch(() => null);
+const inDirectory = (directory: string) => readFile(resolve(directory, ".env"), "utf8");
+
 const refs = () => git(root, "for-each-ref", "--format=%(refname)", "refs/lervo/closed/");
 
 describe("recording a worktree as its conversation closes (ADR-0703)", () => {
-  it("takes the record back when Lervo's files neither move out nor all come back", async () => {
+  it("takes the record back, and names the files, when they neither move out nor come back", async () => {
     carrying.fails = true;
-    await mkdir(resolve(worktree, ".lervo/state"), { recursive: true });
-    await expect(closing([".lervo/state"], dropped())).rejects.toMatchObject({
+    await ignored();
+    await expect(closing([".env"], dropped())).rejects.toMatchObject({
       code: "worktree_files_not_carried",
       details: { kept: expect.stringContaining(closedWorktreeFilesDirectory(environment)) },
     });
-    const reading = await readConversationCleanupReport(conversationCleanupReportPath(environment));
-    expect(reading.status === "read" && reading.report.removed).toEqual([]);
+    const { removed, leftFiles } = await report();
+    expect(removed).toEqual([]);
     expect(refs()).toBe("");
+    expect(leftFiles).toMatchObject([{ workspaceId: WORKSPACE, path: worktree }]);
+    expect(await inDirectory(leftFiles![0]!.directories[0]!)).toBe("only");
+  });
+
+  it("puts back what it moved when a later file does not move", async () => {
+    await ignored();
+    await expect(closing([".env", "gone"])).rejects.toMatchObject({
+      code: "worktree_files_not_carried",
+      details: expect.not.objectContaining({ kept: expect.anything() }),
+    });
+    expect(await inWorktree()).toBe("only");
+    expect(await report()).toMatchObject({ removed: [] });
+    expect((await report()).leftFiles).toBeUndefined();
+    expect(await exists(resolve(closedWorktreeFilesDirectory(environment), WORKSPACE))).toBe(false);
+  });
+
+  it.each([
+    ["is undone", ["cache"]],
+    ["cannot move its files", ["cache", "gone"]],
+  ])("keeps what a close that died carried when the next close %s", async (_, carry) => {
+    await ignored();
+    await closing([".env"]);
+    await mkdir(resolve(worktree, "cache"));
+    await writeFile(resolve(worktree, "cache/x"), "x");
+    await closing(carry).then(
+      (recorded) => recorded.undo(),
+      () => undefined,
+    );
+    expect(await exists(resolve(worktree, "cache/x"))).toBe(true);
+    const { removed, leftFiles } = await report();
+    expect(removed).toEqual([]);
+    expect(leftFiles![0]!.directories).toHaveLength(1);
+    expect(await inDirectory(leftFiles![0]!.directories[0]!)).toBe("only");
+  });
+
+  it("writes over neither copy when the worktree has the file again", async () => {
+    await ignored("first");
+    const { undo } = await closing([".env"]);
+    await ignored("second");
+    await expect(undo()).rejects.toMatchObject({ code: "worktree_files_not_carried" });
+    expect(await inWorktree()).toBe("second");
+    const [left] = (await report()).leftFiles!;
+    expect(await inDirectory(left!.directories[0]!)).toBe("first");
+
+    await closing([".env"]);
+    const { removed, leftFiles } = await report();
+    expect(leftFiles).toEqual([]);
+    const [closed] = removed[0]!.worktrees;
+    expect(closed!.earlierFiles).toEqual(left!.directories);
+    expect(await inDirectory(closed!.earlierFiles![0]!)).toBe("first");
+    expect(await inDirectory(closed!.lervoFiles!)).toBe("second");
+    git(root, "worktree", "remove", worktree);
+    execFileSync("sh", ["-c", removed[0]!.restore[0]!], { stdio: "ignore" });
+    expect(await inWorktree()).toBe("second");
   });
 
   it("drops the reflog refs an earlier close of the same worktree kept beyond this one's", async () => {
@@ -108,7 +175,8 @@ describe("recording a worktree as its conversation closes (ADR-0703)", () => {
     const outside = resolve(base, "elsewhere");
     await mkdir(outside, { recursive: true });
     const inside = resolve(closedWorktreeFilesDirectory(environment), WORKSPACE, "f".repeat(16));
-    await mkdir(inside, { recursive: true });
+    const earlier = `${inside}-earlier`;
+    for (const directory of [inside, earlier]) await mkdir(directory, { recursive: true });
     const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
     const entry = (path: string, lervoFiles: string) => ({
       repositoryRoot: root,
@@ -118,7 +186,7 @@ describe("recording a worktree as its conversation closes (ADR-0703)", () => {
       headRef: `refs/lervo/closed/${WORKSPACE}/${path.length}`,
       lervoFiles,
     });
-    const report = {
+    const past = {
       schemaVersion: 1,
       acknowledgedAt: null,
       removed: [
@@ -127,7 +195,10 @@ describe("recording a worktree as its conversation closes (ADR-0703)", () => {
           projectId: "prj_closing",
           title: "Old",
           removedAt: old,
-          worktrees: [entry("/gone/a", outside), entry("/gone/bb", inside)],
+          worktrees: [
+            entry("/gone/a", outside),
+            { ...entry("/gone/bb", inside), earlierFiles: [earlier] },
+          ],
           restore: [],
         },
       ],
@@ -135,9 +206,10 @@ describe("recording a worktree as its conversation closes (ADR-0703)", () => {
     };
     const path = conversationCleanupReportPath(environment);
     await mkdir(resolve(path, ".."), { recursive: true });
-    await writeFile(path, JSON.stringify(report), { mode: 0o600 });
+    await writeFile(path, JSON.stringify(past), { mode: 0o600 });
     await closing();
     expect(await exists(outside)).toBe(true);
     expect(await exists(inside)).toBe(false);
+    expect(await exists(earlier)).toBe(false);
   });
 });

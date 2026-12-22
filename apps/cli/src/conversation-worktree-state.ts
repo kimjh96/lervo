@@ -1,6 +1,6 @@
 // What becomes of a finished conversation's worktree (ADR-0700, ADR-0703): it goes, it is left, or it
 // keeps the conversation open. Only two things are certain: what Git holds, and a directory the tool
-// that made it marked as its own. What is not certain is carried out and kept (ADR-0866), never
+// that made it marked as its own. What is not certain is carried out and kept (ADR-0868), never
 // sorted by its name. It only reads, and it asks no remote.
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -108,7 +108,7 @@ const outermost = (paths: readonly string[]): string[] => {
 
 /**
  * What a close carries out of the worktree: everything Git ignores in it that no tool marked as
- * its own, whatever it is, since only its maker could say whether it is the only copy (ADR-0866).
+ * its own, whatever it is, since only its maker could say whether it is the only copy (ADR-0868).
  * Null when one of them holds another repository, whose worktrees a move would break.
  */
 async function carriedIn(worktree: string): Promise<string[] | null> {

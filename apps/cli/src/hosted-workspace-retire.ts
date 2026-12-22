@@ -235,20 +235,25 @@ async function removeOrLeave(
     if (NOTHING_UNCOMMITTED.has(state.reason)) await endHolds();
     return leave(state.reason);
   }
-  let recorded: { undo(): Promise<void> };
   try {
     const { carry, commits } = state;
-    recorded = await effects.closing.closing(launch, { root, title, worktree, carry, commits });
+    const recorded = await effects.closing.closing(launch, {
+      root,
+      title,
+      worktree,
+      carry,
+      commits,
+    });
+    try {
+      await effects.removeWorktree(root, worktree, false);
+      return "removed";
+    } catch {
+      await recorded.undo();
+      return leave("not_removed");
+    }
   } catch (error) {
     if (errorCode(error) === "worktree_files_not_carried") return leave("not_removed");
     throw error;
-  }
-  try {
-    await effects.removeWorktree(root, worktree, false);
-    return "removed";
-  } catch {
-    await recorded.undo();
-    return leave("not_removed");
   }
 }
 

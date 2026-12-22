@@ -18,7 +18,8 @@ const KEPT_REASON_TEXT: Readonly<
 > = {
   uncommitted_changes: "it holds uncommitted changes or new files",
   hidden_changes: "it holds changes Git was told not to look at",
-  ignored_files: "it holds files Git ignores that may be the only copy, such as `.env`",
+  ignored_files:
+    "a directory Git ignores in it holds another repository, or more files than Lervo looks through",
   reflog_only_commits: "it holds commits no branch holds",
   operation_in_progress: "a rebase, merge, cherry-pick, or bisect in it is unfinished",
   worktree_refs: "it holds refs only its worktree has",

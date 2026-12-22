@@ -1,4 +1,4 @@
-# ADR-0866: Carry out what Git ignores in a finished worktree instead of sorting it
+# ADR-0868: Carry out what Git ignores in a finished worktree instead of sorting it
 
 Status: `accepted`
 Decision date: 2026-12-22
@@ -21,14 +21,16 @@ ADR-0703 had already made two exceptions, for Lervo's own files and for an untag
 
 ## Decision
 
-1. **What no tool marked is carried out, whatever it is.** Right before the worktree goes, everything Git ignores in it without a tool's mark moves to `closed-worktrees/<workspace>/<worktree>/` beside the report, at the same paths. The restore command copies it back. It is kept for 30 days, like the commits only the reflog reaches.
+1. **What no tool marked is carried out, whatever it is.** Right before the worktree goes, everything Git ignores in it without a tool's mark moves to a directory of this close alone, `closed-worktrees/<workspace>/<worktree>-<close>/` beside the report, at the same paths. The restore command copies it back. It is kept for 30 days, like the commits only the reflog reaches.
 2. **What a tool marked goes with the worktree.** The marks stay those of ADR-0703: `CACHEDIR.TAG`, or an installer's mark in a package's `node_modules`.
 3. **Another repository inside still keeps the worktree.** An ignored directory that holds one is left (`ignored_files`), because a move breaks the links of its worktrees. A directory that cannot be looked into is left as `not_checked`.
-4. **The exceptions go.** The close no longer recognizes Lervo's own files or an untagged `dist/`, and a first close and a close again follow the same rules.
+4. **A close deletes and writes over no file but what a record past its 30 days names.** When the worktree stays, what the close carried goes back, except where the worktree has the file again. What does not go back, and what an earlier close that died left, stays in its own directory and is named under `leftFiles` in the report. The worktree's next close takes it over (`earlierFiles`), and its restore command copies the older directories first.
+5. **The exceptions go.** The close no longer recognizes Lervo's own files or an untagged `dist/`, and a first close and a close again follow the same rules.
 
 ## Consequences
 
 - No file is lost at the close. After 30 days a carried file is deleted with its record, also one that was the only copy. Until then the cleanup report names where it is and the command that brings it back.
+- A close that died before the worktree went can leave files out of it while it stays. They are not put back by themselves; the report names where they are, without a limit in time until the worktree closes.
 - An environment file such as `.env` is carried too. It stays on this host, under the Lervo home, with the permissions it had.
 - Carried files take disk for 30 days. In the 6 worktrees above, the large directories are marked and go; what is carried is mostly build output of a few megabytes.
 - The report's field keeps its name, `lervoFiles`, so records written before this still read.
