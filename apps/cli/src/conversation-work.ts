@@ -52,6 +52,13 @@ export function conversationWorkFinished(ledger: WorkLedger, workspaceId: string
   return workedIn(ledger, workspaceId).length > 0;
 }
 
+/** Whether an open record names anyone in the conversation, whoever must move it. */
+export function conversationHoldsWork(ledger: WorkLedger, workspaceId: string): boolean {
+  for (const record of openRecords(ledger))
+    if (partiesOf(record).some((party) => inConversation(party, workspaceId))) return true;
+  return false;
+}
+
 /** Every agent's side of a conversation that a record names or that keeps names that called nobody. */
 function partiesWhere(ledger: WorkLedger, keep: (party: WorkAgent) => boolean): WorkAgent[] {
   const found = new Map<string, WorkAgent>();

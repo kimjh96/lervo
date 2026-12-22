@@ -105,6 +105,12 @@ export interface HostedLaunchRecord {
   continuedBy?: string;
 }
 
+/** What removing a workspace reads of its launch record: which one it is, and where it belongs. */
+export type HostedPlace = Pick<
+  HostedLaunchRecord,
+  "workspaceId" | "projectId" | "branch" | "room" | "parent"
+>;
+
 /** The host's record file, next to the repository registry in the user state directory. */
 export function hostedLaunchRecordsPath(environment: NodeJS.ProcessEnv = process.env): string {
   return resolve(dirname(defaultRepositoryRegistryPath(environment)), "hosted-launches.json");

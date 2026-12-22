@@ -24,6 +24,7 @@ import type { WorkspaceRetireEffects } from "./hosted-workspace-retire.js";
 import { branchMergedIntoDefault } from "./hosted-branch-merged.js";
 import { keepRetiredChanges } from "./retired-workspace-changes.js";
 import { worktreeOfBranch } from "./workspace-start-effects.js";
+import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
 /** Enough for the working directories of every process on a busy host. */
@@ -92,7 +93,8 @@ export function hostedWorkspaceRetireEffects(): WorkspaceRetireEffects {
       const registrations = await listRegisteredRepositories(defaultRepositoryRegistryPath());
       return registrations.find((entry) => entry.projectId === projectId)?.repositoryRoot ?? null;
     },
-    worktreeOf: worktreeOfBranch,
+    // By its own path first: another worktree may have its branch checked out by now.
+    worktreeOf: (root, branch) => worktreeOfRecord(root, { branch }),
     async inUse(worktree) {
       const target = await realpath(worktree).catch(() => resolve(worktree));
       return (await processDirectories()).some(
@@ -115,6 +117,7 @@ export function hostedWorkspaceRetireEffects(): WorkspaceRetireEffects {
     },
     branchExists: (root, branch) =>
       succeeds(git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])),
+    branchCheckedOut: async (root, branch) => (await worktreeOfBranch(root, branch)) !== null,
     branchMerged: (root, branch) => branchMergedIntoDefault(root, branch).catch(() => false),
     async deleteBranch(root, branch) {
       await git(root, ["branch", "-D", branch]);
