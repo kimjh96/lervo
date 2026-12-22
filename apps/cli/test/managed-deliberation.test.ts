@@ -256,10 +256,13 @@ describe("managed CLI deliberation convergence", () => {
     const root = await repository();
     const nextId = sequence();
     let providerCalls = 0;
+    // The budget's clock stands still, so a slow host cannot spend it before the provider starts.
+    // The abort still runs on a real timer, 200 ms after the call is admitted.
+    const now = () => new Date("2026-08-21T00:00:00Z");
     const executor = createManagedDeliberationExecutor({
       openStorage: openProjectStorage,
       createId: nextId,
-      now: () => new Date(),
+      now,
       prepareEvidence: async ({ topic }) => fixtureDeliberationEvidence(topic),
       runner: {
         createAdapter: ({ provider }) => {
@@ -283,7 +286,7 @@ describe("managed CLI deliberation convergence", () => {
           );
         },
         createId: nextId,
-        now: () => new Date(),
+        now,
         prepareVerification: prepareRunVerification,
         finalizationReserveMs: 800,
       },
