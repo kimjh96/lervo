@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a1c9de6210ea3e3e3af90b0b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "When Lervo is blocked past Git's time limit, it now reads the answer Git already gave, and an unfinished read is a timeout: never outside a work tree, no ignored files, or no commit."

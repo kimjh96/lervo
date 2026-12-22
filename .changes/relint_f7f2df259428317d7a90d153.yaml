@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f7f2df259428317d7a90d153"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A finished sub-conversation closes when only your answer is missing. Its questions and the work waiting on them continue with the same agent in the conversation above."
