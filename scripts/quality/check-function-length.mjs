@@ -9,9 +9,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 import { productionSources } from "./check-code-convention.mjs";
+import { FUNCTION_LENGTH_BASELINE } from "./lib/function-length-baseline.mjs";
 
 export const FUNCTION_LINE_LIMIT = 150;
-const BASELINE = "scripts/quality/function-length-baseline.json";
 const scripted = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs"]);
 
 function functionName(node) {
@@ -54,7 +54,9 @@ export function measureFunctions(path, content) {
 
 export async function inspectFunctionLengths(input) {
   const root = input.root;
-  const baseline = JSON.parse(await readFile(resolve(root, BASELINE), "utf8")).functions;
+  const baseline = JSON.parse(
+    await readFile(resolve(root, FUNCTION_LENGTH_BASELINE), "utf8"),
+  ).functions;
   const long = new Map();
   for (const path of await productionSources(root)) {
     if (!scripted.has(path.slice(path.lastIndexOf(".")))) continue;
@@ -94,7 +96,7 @@ async function main() {
       [...long].sort(([left], [right]) => left.localeCompare(right)),
     );
     await writeFile(
-      resolve(root, BASELINE),
+      resolve(root, FUNCTION_LENGTH_BASELINE),
       `${JSON.stringify({ schemaVersion: 1, limit: FUNCTION_LINE_LIMIT, functions }, null, 2)}\n`,
     );
     console.log(
