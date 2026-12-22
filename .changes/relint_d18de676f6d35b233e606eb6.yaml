@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d18de676f6d35b233e606eb6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A keep of the work ledger fold through a read-only handle no longer opens the fold's rows once more each time."
