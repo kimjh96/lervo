@@ -20,6 +20,7 @@ import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js"
 import { turnSettlementStep } from "./turn-settlement-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
+import { launchRecordsStep } from "./launch-records-attention.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -154,6 +155,10 @@ export function attributeOperatingAttention(
     case "conversations_unrecoverable":
     case "conversation_cleanup_degraded":
       ({ actor, consequence, waitingSince, recommendation } = conversationCleanupStep(item));
+      break;
+    // ADR-0869: a kept file may be the only one that names a conversation, so the owner removes it.
+    case "launch_records_set_aside":
+      ({ actor, consequence, waitingSince, recommendation } = launchRecordsStep(item));
       break;
     // ADR-0700: what waits for the owner, and repositories where nobody is called.
     case "work_for_owner":

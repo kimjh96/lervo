@@ -520,6 +520,19 @@ describe("the folders left for a conversation and its member, read from Git and 
     }
   });
 
+  it("are not all known once the records did not read as a whole", async () => {
+    const { records, effects, paths } = await leftBoth();
+    const text = await readFile(records, "utf8");
+    await writeFile(records, text.slice(0, text.lastIndexOf("]")));
+    const unknown = {
+      code: "workspace_members_unknown",
+      details: { workspaceId: conversation, leftWorktrees: paths },
+    };
+    await expect(readLeftWorktrees(conversation, effects)).rejects.toMatchObject(unknown);
+    await recordHostedLaunch(records, record("wsp_after", "lervo/after"));
+    await expect(readLeftWorktrees(conversation, effects)).rejects.toMatchObject(unknown);
+  });
+
   it("are not all known once the bound dropped the member's record", async () => {
     const { records, effects, paths } = await leftBoth();
     const at = "2026-12-22T12:01:00.000Z";

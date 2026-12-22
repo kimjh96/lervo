@@ -5,11 +5,13 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  HOSTED_LAUNCH_FILE_BYTES,
   HOSTED_LAUNCH_RECORD_LIMIT,
   type HostedLaunchRecord,
   latestHostedLaunch,
   latestHostedLaunchOfAgent,
   markHostedWorkspaceRetired,
+  readHostedLaunchRecords,
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import {
@@ -17,8 +19,11 @@ import {
   roomSessionRecords,
   roomSessionsByAgent,
   memberWorkspacesOf,
+  membersForgotten,
   conversationsLedBy,
 } from "../src/hosted-launch-conversations.js";
+import { SET_ASIDE_FILE_LIMIT, setAsideFiles } from "../src/hosted-launch-set-aside.js";
+import { launchRecordsAttentionItems } from "../src/launch-records-attention.js";
 import { resolveHostedSessionAdapter } from "../src/hosted-session-adapters.js";
 
 const roots: string[] = [];
@@ -317,6 +322,90 @@ describe("a write over launch records it cannot read or does not know", () => {
       expect.stringContaining(".unread-"),
     );
     expect((await stat(path)).isDirectory()).toBe(true);
+  });
+});
+
+describe("the records of a file that does not read as a whole", () => {
+  const lead = record(1);
+  const member = { ...record(2), room: lead.workspaceId };
+  const tornFile = async (records: readonly unknown[], damage: (text: string) => string) => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-hosted-torn-"));
+    roots.push(root);
+    const path = resolve(root, "hosted-launches.json");
+    const text = `${JSON.stringify({ schemaVersion: 1, records }, null, 2)}\n`;
+    await writeFile(path, damage(text), { mode: 0o600 });
+    return path;
+  };
+  const cutLast = (text: string) => text.slice(0, text.lastIndexOf('"preparedAt"'));
+  const sessions = async (path: string) =>
+    (await readHostedLaunchRecords(path)).map(({ sessionId }) => sessionId);
+
+  it.each([
+    ["cut short", cutLast, ["session-1", "session-2"]],
+    [
+      "damaged in the middle, a quote lost",
+      (text: string) => text.replace('"session-2"', '"session-2'),
+      ["session-1", "session-3"],
+    ],
+    [
+      "past the size a reader takes",
+      (text: string) => text + " ".repeat(HOSTED_LAUNCH_FILE_BYTES),
+      ["session-1", "session-2", "session-3"],
+    ],
+  ])("stay listed before and after the next write when it is %s", async (_how, damage, whole) => {
+    const path = await tornFile([lead, member, record(3)], damage);
+    expect(await sessions(path)).toEqual(whole);
+    await recordHostedLaunch(path, record(4));
+    expect(await sessions(path)).toEqual([...whole, "session-4"]);
+    expect(await setAsideFiles(path)).toHaveLength(1);
+  });
+
+  it("say that their conversation may have had other members, and later ones do not", async () => {
+    const path = await tornFile([lead, member, record(3)], cutLast);
+    expect(await membersForgotten(path, lead.workspaceId)).toBe(true);
+    await recordHostedLaunch(path, record(4));
+    await recordHostedLaunch(path, { ...record(5), room: lead.workspaceId });
+    expect(await membersForgotten(path, lead.workspaceId)).toBe(true);
+    expect(await membersForgotten(path, record(4).workspaceId)).toBe(false);
+  });
+
+  it("come back from a full file", async () => {
+    const full = Array.from({ length: HOSTED_LAUNCH_RECORD_LIMIT }, (_value, index) =>
+      record(index),
+    );
+    const path = await tornFile(full, cutLast);
+    expect(await sessions(path)).toHaveLength(HOSTED_LAUNCH_RECORD_LIMIT - 1);
+  });
+
+  it("leave at most the bound of kept files, the oldest going first", async () => {
+    const path = await tornFile([lead], cutLast);
+    await recordHostedLaunch(path, record(2));
+    const [first] = await setAsideFiles(path);
+    for (let index = 0; index < SET_ASIDE_FILE_LIMIT; index += 1) {
+      await writeFile(path, `{"torn":${index}`);
+      await recordHostedLaunch(path, record(3));
+    }
+    const kept = await setAsideFiles(path);
+    expect(kept).toHaveLength(SET_ASIDE_FILE_LIMIT);
+    expect(kept.map((file) => file.path)).not.toContain(first!.path);
+    expect(await readFile(kept.at(-1)!.path, "utf8")).toBe(`{"torn":${SET_ASIDE_FILE_LIMIT - 1}`);
+  });
+
+  it("are told to the owner with a code while a kept file is there", async () => {
+    const path = await tornFile([lead], cutLast);
+    expect(launchRecordsAttentionItems(await setAsideFiles(path))).toEqual([]);
+    await recordHostedLaunch(path, record(2));
+    const files = await setAsideFiles(path);
+    expect(launchRecordsAttentionItems(files)).toEqual([
+      expect.objectContaining({
+        kind: "launch_records_set_aside",
+        paths: [files[0]!.path],
+        requiresUserAction: true,
+        blocking: false,
+      }),
+    ]);
+    await rm(files[0]!.path);
+    expect(launchRecordsAttentionItems(await setAsideFiles(path))).toEqual([]);
   });
 });
 

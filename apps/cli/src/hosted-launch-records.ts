@@ -7,7 +7,8 @@ import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
 import { retainRecords } from "./hosted-launch-retention.js";
-import { unreadFileSetAside } from "./hosted-launch-set-aside.js";
+import { wholeObjectsIn } from "./hosted-launch-salvage.js";
+import { unreadFile } from "./hosted-launch-set-aside.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
 
@@ -93,8 +94,9 @@ export interface HostedLaunchRecord {
    */
   retiredAt?: string;
   /**
-   * The host dropped the last record of a member's workspace in this conversation to stay within
-   * its bound, so the members its records name may not be all (ADR-0884). `retainRecords` sets it.
+   * The members this conversation's records name may not be all: the host dropped the last record
+   * of a member's workspace to stay within its bound (ADR-0884, `retainRecords`), or the record was
+   * taken back from a file that did not read, which may have held others (`restoredRecords`).
    */
   membersForgotten?: true;
   /**
@@ -191,10 +193,27 @@ export async function readHostedLaunchFile(
   };
 }
 
-/** The well-formed records, without a continued session's; a file that does not read has none. */
+/**
+ * The well-formed records, without a continued session's. Those of a file that does not read as a
+ * whole are the ones that still do, so its conversations stay listed before a write replaces it.
+ */
 export async function readHostedLaunchRecords(path: string): Promise<HostedLaunchRecord[]> {
   const file = await readHostedLaunchFile(path);
-  return file.status === "read" ? file.entries.filter(isHostedLaunchRecord) : [];
+  if (file.status === "read") return file.entries.filter(isHostedLaunchRecord);
+  if (file.status === "absent") return [];
+  const unread = await unreadFile(path).catch(() => null);
+  return unread === null ? [] : withoutContinued(restoredRecords(unread.text));
+}
+
+/**
+ * The whole records in the text of a file that does not read. What was lost beside them is unknown,
+ * so each says its conversation may have had other members.
+ */
+function restoredRecords(text: string): HostedLaunchRecord[] {
+  return wholeObjectsIn(text, isHostedLaunchRecord).map((record) => ({
+    ...record,
+    membersForgotten: true,
+  }));
 }
 
 /** The newest record of any session of `agentId`, or null when it has none. */
@@ -212,17 +231,23 @@ export function listedTime(record: HostedLaunchRecord): string {
   return record.listedAt ?? record.preparedAt;
 }
 
-/** What a write starts from. A file that does not read is set aside first, so nothing of it is lost. */
+/**
+ * What a write starts from. A file that does not read is set aside first, so nothing of it is lost,
+ * and the write goes on from the records in it that still read.
+ */
 async function readForRewrite(
   path: string,
   at: string,
 ): Promise<{ entries: readonly unknown[]; since: string | null }> {
   let file = await readHostedLaunchFile(path, "kept");
   if (file.status === "unreadable") {
-    const setAside = await unreadFileSetAside(path);
+    const unread = await unreadFile(path);
     // The first read may have failed for a moment only.
     file = await readHostedLaunchFile(path, "kept");
-    if (file.status === "unreadable") await setAside();
+    if (file.status === "unreadable") {
+      await unread.setAside();
+      return { entries: restoredRecords(unread.text), since: at };
+    }
   }
   return file.status === "read" ? file : { entries: [], since: at };
 }
