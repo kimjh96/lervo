@@ -66,6 +66,9 @@ it("retains historical terminal payloads and accepts bounded pointer and paired 
   expect(() =>
     sanitizeEventPayload("terminal.turn.observed", { ...observed, pathMentionCount: 1 }),
   ).toThrow();
+  // The filter drops a nested key that reads as sensitive, which would refuse the whole turn.
+  const linked = { ...counts, knowledgeLink: { sessionDigest: hash, startSeq: 4 } };
+  expect(sanitizeEventPayload("terminal.turn.observed", linked).payload).toEqual(linked);
   const many = {
     ...counts,
     selectedCount: 20,

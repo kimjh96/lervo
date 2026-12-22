@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { lifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
-import { openProjectStorage } from "@lervo/project-storage";
+import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { gitHeadRevision } from "./terminal-repository-revision.js";
 import {
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,
@@ -55,7 +55,10 @@ import {
   type TurnFileSteps,
 } from "./terminal-turn-reads.js";
 import { turnQueryRuns, type TurnQueryRuns } from "./knowledge-query-answered.js";
-import { knowledgeUseObservedEventSchemaVersion } from "@lervo/event-contract";
+import {
+  knowledgeUseObservedEventSchemaVersion,
+  turnKnowledgeLinkEventSchemaVersion,
+} from "@lervo/event-contract";
 
 /** A git commit ID, or null for a revision that names none, such as a content digest. */
 function commitRevision(revision: string): string | null {
@@ -148,10 +151,9 @@ export async function recordObservedTerminalTurn(input: {
     const ownMarker = marker?.contextEventId === context.eventId ? marker : null;
     const consultedPaths = [...new Set([...selected, ...documents].map((item) => item.path))];
     const steps = await stopTurnSteps(input, ownMarker, transcriptEnd, checkout, consultedPaths);
-    const loaded =
-      (storage.writableEventSchemaVersion ?? 1) < knowledgeUseObservedEventSchemaVersion
-        ? null
-        : turnLoaded(steps, selected, checkout);
+    const evidence = turnKnowledgeEvidence(input, storage, ownMarker, () =>
+      turnLoaded(steps, selected, checkout),
+    );
     const query = proven ? turnQueryRuns(storage, context) : "unknown";
     // ADR-0605: only a host that runs knowledge jobs receives one.
     const admission = await readRepositoryKnowledgeJobAdmission(input.root);
@@ -196,7 +198,7 @@ export async function recordObservedTerminalTurn(input: {
           selectedCount: selected.length,
           pathMentionCount,
           finalWorkstream,
-          loaded,
+          ...evidence,
         }),
       );
       if (change !== null)
@@ -246,21 +248,51 @@ export async function recordObservedTerminalTurn(input: {
   }
 }
 
-/**
- * The closing turn's `terminal.turn.observed` draft. A turn that carries `loaded` is written at the
- * schema that admits it (ADR-0852, section 5); without it, the turn is written as before.
- */
-function observedTurnDraft(turn: {
-  input: Parameters<typeof recordObservedTerminalTurn>[0];
-  projectId: string;
-  turnEventId: string;
-  contextEventId: string;
-  referenceEventIds: readonly string[];
-  selectedCount: number;
-  pathMentionCount: number;
-  finalWorkstream: Awaited<ReturnType<typeof verifiedCurrentWorkstream>>;
+interface TurnKnowledgeEvidence {
   loaded: TerminalTurnLoaded | null;
-}) {
+  knowledgeLink: { sessionDigest: string; startSeq: number | null } | null;
+}
+
+/**
+ * What the turn's record says of its knowledge, each part null below the schema that admits it. The
+ * link (ADR-0897) is the digest the knowledge store keeps for the session, and where that store
+ * stood at the turn's own prompt; a marker that is not this turn's own leaves the start unknown.
+ */
+function turnKnowledgeEvidence(
+  input: Parameters<typeof recordObservedTerminalTurn>[0],
+  storage: ProjectStorage,
+  ownMarker: OpenTerminalTurn | null,
+  loaded: () => TerminalTurnLoaded | null,
+): TurnKnowledgeEvidence {
+  const writer = storage.writableEventSchemaVersion ?? 1;
+  return {
+    loaded: writer < knowledgeUseObservedEventSchemaVersion ? null : loaded(),
+    knowledgeLink:
+      writer < turnKnowledgeLinkEventSchemaVersion
+        ? null
+        : {
+            sessionDigest: sha256(input.hookInput.providerSessionId),
+            startSeq: ownMarker?.knowledgeSeqAtPrompt ?? null,
+          },
+  };
+}
+
+/**
+ * The closing turn's `terminal.turn.observed` draft, written at the newest schema a field it carries
+ * needs: `knowledgeLink` (ADR-0897), then `loaded` (ADR-0852, section 5), else as before.
+ */
+function observedTurnDraft(
+  turn: {
+    input: Parameters<typeof recordObservedTerminalTurn>[0];
+    projectId: string;
+    turnEventId: string;
+    contextEventId: string;
+    referenceEventIds: readonly string[];
+    selectedCount: number;
+    pathMentionCount: number;
+    finalWorkstream: Awaited<ReturnType<typeof verifiedCurrentWorkstream>>;
+  } & TurnKnowledgeEvidence,
+) {
   const draft = terminalEventDraft({
     eventId: turn.turnEventId,
     projectId: turn.projectId,
@@ -301,8 +333,11 @@ function observedTurnDraft(turn: {
       writerSessionId: turn.input.lifecycle.workspace?.binding.writerSessionId ?? null,
       workspaceCheckpointEventId: turn.input.workspaceCheckpointEventId,
       ...(turn.loaded === null ? {} : { loaded: turn.loaded }),
+      ...(turn.knowledgeLink === null ? {} : { knowledgeLink: turn.knowledgeLink }),
     },
   });
+  if (turn.knowledgeLink !== null)
+    return { ...draft, schemaVersion: turnKnowledgeLinkEventSchemaVersion };
   return turn.loaded === null
     ? draft
     : { ...draft, schemaVersion: knowledgeUseObservedEventSchemaVersion };

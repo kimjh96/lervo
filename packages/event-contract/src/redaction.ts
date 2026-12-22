@@ -1152,6 +1152,7 @@ export const eventPayloadAllowlists = {
     "repositoryObservation",
     "repositoryUnobservedReason",
     "loaded",
+    "knowledgeLink",
   ],
   "workstream.snapshot.recorded": [
     "workstreamId",
