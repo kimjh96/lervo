@@ -70,13 +70,15 @@ async function stop({ sessionId, worktree }: StartedConversation): Promise<void>
   expect(exitCode).toBe(0);
 }
 
-/** The conversation claims and commits `src/a.ts`, and leaves an ignored file of its own. */
+/** The conversation claims and commits `src/a.ts`, and leaves another repository in an ignored directory. */
 async function commitWork(conversation: StartedConversation): Promise<void> {
   expect(await write(conversation, "src/a.ts")).toBe("");
   await mkdir(resolve(conversation.worktree, "src"), { recursive: true });
   await writeFile(resolve(conversation.worktree, "src/a.ts"), "export const a = 'arin';\n");
   await git(conversation.worktree, "commit", "-q", "-am", "arin");
-  await writeFile(resolve(conversation.worktree, "only-copy.log"), "kept\n");
+  const nested = resolve(conversation.worktree, "copy.log");
+  await git(conversation.worktree, "init", "-q", nested);
+  await writeFile(resolve(nested, "only-copy.txt"), "kept\n");
 }
 
 /** The real effects, with work taken as finished and no program in the folders. */
@@ -134,7 +136,8 @@ describe("a closed conversation whose folder was left", () => {
       else expect(await write(second, "src/a.ts")).toContain("is claimed by Arin");
       expect(await close(first)).toMatchObject(LEFT);
       expect(await write(second, "src/a.ts")).toBe("");
-      expect(await readFile(resolve(first.worktree, "only-copy.log"), "utf8")).toBe("kept\n");
+      const kept = resolve(first.worktree, "copy.log", "only-copy.txt");
+      expect(await readFile(kept, "utf8")).toBe("kept\n");
       // Its records stay until the folder is gone.
       const live = await listConversationWorkspaceGenerations(repository, first.workspaceId);
       expect(live.map((item) => item.state)).not.toContain("removed");
