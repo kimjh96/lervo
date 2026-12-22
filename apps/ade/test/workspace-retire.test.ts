@@ -229,7 +229,9 @@ describe("retiring a workspace from the interface", () => {
     };
     await remove(["/old/web-fix"]);
     await remove(null);
-    await remove(["/old/web-fix", "/old/web-docs"], true);
+    // A later removal adds to the earlier ones, and names again none that is named.
+    await remove(["/old/web-docs"], true);
+    await remove(["/old/web-fix"]);
     expect(useLeftFolders.getState().paths).toEqual(["/old/web-fix", "/old/web-docs"]);
     useLeftFolders.getState().dismiss();
     expect(useLeftFolders.getState().paths).toEqual([]);
