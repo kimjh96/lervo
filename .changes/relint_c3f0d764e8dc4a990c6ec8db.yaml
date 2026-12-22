@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c3f0d764e8dc4a990c6ec8db"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Before an automatic rollback, the host follower asks the previous CLI whether it reads every repository; if not, the failed release stays active and the status names the repositories and the next step."

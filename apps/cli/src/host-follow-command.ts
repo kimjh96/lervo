@@ -34,6 +34,7 @@ import {
 } from "./host-follow-service.js";
 import { changeFollowControl } from "./host-follow-state.js";
 import { recordedInstallRepository, repositoryUnknown } from "./host-follow-runtime.js";
+import { createRepositoryReadProbe } from "./host-repository-read-probe.js";
 import type { HostReleaseSource } from "./host-release-source.js";
 import {
   createLinkedCliUpgradeRunner,
@@ -81,6 +82,7 @@ const failingOutcomes = new Set<HostFollowCycleOutcome>([
   "rolled_back",
   "rollback_pending",
   "rollback_failed",
+  "rollback_held",
 ]);
 
 function serviceLoopSignal(): AbortSignal {
@@ -178,6 +180,7 @@ export async function runHostFollowCommand(
     runRepositoryUpgrade:
       follow.runRepositoryUpgrade ??
       createLinkedCliUpgradeRunner(resolve(layout.binDirectory, "lervo"), process.env),
+    readRepository: createRepositoryReadProbe(process.env),
     runningInstallRoot,
   };
   if (mode.once) {

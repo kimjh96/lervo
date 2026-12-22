@@ -121,6 +121,7 @@ export async function followHarness(): Promise<FollowHarness> {
         calls.push({ args: [...args], version });
         return behavior.current(args, version);
       },
+      readRepository: async () => ({ kind: "readable" }),
       runningInstallRoot: async () => running.root,
     },
     async runActive() {

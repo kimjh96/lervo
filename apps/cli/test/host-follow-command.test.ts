@@ -14,7 +14,7 @@ import {
 import { FOLLOW_POLL_INTERVAL_MS } from "../src/host-follow-policy.js";
 import { readActiveCli } from "../src/host-follow-runtime.js";
 import type { HostFollowServicePorts } from "../src/host-follow-service.js";
-import { readFollowControl } from "../src/host-follow-state.js";
+import { emptyFollowState, readFollowControl, writeFollowState } from "../src/host-follow-state.js";
 import type { ManagedServiceStatus } from "../src/managed-user-service-write.js";
 import {
   cleanDirectories,
@@ -150,6 +150,37 @@ describe("lervo host upgrade --follow", () => {
       activeVersion: "9.9.9",
       service: { installed: false },
     });
+  });
+
+  it("names a held rollback while the failed release is active (ADR-0897)", async () => {
+    const harness = await followHarness();
+    const failed = (tag: string) => ({
+      tag,
+      failedAt: "2026-12-23T00:00:00.000Z",
+      code: "node_fleet_readiness_timeout",
+      activationId: null,
+      rollbackHold: {
+        code: "host_follow_rollback_unverified" as const,
+        repositories: [{ repositoryRoot: "/repositories/one", readerCode: null }],
+      },
+    });
+    await writeFollowState(harness.layout, {
+      ...emptyFollowState(),
+      failedTags: [failed("v9.9.9"), failed("v9.9.8")],
+    });
+    const { io, json, output } = capture();
+    const run = (...args: string[]) =>
+      runHostCommand(
+        ["upgrade", "--follow", "--status", ...args],
+        io,
+        overrides(harness, fakeServicePorts(harness.home, [])),
+      );
+    expect(await run("--json")).toBe(0);
+    expect(json().attention).toEqual([
+      "host_follow_rollback_unverified: v9.9.9 failed on this host and stays active, because the previous CLI did not say it can read /repositories/one (no answer). Publish a release that fixes v9.9.9; the follower installs it, or run lervo host upgrade --from-release <tag> --apply.",
+    ]);
+    expect(await run()).toBe(0);
+    expect(output.pop()).toContain("not rolled back (host_follow_rollback_unverified)");
   });
 
   it("refuses a second follower on the same host", async () => {

@@ -20,7 +20,7 @@ The follower writes two files in `<cli>`. Each has one writer and is replaced at
 - `repository`, `lastCheckAt`, and `lastSeenTag` (the newest published tag seen).
 - `consecutiveSourceFailures`: release-source failures in a row.
 - `lastOutcome`: `at`, `outcome`, `tag`, and `code`.
-- `failedTags`: the newest 16 entries of `tag`, `failedAt`, `code`, and `activationId`. An entry may also carry `failure`: the `repositoryRoot` whose failure rolled the release back, and the bounded detail of that repository's failed command ([ADR-0575](../decisions/distribution/0575-follow-published-releases-on-every-host.md)). That detail is `readiness` (`baseline`, `lastStatus`, `lastProcessId`, `observations`, and at most eight `blockers` of `component`, `observed`, and `baseline` component states), `failedCode`, `recovery`, and `recoveryFailureCode`. It never holds a message or free text.
+- `failedTags`: the newest 16 entries of `tag`, `failedAt`, `code`, and `activationId`. An entry may also carry `failure`: the `repositoryRoot` whose failure rolled the release back, and the bounded detail of that repository's failed command ([ADR-0575](../decisions/distribution/0575-follow-published-releases-on-every-host.md)). That detail is `readiness` (`baseline`, `lastStatus`, `lastProcessId`, `observations`, and at most eight `blockers` of `component`, `observed`, and `baseline` component states), `failedCode`, `recovery`, and `recoveryFailureCode`. It never holds a message or free text. An entry whose rollback was held carries `rollbackHold`: `code`, and `repositories` with each `repositoryRoot` and `readerCode`, the previous CLI's refusal code or null when it gave no answer ([ADR-0897](../decisions/distribution/host-follower/0897-ask-the-previous-cli-before-an-automatic-rollback.md)). `--follow --status` repeats it as an attention line while that release is active.
 
 The follower keeps running the CLI it started with until a release proves itself, so a failed release's detail in `failedTags` is parsed by the old CLI and may be absent. The failing CLI therefore records its own: the Node stage of `lervo upgrade --apply` writes `.lervo/state/upgrade/node-failure.json` in the repository (`schemaVersion`, `failedAt`, `cliVersion`, `code`, and the same bounded `failure` detail). The next failure replaces it and the next successful Node stage removes it, so it holds one record at most.
 
@@ -42,11 +42,11 @@ Failed tags have a fixed bound. A retry pass drops entries for repositories no l
 - Nothing to install: `current`, `no_published_release`, `release_failed_on_host`, `pinned_release_unavailable`, and `pinned_release_reached`.
 - Retrying: `source_unavailable` and `install_retry`.
 - Settling an intent: `install_abandoned` (no active record has the intent's activation id, after any pending one was reconciled) and `in_flight_superseded` (the links moved elsewhere since).
-- Results: `release_failed`, `upgraded`, `rolled_back`, `rollback_pending`, `rollback_failed`, `repositories_upgraded`, and `repositories_retried`.
+- Results: `release_failed`, `upgraded`, `rolled_back`, `rollback_pending`, `rollback_failed`, `rollback_held` (the previous CLI does not read every repository, so the failed release stays active), `repositories_upgraded`, and `repositories_retried`.
 
 A retry pass, or a pass for a CLI that no follower activation owns, checks between repositories whether a newer release is installable. It reuses the cycle's listing and lists again at most once per repository boundary and once a minute. A newer release stops the pass at that boundary, and the same cycle installs it, unless the last cycle left that tag's install `waiting`, `host_blocked`, `busy`, `install_retry`, or `install_abandoned`, which the poll retries; so does a release found when such a pass ends. The cycle result then reports the install, and `precededBy` names the pass before it (`outcome`, and `yielded` when the release stopped it). The service log line carries `precededBy` only when it is set ([ADR-0589](../decisions/distribution/0589-shorten-the-follower-path-from-publication-to-the-last-repository.md)).
 
-A `--once` run exits 1 for `host_blocked`, `release_failed`, `rolled_back`, `rollback_pending`, and `rollback_failed`. The service loop exits 75 after a handover and 0 after a stop request.
+A `--once` run exits 1 for `host_blocked`, `release_failed`, `rolled_back`, `rollback_pending`, `rollback_failed`, and `rollback_held`. The service loop exits 75 after a handover and 0 after a stop request.
 
 ## Failure codes
 
@@ -58,6 +58,8 @@ A `--once` run exits 1 for `host_blocked`, `release_failed`, `rolled_back`, `rol
 - `host_follow_service_unavailable`: the installed service did not stay active.
 - `host_follow_install_abandoned`: an install of the tag left no active record of its own, for example after a crash whose pending record was restored; the third in a row fails the tag.
 - `host_follow_repository_upgrade_interrupted`: a third `lervo upgrade` of one intent died from a signal the follower did not send; the follower treats it as a host failure.
+- `host_follow_rollback_unreadable`: the CLI a rollback would restore refused a registered repository. The failed release stays active; publish a release that fixes it.
+- `host_follow_rollback_unverified`: that CLI refused no repository but did not answer for at least one within 60 seconds or in a known form. The failed release stays active, as above.
 
 Repository entries in `lastPass` can also carry these codes:
 

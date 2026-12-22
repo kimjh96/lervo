@@ -18,6 +18,7 @@ import {
   type HostFollowState,
   type RepositoryUpgradeOutcome,
 } from "./host-follow-state.js";
+import { findRollbackHold } from "./host-follow-rollback-hold.js";
 import { reconcilePendingActivations } from "./host-link-activation.js";
 import { rollbackActivation } from "./host-upgrade-rollback.js";
 import type { RepositoryUpgradeFailureDetail } from "./host-follow-failure-detail.js";
@@ -142,8 +143,10 @@ export async function upgradeRepositories(
 
 /**
  * Rolls the follower's activation back by id. A held host upgrade lock keeps the intent, so the
- * next cycle tries again; only a rollback ADR-0571 refuses for good ends it. A pass on the
- * restored CLI then converges every repository.
+ * next cycle tries again; only a rollback ADR-0571 refuses for good ends it. ADR-0897: a CLI that
+ * cannot read a repository's records is never restored; the failed tag then says why, and the
+ * intent ends so a fixed release can be installed. A pass on the restored CLI then converges
+ * every repository.
  */
 async function rollBack(
   dependencies: HostFollowCycleDependencies,
@@ -159,9 +162,7 @@ async function rollBack(
       record.outcome === "active" &&
       record.rolledBackActivationId === inFlight.activationId,
   );
-  try {
-    if (!done) await rollbackActivation(inFlight.activationId, true, dependencies.upgrade);
-  } catch (error) {
+  const refused = (error: unknown): HostFollowStepResult => {
     const code = errorCode(error);
     if (code === "host_upgrade_in_progress")
       return { state: initial, step: { outcome: "rollback_pending", ...base, code } };
@@ -169,6 +170,45 @@ async function rollBack(
       state: { ...initial, inFlight: null },
       step: { outcome: "rollback_failed", ...base, code },
     };
+  };
+  if (!done) {
+    let previous: string | null;
+    try {
+      // The plan refuses what the rollback would refuse, and names the CLI it would restore.
+      const plan = await rollbackActivation(inFlight.activationId, false, dependencies.upgrade);
+      previous = plan.links.find((link) => link.name === "lervo")?.current ?? null;
+    } catch (error) {
+      return refused(error);
+    }
+    // Without an earlier lervo link no older reader comes back, so there is nothing to ask.
+    const hold =
+      previous === null
+        ? null
+        : await findRollbackHold(
+            dependencies.readRepository,
+            previous,
+            await dependencies.listRepositories(),
+            dependencies.signal,
+          );
+    // A stop request cuts the reading short, so its answers decide nothing.
+    if (dependencies.signal?.aborted === true)
+      return { state: initial, step: { outcome: "interrupted", ...base } };
+    if (hold !== null)
+      return {
+        state: {
+          ...initial,
+          inFlight: null,
+          failedTags: initial.failedTags.map((entry) =>
+            entry.tag === inFlight.tag ? { ...entry, rollbackHold: hold } : entry,
+          ),
+        },
+        step: { outcome: "rollback_held", ...base, code: hold.code },
+      };
+    try {
+      await rollbackActivation(inFlight.activationId, true, dependencies.upgrade);
+    } catch (error) {
+      return refused(error);
+    }
   }
   let state: HostFollowState = { ...initial, inFlight: null };
   const restored = await readActiveCli(dependencies.upgrade.layout);
